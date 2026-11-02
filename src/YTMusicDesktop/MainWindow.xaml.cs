@@ -40,6 +40,9 @@ public partial class MainWindow : Window
     CoreWebView2Environment? environment;
     MiniWindow? mini;
     string lastState = "", lastLine = "", repeatMode = "NONE";
+    DiscordPresence? discord;
+    record DiscordSettings(bool Enabled, string AppId);
+    DiscordSettings discordSettings = new(false, "");
     DateTime lastStateLog = DateTime.MinValue;
 
     public MainWindow(bool testLog)
@@ -101,6 +104,7 @@ public partial class MainWindow : Window
         ShowPage(true);
 
         StartMediaControls();
+        StartDiscord();
         HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnWindowMessage);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => UpdateMediaKeys();
@@ -312,6 +316,10 @@ public partial class MainWindow : Window
             lastState = json;
             mini?.Post(json);
             repeatMode = root.TryGetProperty("repeat", out var rm) ? rm.GetString() ?? "NONE" : "NONE";
+            discord?.SetSong(new DiscordPresence.Song(
+                root.GetProperty("title").GetString() ?? "", root.GetProperty("artist").GetString() ?? "",
+                root.GetProperty("album").GetString() ?? "", root.GetProperty("art").GetString() ?? "",
+                root.GetProperty("playing").GetBoolean(), root.GetProperty("pos").GetDouble(), root.GetProperty("dur").GetDouble()));
         }
         else if (type == "queue")
         {
@@ -446,6 +454,40 @@ public partial class MainWindow : Window
         }
     }
 
+    // ---------- Discord status (off unless turned on in Settings) ----------
+    string DiscordFile => Path.Combine(dataDir, "discord.json");
+
+    void StartDiscord()
+    {
+        try { discordSettings = JsonSerializer.Deserialize<DiscordSettings>(File.ReadAllText(DiscordFile)) ?? discordSettings; }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+        discord = new DiscordPresence((_) => Dispatcher.BeginInvoke(SendDiscord));
+        discord.Configure(discordSettings.Enabled, discordSettings.AppId);
+    }
+
+    void SaveDiscord(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return;
+        using var doc = JsonDocument.Parse(json);
+        var enabled = doc.RootElement.GetProperty("enabled").GetBoolean();
+        var appId = (doc.RootElement.GetProperty("appId").GetString() ?? "").Trim();
+        // Application IDs are long numbers. Anything else would only be refused by Discord.
+        if (appId.Length > 0 && !(appId.Length is >= 15 and <= 25 && appId.All(char.IsAsciiDigit))) appId = discordSettings.AppId;
+        discordSettings = new DiscordSettings(enabled, appId);
+        try { File.WriteAllText(DiscordFile, JsonSerializer.Serialize(discordSettings)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("discord save failed " + e.GetType().Name); }
+        discord?.Configure(enabled, appId);
+    }
+
+    void SendDiscord()
+    {
+        if (!uiReady) return;
+        Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        {
+            type = "discord", enabled = discordSettings.Enabled, appId = discordSettings.AppId, status = discord?.Status ?? "",
+        }));
+    }
+
     // ---------- Start with Windows (off unless turned on in Settings) ----------
     public const string StartHiddenArg = "--tray";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "telnes";
@@ -534,6 +576,7 @@ public partial class MainWindow : Window
     void Quit()
     {
         quitting = true;
+        discord?.Dispose();
         mini?.CloseForGood();
         tray.Visible = false;
         tray.Dispose();

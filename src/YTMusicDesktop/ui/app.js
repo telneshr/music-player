@@ -611,6 +611,16 @@ $('offset').addEventListener('change', () => {
   applyLyricsOptions();
 });
 $('startup').addEventListener('change', () => send('setStartup', $('startup').checked ? 1 : 0));
+const saveDiscord = () => send('setDiscord', 0, JSON.stringify({ enabled: $('discordOn').checked, appId: $('discordId').value.trim() }));
+$('discordOn').addEventListener('change', saveDiscord);
+$('discordForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const id = $('discordId').value.trim();
+  if (id && !/^\d{15,25}$/.test(id)) { $('discordStatus').textContent = 'An application ID is a long number, like 1234567890123456789.'; return; }
+  $('discordId').blur();
+  saveDiscord();
+});
+$('discordPortal').addEventListener('click', () => send('openDiscordPortal'));
 $('showHidden').addEventListener('click', () => {
   hiddenPlaylists = [];
   store('hiddenPlaylists', hiddenPlaylists);
@@ -625,6 +635,11 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'queue') applyQueue(m.items);
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
+  else if (m.type === 'discord') {
+    $('discordOn').checked = m.enabled;
+    if (document.activeElement !== $('discordId')) $('discordId').value = m.appId;
+    $('discordStatus').textContent = m.status;
+  }
   else if (m.type === 'actResult') {
     const done = pendingActs.get(m.reqId);
     pendingActs.delete(m.reqId);
