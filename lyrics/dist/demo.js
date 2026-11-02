@@ -5510,10 +5510,10 @@ ${exception.mark.snippet}`;
         let op;
         if (isActive) op = 1;
         else if (idx < 0 && d === 0) op = 0.55;
-        else op = Math.max(0, (d < 0 ? 0.3 : 0.38) - (ad - 1) * 0.07);
+        else op = Math.max(0, (d < 0 ? 0.42 : 0.52) - (ad - 1) * 0.08);
         if (!isActive && n2.classList.contains("beyond") && !n2.querySelector(":scope > .endnote")) op *= 0.55;
         n2.style.opacity = String(op);
-        n2.style.filter = ad >= 2 && op >= 0.12 ? `blur(${Math.min(4, (ad - 1) * 1.3)}px)` : "none";
+        n2.style.filter = ad >= 3 && op >= 0.12 ? `blur(${Math.min(2.5, (ad - 2) * 0.9)}px)` : "none";
         if (!isActive && n2.classList.contains("words")) {
           for (const s of Array.from(n2.children)) {
             s.classList.remove("sung");

@@ -196,11 +196,11 @@ export class LyricsView {
       let op: number;
       if (isActive) op = 1;
       else if (idx < 0 && d === 0) op = 0.55;
-      else op = Math.max(0, (d < 0 ? 0.30 : 0.38) - (ad - 1) * 0.07);
+      else op = Math.max(0, (d < 0 ? 0.42 : 0.52) - (ad - 1) * 0.08);
       if (!isActive && n.classList.contains('beyond') && !n.querySelector(':scope > .endnote')) op *= 0.55;
       n.style.opacity = String(op);
       // (Each blurred line costs the GPU a pass every frame: the faintest, hardly visible, aren't blurred.)
-      n.style.filter = ad >= 2 && op >= 0.12 ? `blur(${Math.min(4, (ad - 1) * 1.3)}px)` : 'none';
+      n.style.filter = ad >= 3 && op >= 0.12 ? `blur(${Math.min(2.5, (ad - 2) * 0.9)}px)` : 'none';
       if (!isActive && n.classList.contains('words')) {
         for (const s of Array.from(n.children) as (HTMLElement & { lwLift?: string })[]) { s.classList.remove('sung'); s.style.transform = ''; s.lwLift = ''; }
       }

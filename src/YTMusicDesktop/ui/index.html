@@ -9,6 +9,8 @@
 </head>
 <body>
 <div class="app">
+  <img class="ambient" id="ambient" alt="">
+  <div class="ambientveil"></div>
   <nav class="rail" aria-label="Main">
     <img class="logo" src="icon.png" alt="telnes">
     <button class="nav" data-view="home" type="button">
@@ -33,32 +35,66 @@
 
   <div class="views">
     <section class="view scroll off" id="view-home" aria-label="Home">
-      <h1 class="pageh"><img class="wordmark" src="logo.png" alt="telnes"></h1>
+      <h1 class="homelogo"><img class="wordmark" src="logo.png" alt="telnes"></h1>
+      <div class="homehead">
+        <div class="herowrap">
+          <button class="hero" id="heroOpen" type="button" aria-label="Open now playing">
+            <img class="heroglow" data-art alt="" hidden>
+            <img class="heroart" data-art alt="" hidden>
+            <span class="heroart empty" data-noart></span>
+            <span class="herotext">
+              <span class="t2 herolabel" id="heroLabel">Pick up where you left off</span>
+              <span class="t1 herotitle" data-title>Nothing playing</span>
+              <span class="t2 heroartist" data-artist></span>
+            </span>
+          </button>
+          <button class="pb heroplay" data-toggle type="button" aria-label="Play">
+            <svg class="fi" data-iplay viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            <svg class="fi" data-ipause viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+          </button>
+        </div>
+        <div id="homeTiles" class="hometiles"></div>
+      </div>
       <div id="homeBody"></div>
     </section>
 
     <section class="view scroll off" id="view-search" aria-label="Search">
-      <h1 class="pageh">Search</h1>
-      <form id="searchForm">
-        <label class="lab" for="q">Song, artist or album</label>
-        <input id="q" class="search" type="search" autocomplete="off" placeholder="Search and press Enter">
-      </form>
-      <div class="chips searchchips" role="group" aria-label="Search for">
-        <button class="chip on" data-filter="songs" type="button">Songs</button>
-        <button class="chip" data-filter="videos" type="button">Videos</button>
-        <button class="chip" data-filter="all" type="button">All</button>
+      <h1 class="sr">Search</h1>
+      <div class="searchhead">
+        <form id="searchForm" class="searchform">
+          <label class="sr" for="q">Song, artist or album</label>
+          <input id="q" class="search" type="search" autocomplete="off" placeholder="Song, artist or album">
+        </form>
+        <div class="chips searchchips" role="group" aria-label="Search for">
+          <button class="chip on" data-filter="songs" type="button">Songs</button>
+          <button class="chip" data-filter="videos" type="button">Videos</button>
+          <button class="chip" data-filter="all" type="button">All</button>
+        </div>
       </div>
       <div id="searchBody"></div>
     </section>
 
     <section class="view scroll off" id="view-library" aria-label="Library">
       <h1 class="pageh">Library</h1>
-      <div class="chips" role="group" aria-label="Library section">
-        <button class="chip" data-lib="playlists" type="button">Playlists</button>
-        <button class="chip" data-lib="albums" type="button">Albums</button>
-        <button class="chip" data-lib="liked" type="button">Liked songs</button>
+      <div class="libgrid">
+        <div class="libmain">
+          <h2 class="sec first">Playlists</h2>
+          <div id="libPlaylists"></div>
+          <button class="textbtn" id="libHidden" type="button" hidden></button>
+          <div id="libAlbumsWrap" hidden>
+            <h2 class="sec">Albums</h2>
+            <div id="libAlbums"></div>
+          </div>
+          <div id="libHistoryWrap" hidden>
+            <h2 class="sec">Recently played</h2>
+            <div id="libHistory"></div>
+          </div>
+        </div>
+        <aside class="libside" aria-label="Liked songs">
+          <h2 class="sec first">Liked songs</h2>
+          <div class="libscroll scroll" id="libLiked"></div>
+        </aside>
       </div>
-      <div id="libraryBody"></div>
     </section>
 
     <section class="view scroll off" id="view-detail" aria-label="Album or playlist">
@@ -78,13 +114,13 @@
             <button class="btn" id="detailShuffle" type="button">
               <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l10 10h4"/><path d="M3 17h4l3-3"/><path d="M14 10l3-3h4"/><path d="M18 4l3 3-3 3"/><path d="M18 14l3 3-3 3"/></svg>Shuffle
             </button>
+            <button class="ib round" id="detailCover" type="button" aria-label="Edit cover" title="Edit cover" hidden>
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>
+            </button>
+            <button class="ib round danger" id="detailDelete" type="button" hidden>
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+            </button>
           </div>
-          <button class="btn" id="detailCover" type="button" hidden>
-            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>Edit cover
-          </button>
-          <button class="btn danger" id="detailDelete" type="button" hidden>
-            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span id="detailDeleteText"></span>
-          </button>
         </div>
       </div>
       <div id="detailBody"></div>
@@ -110,7 +146,6 @@
           <label class="lab" for="trLang">Translate lyrics into</label>
           <input id="trLang" class="text" type="text" autocomplete="off">
         </div>
-
         </div>
         <div class="setgroup">
         <h2 class="sec first">Lyrics</h2>
@@ -119,7 +154,6 @@
           <label class="lab" for="offset">Timing shift in milliseconds (positive shows lyrics earlier)</label>
           <input id="offset" class="text short" type="number" step="50">
         </div>
-
         </div>
         <div class="setgroup">
         <h2 class="sec first">App</h2>
@@ -148,7 +182,7 @@
         <img class="npart" data-art alt="" hidden>
         <div class="npart empty" data-noart></div>
         <div class="npinfo">
-          <div class="txt"><span class="t1" data-title>Nothing playing</span><span class="t2" data-artist>Choose something on Home</span></div>
+          <div class="txt"><span class="t1" data-title>Nothing playing</span><span class="t2" data-artist>Pick a song to start</span></div>
           <button class="ib" id="like" type="button" aria-label="Like">
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.500-9-9a5 5 0 019-3 5 5 0 019 3c-2 4.500-9 9-9 9z"/></svg>
           </button>
@@ -165,20 +199,22 @@
           <input data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek">
           <div class="times"><span data-pos>0:00</span><span data-dur>0:00</span></div>
         </div>
-        <div class="ctrl">
-          <button class="ib" data-shuffle data-cmd="shuffle" type="button" aria-label="Shuffle queue"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l10 10h4"/><path d="M3 17h4l3-3"/><path d="M14 10l3-3h4"/><path d="M18 4l3 3-3 3"/><path d="M18 14l3 3-3 3"/></svg></button>
-          <button class="ib" data-cmd="prev" type="button" aria-label="Previous"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg></button>
-          <button class="pb" data-toggle type="button" aria-label="Play">
-            <svg class="fi" data-iplay viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-            <svg class="fi" data-ipause viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
-          </button>
-          <button class="ib" data-cmd="next" type="button" aria-label="Next"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM5 5v14l10-7z"/></svg></button>
-          <button class="ib" data-repeat data-cmd="repeat" type="button" aria-label="Repeat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 013-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 01-3 3H3"/></svg><span class="badge" data-repeat-one hidden>1</span></button>
+        <div class="npcontrols">
+          <div class="ctrl">
+            <button class="ib" data-shuffle data-cmd="shuffle" type="button" aria-label="Shuffle queue"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l10 10h4"/><path d="M3 17h4l3-3"/><path d="M14 10l3-3h4"/><path d="M18 4l3 3-3 3"/><path d="M18 14l3 3-3 3"/></svg></button>
+            <button class="ib" data-cmd="prev" type="button" aria-label="Previous"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg></button>
+            <button class="pb" data-toggle type="button" aria-label="Play">
+              <svg class="fi" data-iplay viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+              <svg class="fi" data-ipause viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+            </button>
+            <button class="ib" data-cmd="next" type="button" aria-label="Next"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM5 5v14l10-7z"/></svg></button>
+            <button class="ib" data-repeat data-cmd="repeat" type="button" aria-label="Repeat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 013-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 01-3 3H3"/></svg><span class="badge" data-repeat-one hidden>1</span></button>
+          </div>
+          <label class="vol">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 010 6"/></svg>
+            <input data-volume type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
+          </label>
         </div>
-        <label class="vol">
-          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 010 6"/></svg>
-          <input data-volume type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
-        </label>
       </div>
 
       <div class="npr">
@@ -213,6 +249,7 @@
       <button class="ib wideonly" data-repeat data-cmd="repeat" type="button" aria-label="Repeat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 013-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 01-3 3H3"/></svg><span class="badge" data-repeat-one hidden>1</span></button>
     </div>
     <div class="barside">
+      <span class="bartime"><span data-pos>0:00</span> / <span data-dur>0:00</span></span>
       <label class="vol side">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 010 6"/></svg>
         <input data-volume type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
@@ -245,6 +282,7 @@
     <button class="btn danger" id="confirmYes" type="button"></button>
   </div>
 </dialog>
+
 <dialog id="coverEditor" class="editor" aria-labelledby="coverHead">
   <h2 class="sec first" id="coverHead">Playlist cover</h2>
   <p class="t2 wrap editnote">Saved in this app on this PC. Your playlist on YouTube doesn't change.</p>

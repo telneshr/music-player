@@ -65,6 +65,7 @@ function tick() {
   const pos = state.playing ? state.pos + (performance.now() - state.at) / 1000 : state.pos;
   const shown = state.dur ? Math.min(pos, state.dur) : pos;
   if (!state.seeking) $('seek').value = Math.floor(shown);
+  $('seek').style.setProperty('--p', (Number($('seek').value) / Number($('seek').max) * 100) + '%');
   $('pos').textContent = fmt(shown);
   const t = pos + offset;
   for (const w of words) {

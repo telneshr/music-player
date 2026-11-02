@@ -190,6 +190,7 @@
     if (q.kind === 'playlists') return ['/browse', { browseId: 'FEmusic_liked_playlists' }];
     if (q.kind === 'albums') return ['/browse', { browseId: 'FEmusic_liked_albums' }];
     if (q.kind === 'liked') return ['/browse', { browseId: 'FEmusic_liked_videos' }];
+    if (q.kind === 'history') return ['/browse', { browseId: 'FEmusic_history' }];
     if (q.kind === 'search' && typeof q.query === 'string' && q.query.trim()) {
       const body = { query: q.query.trim().slice(0, 200) };
       const params = { songs: 'EgWKAQIIAWoMEA4QChADEAQQCRAF', videos: 'EgWKAQIQAWoMEA4QChADEAQQCRAF' }[q.filter];

@@ -106,6 +106,7 @@ public partial class MainWindow : Window
         StartMediaControls();
         StartDiscord();
         HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnWindowMessage);
+        if (Environment.GetCommandLineArgs().Contains("--shots")) _ = TakeScreenshots();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => UpdateMediaKeys();
         timer.Start();
@@ -460,6 +461,38 @@ public partial class MainWindow : Window
             var v = value;
             DwmSetWindowAttribute(hwnd, attribute, ref v, sizeof(int));
         }
+    }
+
+    // ---------- --shots: pictures of the app's own screens, for checking the design ----------
+    async Task TakeScreenshots()
+    {
+        var dir = Path.Combine(dataDir, "shots");
+        Directory.CreateDirectory(dir);
+        var ui = Ui.CoreWebView2;
+        async Task Capture(string name)
+        {
+            using var file = File.Create(Path.Combine(dir, name + ".png"));
+            await ui.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
+        }
+        await Task.Delay(12000);
+        await ui.ExecuteScriptAsync("document.getElementById('q').value='Clean Bandit'; runSearch(); showView('library');");
+        await Task.Delay(3500);
+        await ui.ExecuteScriptAsync("document.querySelector('#libPlaylists .grid .card').click();");
+        await Task.Delay(3500);
+        WindowState = WindowState.Normal;
+        foreach (var (w, h, size) in new[] { (1600, 950, "wide"), (1100, 720, "normal") })
+        {
+            Width = w; Height = h;
+            await Task.Delay(1000);
+            foreach (var view in new[] { "home", "search", "library", "detail", "playing", "settings" })
+            {
+                await ui.ExecuteScriptAsync($"showView('{view}');");
+                await Task.Delay(1500);
+                await Capture(view + "-" + size);
+            }
+        }
+        Log("screenshots done");
+        Quit();
     }
 
     // ---------- Discord status (off unless turned on in Settings) ----------

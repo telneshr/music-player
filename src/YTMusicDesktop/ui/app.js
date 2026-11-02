@@ -77,9 +77,15 @@ let lyricsTrack = null;
 let audioWanted = false;
 
 lyricsFrame.addEventListener('load', () => {
-  const style = lyricsFrame.contentDocument.documentElement.style;
-  style.setProperty('--bg', '#121212');
+  const doc = lyricsFrame.contentDocument, style = doc.documentElement.style;
+  // See-through, so the colour behind the Playing screen shows through the lyrics too.
+  style.setProperty('--bg', 'transparent');
   style.setProperty('--fill', '#ffd23f');
+  style.setProperty('--font', 'Manrope, "Segoe UI", sans-serif');
+  const fonts = doc.createElement('link');
+  fonts.rel = 'stylesheet';
+  fonts.href = '../fonts/manrope.css';
+  doc.head.append(fonts);
   lyricsTrack = null;
   const api = lyricsApi();
   if (api) {
@@ -140,14 +146,16 @@ function applyState(s) {
   }
 
   all('[data-title]').forEach((e) => { e.textContent = s.title || 'Nothing playing'; });
-  all('[data-artist]').forEach((e) => { e.textContent = s.title ? [s.artist, s.album].filter(Boolean).join(' · ') : 'Choose something on Home'; });
+  all('[data-artist]').forEach((e) => { e.textContent = s.title ? [s.artist, s.album].filter(Boolean).join(' · ') : 'Pick a song to start'; });
   document.title = s.title ? s.title + ' · telnes' : 'telnes';
+  $('heroLabel').textContent = s.playing ? 'Now playing' : s.title ? 'Pick up where you left off' : 'Nothing playing yet';
 
   const art = safeArt(s.art);
   if (art !== state.art) {
     state.art = art;
     all('[data-art]').forEach((e) => { e.hidden = !art; if (art) e.src = art; });
     all('[data-noart]').forEach((e) => { e.hidden = !!art; });
+    refreshAmbient();
   }
 
   all('[data-toggle]').forEach((e) => e.setAttribute('aria-label', s.playing ? 'Pause' : 'Play'));
@@ -159,9 +167,23 @@ function applyState(s) {
 
   all('[data-seek]').forEach((e) => { e.max = Math.max(1, Math.floor(s.dur)); });
   all('[data-dur]').forEach((e) => { e.textContent = fmt(s.dur); });
-  if (!state.volumeHeld) all('[data-volume]').forEach((e) => { e.value = s.volume; });
+  if (!state.volumeHeld) all('[data-volume]').forEach((e) => { e.value = s.volume; fillSlider(e); });
 
-  if (s.signedIn && !homeLoaded) { homeLoaded = true; load({ kind: 'home' }, $('homeBody')); }
+  if (s.signedIn && !homeLoaded) { homeLoaded = true; loadHome(); }
+}
+
+// How far along a slider is, for the coloured part of its track.
+function fillSlider(input) {
+  const min = Number(input.min), max = Number(input.max);
+  input.style.setProperty('--p', (max > min ? (Number(input.value) - min) / (max - min) * 100 : 0) + '%');
+}
+
+// The room behind the Playing and album screens takes its colour from the cover showing there.
+function refreshAmbient() {
+  const src = current === 'playing' ? state.art : current === 'detail' && !$('detailArt').hidden ? $('detailArt').src : '';
+  const ambient = $('ambient');
+  if (src && ambient.getAttribute('src') !== src) ambient.src = src;
+  ambient.classList.toggle('on', !!src);
 }
 
 let shuffledUntil = 0;
@@ -196,7 +218,7 @@ function applyQueue(items) {
 function tick() {
   const pos = state.playing ? state.pos + (performance.now() - state.at) / 1000 : state.pos;
   const shown = state.dur ? Math.min(pos, state.dur) : pos;
-  if (!state.seeking) all('[data-seek]').forEach((e) => { e.value = Math.floor(shown); });
+  all('[data-seek]').forEach((e) => { if (!state.seeking) e.value = Math.floor(shown); fillSlider(e); });
   all('[data-pos]').forEach((e) => { e.textContent = fmt(shown); });
   requestAnimationFrame(tick);
 }
@@ -210,8 +232,10 @@ function showView(name) {
   all('.view').forEach((v) => v.classList.toggle('off', v.id !== 'view-' + name));
   all('.nav[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
   $('bar').hidden = name === 'playing';
-  if (name === 'library' && !libraryLoaded) showLibrary('playlists');
+  refreshAmbient();
+  if (name === 'library' && !libraryLoaded) loadLibrary();
   if (name === 'settings') showHiddenStatus();
+  if (name === 'search' && !$('searchBody').children.length) showSearchStart();
 }
 
 // ---------- music data ----------
@@ -233,8 +257,13 @@ function applyData(m) {
   if (req.onMore) { req.onMore(m); return; }
   if (!m.ok) { req.target.replaceChildren(make('p', 'note', 'Could not load this. Try again in a moment.')); return; }
   req.options.editable = !!m.editable;
+  if (req.options.limit) {
+    const items = m.shelves.flatMap((s) => s.items).slice(0, req.options.limit);
+    m.shelves = items.length ? [{ title: '', items, more: '' }] : [];
+  }
   if (!m.shelves.length) { req.target.replaceChildren(make('p', 'note', 'Nothing here.')); }
   else if (req.options.search) req.target.replaceChildren(renderSearch(m.shelves, req.path));
+  else if (req.options.home) renderHome(m.shelves, req);
   else req.target.replaceChildren(...m.shelves.map((s) => renderShelf(s, req.options, req.path)));
   if (req.after) req.after(m.shelves, !!m.editable);
 }
@@ -313,15 +342,19 @@ function trackRow(item, number, fallbackArt, options) {
   img.alt = '';
   img.loading = 'lazy';
   setCover(img, safeArt(item.art) || fallbackArt, 140);
-  // YouTube runs these together: "Song • Artist • Album • 3:21". A search result keeps its type.
+  // YouTube runs these together: "Song • Artist • Album • 3:21 • 56M plays". Each gets its own column.
   const parts = (item.subtitle || '').split(/\s*[·•]\s*/).filter(Boolean);
-  const length = item.time || (/^\d+:\d\d(:\d\d)?$/.test(parts[parts.length - 1] || '') ? parts.pop() : '');
-  const under = number == null ? 2 : 1;
+  const take = (pattern) => { const i = parts.findIndex((p) => pattern.test(p)); return i < 0 ? '' : parts.splice(i, 1)[0]; };
+  const length = item.time || take(/^\d+:\d\d(:\d\d)?$/);
+  const plays = take(/\d.*\s*(plays?|views?)$/i);
+  const type = /^(song|video|album|single|ep|artist|playlist)$/i.test(parts[0] || '') ? parts.shift() : '';
   const txt = make('span', 'txt');
-  txt.append(make('span', 't1', item.title), make('span', 't2', parts.slice(0, under).join(' · ')));
+  txt.append(make('span', 't1', item.title), make('span', 't2', [type, parts[0]].filter(Boolean).join(' · ')));
   if (number == null) row.classList.add('nonum');
   else row.append(make('span', 'num', String(number)));
-  row.append(img, txt, make('span', 't2 album', parts.slice(under).join(' · ')), make('span', 't2 len', length));
+  row.append(img, txt, make('span', 't2 album', parts.slice(1).join(' · ')));
+  if (number == null) row.append(make('span', 't2 plays', plays));
+  row.append(make('span', 't2 len', length));
   if (!item.id) return row;
 
   // The buttons sit beside the row rather than inside it, as a button can't hold other buttons.
@@ -476,6 +509,7 @@ function hideButton(item, wrap) {
     hiddenPlaylists = [...new Set([...hiddenPlaylists, item.endpoint.browseEndpoint.browseId])];
     store('hiddenPlaylists', hiddenPlaylists);
     wrap.remove();
+    showHiddenNote();
   });
   return b;
 }
@@ -488,6 +522,44 @@ function libraryCard(item) {
   return wrap;
 }
 
+// Home: the first shelf's best eight beside the current song, everything else below.
+let homeShelves = [];
+function loadHome() { load({ kind: 'home' }, $('homeBody'), null, { home: true }); }
+
+function renderHome(shelves, req) {
+  homeShelves = shelves;
+  const [first, ...others] = shelves;
+  const items = songsFirst(first.items);
+  const tiles = make('div', 'tilegrid');
+  tiles.append(...items.slice(0, 9).map((i) => songRow(i, () => openItem(i))));
+  $('homeTiles').replaceChildren(make('h2', 'sec', first.title || 'Listen again'), tiles);
+  const rest = items.slice(9);
+  const below = rest.length ? [{ title: 'More to play again', items: rest, more: first.more }, ...others] : others;
+  req.target.replaceChildren(...below.map((s) => renderShelf(s, req.options, req.path)));
+  if ($('searchBody').dataset.start) showSearchStart();
+}
+
+// Before searching: what you looked for last, and something to play right away.
+const MAX_RECENT = 8;
+function showSearchStart() {
+  const body = $('searchBody');
+  body.dataset.start = '1';
+  const parts = [];
+  const recent = stored('recentSearches', []);
+  if (recent.length) {
+    const chips = make('div', 'recent');
+    chips.append(...recent.map((q) => {
+      const b = make('button', 'chip', q);
+      b.type = 'button';
+      b.addEventListener('click', () => { $('q').value = q; runSearch(); });
+      return b;
+    }));
+    parts.push(make('h2', 'sec', 'Recent searches'), chips);
+  }
+  if (homeShelves[0]) parts.push(renderShelf({ ...homeShelves[0], more: '' }, {}, '/browse'));
+  body.replaceChildren(...parts);
+}
+
 // Songs of an album or playlist are one long list; other shelves of albums and playlists scroll
 // sideways (or wrap into a grid in the library), and other songs fill the width.
 function renderShelf(shelf, options, path) {
@@ -496,12 +568,15 @@ function renderShelf(shelf, options, path) {
   const opens = shelf.items.filter((i) => i.endpoint && i.endpoint.browseEndpoint).length;
   let list, addItems;
   if (opens > shelf.items.length / 2) {
-    list = make('div', options.library ? 'grid' : 'cards');
+    // Only a couple to show? They get wide cards rather than leaving a gap beside them.
+    const few = options.library && shelf.items.filter((i) => !isHidden(i)).length <= 2;
+    list = make('div', options.library ? (few ? 'grid few' : 'grid') : 'cards');
     addItems = (items) => list.append(...(options.library ? items.filter((i) => !isHidden(i)).map(libraryCard) : items.map(card)));
   } else if (options.tracks) {
     list = make('div', 'tracks');
     let number = 0;
-    addItems = (items) => list.append(...items.map((i) => trackRow(i, ++number, options.art, options)));
+    // Lists can open with a "Shuffle all" row, which isn't a song: the Shuffle button covers that.
+    addItems = (items) => list.append(...items.filter((i) => i.id || browseIdOf(i)).map((i) => trackRow(i, ++number, options.art, options)));
   } else {
     list = make('div', 'rows');
     addItems = (items) => list.append(...songsFirst(items).map((i) => songRow(i, () => openItem(i))));
@@ -532,7 +607,9 @@ function openDetail(item) {
     // Liked songs is a built-in list, so it can't be deleted.
     if (isPlaylist && playlistKey !== 'LM') {
       $('detailDelete').hidden = false;
-      $('detailDeleteText').textContent = editable ? 'Delete playlist' : 'Remove from library';
+      const deleteLabel = editable ? 'Delete playlist' : 'Remove from library';
+      $('detailDelete').title = deleteLabel;
+      $('detailDelete').setAttribute('aria-label', deleteLabel);
       $('detailDelete').onclick = () => askConfirm(editable ? {
         title: 'Delete this playlist?', text: `"${item.title}" will be permanently deleted from your YouTube account, on every device. This can't be undone.`, yes: 'Delete playlist',
         run: () => act({ kind: 'deletePlaylist', playlistId: playlistKey }), done: afterPlaylistGone,
@@ -555,17 +632,27 @@ function openDetail(item) {
 
 function afterPlaylistGone() {
   showView('library');
-  showLibrary('playlists');
-  homeLoaded = true;
-  load({ kind: 'home' }, $('homeBody'));
+  loadLibrary();
+  loadHome();
 }
 
 let libraryLoaded = false;
-function showLibrary(section) {
+function loadLibrary() {
   libraryLoaded = true;
-  all('.chip[data-lib]').forEach((c) => c.classList.toggle('on', c.dataset.lib === section));
-  load({ kind: section }, $('libraryBody'), null, { library: true, tracks: section === 'liked' });
+  load({ kind: 'playlists' }, $('libPlaylists'), null, { library: true });
+  // Sections only appear when they have something in them.
+  load({ kind: 'albums' }, $('libAlbums'), (shelves) => { $('libAlbumsWrap').hidden = !shelves.length; }, { library: true });
+  load({ kind: 'history' }, $('libHistory'), (shelves) => { $('libHistoryWrap').hidden = !shelves.length; }, { limit: 12 });
+  load({ kind: 'liked' }, $('libLiked'), null, { tracks: true });
+  showHiddenNote();
 }
+
+function showHiddenNote() {
+  const n = hiddenPlaylists.length;
+  $('libHidden').hidden = n === 0;
+  $('libHidden').textContent = n === 1 ? '1 playlist hidden. Manage in Settings' : n + ' playlists hidden. Manage in Settings';
+}
+$('libHidden').addEventListener('click', () => showView('settings'));
 
 // ---------- settings screen ----------
 function showHiddenStatus() {
@@ -625,7 +712,7 @@ $('showHidden').addEventListener('click', () => {
   hiddenPlaylists = [];
   store('hiddenPlaylists', hiddenPlaylists);
   showHiddenStatus();
-  if (libraryLoaded) showLibrary('playlists');
+  if (libraryLoaded) loadLibrary();
 });
 
 // ---------- messages from the app ----------
@@ -694,15 +781,18 @@ setInterval(() => {
 }, 150);
 $('openPage').addEventListener('click', () => send('showPage'));
 $('barNow').addEventListener('click', () => showView('playing'));
+$('heroOpen').addEventListener('click', () => showView('playing'));
+$('detailArt').addEventListener('load', refreshAmbient);
 $('back').addEventListener('click', () => showView(previous));
 all('.nav[data-view]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
-all('.chip[data-lib]').forEach((c) => c.addEventListener('click', () => showLibrary(c.dataset.lib)));
-
 // Only on Enter: each search goes to YouTube and may appear in the account's search history.
 let searchFilter = 'songs';
 const runSearch = () => {
   const query = $('q').value.trim();
   lastQuery = query;
+  if (!query) { showSearchStart(); return; }
+  delete $('searchBody').dataset.start;
+  store('recentSearches', [query, ...stored('recentSearches', []).filter((q) => q !== query)].slice(0, MAX_RECENT));
   if (query) load({ kind: 'search', query, filter: searchFilter }, $('searchBody'), null, { search: true });
 };
 $('searchForm').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
@@ -724,6 +814,7 @@ all('[data-seek]').forEach((input) => {
 all('[data-volume]').forEach((input) => {
   input.addEventListener('input', () => {
     state.volumeHeld = true;
+    fillSlider(input);
     send('volume', Number(input.value));
   });
   input.addEventListener('change', () => { state.volumeHeld = false; });
