@@ -76,6 +76,8 @@ html, body {
 .line.far { visibility: hidden; }
 .line.seekable { cursor: pointer; }
 .line.seekable:not(.active):hover { opacity: .85 !important; filter: none !important; }
+html.hidecursor, html.hidecursor * { cursor: none !important; }
+html.big .trbtn { bottom: 112px; right: 34px; }
 .np { pointer-events: none; }
 /* The app shows the song beside the lyrics, so here only a status message stays. */
 .lyrics-root.has-lyrics .np { background: none; }

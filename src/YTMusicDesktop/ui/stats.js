@@ -1,0 +1,208 @@
+'use strict';
+
+// What you listened to, counted here and kept only in this app's storage on this PC.
+const Stats = (() => {
+  const MAX_SONGS = 3000, KEEP_DAYS = 90, SAVE_EVERY = 30000;
+  const empty = () => ({ songs: {}, days: {} });
+  let data = stored('stats', null) || empty();
+  let on = stored('statsOn', true);
+  let period = 7;
+  let lastId = '', lastPos = 0, lastAt = 0, session = 0, counted = false, savedAt = 0, dirty = false;
+
+  const dayKey = (d = new Date()) => d.toLocaleDateString('sv');
+
+  function save() {
+    if (!dirty) return;
+    dirty = false;
+    savedAt = performance.now();
+    const oldest = new Date(Date.now() - KEEP_DAYS * 86400000);
+    Object.keys(data.days).forEach((k) => { if (k < dayKey(oldest)) delete data.days[k]; });
+    const ids = Object.keys(data.songs);
+    if (ids.length > MAX_SONGS) {
+      ids.sort((a, b) => data.songs[a].s - data.songs[b].s).slice(0, ids.length - MAX_SONGS).forEach((id) => { delete data.songs[id]; });
+    }
+    store('stats', data);
+  }
+
+  // A song counts as played after 30 seconds, or half of it if it's shorter than a minute.
+  function note(s) {
+    if (!on || !s.id || !s.title) return;
+    const now = performance.now();
+    const restarted = s.id === lastId && s.pos < 5 && lastPos > s.pos + 5;
+    if (s.id !== lastId || restarted) {
+      if (s.id !== lastId) save();
+      lastId = s.id;
+      session = 0;
+      counted = false;
+      lastAt = 0;
+    }
+    lastPos = s.pos;
+    if (s.playing && lastAt) {
+      const passed = Math.min((now - lastAt) / 1000, 2);
+      const song = data.songs[s.id] || (data.songs[s.id] = { t: s.title, a: s.artist, art: '', ar: [], s: 0, p: 0 });
+      song.t = s.title;
+      song.a = s.artist;
+      song.art = safeArt(s.art) || song.art;
+      const links = currentItem();
+      if (links.artists && links.artists.length) song.ar = links.artists;
+      const today = data.days[dayKey()] || (data.days[dayKey()] = {});
+      const entry = today[s.id] || (today[s.id] = [0, 0]);
+      entry[0] = Math.round((entry[0] + passed) * 10) / 10;
+      song.s = Math.round((song.s + passed) * 10) / 10;
+      session += passed;
+      if (!counted && session >= Math.min(30, (s.dur || 60) / 2)) {
+        counted = true;
+        entry[1]++;
+        song.p++;
+      }
+      dirty = true;
+    }
+    lastAt = s.playing ? now : 0;
+    if (dirty && now - savedAt > SAVE_EVERY) save();
+  }
+
+  function summary(days) {
+    const perSong = new Map();
+    const bars = [];
+    if (days) {
+      for (let i = days - 1; i >= 0; i--) {
+        const date = new Date(Date.now() - i * 86400000), day = data.days[dayKey(date)] || {};
+        let secs = 0;
+        Object.entries(day).forEach(([id, [s, p]]) => {
+          secs += s;
+          const e = perSong.get(id) || { s: 0, p: 0 };
+          e.s += s; e.p += p;
+          perSong.set(id, e);
+        });
+        bars.push({ date, secs });
+      }
+    } else {
+      Object.entries(data.songs).forEach(([id, song]) => perSong.set(id, { s: song.s, p: song.p }));
+      const keys = Object.keys(data.days).sort();
+      keys.slice(-30).forEach((k) => {
+        bars.push({ date: new Date(k + 'T12:00:00'), secs: Object.values(data.days[k]).reduce((sum, [s]) => sum + s, 0) });
+      });
+    }
+    const songs = [...perSong.entries()].map(([id, e]) => ({ id, ...e, song: data.songs[id] })).filter((x) => x.song).sort((a, b) => b.s - a.s);
+    const artists = new Map();
+    songs.forEach((x) => {
+      const names = x.song.ar && x.song.ar.length ? x.song.ar : [{ name: x.song.a, browseId: '' }];
+      names.forEach((a) => {
+        if (!a.name) return;
+        const e = artists.get(a.name) || { name: a.name, browseId: '', s: 0, art: x.song.art };
+        e.s += x.s;
+        e.browseId = e.browseId || a.browseId;
+        artists.set(a.name, e);
+      });
+    });
+    return {
+      songs, bars, artists: [...artists.values()].sort((a, b) => b.s - a.s),
+      secs: songs.reduce((sum, x) => sum + x.s, 0), plays: songs.reduce((sum, x) => sum + x.p, 0),
+    };
+  }
+
+  const timeText = (secs) => {
+    const m = Math.round(secs / 60);
+    if (m < 1) return 'under a minute';
+    if (m < 60) return m + ' min';
+    return Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+  };
+
+  function figure(value, label) {
+    const f = make('div', 'statfig');
+    f.append(make('span', 'statnum', value), make('span', 't2', label));
+    return f;
+  }
+
+  // One bar for each day. The tooltip gives the exact time, so the bars themselves stay unlabelled.
+  function chart(bars) {
+    const wrap = make('figure', 'statchart');
+    wrap.append(make('figcaption', 'lab', 'Listening time each day'));
+    const plot = make('div', 'statbars');
+    const top = Math.max(...bars.map((b) => b.secs), 60);
+    const format = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+    const tip = make('div', 'stattip');
+    tip.hidden = true;
+    bars.forEach((b) => {
+      const slot = make('div', 'statslot');
+      const bar = make('div', 'statbar');
+      bar.style.height = (b.secs ? Math.max(2, b.secs / top * 100) : 0) + '%';
+      slot.append(bar);
+      const label = `${format.format(b.date)}: ${timeText(b.secs)}`;
+      slot.setAttribute('aria-label', label);
+      slot.setAttribute('role', 'img');
+      slot.addEventListener('mouseenter', () => {
+        tip.textContent = label;
+        tip.hidden = false;
+        const r = slot.getBoundingClientRect(), p = plot.getBoundingClientRect();
+        tip.style.left = Math.max(0, Math.min(r.left - p.left + r.width / 2 - 70, p.width - 140)) + 'px';
+      });
+      slot.addEventListener('mouseleave', () => { tip.hidden = true; });
+      plot.append(slot);
+    });
+    plot.append(tip);
+    const axis = make('div', 'stataxis');
+    const short = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+    axis.append(make('span', '', bars.length ? short.format(bars[0].date) : ''), make('span', '', bars.length > 1 ? short.format(bars[bars.length - 1].date) : ''));
+    wrap.append(plot, axis);
+    return wrap;
+  }
+
+  function render() {
+    const body = $('statsBody');
+    all('.chip[data-period]').forEach((c) => c.classList.toggle('on', Number(c.dataset.period) === period));
+    if (!on) { body.replaceChildren(make('p', 'note', 'Stats are turned off in Settings.')); return; }
+    const sum = summary(period);
+    if (!sum.songs.length) {
+      body.replaceChildren(make('p', 'note', 'Nothing counted for this period yet. Songs show up here once you\'ve listened for 30 seconds.'));
+      return;
+    }
+    const figures = make('div', 'statfigs');
+    figures.append(figure(timeText(sum.secs), 'listened'), figure(String(sum.plays), sum.plays === 1 ? 'play' : 'plays'), figure(String(sum.songs.length), sum.songs.length === 1 ? 'song' : 'different songs'), figure(String(sum.artists.length), sum.artists.length === 1 ? 'artist' : 'artists'));
+    const layout = make('div', 'statgrid');
+    const left = make('div', 'statcol');
+    left.append(chart(sum.bars), make('h2', 'sec', 'Top artists'));
+    const artists = make('div', 'statlist');
+    artists.append(...sum.artists.slice(0, 8).map((a) => {
+      const item = { title: a.name, subtitle: timeText(a.s), art: a.art };
+      const row = songRow(item, () => {
+        if (a.browseId) openArtist(linkItem({ name: a.name, browseId: a.browseId }));
+        else { showView('search'); $('q').value = a.name; runSearch(); }
+      });
+      return row;
+    }));
+    left.append(artists);
+    const right = make('div', 'statcol');
+    right.append(make('h2', 'sec first', 'Top songs'));
+    const songs = make('div', 'statlist');
+    songs.append(...sum.songs.slice(0, 15).map((x) => {
+      const item = {
+        id: x.id, title: x.song.t, subtitle: `${x.song.a} · ${x.p} ${x.p === 1 ? 'play' : 'plays'} · ${timeText(x.s)}`, art: x.song.art,
+        artists: x.song.ar || [], album: null, endpoint: { watchEndpoint: { videoId: x.id } },
+      };
+      return songRow(item, () => playItem(item));
+    }));
+    right.append(songs);
+    layout.append(left, right);
+    body.replaceChildren(figures, layout);
+  }
+
+  all('.chip[data-period]').forEach((c) => c.addEventListener('click', () => {
+    period = Number(c.dataset.period);
+    render();
+  }));
+  $('statsOn').checked = on;
+  $('statsOn').addEventListener('change', () => {
+    on = $('statsOn').checked;
+    store('statsOn', on);
+    save();
+  });
+  $('statsClear').addEventListener('click', () => askConfirm({
+    title: 'Clear your stats?', text: 'Your listening stats will be deleted from this PC. This can\'t be undone. Your YouTube history doesn\'t change.', yes: 'Clear stats',
+    run: async () => ({ ok: true }),
+    done: () => { data = empty(); dirty = false; store('stats', data); toast('Stats cleared'); if (current === 'stats') render(); },
+  }));
+  window.addEventListener('beforeunload', save);
+
+  return { note, render, save };
+})();

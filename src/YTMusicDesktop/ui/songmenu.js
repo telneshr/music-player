@@ -1,0 +1,133 @@
+'use strict';
+
+// The right-click menu on songs, albums and playlists.
+const SongMenu = (() => {
+  const box = make('div', 'menu');
+  box.setAttribute('role', 'menu');
+  box.hidden = true;
+  document.body.append(box);
+
+  const isOpen = () => !box.hidden;
+  const close = () => {
+    if (box.hidden) return false;
+    box.hidden = true;
+    return true;
+  };
+
+  function open(x, y, entries) {
+    if (!entries.length || document.querySelector('dialog[open]')) return;
+    box.replaceChildren(...entries.map((entry) => {
+      if (entry === '-') { const line = make('div', 'menuline'); line.setAttribute('role', 'separator'); return line; }
+      const b = make('button', 'menuitem' + (entry.danger ? ' danger' : ''), entry.label);
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', () => { close(); entry.run(); });
+      return b;
+    }));
+    box.hidden = false;
+    // Stays inside the window however close to an edge the click was.
+    const r = box.getBoundingClientRect();
+    box.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
+    box.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
+    box.querySelector('button').focus({ preventScroll: true });
+  }
+
+  box.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const items = Array.from(box.querySelectorAll('button'));
+    const at = items.indexOf(document.activeElement);
+    items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+  });
+  window.addEventListener('mousedown', (e) => { if (!box.contains(e.target)) close(); }, true);
+  window.addEventListener('blur', close);
+  window.addEventListener('resize', close);
+  document.addEventListener('scroll', close, true);
+
+  return { open, close, isOpen };
+})();
+
+function toast(message) {
+  const t = $('toast');
+  t.textContent = message;
+  t.classList.add('on');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('on'), 2400);
+}
+
+async function addToQueue(target, next, title) {
+  const r = await act({ kind: 'queueAdd', next, ...target });
+  toast(!r.ok ? 'Could not change the queue. Try again in a moment.' : next ? `Playing next: ${title}` : `Added to queue: ${title}`);
+}
+
+const goToEntries = (item) => [
+  ...(item.artists || []).map((a) => ({ label: item.artists.length > 1 ? `Go to ${a.name}` : 'Go to artist', run: () => openArtist(linkItem(a)) })),
+  ...(item.album ? [{ label: 'Go to album', run: () => openDetail(linkItem(item.album, 'Album')) }] : []),
+];
+
+// For any song; `options` adds what only makes sense in one place.
+function songEntries(item, options = {}) {
+  const top = options.top || (options.current ? [] : [
+    { label: 'Play next', run: () => addToQueue({ videoId: item.id }, true, item.title) },
+    { label: 'Add to queue', run: () => addToQueue({ videoId: item.id }, false, item.title) },
+  ]);
+  const links = goToEntries(item);
+  const end = options.end || [];
+  return [
+    ...top,
+    { label: 'Start radio', run: () => send('play', 0, JSON.stringify({ watchEndpoint: { videoId: item.id, playlistId: 'RDAMVM' + item.id, params: 'wAEB' } })) },
+    { label: 'Add to playlist', run: () => openAddDialog(item.id, item.title) },
+    ...(links.length ? ['-', ...links] : []),
+    ...(end.length ? ['-', ...end] : []),
+  ];
+}
+
+// For an album or playlist.
+function listEntries(item) {
+  const play = item.play && item.play.watchPlaylistEndpoint;
+  const browse = browseIdOf(item);
+  const listId = (play && play.playlistId) || (browse.startsWith('VL') ? browse.slice(2) : '');
+  const entries = [];
+  if (browse) entries.push({ label: 'Open', run: () => openItem(item) });
+  if (listId) {
+    entries.push(
+      { label: 'Play', run: () => send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId: listId } })) },
+      { label: 'Shuffle', run: () => send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId: listId, params: 'wAEB8gECKAE%3D' } })) },
+      { label: 'Play next', run: () => addToQueue({ playlistId: listId }, true, item.title) },
+      { label: 'Add to queue', run: () => addToQueue({ playlistId: listId }, false, item.title) },
+    );
+  }
+  const links = goToEntries(item);
+  return links.length ? [...entries, '-', ...links] : entries;
+}
+
+const entriesFor = (item, options) => (item.id ? songEntries(item, options) : isArtistItem(item) ? [] : listEntries(item));
+
+function attachMenu(el, item, options) {
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    SongMenu.open(e.clientX, e.clientY, entriesFor(item, typeof options === 'function' ? options() : options));
+  });
+}
+
+function menuButton(item, options) {
+  const b = rowAction('More', MORE_ICON, () => {
+    const r = b.getBoundingClientRect();
+    SongMenu.open(r.left, r.bottom + 4, entriesFor(item, options));
+  });
+  return b;
+}
+
+// The song on screen, wherever it's shown.
+['barNow', 'heroOpen'].forEach((id) => {
+  $(id).addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (state.id) SongMenu.open(e.clientX, e.clientY, songEntries(currentItem(), { current: true }));
+  });
+});
+document.querySelector('.npinfo .txt').addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (state.id) SongMenu.open(e.clientX, e.clientY, songEntries(currentItem(), { current: true }));
+});

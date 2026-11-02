@@ -79,6 +79,10 @@ window.chrome.webview.addEventListener('message', (e) => {
   const m = e.data;
   if (m.type === 'state') applyState(m);
   else if (m.type === 'line') applyLine(m);
+  else if (m.type === 'theme') {
+    const root = document.documentElement.style;
+    ['bg', 'panel', 'raise', 'accent'].forEach((k) => root.setProperty('--' + k, m[k]));
+  }
 });
 
 $('toggle').addEventListener('click', () => send('toggle'));

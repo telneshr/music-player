@@ -16,6 +16,7 @@ using Windows.Media.Control;
 using Windows.Storage.Streams;
 using Forms = System.Windows.Forms;
 using MediaPlayer = Windows.Media.Playback.MediaPlayer;
+using Wpf = System.Windows.Media;
 
 namespace YTMusicDesktop;
 
@@ -57,6 +58,18 @@ public partial class MainWindow : Window
         RestorePlace();
         Icon = BitmapFrame.Create(new Uri(Path.Combine(AppContext.BaseDirectory, "ui", "icon.png")));
         tray = MakeTray();
+        MakeTaskbarButtons();
+#if DEBUG
+        probeDir = Environment.GetCommandLineArgs().SkipWhile(a => a != "--probe").Skip(1).FirstOrDefault();
+        if (probeDir != null)
+        {
+            ShowActivated = false;
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            WindowState = WindowState.Normal;
+            Left = SystemParameters.VirtualScreenLeft - 3000;
+            Width = 1400; Height = 860;
+        }
+#endif
         SourceInitialized += (_, _) => DarkTitleBar();
         Closing += OnClosing;
         PreviewKeyDown += OnPreviewKey;
@@ -105,6 +118,9 @@ public partial class MainWindow : Window
         player.Navigate(Home);
         ShowPage(true);
 
+#if DEBUG
+        if (probeDir != null) { _ = RunProbe(probeDir); return; }
+#endif
         StartMediaControls();
         StartDiscord();
         HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnWindowMessage);
@@ -148,7 +164,7 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 Log("windows button " + e.Button);
-                Player.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd }));
+                PlayerCommand(cmd);
             });
         };
         controls.PlaybackPositionChangeRequested += (_, e) =>
@@ -259,7 +275,7 @@ public partial class MainWindow : Window
         if (cmd != null)
         {
             Log("media key " + cmd);
-            Player.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd }));
+            PlayerCommand(cmd);
             handled = true;
         }
         return IntPtr.Zero;
@@ -324,10 +340,14 @@ public partial class MainWindow : Window
                 lastStateLog = DateTime.UtcNow;
                 Log("state " + json);
             }
-            hasSong = root.GetProperty("title").GetString() is { Length: > 0 };
-            UpdateMediaControls(root);
-            lastState = json;
-            mini?.Post(json);
+            // With nothing loaded yet, Windows and the mini player show the song waiting to continue.
+            var waiting = root.GetProperty("title").GetString() is not { Length: > 0 } && resumeSong != null;
+            var shown = waiting ? resumeSong!.RootElement : root;
+            hasSong = shown.GetProperty("title").GetString() is { Length: > 0 };
+            UpdateMediaControls(shown);
+            UpdateTaskbarButtons(shown.GetProperty("playing").GetBoolean());
+            lastState = waiting ? shown.GetRawText() : json;
+            mini?.Post(lastState);
             repeatMode = root.TryGetProperty("repeat", out var rm) ? rm.GetString() ?? "NONE" : "NONE";
             discord?.SetSong(new DiscordPresence.Song(
                 root.GetProperty("title").GetString() ?? "", root.GetProperty("artist").GetString() ?? "",
@@ -409,6 +429,16 @@ public partial class MainWindow : Window
             case "showPage":
                 ShowPage(true);
                 return;
+            case "setResume":
+                resumeSong?.Dispose();
+                resumeSong = string.IsNullOrEmpty(id) ? null : JsonDocument.Parse(id);
+                return;
+            case "setTheme":
+                ApplyTheme(id);
+                return;
+            case "fullscreen":
+                SetFullScreen(value != 0);
+                return;
             case "log":
                 Log(id ?? "");
                 return;
@@ -439,6 +469,7 @@ public partial class MainWindow : Window
         switch (cmd)
         {
             case "ready":
+                if (lastTheme.Length > 0) mini?.Post(lastTheme);
                 if (lastState.Length > 0) mini?.Post(lastState);
                 if (lastLine.Length > 0) mini?.Post(lastLine);
                 return;
@@ -452,12 +483,149 @@ public partial class MainWindow : Window
             case "drag":
                 mini?.StartDrag();
                 return;
-            case "toggle" or "next" or "prev" or "seek":
+            case "toggle" or "next" or "prev":
+                Log("mini cmd " + cmd);
+                PlayerCommand(cmd);
+                return;
+            case "seek":
                 Log("mini cmd " + cmd);
                 Player.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id = (string?)null }));
                 return;
         }
     }
+
+    // ---------- play, next and previous from outside the window ----------
+    JsonDocument? resumeSong; // the last song, waiting to continue, while nothing is loaded yet
+
+    void PlayerCommand(string cmd)
+    {
+        // Only the interface knows where the waiting song left off, so it starts it.
+        if (resumeSong != null && uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "resumeNow" }));
+        else SendToPlayer(cmd);
+    }
+
+    System.Windows.Shell.ThumbButtonInfo? thumbToggle;
+    Wpf.ImageSource? thumbPlay, thumbPause;
+
+    void MakeTaskbarButtons()
+    {
+        static Wpf.ImageSource Picture(string path)
+        {
+            var shape = new Wpf.DrawingVisual();
+            using (var g = shape.RenderOpen())
+            {
+                g.PushTransform(new Wpf.ScaleTransform(32 / 24.0, 32 / 24.0));
+                g.DrawGeometry(Wpf.Brushes.White, null, Wpf.Geometry.Parse(path));
+            }
+            var bitmap = new RenderTargetBitmap(32, 32, 96, 96, Wpf.PixelFormats.Pbgra32);
+            bitmap.Render(shape);
+            bitmap.Freeze();
+            return bitmap;
+        }
+        System.Windows.Shell.ThumbButtonInfo Button(Wpf.ImageSource picture, string label, string cmd)
+        {
+            var b = new System.Windows.Shell.ThumbButtonInfo { ImageSource = picture, Description = label };
+            b.Click += (_, _) => PlayerCommand(cmd);
+            return b;
+        }
+        thumbPlay = Picture("M8 5v14l11-7z");
+        thumbPause = Picture("M7 5h4v14H7zM13 5h4v14h-4z");
+        thumbToggle = Button(thumbPlay, "Play", "toggle");
+        TaskbarItemInfo = new System.Windows.Shell.TaskbarItemInfo();
+        TaskbarItemInfo.ThumbButtonInfos.Add(Button(Picture("M6 5h2v14H6zM19 5v14L9 12z"), "Previous", "prev"));
+        TaskbarItemInfo.ThumbButtonInfos.Add(thumbToggle);
+        TaskbarItemInfo.ThumbButtonInfos.Add(Button(Picture("M16 5h2v14h-2zM5 5v14l10-7z"), "Next", "next"));
+    }
+
+    void UpdateTaskbarButtons(bool playing)
+    {
+        if (thumbToggle == null || thumbToggle.ImageSource == (playing ? thumbPause : thumbPlay)) return;
+        thumbToggle.ImageSource = playing ? thumbPause : thumbPlay;
+        thumbToggle.Description = playing ? "Pause" : "Play";
+    }
+
+    // ---------- full-screen lyrics: over everything, the taskbar too ----------
+    bool fullScreen, maximizedBeforeFullScreen;
+
+    void SetFullScreen(bool on)
+    {
+#if DEBUG
+        if (probeDir != null) return; // the test copy stays off-screen
+#endif
+        if (on == fullScreen) return;
+        fullScreen = on;
+        if (on)
+        {
+            maximizedBeforeFullScreen = WindowState == WindowState.Maximized;
+            // Windows only covers the taskbar if the window becomes maximized after losing its border.
+            WindowState = WindowState.Normal;
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Maximized;
+        }
+        else
+        {
+            WindowStyle = WindowStyle.SingleBorderWindow;
+            ResizeMode = ResizeMode.CanResize;
+            WindowState = maximizedBeforeFullScreen ? WindowState.Maximized : WindowState.Normal;
+        }
+    }
+
+    // ---------- theme: the title bar and the mini player follow the interface ----------
+    string lastTheme = "";
+
+    void ApplyTheme(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return;
+        using var doc = JsonDocument.Parse(json);
+        var bg = doc.RootElement.GetProperty("bg").GetString() ?? "";
+        if (bg.Length != 7 || bg[0] != '#' || !bg.Skip(1).All(char.IsAsciiHexDigit)) return;
+        lastTheme = json;
+        mini?.Post(json);
+        var c = (Wpf.Color)Wpf.ColorConverter.ConvertFromString(bg);
+        var brush = new Wpf.SolidColorBrush(c);
+        Background = brush;
+        PageBack.Background = brush;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        // Colours here are written blue-green-red.
+        var value = c.B << 16 | c.G << 8 | c.R;
+        foreach (var attribute in new[] { 34, 35 }) DwmSetWindowAttribute(hwnd, attribute, ref value, sizeof(int));
+    }
+
+#if DEBUG
+    // ---------- --probe: development builds only. Runs test scripts dropped in a folder, muted and off-screen. ----------
+    readonly string? probeDir;
+
+    async Task RunProbe(string dir)
+    {
+        Player.CoreWebView2.IsMuted = true;
+        Directory.CreateDirectory(dir);
+        while (true)
+        {
+            foreach (var file in Directory.GetFiles(dir, "*.js").Order())
+            {
+                var script = File.ReadAllText(file);
+                File.Delete(file);
+                var target = Path.GetFileName(file).StartsWith("player") ? Player : Ui;
+                string result;
+                try
+                {
+                    var args = JsonSerializer.Serialize(new { expression = script, awaitPromise = true, returnByValue = true });
+                    result = await target.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate", args);
+                }
+                catch (Exception e) { result = e.GetType().Name + ": " + e.Message; }
+                File.WriteAllText(Path.ChangeExtension(file, ".out"), result);
+            }
+            foreach (var file in Directory.GetFiles(dir, "*.shot"))
+            {
+                File.Delete(file);
+                using var picture = File.Create(Path.ChangeExtension(file, ".png"));
+                await Ui.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, picture);
+            }
+            await Task.Delay(250);
+        }
+    }
+#endif
 
     // ---------- title bar: the app's dark colour instead of the white default (Windows 11) ----------
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
@@ -668,7 +836,7 @@ public partial class MainWindow : Window
         {
             var r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
             if (r.IsEmpty) return;
-            var p = new WindowPlace(r.Left, r.Top, r.Width, r.Height, WindowState == WindowState.Maximized);
+            var p = new WindowPlace(r.Left, r.Top, r.Width, r.Height, fullScreen ? maximizedBeforeFullScreen : WindowState == WindowState.Maximized);
             File.WriteAllText(placeFile, JsonSerializer.Serialize(p));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }

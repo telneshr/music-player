@@ -13,11 +13,30 @@
     || (it.playlistPanelVideoWrapperRenderer && it.playlistPanelVideoWrapperRenderer.primaryRenderer
       && it.playlistPanelVideoWrapperRenderer.primaryRenderer.playlistPanelVideoRenderer));
 
-  const queueItems = () => {
+  const queueStore = () => {
     const q = $('ytmusic-player-queue');
     const s = q && q.queue && q.queue.store;
-    if (!s) return [];
-    return (s.store || s).getState().queue.items || [];
+    return s ? s.store || s : null;
+  };
+
+  const queueItems = () => {
+    const s = queueStore();
+    return s ? s.getState().queue.items || [] : [];
+  };
+
+  // The names in a line of text that open a page of their own.
+  const linksOf = (runs) => {
+    const links = { artists: [], album: null };
+    (runs || []).forEach((r) => {
+      const b = r.navigationEndpoint && r.navigationEndpoint.browseEndpoint;
+      const id = b && b.browseId;
+      if (!id || !/^[\w-]+$/.test(id)) return;
+      const c = b.browseEndpointContextSupportedConfigs && b.browseEndpointContextSupportedConfigs.browseEndpointContextMusicConfig;
+      const page = (c && c.pageType) || '';
+      if (/ARTIST|USER_CHANNEL/.test(page)) links.artists.push({ name: r.text, browseId: id });
+      else if (/ALBUM/.test(page) && !links.album) links.album = { name: r.text, browseId: id };
+    });
+    return links;
   };
 
   const lastThumb = (t) => {
@@ -52,6 +71,7 @@
     post({
       type: 'state',
       id: p && p.getVideoData ? p.getVideoData().video_id || '' : '',
+      playlistId: p && p.getPlaylistId ? p.getPlaylistId() || '' : '',
       repeat: repeat.mode, repeatLabel: repeat.label,
       signedIn: !signedOut(),
       title: m ? m.title : '', artist: m ? m.artist : '', album: m ? m.album : '',
@@ -73,6 +93,7 @@
       return r && {
         index, id: r.videoId || '', title: text(r.title), artist: text(r.shortBylineText),
         time: text(r.lengthText), art: lastThumb(r.thumbnail), selected: !!r.selected,
+        ...linksOf((r.longBylineText && r.longBylineText.runs) || (r.shortBylineText && r.shortBylineText.runs)),
       };
     }).filter(Boolean);
     const s = JSON.stringify(items);
@@ -117,6 +138,7 @@
       item = {
         title: text(two.title), subtitle: text(two.subtitle), art: lastThumb(thumb && thumb.thumbnail),
         endpoint: safeEndpoint(two.navigationEndpoint), play: safeEndpoint(playOverlay(two.thumbnailOverlay)),
+        ...linksOf(two.subtitle && two.subtitle.runs),
       };
     } else if (row) {
       const cols = (row.flexColumns || []).map((c) => c.musicResponsiveListItemFlexColumnRenderer && c.musicResponsiveListItemFlexColumnRenderer.text);
@@ -129,6 +151,7 @@
         art: lastThumb(thumb && thumb.thumbnail), time: fixed ? text(fixed.text) : '',
         setVideoId: (row.playlistItemData && row.playlistItemData.playlistSetVideoId) || '',
         endpoint: safeEndpoint(row.navigationEndpoint) || safeEndpoint(first && first.navigationEndpoint) || play, play,
+        ...linksOf(cols.slice(1).flatMap((c) => (c && c.runs) || [])),
       };
     }
     if (!item || !item.title || !(item.endpoint || item.play)) return null;
@@ -163,6 +186,17 @@
     return (next && next.continuation) || '';
   };
 
+  // Where a shelf's "see all" leads, wherever YouTube keeps it on this kind of shelf.
+  const seeAllOf = (parent) => {
+    if (!parent) return null;
+    const head = parent.header && parent.header.musicCarouselShelfBasicHeaderRenderer;
+    const button = head && head.moreContentButton && head.moreContentButton.buttonRenderer;
+    const titleRun = parent.title && parent.title.runs && parent.title.runs[0];
+    const e = safeEndpoint(parent.bottomEndpoint) || safeEndpoint(button && button.navigationEndpoint)
+      || safeEndpoint(titleRun && titleRun.navigationEndpoint);
+    return e && e.browseEndpoint ? e : null;
+  };
+
   // YouTube arranges pages differently from screen to screen, so any list holding music items counts.
   const toShelves = (root) => {
     const shelves = [], seen = new Set();
@@ -172,7 +206,7 @@
       if (Array.isArray(o)) {
         if (o.some(isItem)) {
           const items = o.map(toItem).filter(Boolean);
-          if (items.length) shelves.push({ title: titleOf(parent), items, more: moreToken(parent, o) });
+          if (items.length) shelves.push({ title: titleOf(parent), items, more: moreToken(parent, o), seeAll: seeAllOf(parent) });
           return;
         }
         o.forEach((x) => walk(x, parent));
@@ -218,20 +252,84 @@
       if (!req) throw new Error('bad request');
       const net = await waitForNetwork();
       const res = await net.fetch(req[0], req[1]);
-      post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves: toShelves(res) });
+      post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves: toShelves(res), header: headerOf(res) });
     } catch (err) {
       post({ ...reply, ok: false, shelves: [], error: err.name });
     }
   };
 
-  const hasKey = (root, key) => {
+  const hasKey = (root, key) => findKey(root, key) !== undefined;
+
+  const findKey = (root, key) => {
     const seen = new Set();
     const walk = (o) => {
-      if (!o || typeof o !== 'object' || seen.has(o)) return false;
+      if (!o || typeof o !== 'object' || seen.has(o)) return undefined;
       seen.add(o);
-      return Object.keys(o).some((k) => k === key || walk(o[k]));
+      if (o[key] !== undefined) return o[key];
+      for (const k of Object.keys(o)) { const hit = walk(o[k]); if (hit !== undefined) return hit; }
+      return undefined;
     };
     return walk(root);
+  };
+
+  // The top of an artist, album or playlist page: name, picture and its big buttons.
+  const headerOf = (res) => {
+    const h = res && res.header;
+    const r = (h && (h.musicImmersiveHeaderRenderer || h.musicVisualHeaderRenderer || h.musicDetailHeaderRenderer))
+      || findKey(res, 'musicResponsiveHeaderRenderer');
+    if (!r) return null;
+    const thumb = r.thumbnail && (r.thumbnail.musicThumbnailRenderer || r.thumbnail.croppedSquareThumbnailRenderer);
+    const button = (b) => safeEndpoint(b && b.buttonRenderer && b.buttonRenderer.navigationEndpoint);
+    const sub = r.subscriptionButton && r.subscriptionButton.subscribeButtonRenderer;
+    const about = findKey(res, 'musicDescriptionShelfRenderer');
+    return {
+      title: text(r.title), art: lastThumb(thumb && thumb.thumbnail),
+      subtitle: text(r.subtitle) || text(r.monthlyListenerCount) || text(sub && sub.subscriberCountText),
+      about: text((about && about.description) || r.description),
+      play: button(r.playButton), radio: button(r.startRadioButton),
+    };
+  };
+
+  // ---------- the queue, on this PC only: nothing here touches the account ----------
+  const atIndex = (q) => {
+    const r = renderer(queueItems()[q.index]);
+    return Number.isInteger(q.index) && r && r.videoId === q.videoId;
+  };
+
+  const QUEUE_ACTIONS = {
+    queueAdd: async (q) => {
+      if (!isId(q.videoId) && !isId(q.playlistId)) return false;
+      const store = queueStore(), items = queueItems();
+      // Nothing to add to yet, so this simply starts playing.
+      if (!store || !items.length) {
+        playEndpoint(q.videoId ? { watchEndpoint: { videoId: q.videoId } } : { watchPlaylistEndpoint: { playlistId: q.playlistId } });
+        return true;
+      }
+      // Asked for "at the end", YouTube sends no song back, so the place is chosen here instead.
+      const net = await waitForNetwork();
+      const res = await net.fetch('/music/get_queue', {
+        queueContextParams: store.getState().queue.queueContextParams, queueInsertPosition: 'INSERT_AFTER_CURRENT_VIDEO',
+        ...(q.videoId ? { videoIds: [q.videoId] } : { playlistId: q.playlistId }),
+      });
+      const added = ((res && res.queueDatas) || []).map((d) => d.content).filter(Boolean);
+      if (!added.length) return false;
+      const now = queueItems(), current = now.findIndex((it) => { const r = renderer(it); return r && r.selected; });
+      store.dispatch({ type: 'ADD_ITEMS', payload: {
+        nextQueueItemId: store.getState().queue.nextQueueItemId, index: q.next ? current + 1 : now.length,
+        items: added, shuffleEnabled: false, shouldAssignIds: true,
+      } });
+      return true;
+    },
+    queueMove: async (q) => {
+      if (!atIndex(q) || !Number.isInteger(q.to) || q.to < 0 || q.to >= queueItems().length) return false;
+      queueStore().dispatch({ type: 'MOVE_ITEM', payload: { fromIndex: q.index, toIndex: q.to } });
+      return true;
+    },
+    queueRemove: async (q) => {
+      if (!atIndex(q)) return false;
+      queueStore().dispatch({ type: 'REMOVE_ITEM', payload: q.index });
+      return true;
+    },
   };
 
   // ---------- changes to the account: only ever from a button the person pressed ----------
@@ -266,6 +364,11 @@
   const runAction = async (q) => {
     const reply = { type: 'actResult', reqId: q.reqId };
     try {
+      if (QUEUE_ACTIONS[q.kind]) {
+        post({ ...reply, ok: await QUEUE_ACTIONS[q.kind](q) });
+        sendQueue();
+        return;
+      }
       const make = ACTIONS[q.kind], req = make && make(q);
       if (!req) throw new Error('bad request');
       const net = await waitForNetwork();

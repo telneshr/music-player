@@ -25,6 +25,9 @@
     <button class="nav" data-view="playing" type="button">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Playing
     </button>
+    <button class="nav" data-view="stats" type="button">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-11"/></svg>Stats
+    </button>
     <button class="nav page" data-view="settings" type="button">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings
     </button>
@@ -123,13 +126,67 @@
           </div>
         </div>
       </div>
-      <div id="detailBody"></div>
+      <div class="detailmain">
+        <div class="filterbox" id="detailFilterBox" hidden>
+          <label class="sr" for="detailFilter">Filter this list</label>
+          <input id="detailFilter" class="search filter" type="search" autocomplete="off" placeholder="Filter this list">
+        </div>
+        <p class="note" id="detailNone" hidden>No songs here match that.</p>
+        <div id="detailBody"></div>
       </div>
+      </div>
+    </section>
+
+    <section class="view scroll off" id="view-artist" aria-label="Artist">
+      <button class="back" data-back type="button">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back
+      </button>
+      <div class="artisthead">
+        <img class="artistart" id="artistArt" alt="" hidden>
+        <div class="artisttxt">
+          <h1 id="artistName"></h1>
+          <p class="t2" id="artistSub"></p>
+          <p class="t2 wrap artistabout" id="artistAbout"></p>
+          <div class="headbtns" id="artistBtns" hidden>
+            <button class="btn primary" id="artistPlay" type="button">
+              <svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Play
+            </button>
+            <button class="btn" id="artistRadio" type="button">Radio</button>
+          </div>
+        </div>
+      </div>
+      <div id="artistBody"></div>
+    </section>
+
+    <section class="view scroll off" id="view-stats" aria-label="Stats">
+      <div class="statshead">
+        <h1 class="pageh">Your listening</h1>
+        <div class="chips" role="group" aria-label="Period">
+          <button class="chip on" data-period="7" type="button">7 days</button>
+          <button class="chip" data-period="30" type="button">30 days</button>
+          <button class="chip" data-period="0" type="button">All time</button>
+        </div>
+      </div>
+      <div id="statsBody"></div>
     </section>
 
     <section class="view scroll off" id="view-settings" aria-label="Settings">
       <h1 class="pageh">Settings</h1>
       <div class="set">
+        <div class="setgroup">
+        <h2 class="sec first">Appearance</h2>
+        <p class="lab">Theme</p>
+        <div class="themegrid" id="themeGrid"></div>
+        <label class="check"><input id="followCover" type="checkbox"> Accent colour follows the song's cover</label>
+        <div class="field">
+          <label class="lab" for="roomMode">Colour behind the screens</label>
+          <select id="roomMode" class="text">
+            <option value="media">Playing, albums and artists</option>
+            <option value="all">Every screen, from the current song</option>
+            <option value="off">Off</option>
+          </select>
+        </div>
+        </div>
         <div class="setgroup">
         <h2 class="sec first">Gemini</h2>
         <p class="t2 wrap">Optional. It translates lyrics and works out messy song titles when LRCLIB can't find a match. Song titles go to Google when that happens, and lyrics only when you press Translate.</p>
@@ -173,6 +230,14 @@
         <h2 class="sec">Library</h2>
         <p class="t2 wrap" id="hiddenStatus"></p>
         <div class="field"><button class="btn" id="showHidden" type="button">Show hidden playlists again</button></div>
+        <h2 class="sec">Stats</h2>
+        <label class="check"><input id="statsOn" type="checkbox"> Keep listening stats</label>
+        <p class="t2 wrap">Saved only on this PC. Nothing is sent anywhere.</p>
+        <div class="field"><button class="btn" id="statsClear" type="button">Clear my stats</button></div>
+        </div>
+        <div class="setgroup">
+        <h2 class="sec first">Keyboard shortcuts</h2>
+        <dl class="keys" id="keyList"></dl>
         </div>
       </div>
     </section>
@@ -222,11 +287,36 @@
           <button class="tab on" id="tabl" type="button">Lyrics</button>
           <button class="tab" id="tabq" type="button">Up next</button>
           <span class="tabnote" id="tabNote" role="status"></span>
+          <button class="ib tabend" id="bigOpen" type="button" aria-label="Full-screen lyrics" title="Full-screen lyrics (F)">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          </button>
         </div>
         <div class="panes">
           <iframe class="pane" id="lyrics" src="lyrics/index.html" title="Lyrics"></iframe>
           <div class="pane scroll off" id="queue"></div>
         </div>
+      </div>
+
+      <div class="bigbar" id="bigBar">
+        <img class="thumb" data-art alt="" hidden>
+        <span class="thumb" data-noart></span>
+        <span class="txt"><span class="t1" data-title>Nothing playing</span><span class="t2" data-artist></span></span>
+        <div class="ctrl">
+          <button class="ib" data-cmd="prev" type="button" aria-label="Previous"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg></button>
+          <button class="pb small" data-toggle type="button" aria-label="Play">
+            <svg class="fi" data-iplay viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            <svg class="fi" data-ipause viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+          </button>
+          <button class="ib" data-cmd="next" type="button" aria-label="Next"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM5 5v14l10-7z"/></svg></button>
+        </div>
+        <div class="bigseek">
+          <span class="bartime" data-pos>0:00</span>
+          <input data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek">
+          <span class="bartime" data-dur>0:00</span>
+        </div>
+        <button class="ib" id="bigClose" type="button" aria-label="Leave full screen" title="Leave full screen (Esc)">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
+        </button>
       </div>
     </section>
   </div>
@@ -317,7 +407,12 @@
     <button class="btn primary" id="coverSave" type="button">Save cover</button>
   </div>
 </dialog>
+<div class="toast" id="toast" role="status"></div>
 <script src="covers.js"></script>
 <script src="app.js"></script>
+<script src="songmenu.js"></script>
+<script src="themes.js"></script>
+<script src="stats.js"></script>
+<script src="start.js"></script>
 </body>
 </html>

@@ -1,0 +1,115 @@
+'use strict';
+
+// Each theme is a room and one bright colour: dark text sits on the accent, so accents stay light.
+const THEMES = {
+  telnes: { name: 'telnes', bg: '#121212', panel: '#1d1d1f', raise: '#222226', accent: '#ffd23f' },
+  black: { name: 'Black', bg: '#000000', panel: '#121214', raise: '#1b1b1f', accent: '#ffd23f' },
+  midnight: { name: 'Midnight', bg: '#0d1220', panel: '#171d2e', raise: '#1f2639', accent: '#7fb0ff' },
+  plum: { name: 'Plum', bg: '#170f1c', panel: '#241a2b', raise: '#2d2235', accent: '#f58ac4' },
+  forest: { name: 'Forest', bg: '#0d1511', panel: '#18211c', raise: '#202b25', accent: '#5fdc94' },
+  ember: { name: 'Ember', bg: '#1a0f0c', panel: '#271a16', raise: '#30221d', accent: '#ff9a62' },
+};
+
+const Theme = (() => {
+  let chosen = THEMES[stored('theme', 'telnes')] ? stored('theme', 'telnes') : 'telnes';
+  let follow = stored('followCover', false);
+  let coverAccent = '', sampled = '', sent = '';
+
+  function apply() {
+    const t = THEMES[chosen], root = document.documentElement.style;
+    const accent = (follow && coverAccent) || t.accent;
+    root.setProperty('--bg', t.bg);
+    root.setProperty('--panel', t.panel);
+    root.setProperty('--raise', t.raise);
+    root.setProperty('--accent', accent);
+    const doc = lyricsFrame.contentDocument;
+    if (doc && doc.documentElement) doc.documentElement.style.setProperty('--fill', accent);
+    const message = JSON.stringify({ type: 'theme', bg: t.bg, panel: t.panel, raise: t.raise, accent });
+    if (message !== sent) { sent = message; send('setTheme', 0, message); }
+  }
+
+  // The most colourful part of the cover, made light enough to read and to hold dark text.
+  function accentFrom(pixels) {
+    const hues = new Array(24).fill(0), sat = new Array(24).fill(0);
+    let total = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const r = pixels[i] / 255, g = pixels[i + 1] / 255, b = pixels[i + 2] / 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
+      if (d < 0.08 || l < 0.1 || l > 0.94) continue;
+      const s = d / (1 - Math.abs(2 * l - 1));
+      if (s < 0.25) continue;
+      const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      const bucket = Math.floor(h * 4) % 24, weight = s * s * (1 - Math.abs(2 * l - 1));
+      hues[bucket] += weight;
+      sat[bucket] += s * weight;
+      total += weight;
+    }
+    // Mostly black, white or grey: nothing to take a colour from.
+    if (total < 12) return '';
+    const best = hues.indexOf(Math.max(...hues));
+    const s = Math.max(68, Math.min(92, sat[best] / hues[best] * 100));
+    return `hsl(${best * 15 + 7} ${Math.round(s)}% 70%)`;
+  }
+
+  function sample(url) {
+    const src = safeArt(url);
+    if (src === sampled) return;
+    sampled = src;
+    if (!follow || !src) { coverAccent = ''; apply(); return; }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (sampled !== src) return;
+      try {
+        const c = document.createElement('canvas');
+        c.width = c.height = 48;
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(img, 0, 0, 48, 48);
+        coverAccent = accentFrom(g.getImageData(0, 0, 48, 48).data);
+      } catch { coverAccent = ''; }
+      apply();
+    };
+    img.onerror = () => { if (sampled === src) { coverAccent = ''; apply(); } };
+    img.src = src.replace(/=w\d+-h\d+[^/]*$/, '=w96-h96').replace(/=s\d+[^/]*$/, '=s96');
+  }
+
+  function buildChooser() {
+    $('themeGrid').replaceChildren(...Object.entries(THEMES).map(([key, t]) => {
+      const b = make('button', 'themepick');
+      b.type = 'button';
+      b.dataset.theme = key;
+      b.setAttribute('aria-pressed', String(key === chosen));
+      const chip = make('span', 'themechip'), dot = make('span', 'themedot');
+      chip.style.background = t.bg;
+      dot.style.background = t.accent;
+      chip.append(dot);
+      b.append(chip, make('span', '', t.name));
+      b.addEventListener('click', () => {
+        chosen = key;
+        store('theme', key);
+        all('.themepick').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        apply();
+      });
+      return b;
+    }));
+    $('followCover').checked = follow;
+    $('followCover').addEventListener('change', () => {
+      follow = $('followCover').checked;
+      store('followCover', follow);
+      sampled = null;
+      sample(state.art);
+    });
+    $('roomMode').value = settings.room;
+    $('roomMode').addEventListener('change', () => {
+      settings.room = $('roomMode').value;
+      store('room', settings.room);
+      refreshAmbient();
+    });
+  }
+
+  buildChooser();
+  apply();
+  sampled = null;
+  sample(state.art);
+  return { apply, sample };
+})();
