@@ -1,0 +1,50 @@
+/* The interface between the Windows app (the host) and the lyrics view. */
+
+/** What is playing. Call when the song changes (and again when its length becomes known). */
+export interface TrackInfo {
+  title: string;
+  artist: string;
+  album?: string;
+  /** Length in seconds; 0 or missing when not known yet. */
+  duration?: number;
+}
+
+/** Where playback is. Call on play, pause, seek, and every now and then while playing
+    (every 20 seconds or more is fine: the view runs its own smooth clock in between). */
+export interface PlaybackInfo {
+  /** Song position in seconds. */
+  position: number;
+  playing: boolean;
+  /** When the position was read, in milliseconds since 1970 (JavaScript's Date.now(), C#'s
+      DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()). Missing: "just now". */
+  at?: number;
+}
+
+export interface LyricsOptions {
+  /** Language Gemini translates into (default "English"). */
+  translateTo?: string;
+  /** Show translations the lyrics include, under each line (default true). */
+  showTranslations?: boolean;
+  /** Moves the lyrics: positive = earlier, in milliseconds (default 0). */
+  offsetMs?: number;
+}
+
+/** Everything the host can call. */
+export interface LyricsHost {
+  setTrack(track: TrackInfo | null): void;
+  setPlayback(playback: PlaybackInfo): void;
+  /** The Gemini API key (for translations and messy titles), kept in memory only. '' or null: none. */
+  setGeminiKey(key: string | null): void;
+  setOptions(options: LyricsOptions): void;
+  /** Same as the Translate button: show or hide the translation. */
+  toggleTranslation(): Promise<void>;
+}
+
+/** A message the host can post instead of calling the functions
+    (WebView2: CoreWebView2.PostWebMessageAsJson). */
+export type HostMessage =
+  | { type: 'setTrack'; track: TrackInfo | null }
+  | { type: 'setPlayback'; playback: PlaybackInfo }
+  | { type: 'setGeminiKey'; key: string | null }
+  | { type: 'setOptions'; options: LyricsOptions }
+  | { type: 'toggleTranslation' };

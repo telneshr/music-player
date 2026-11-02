@@ -1,0 +1,280 @@
+/* From an LRCLIB record to lines ready to show: labels, translations, filled holes, word timing. */
+import { parseLRC, parseLyricsfile, splitTranslations, borrowedTr } from './parse.ts';
+import { backgroundFlags, estimateWords, EST, leadingParens, lyricsLang, songRate, syllables } from './estimate.ts';
+import { applyAnchors, applyMoves, timingEnd } from './timing.ts';
+import { hasSynced } from './record.ts';
+import { cleanText, lineLike, norm, SECTION } from './text.ts';
+import type { Item, Line, LrcRecord, LyricsModel, Media, Word } from './types.ts';
+
+export const GAP_MIN = 5; // seconds of silence before showing the "•••" indicator
+
+// Lines that only say who sings next ("Ana i Marko", "[Ana]", "Marko:") aren't sung:
+// they become a small label on the following line. Section headers ("[Chorus]") are dropped.
+const LABEL_JOIN = new Set(['i', 'and', 'und', 'y', 'e', 'et', 'x', 'feat', 'ft', 'featuring', 'with', 'sa', 'all', 'both', 'svi', 'oba', 'oboje', 'zajedno']);
+export function singerLabels(lines: Line[], r: LrcRecord | null, media: Pick<Media, 'title' | 'artist'>): Line[] {
+  const names = new Set<string>();
+  const feat = String(media.title || '').match(/\b(?:feat\.?|ft\.?|featuring|with)\s+([^\)\]]+)/i);
+  // (The upload's artist only when it is the player's: some uploads carry a made-up artist, and
+  // a sung line could then pass for a singer's name.)
+  const playerArtist = norm(media.artist || '');
+  const upArtist = r && r.artistName && (!playerArtist || norm(r.artistName).split(' ').some((t) => t.length >= 3 && playerArtist.split(' ').includes(t))) ? r.artistName : '';
+  for (const src of [media.artist, upArtist, feat && feat[1]]) {
+    for (const t of norm(src || '').split(' ')) if (t.length >= 2 && !LABEL_JOIN.has(t)) names.add(t);
+  }
+  if (!names.size) return lines;
+  const isLabel = (txt: string) => {
+    const t = norm(txt.replace(/^[\[\(]|[\]\)]:?$|:$/g, ''));
+    if (!t) return false;
+    const toks = t.split(' ');
+    if (toks.length > 6 || !toks.some((x) => names.has(x)) || !toks.every((x) => names.has(x) || LABEL_JOIN.has(x))) return false;
+    // A name said twice ("Ana, Ana") is sung, not a label.
+    const named = toks.filter((x) => names.has(x));
+    return new Set(named).size === named.length;
+  };
+  // Singer colours: each named singer gets a colour (in order of appearance) that carries on to
+  // the following lines until the next label; lines for several singers at once stay white.
+  const order: string[] = [];
+  const colourOf = (label: string): number | null => {
+    const who = [...new Set(norm(label).split(' ').filter((x) => names.has(x)))];
+    if (who.length !== 1) return who.length ? -1 : null;
+    let i = order.indexOf(who[0]); if (i < 0) { order.push(who[0]); i = order.length - 1; }
+    return i % 4;
+  };
+  const out: Line[] = []; let who = '', sc: number | null = null;
+  for (const l of lines) {
+    const txt = (l.text || '').trim();
+    if (txt && SECTION.test(txt)) {
+      // "[Chorus: Ana]" names the singer; a bare "[Chorus]" ends the previous singer's part.
+      const named = txt.match(/:\s*([^\]\)]+)[\]\)]?$/);
+      if (named && isLabel(named[1])) { who = named[1].trim(); sc = colourOf(who); } else sc = null;
+      continue;
+    }
+    if (txt && isLabel(txt)) { who = txt.replace(/^[\[\(]\s*|\s*[\]\)]:?$|\s*:$/g, ''); sc = colourOf(who); continue; }
+    const m = txt.match(/^([^:]{2,40}):\s+(.+)$/);
+    if (m && isLabel(m[1])) { sc = colourOf(m[1]); out.push({ ...l, text: cleanText(m[2]), words: null, who: m[1].trim(), sc }); who = ''; continue; }
+    if (txt && who) { out.push({ ...l, who, sc }); who = ''; continue; }
+    out.push(txt && sc != null ? { ...l, sc } : l);
+  }
+  // Colours tell singers apart: with fewer than two of them named, a colour would only tint the
+  // whole song (one stray label at the start did that).
+  if (new Set(out.filter((l) => l.sc != null && l.sc >= 0).map((l) => l.sc)).size < 2) return out.map((l) => (l.sc != null ? { ...l, sc: null } : l));
+  return out;
+}
+
+const sylCount = (text: string, lang: string) => (text.match(/\S+/g) || []).reduce((a, w) => a + syllables(w, lang), 0);
+
+// Turn raw timed lines into display items: fill line ends, word ends, and silence gaps.
+export function buildItems(lines: Line[], duration: number): Item[] {
+  const items: Item[] = [];
+  const lang = lyricsLang(lines);
+  const rate = songRate(lines.filter((l) => l.text !== ''), lang);
+  const src = lines.filter((l, i) => !(l.text === '' && lines[i + 1] && lines[i + 1].t - l.t < 2.5));
+  // The pace of this part of the song: a slow sung chorus between fast rap verses isn't sung at
+  // the rap's pace (the fill raced 1-2 s ahead there). Lines nearby that follow each other closely
+  // tell; the song's own pace is the floor.
+  const lineRate = new Map<Line, number>();
+  if (EST.localW > 0) {
+    const tl = src.filter((l) => l.text);
+    const per = tl.map((l, i) => {
+      const n = tl[i + 1]; if (!n) return null;
+      const syl = sylCount(l.text, lang), dt = n.t - l.t;
+      return syl >= 4 && dt > 0.4 && dt < 12 ? dt / syl : null;
+    });
+    tl.forEach((l, i) => {
+      const near = per.slice(Math.max(0, i - EST.localW), i + EST.localW + 1).filter((x): x is number => x != null).sort((a, b) => a - b);
+      if (near.length < 3) return;
+      const loc = near[Math.floor((near.length - 1) * EST.localQ)] * EST.rateMul;
+      if (loc > EST.localMin * rate) lineRate.set(l, Math.min(EST.localMax * rate, Math.min(0.6, loc))); // only a clearly slower part
+    });
+  }
+  // A line that comes back (a chorus) is sung alike every time: the shortest time any of its copies
+  // has before the next line also bounds how long it's sung where a pause follows it.
+  const spans = new Map<string, number[]>();
+  src.forEach((l, i) => {
+    if (!l.text || l.end != null || !src[i + 1]) return;
+    const k = norm(l.text);
+    if (k.includes(' ')) (spans.get(k) || spans.set(k, []).get(k)!).push(src[i + 1].t - l.t);
+  });
+  const repeatSpan = (l: Line) => {
+    const s = spans.get(norm(l.text));
+    if (!s || s.length < 2) return Infinity;
+    const [a, b] = [...s].sort((x, y) => x - y);
+    return a >= 0.6 * b ? a : b; // (a copy far tighter than the others is more likely a timing slip)
+  };
+  for (let i = 0; i < src.length; i++) {
+    const l = src[i];
+    const next = src[i + 1];
+    const nextT = next ? next.t : (duration > l.t ? duration : l.t + 6);
+    if (l.text === '') {
+      if (nextT - l.t >= GAP_MIN - 1) items.push({ t: l.t, end: nextT, gap: true });
+      continue;
+    }
+    let end = l.end != null && l.end > l.t ? Math.min(l.end, nextT) : nextT;
+    // No end time and no empty line before a long wait: the line is surely over well before the
+    // next one, so the gap in between (a solo, an instrumental break) gets the indicator too.
+    let openGap = false;
+    if (l.end == null && (!next || next.text !== '')) {
+      const syl = sylCount(l.text, lang);
+      const lastWord = l.words && l.words.length ? l.words[l.words.length - 1].t + 1.5 : 0;
+      const sungEnd = Math.max(l.t + Math.max(2.5, syl * rate * 1.5 + 0.8), lastWord);
+      if (nextT - sungEnd >= GAP_MIN + 1) { end = sungEnd; openGap = true; }
+    }
+    let words: Word[] | null = null;
+    if (l.words && l.words.length) {
+      const lw = l.words;
+      words = lw.map((w, j) => {
+        const nw = lw[j + 1];
+        let we = w.end != null && w.end > w.t ? w.end : (nw ? nw.t : end);
+        if (!nw && we - w.t > 2.5) we = w.t + Math.min(2.5, Math.max(0.4, end - w.t));
+        return { t: w.t, end: Math.max(we, w.t + 0.05), text: w.text };
+      });
+      // Real word timing covers background vocals too: they keep the highlight, just a little smaller.
+      const ws = words;
+      backgroundFlags(ws.map((w) => w.text)).forEach((b, j) => { if (b) ws[j].bgTimed = true; });
+    }
+    // Guessed word times, or (better) word times borrowed from a word-split upload of the same recording.
+    const span = l.end == null ? repeatSpan(l) : Infinity;
+    const est: Word[] | null = words || l.fill ? null : l.borrowed && l.borrowed.length === (l.text.match(/\S+\s*/g) || []).length
+      ? l.borrowed.map((w, j, a) => {
+        if (w.bg) return { t: w.t, end: Math.max(w.t + 0.1, Math.min(end, w.end as number)), text: w.text, bg: true };
+        const nx = a.slice(j + 1).find((x) => !x.bg);
+        return { t: w.t, end: nx ? nx.t : Math.min(end, w.t + Math.max(0.4, syllables(w.text, lang) * rate + 0.3)), text: w.text };
+      })
+      : estimateWords(l.text, l.t, span < end - l.t - 0.3 ? l.t + span : end, lineRate.get(l) || rate, lang);
+    // Parentheses that open the line (and aren't all of it) keep the highlight, a little smaller.
+    const ws = words || est, lp = ws ? leadingParens(ws.map((w) => w.text)) : 0;
+    if (ws && lp && lp < ws.length) for (let j = 0; j < lp; j++) if (!ws[j].bg) ws[j].bgTimed = true;
+    items.push({ t: l.t, end, text: l.text, tr: l.tr || '', who: l.who || '', sc: l.sc ?? null, fill: !!l.fill, words, est });
+    if (l.end != null && next && next.t - l.end >= GAP_MIN && next.text !== '') {
+      items.push({ t: l.end, end: next.t, gap: true });
+    } else if (openGap) {
+      items.push({ t: end, end: nextT, gap: true });
+    }
+  }
+  if (items.length && items[0].t >= 4) items.unshift({ t: 0.6, end: items[0].t, gap: true });
+  return items;
+}
+
+// Sections the timed upload left out (a verse and two choruses missing, the next line timed
+// where the missing part starts): when a more complete text of the song is known, put the missing
+// lines into the hole. Their timing is a guess (spacing copied from where the same lines are sung
+// elsewhere in the song, otherwise estimated), so they're shown quieter and without the word fill.
+const HOLE_MIN = 12;
+export function fillHoles(lines: Line[], full: string | undefined): Line[] {
+  if (!full) return lines;
+  const P = String(full).split(/\r?\n/).map(cleanText).filter((x) => x && !SECTION.test(x) && !/^[\[\(].*[\]\)]$/.test(x));
+  const S = lines.map((_, i) => i).filter((i) => lines[i].text);
+  const n = S.length, m = P.length;
+  if (!n || m < n + 3 || n * m > 90000) return lines;
+  const same = (i: number, j: number) => lineLike(lines[S[i]].text, P[j]) >= 0.8;
+  const W = m + 1, dp = new Uint16Array((n + 1) * W);
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+    const k = i * W + j;
+    dp[k] = Math.max(dp[k + W], dp[k + 1], same(i, j) ? dp[k + W + 1] + 1 : 0);
+  }
+  const pairs: [number, number][] = [];
+  for (let i = 0, j = 0; i < n && j < m;) {
+    const k = i * W + j;
+    if (same(i, j) && dp[k] === dp[k + W + 1] + 1) { pairs.push([i, j]); i++; j++; }
+    else if (dp[k + W] >= dp[k + 1]) i++; else j++;
+  }
+  const lang = lyricsLang(lines);
+  const rate = songRate(lines.filter((l) => l.text), lang);
+  // How long a line usually lasts: from where it's sung elsewhere in the timed lines, else estimated.
+  const span = (text: string) => {
+    for (let q = 0; q + 1 < n; q++) {
+      const a = lines[S[q]], b = lines[S[q + 1]];
+      if (lineLike(a.text, text) >= 0.8 && b.t - a.t > 0.5 && b.t - a.t < 8) return b.t - a.t;
+    }
+    return Math.max(1.2, sylCount(text, lang) * rate * 1.35 + 0.5);
+  };
+  const out = lines.map((l) => ({ ...l }));
+  const adds: Line[] = [];
+  for (let q = 0; q + 1 < pairs.length; q++) {
+    const [ia, ja] = pairs[q], [ib, jb] = pairs[q + 1];
+    if (ib !== ia + 1 || jb - ja < 3) continue; // at least two lines missing between neighbours
+    const missing = P.slice(ja + 1, jb);
+    const A = out[S[ia]], B = out[S[ib]], C = ib + 1 < n ? out[S[ib + 1]] : null;
+    const need = missing.reduce((a, t) => a + span(t), 0);
+    let from: number, to: number;
+    if (B.t - A.t >= HOLE_MIN && B.t - A.t >= need * 0.5) {
+      from = A.t + span(A.text); to = B.t;                       // the hole is right there
+    } else if (C && B.t - A.t < 8 && C.t - B.t >= HOLE_MIN + span(B.text)) {
+      // The line after the missing part got the time where the hole starts: move it to just
+      // before the line that follows it, and fill the hole before it.
+      from = B.t; B.t = C.t - span(B.text); B.end = null; B.words = null; to = B.t;
+    } else continue;
+    if (to - from < 2) continue;
+    const f = Math.min(1.35, (to - from) / need); // no fast-forwarding; a long hole leaves a pause at its end
+    let at = from;
+    missing.forEach((text, k) => {
+      adds.push({ t: at, end: null, text, words: null, fill: true, who: k === 0 ? 'Not timed on LRCLIB' : '' });
+      at += span(text) * f;
+    });
+  }
+  if (!adds.length) return lines;
+  return out.concat(adds).sort((x, y) => x.t - y.t);
+}
+
+// Move every time of a parsed entry by sh seconds (an upload of another version whose extra
+// length is at the start, e.g. a longer intro), dropping lines that would start before 0.
+export function shiftLines(lines: Line[], sh: number): Line[] {
+  if (!sh) return lines;
+  const mv = (ws: Word[] | null | undefined) => ws ? ws.map((w) => ({ ...w, t: w.t + sh, end: w.end != null ? w.end + sh : w.end })) : ws;
+  return lines.map((l) => ({ ...l, t: l.t + sh, end: l.end != null ? l.end + sh : l.end, words: mv(l.words), borrowed: mv(l.borrowed) }))
+    .filter((l) => l.t >= 0);
+}
+// Borrowed word times (see borrowWordTimes), paced between them at this song's speed.
+function withAnchors(lines: Line[], r: LrcRecord): Line[] {
+  if (!r || !r.anchors || !r.anchors.length) return lines;
+  const lang = lyricsLang(lines);
+  return applyAnchors(lines, r.anchors, songRate(lines.filter((l) => l.text), lang), lang);
+}
+
+function emptyModel(): LyricsModel {
+  return { kind: 'none', items: [], plain: [], hasWords: false, source: '', matchDuration: 0, trackId: 0, shift: 0, timingEnd: 0, fit: false };
+}
+
+/** Everything the view needs to show this record's lyrics. */
+export function buildLyrics(r: LrcRecord | null, media: Media): LyricsModel {
+  const lyr = emptyModel();
+  lyr.matchDuration = r && r.duration ? r.duration : 0;
+  lyr.trackId = r && r.id ? r.id : 0;
+  lyr.shift = r && r.shift ? r.shift : 0;
+  lyr.timingEnd = r && hasSynced(r) ? timingEnd(r) : 0;
+  lyr.fit = !!(r && r.fit);
+  if (!r) return lyr;
+  if (r.instrumental) { lyr.kind = 'instrumental'; return lyr; }
+  const dur = media.duration || r.duration || 0;
+  const prep = (lines: Line[]) => buildItems(fillHoles(borrowedTr(splitTranslations(singerLabels(shiftLines(lines, r.shift || 0), r, media), true), r), r.full), dur);
+  let lfPlain: string | null = null;
+  if (r.lyricsfile) {
+    try {
+      const lf = parseLyricsfile(r.lyricsfile);
+      if (lf && lf.instrumental) { lyr.kind = 'instrumental'; return lyr; }
+      if (lf && !lf.lines.length && lf.plain) lfPlain = lf.plain;
+      if (lf && lf.lines.length) {
+        lyr.items = prep(withAnchors(applyMoves(lf.lines, r.moves), r));
+        lyr.hasWords = lyr.items.some((x) => x.words);
+        lyr.kind = 'synced'; lyr.source = 'lyricsfile';
+        return lyr;
+      }
+    } catch (e) { console.warn('Lyricsfile parse failed, falling back to LRC', e); }
+  }
+  if (r.syncedLyrics) {
+    const lines = withAnchors(applyMoves(parseLRC(r.syncedLyrics), r.moves), r);
+    if (lines.length) {
+      lyr.items = prep(lines);
+      lyr.hasWords = lyr.items.some((x) => x.words);
+      lyr.kind = 'synced'; lyr.source = 'lrc';
+      return lyr;
+    }
+  }
+  const plain = r.plainLyrics || lfPlain;
+  if (plain) {
+    lyr.plain = splitTranslations(String(plain).split(/\r?\n/).map((t) => ({ text: cleanText(t) })), false);
+    lyr.kind = 'plain';
+    return lyr;
+  }
+  return lyr;
+}
