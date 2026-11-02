@@ -24,7 +24,7 @@ public partial class MainWindow : Window
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YTMusicDesktop");
     readonly string logFile, placeFile;
     readonly Forms.NotifyIcon tray;
-    bool quitting, uiReady, signedIn, pageOpen = true;
+    bool quitting, uiReady, signedIn, autoPressed, pageOpen = true;
     DateTime lastStateLog = DateTime.MinValue;
 
     public MainWindow(bool testLog)
@@ -44,7 +44,9 @@ public partial class MainWindow : Window
 
     async Task Start()
     {
-        var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"));
+        // The page starts songs because of clicks made in the interface, which it cannot see.
+        var options = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required");
+        var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"), options);
         await Player.EnsureCoreWebView2Async(env);
         await Ui.EnsureCoreWebView2Async(env);
         Log("webview2 " + env.BrowserVersionString);
@@ -86,7 +88,20 @@ public partial class MainWindow : Window
         pageOpen = open;
         // Sign-in needs the page; without an account there is nothing for the interface to show.
         var mustSignIn = !signedIn;
-        Player.Visibility = open ? Visibility.Visible : Visibility.Hidden;
+        // The page moves off-screen rather than being hidden, so it keeps running like a visible page.
+        if (open)
+        {
+            Player.ClearValue(WidthProperty);
+            Player.HorizontalAlignment = HorizontalAlignment.Stretch;
+            Player.Margin = new Thickness(0);
+        }
+        else
+        {
+            var width = Math.Max(ActualWidth, 800);
+            Player.Width = width;
+            Player.HorizontalAlignment = HorizontalAlignment.Left;
+            Player.Margin = new Thickness(-(width + 200), 0, 0, 0);
+        }
         Ui.Visibility = open ? Visibility.Hidden : Visibility.Visible;
         PageBar.Visibility = open && !mustSignIn ? Visibility.Visible : Visibility.Collapsed;
         PageBarText.Text = "Pick something to play on YouTube Music, then go back.";
@@ -116,6 +131,14 @@ public partial class MainWindow : Window
             {
                 lastStateLog = DateTime.UtcNow;
                 Log("state " + json);
+            }
+            // --test-log: press play once by itself, so a start-up failure shows in the log.
+            if (testLog && !autoPressed && signedIn && root.GetProperty("title").GetString() is { Length: > 0 }
+                && !root.GetProperty("playing").GetBoolean())
+            {
+                autoPressed = true;
+                Log("auto play");
+                Player.CoreWebView2.PostWebMessageAsJson("""{"cmd":"toggle"}""");
             }
         }
         else if (type == "queue")

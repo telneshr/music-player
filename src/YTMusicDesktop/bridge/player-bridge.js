@@ -41,6 +41,9 @@
       art: art.length ? art[art.length - 1].src : '',
       pos: v ? v.currentTime : 0, dur: v && isFinite(v.duration) ? v.duration : 0,
       playing: !!(v && !v.paused),
+      playerState: p && p.getPlayerState ? p.getPlayerState() : null,
+      mediaReady: v ? v.readyState : null,
+      mediaError: v && v.error ? v.error.code : null,
       volume: p && p.getVolume ? p.getVolume() : 100,
       liked: !!(like && like.getAttribute('like-status') === 'LIKE'),
     });
