@@ -17,6 +17,17 @@ const safeArt = (url) => {
   } catch { return ''; }
 };
 
+// YouTube lists small covers, but the same address serves any size. Video stills can't be resized
+// that way, so those ask for the larger still by the video's id, and keep the small one as a fallback.
+function setCover(img, url, size, videoId) {
+  const small = safeArt(url);
+  if (!small) return;
+  let big = small.replace(/=w\d+-h\d+/, `=w${size}-h${size}`).replace(/=s\d+/, `=s${size}`);
+  if (videoId && /(^|\.)ytimg\.com$/.test(new URL(small).hostname)) big = `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/sddefault.jpg`;
+  img.onerror = () => { img.onerror = null; img.src = small; };
+  img.src = big;
+}
+
 const make = (tag, cls, text) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -248,8 +259,7 @@ function songRow(item, onClick) {
   const img = make('img', 'thumb');
   img.alt = '';
   img.loading = 'lazy';
-  const art = safeArt(item.art);
-  if (art) img.src = art;
+  setCover(img, item.art, 180);
   const txt = make('span', 'txt');
   txt.append(make('span', 't1', item.title), make('span', 't2', item.subtitle || ''));
   row.append(img, txt);
@@ -264,8 +274,7 @@ function card(item) {
   const img = make('img', 'cardart');
   img.alt = '';
   img.loading = 'lazy';
-  const art = safeArt(item.art);
-  if (art) img.src = art;
+  setCover(img, item.art, 480, item.id);
   const txt = make('span', 'txt');
   txt.append(make('span', 't1', item.title), make('span', 't2', item.subtitle || ''));
   b.append(img, txt);
@@ -282,8 +291,7 @@ function trackRow(item, number, fallbackArt) {
   const img = make('img', 'thumb small');
   img.alt = '';
   img.loading = 'lazy';
-  const art = safeArt(item.art) || safeArt(fallbackArt);
-  if (art) img.src = art;
+  setCover(img, safeArt(item.art) || fallbackArt, 140);
   // YouTube runs these together: "Song • Artist • Album • 3:21". A search result keeps its type.
   const parts = (item.subtitle || '').split(/\s*[·•]\s*/).filter(Boolean);
   const length = item.time || (/^\d+:\d\d(:\d\d)?$/.test(parts[parts.length - 1] || '') ? parts.pop() : '');
@@ -320,8 +328,7 @@ function renderSearch(shelves, path) {
   best.addEventListener('click', () => openItem(top));
   const img = make('img', 'topart');
   img.alt = '';
-  const art = safeArt(top.art);
-  if (art) img.src = art;
+  setCover(img, top.art, 680, top.id);
   best.append(make('span', 'lab', 'Top result'), img, make('span', 'toptitle', top.title), make('span', 't2 wrap', top.subtitle || ''));
 
   // YouTube pads short result lists with loosely related songs: those go under their own heading.
@@ -384,9 +391,8 @@ function renderShelf(shelf, options, path) {
 }
 
 function openDetail(item) {
-  const art = safeArt(item.art);
-  $('detailArt').hidden = !art;
-  if (art) $('detailArt').src = art;
+  $('detailArt').hidden = !safeArt(item.art);
+  setCover($('detailArt'), item.art, 680);
   $('detailTitle').textContent = item.title;
   $('detailSub').textContent = item.subtitle || '';
   $('detailBtns').hidden = true;
