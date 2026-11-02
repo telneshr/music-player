@@ -11,34 +11,42 @@
 <div class="app">
   <img class="ambient" id="ambient" alt="">
   <div class="ambientveil"></div>
-  <nav class="rail" aria-label="Main">
-    <img class="logo" src="icon.png" alt="telnes">
-    <button class="nav" data-view="home" type="button">
-      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home
+  <header class="topbar">
+    <button class="homebtn" data-view="home" type="button" aria-label="Home" title="Home">
+      <img class="logo" src="icon.png" alt="">
     </button>
-    <button class="nav" data-view="search" type="button">
-      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.500-4.500"/></svg>Search
+    <form id="searchForm" class="searchform" role="search">
+      <svg class="ic searchicon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.500-4.500"/></svg>
+      <label class="sr" for="q">Song, artist or album</label>
+      <input id="q" class="search" type="search" autocomplete="off" placeholder="Song, artist or album">
+    </form>
+    <button class="topbtn" data-view="playing" type="button" aria-label="Playing" title="Playing">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><span class="topbtnlabel">Playing</span>
     </button>
-    <button class="nav" data-view="library" type="button">
-      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v15"/><path d="M9 5v15"/><path d="M14 5l6 15"/></svg>Library
+    <button class="ib" id="navButton" type="button" aria-label="Menu" title="Menu" aria-haspopup="menu" aria-expanded="false">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
-    <button class="nav" data-view="playing" type="button">
-      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Playing
-    </button>
-    <button class="nav" data-view="stats" type="button">
-      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-11"/></svg>Stats
-    </button>
-    <button class="nav page" data-view="settings" type="button">
-      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings
-    </button>
-    <button class="nav pagelink" id="openPage" type="button" aria-label="Open the YouTube Music page" title="YouTube Music">
-      <svg class="ytlogo" viewBox="0 0 48 48" aria-hidden="true"><circle class="ytdisc" cx="24" cy="24" r="24"/><circle class="ytring" cx="24" cy="24" r="12.500"/><path class="ytplay" d="M20.500 17.500L31 24l-10.500 6.500z"/></svg>
-    </button>
-  </nav>
+    <div class="menu navmenu" id="navMenu" role="menu" hidden>
+      <button class="menuitem navitem" data-view="library" role="menuitem" type="button">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v15"/><path d="M9 5v15"/><path d="M14 5l6 15"/></svg>Library
+      </button>
+      <button class="menuitem navitem" data-view="stats" role="menuitem" type="button">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-11"/></svg>Stats
+      </button>
+      <button class="menuitem navitem" data-view="settings" role="menuitem" type="button">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings
+      </button>
+      <div class="menuline" role="separator"></div>
+      <button class="menuitem navitem" id="openPage" role="menuitem" type="button">
+        <svg class="ytlogo" viewBox="0 0 48 48" aria-hidden="true"><circle class="ytdisc" cx="24" cy="24" r="24"/><circle class="ytring" cx="24" cy="24" r="12.500"/><path class="ytplay" d="M20.500 17.500L31 24l-10.500 6.500z"/></svg>YouTube Music page
+      </button>
+      <img class="wordmark" src="logo.png" alt="telnes">
+    </div>
+  </header>
 
   <div class="views">
     <section class="view scroll off" id="view-home" aria-label="Home">
-      <h1 class="homelogo"><img class="wordmark" src="logo.png" alt="telnes"></h1>
+      <h1 class="sr">Home</h1>
       <div class="homehead">
         <div class="herowrap">
           <button class="hero" id="heroOpen" type="button" aria-label="Open now playing">
@@ -46,7 +54,7 @@
             <img class="heroart" data-art alt="" hidden>
             <span class="heroart empty" data-noart></span>
             <span class="herotext">
-              <span class="t2 herolabel" id="heroLabel">Pick up where you left off</span>
+              <span class="herolabelrow"><span class="minibars"></span><span class="t2 herolabel" id="heroLabel">Pick up where you left off</span></span>
               <span class="t1 herotitle" data-title>Nothing playing</span>
               <span class="t2 heroartist" data-artist></span>
             </span>
@@ -63,16 +71,10 @@
 
     <section class="view scroll off" id="view-search" aria-label="Search">
       <h1 class="sr">Search</h1>
-      <div class="searchhead">
-        <form id="searchForm" class="searchform">
-          <label class="sr" for="q">Song, artist or album</label>
-          <input id="q" class="search" type="search" autocomplete="off" placeholder="Song, artist or album">
-        </form>
-        <div class="chips searchchips" role="group" aria-label="Search for">
-          <button class="chip on" data-filter="songs" type="button">Songs</button>
-          <button class="chip" data-filter="videos" type="button">Videos</button>
-          <button class="chip" data-filter="all" type="button">All</button>
-        </div>
+      <div class="chips searchchips" role="group" aria-label="Search for">
+        <button class="chip on" data-filter="songs" type="button">Songs</button>
+        <button class="chip" data-filter="videos" type="button">Videos</button>
+        <button class="chip" data-filter="all" type="button">All</button>
       </div>
       <div id="searchBody"></div>
     </section>
@@ -186,6 +188,8 @@
             <option value="off">Off</option>
           </select>
         </div>
+        <label class="check"><input id="smallVis" type="checkbox"> Show small visualizers</label>
+        <p class="t2 wrap">Visualizers read how loud the music is while they're on screen. Nothing is recorded or saved.</p>
         </div>
         <div class="setgroup">
         <h2 class="sec first">Gemini</h2>
@@ -286,6 +290,7 @@
         <div class="tabs" role="group" aria-label="Side panel">
           <button class="tab on" id="tabl" type="button">Lyrics</button>
           <button class="tab" id="tabq" type="button">Up next</button>
+          <button class="tab" id="tabv" type="button">Visualizer</button>
           <span class="tabnote" id="tabNote" role="status"></span>
           <button class="ib tabend" id="bigOpen" type="button" aria-label="Full-screen lyrics" title="Full-screen lyrics (F)">
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
@@ -294,13 +299,17 @@
         <div class="panes">
           <iframe class="pane" id="lyrics" src="lyrics/index.html" title="Lyrics"></iframe>
           <div class="pane scroll off" id="queue"></div>
+          <div class="pane off" id="visPane">
+            <canvas class="viscanvas" id="visCanvas" role="img" aria-label="Bars moving with the music"></canvas>
+            <p class="note visnote" id="visNote" hidden>The visualizer can't read this song's levels on this PC.</p>
+          </div>
         </div>
       </div>
 
       <div class="bigbar" id="bigBar">
         <img class="thumb" data-art alt="" hidden>
         <span class="thumb" data-noart></span>
-        <span class="txt"><span class="t1" data-title>Nothing playing</span><span class="t2" data-artist></span></span>
+        <span class="txt"><span class="t1 nowtitle"><span class="minibars"></span><span data-title>Nothing playing</span></span><span class="t2" data-artist></span></span>
         <div class="ctrl">
           <button class="ib" data-cmd="prev" type="button" aria-label="Previous"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg></button>
           <button class="pb small" data-toggle type="button" aria-label="Play">
@@ -326,7 +335,7 @@
     <button class="barnow" id="barNow" type="button" aria-label="Open now playing">
       <img class="thumb" data-art alt="" hidden>
       <span class="thumb" data-noart></span>
-      <span class="txt"><span class="t1" data-title>Nothing playing</span><span class="t2" data-artist></span></span>
+      <span class="txt"><span class="t1 nowtitle"><span class="minibars"></span><span data-title>Nothing playing</span></span><span class="t2" data-artist></span></span>
     </button>
     <div class="ctrl">
       <button class="ib wideonly" data-shuffle data-cmd="shuffle" type="button" aria-label="Shuffle queue"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l10 10h4"/><path d="M3 17h4l3-3"/><path d="M14 10l3-3h4"/><path d="M18 4l3 3-3 3"/><path d="M18 14l3 3-3 3"/></svg></button>
@@ -413,6 +422,7 @@
 <script src="songmenu.js"></script>
 <script src="themes.js"></script>
 <script src="stats.js"></script>
+<script src="vis.js"></script>
 <script src="start.js"></script>
 </body>
 </html>

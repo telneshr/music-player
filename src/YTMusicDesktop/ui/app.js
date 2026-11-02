@@ -61,7 +61,7 @@ const stored = (key, fallback) => {
 };
 const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media') };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false) };
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '';
 
@@ -101,7 +101,24 @@ lyricsFrame.addEventListener('load', () => {
       api.setPlayback({ position: seconds, playing: state.playing, at: Date.now() });
       seekTo(seconds);
     };
+    api.view.onLatinChange = (on) => {
+      settings.latinLetters = on;
+      store('latinLetters', on);
+      applyQueue(queueNow);
+    };
+    if (settings.latinLetters) applyQueue(queueNow);
   }
+});
+
+// The song that's playing can be shown in Latin letters. Only what's shown changes: lyrics are
+// looked up, and Windows and Discord are told, with the original names.
+function latinName(text) {
+  const api = lyricsApi();
+  return api ? api.engine.shown(text) : String(text || '');
+}
+const latinLinks = (links) => ({
+  artists: (links.artists || []).map((a) => ({ ...a, name: latinName(a.name) })),
+  album: links.album ? { ...links.album, name: latinName(links.album.name) } : null,
 });
 
 function feedLyrics(s) {
@@ -232,13 +249,20 @@ function applyState(s) {
     s = resumeState(s);
   }
   if (parkedAt != null) s = { ...s, pos: parkedAt };
+  const playingChanged = s.playing !== state.playing;
   state.pos = s.pos; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
   state.title = s.title; state.artist = s.artist; state.volume = s.volume;
   feedLyrics(s);
+  if (playingChanged) Vis.refresh();
+  document.body.classList.toggle('nosong', !s.title);
 
   if (s.id !== state.id) {
     state.id = s.id;
-    all('.track').forEach((r) => r.classList.toggle('current', !!s.id && r.dataset.id === s.id));
+    all('.track').forEach((r) => {
+      const now = !!s.id && r.dataset.id === s.id;
+      r.classList.toggle('current', now);
+      Vis.markRow(r, now);
+    });
   }
   state.repeat = s.repeat;
   const repeating = s.repeat === 'ONE' || s.repeat === 'ALL';
@@ -265,9 +289,9 @@ function applyState(s) {
     send('audio', wantAudio ? 1 : 0);
   }
 
-  all('[data-title]').forEach((e) => { e.textContent = s.title || 'Nothing playing'; });
-  const artistLine = s.title ? [s.artist, s.album].filter(Boolean).join(' · ') : 'Pick a song to start';
-  const lineItem = s.title ? currentItem() : null;
+  all('[data-title]').forEach((e) => { e.textContent = latinName(s.title) || 'Nothing playing'; });
+  const artistLine = s.title ? latinName([s.artist, s.album].filter(Boolean).join(' · ')) : 'Pick a song to start';
+  const lineItem = s.title ? latinLinks(currentItem()) : null;
   const lineKey = JSON.stringify([artistLine, lineItem && lineItem.artists, lineItem && lineItem.album]);
   if (lineKey !== artistLineKey) {
     artistLineKey = lineKey;
@@ -286,8 +310,9 @@ function applyState(s) {
   }
 
   all('[data-toggle]').forEach((e) => e.setAttribute('aria-label', s.playing ? 'Pause' : 'Play'));
-  all('[data-iplay]').forEach((e) => { e.hidden = s.playing; });
-  all('[data-ipause]').forEach((e) => { e.hidden = !s.playing; });
+  // These are drawings, which have no "hidden" setting of their own: only the attribute works.
+  all('[data-iplay]').forEach((e) => e.toggleAttribute('hidden', s.playing));
+  all('[data-ipause]').forEach((e) => e.toggleAttribute('hidden', !s.playing));
 
   $('like').classList.toggle('liked', s.liked);
   $('like').setAttribute('aria-label', s.liked ? 'Remove like' : 'Like');
@@ -353,7 +378,7 @@ async function queueAct(query, failure) {
 }
 
 function queueRow(t, at) {
-  const item = { id: t.id, title: t.title, subtitle: t.artist, time: t.time, art: t.art, artists: t.artists, album: t.album };
+  const item = { id: t.id, title: latinName(t.title), subtitle: latinName(t.artist), time: t.time, art: t.art, ...latinLinks(t) };
   const wrap = make('div', 'queuerow');
   const row = songRow(item, () => send('jump', t.index, t.id), t.selected ? { current: true } : {
     top: [
@@ -362,7 +387,7 @@ function queueRow(t, at) {
     end: [{ label: 'Remove from queue', danger: true, run: () => removeFromQueue(t, wrap) }],
   });
   wrap.append(row);
-  if (t.selected) { row.classList.add('current'); return wrap; }
+  if (t.selected) { row.classList.add('current'); Vis.markRow(row, true); return wrap; }
   wrap.append(rowAction('Remove from queue', CLOSE_ICON, () => removeFromQueue(t, wrap)));
   wrap.draggable = true;
   wrap.addEventListener('dragstart', (e) => {
@@ -453,13 +478,17 @@ function switchView(name) {
   current = name;
   send('log', 0, 'view ' + name);
   all('.view').forEach((v) => v.classList.toggle('off', v.id !== 'view-' + name));
-  all('.nav[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
+  all('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
+  $('navButton').classList.toggle('on', !!$('navMenu').querySelector(`[data-view="${name}"]`));
+  // The box stays on screen everywhere, and coming back to the window shouldn't reopen Search.
+  if (name !== 'search' && document.activeElement === $('q')) $('q').blur();
   $('bar').hidden = name === 'playing';
   refreshAmbient();
   if (name === 'library' && !libraryLoaded) loadLibrary();
   if (name === 'settings') showHiddenStatus();
   if (name === 'stats') Stats.render();
   if (name === 'search' && !$('searchBody').children.length) showSearchStart();
+  Vis.refresh();
 }
 
 // ---------- music data ----------
@@ -596,6 +625,7 @@ function trackRow(item, number, fallbackArt, options) {
   row.append(img, txt, albumCol);
   if (number == null) row.append(make('span', 't2 plays', plays));
   row.append(make('span', 't2 len', length));
+  if (row.classList.contains('current')) Vis.markRow(row, true);
   const findText = plainWords(item.title + ' ' + (item.subtitle || '')).join(' ');
   if (!item.id) { attachMenu(row, item); row.dataset.find = findText; return row; }
 
@@ -1051,7 +1081,8 @@ $('showHidden').addEventListener('click', () => {
 // ---------- messages from the app ----------
 window.chrome.webview.addEventListener('message', (e) => {
   const m = e.data;
-  if (m.type === 'state') applyState(m);
+  if (m.type === 'vis') Vis.data(m.b);
+  else if (m.type === 'state') applyState(m);
   else if (m.type === 'queue') applyQueue(m.items);
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
@@ -1076,6 +1107,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     showKeyStatus();
   }
   else if (m.type === 'resumeNow' && resuming) resumeNow();
+  else if (m.type === 'audioOff') Vis.unavailable();
 });
 
 // ---------- controls ----------
@@ -1098,31 +1130,64 @@ setInterval(() => {
   let key, message;
   if (m.kind === 'synced' && m.items.length) {
     const i = e.indexAt(e.lyricTime() + 0.15);
-    key = [e.key, m.trackId, m.shift, i].join('|');
+    key = [e.key, m.trackId, m.shift, i, settings.latinLetters].join('|');
     if (key === miniKey) return;
     const it = m.items[i], next = m.items.slice(i + 1).find((x) => !x.gap && x.text);
     const end = it ? it.end : 0;
     const shown = it && (it.show || it.words || it.est);
     const words = !it || it.gap ? [] : shown && shown.length
-      ? shown.filter((w) => w.text.trim()).map((w) => ({ text: w.text.trim(), t: w.t, end: w.end }))
-      : [{ text: it.text || '', t: it.t, end }];
-    message = { type: 'line', offset, gap: !it || !!it.gap, words, next: next ? next.text : '' };
+      ? shown.filter((w) => w.text.trim()).map((w) => ({ text: e.shown(w.text).trim(), t: w.t, end: w.end }))
+      : [{ text: e.shown(it.text), t: it.t, end }];
+    message = { type: 'line', offset, gap: !it || !!it.gap, words, next: next ? e.shown(next.text) : '' };
   } else {
     const text = !e.key ? '' : m.kind === 'plain' ? 'Unsynced lyrics' : e.statusText();
-    key = [e.key, m.kind, text].join('|');
+    key = [e.key, m.kind, text, settings.latinLetters].join('|');
     if (key === miniKey) return;
     message = { type: 'line', offset, status: text, next: '' };
   }
+  // The mini player gets the song's name from Windows' copy of the state, so the Latin one comes along here.
+  if (settings.latinLetters) message.names = { from: state.title, title: e.shown(state.title), artist: e.shown(state.artist) };
   miniKey = key;
   send('miniLine', 0, JSON.stringify(message));
 }, 150);
-$('openPage').addEventListener('click', () => send('showPage'));
+$('openPage').addEventListener('click', () => { setNavMenu(false); send('showPage'); });
 $('barNow').addEventListener('click', () => showView('playing'));
 $('heroOpen').addEventListener('click', () => showView('playing'));
 $('detailArt').addEventListener('load', refreshAmbient);
 $('back').addEventListener('click', goBack);
 all('[data-back]').forEach((b) => b.addEventListener('click', goBack));
-all('.nav[data-view]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
+all('[data-view]').forEach((b) => b.addEventListener('click', () => { setNavMenu(false); showView(b.dataset.view); }));
+
+// ---------- the sandwich menu ----------
+function setNavMenu(open) {
+  const wasOpen = !$('navMenu').hidden;
+  $('navMenu').hidden = !open;
+  $('navButton').setAttribute('aria-expanded', String(open));
+  if (open) $('navMenu').querySelector('button').focus({ preventScroll: true });
+  return wasOpen;
+}
+$('navButton').addEventListener('click', () => setNavMenu($('navMenu').hidden));
+$('navMenu').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault();
+  e.stopPropagation();
+  const items = Array.from($('navMenu').querySelectorAll('button'));
+  const at = items.indexOf(document.activeElement);
+  items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+});
+window.addEventListener('mousedown', (e) => {
+  if (!$('navMenu').contains(e.target) && !$('navButton').contains(e.target)) setNavMenu(false);
+}, true);
+window.addEventListener('blur', () => setNavMenu(false));
+window.addEventListener('resize', () => setNavMenu(false));
+
+// The search box lives in the top bar, so using it from anywhere opens the Search screen.
+let qJustFocused = false;
+$('q').addEventListener('focus', () => { qJustFocused = true; showView('search'); });
+// Clicking into the box selects what's there, ready to type over it.
+$('q').addEventListener('click', () => { if (qJustFocused) $('q').select(); qJustFocused = false; });
+$('q').addEventListener('keydown', () => { qJustFocused = false; });
+
 // Only on Enter: each search goes to YouTube and may appear in the account's search history.
 let searchFilter = 'songs';
 const runSearch = () => {
@@ -1158,14 +1223,17 @@ all('[data-volume]').forEach((input) => {
   input.addEventListener('change', () => { state.volumeHeld = false; });
 });
 
-const showTab = (lyrics) => {
-  $('queue').classList.toggle('off', lyrics);
-  $('lyrics').classList.toggle('off', !lyrics);
-  $('tabq').classList.toggle('on', !lyrics);
-  $('tabl').classList.toggle('on', lyrics);
+let visTab = 'lyrics';
+const TABS = { lyrics: ['tabl', 'lyrics'], queue: ['tabq', 'queue'], vis: ['tabv', 'visPane'] };
+const showTab = (name) => {
+  visTab = name;
+  Object.entries(TABS).forEach(([key, [tab, pane]]) => {
+    $(tab).classList.toggle('on', key === name);
+    $(pane).classList.toggle('off', key !== name);
+  });
+  Vis.refresh();
 };
-$('tabq').addEventListener('click', () => showTab(false));
-$('tabl').addEventListener('click', () => showTab(true));
+Object.entries(TABS).forEach(([key, [tab]]) => $(tab).addEventListener('click', () => showTab(key)));
 
 // ---------- full-screen lyrics ----------
 const BIG_SCALE = '1.7', BIG_BAR_HIDES_AFTER = 3000;
@@ -1174,7 +1242,7 @@ let bigLyrics = false, bigBarTimer = 0;
 function setBigLyrics(on) {
   if (on === bigLyrics) return;
   bigLyrics = on;
-  if (on) { showView('playing'); showTab(true); }
+  if (on) { showView('playing'); showTab('lyrics'); }
   document.body.classList.toggle('biglyrics', on);
   send('fullscreen', on ? 1 : 0);
   const win = lyricsFrame.contentWindow, doc = lyricsFrame.contentDocument;
@@ -1249,6 +1317,7 @@ function onKey(e) {
     // An open dialog closes by itself; holding the key shouldn't run through every screen.
     if (e.repeat || document.querySelector('dialog[open]')) return;
     if (SongMenu.close()) { e.preventDefault(); return; }
+    if (setNavMenu(false)) { e.preventDefault(); $('navButton').focus(); return; }
     // Text not searched yet is cleared first, by the search box itself.
     if (e.target === $('q') && $('q').value.trim() && $('q').value.trim() !== lastQuery) return;
     if (e.target === $('detailFilter') && $('detailFilter').value) return;
@@ -1256,7 +1325,7 @@ function onKey(e) {
     backOne();
     return;
   }
-  if (document.querySelector('dialog[open]') || SongMenu.isOpen()) return;
+  if (document.querySelector('dialog[open]') || SongMenu.isOpen() || !$('navMenu').hidden) return;
   const ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && e.key.toLowerCase() === 'f') { e.preventDefault(); openSearch(); return; }
   // Typing, and sliders using their own arrow keys, come first.
@@ -1298,7 +1367,7 @@ function onMouseButton(e) {
   if (e.button !== 3) return;
   e.preventDefault();
   if (document.querySelector('dialog[open]')) return;
-  if (!SongMenu.close()) backOne();
+  if (!SongMenu.close() && !setNavMenu(false)) backOne();
 }
 window.addEventListener('mouseup', onMouseButton);
 

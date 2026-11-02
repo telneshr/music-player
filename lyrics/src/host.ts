@@ -25,6 +25,8 @@ export interface LyricsOptions {
   translateTo?: string;
   /** Show translations the lyrics include, under each line (default true). */
   showTranslations?: boolean;
+  /** Show Cyrillic and Greek lyrics and titles in Latin letters (default false). */
+  latinLetters?: boolean;
   /** Moves the lyrics: positive = earlier, in milliseconds (default 0). */
   offsetMs?: number;
 }

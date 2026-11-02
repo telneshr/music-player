@@ -16,12 +16,13 @@ const safeArt = (url) => {
 };
 
 const state = { pos: 0, dur: 0, playing: false, at: 0, seeking: false, art: '' };
-let words = [], offset = 0;
+let words = [], offset = 0, names = null;
 
 function applyState(s) {
   state.pos = s.pos; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
-  $('title').textContent = s.title || 'Nothing playing';
-  $('artist').textContent = s.title ? s.artist : '';
+  const shown = names && names.from === s.title ? names : s;
+  $('title').textContent = shown.title || 'Nothing playing';
+  $('artist').textContent = s.title ? shown.artist : '';
   const art = safeArt(s.art);
   if (art !== state.art) {
     state.art = art;
@@ -30,14 +31,16 @@ function applyState(s) {
     if (art) $('art').src = art;
   }
   $('toggle').setAttribute('aria-label', s.playing ? 'Pause' : 'Play');
-  $('iplay').hidden = s.playing;
-  $('ipause').hidden = !s.playing;
+  // These are drawings, which have no "hidden" setting of their own: only the attribute works.
+  $('iplay').toggleAttribute('hidden', s.playing);
+  $('ipause').toggleAttribute('hidden', !s.playing);
   $('seek').max = Math.max(1, Math.floor(s.dur));
   $('dur').textContent = fmt(s.dur);
 }
 
 // One line at a time arrives from the main window, with its word timing when there is any.
 function applyLine(m) {
+  names = m.names || null;
   offset = m.offset || 0;
   words = [];
   const line = $('line');

@@ -8,6 +8,7 @@ import { buildLyrics } from './lyrics.ts';
 import { PlaybackClock } from './clock.ts';
 import { VersionPicker } from './picker.ts';
 import { hasSynced } from './record.ts';
+import { hasOtherLetters, toLatin } from './latin.ts';
 import { cleanText, lineLike, norm } from './text.ts';
 import type { LyricsHost, LyricsOptions, PlaybackInfo, TrackInfo } from './host.ts';
 import type { LyricsModel, Media } from './types.ts';
@@ -52,7 +53,7 @@ export class LyricsEngine implements LyricsHost {
   /** Song key ('' when nothing plays). */
   key = '';
   model: LyricsModel = emptyModel(null);
-  options: Required<LyricsOptions> = { translateTo: 'English', showTranslations: true, offsetMs: 0 };
+  options: Required<LyricsOptions> = { translateTo: 'English', showTranslations: true, offsetMs: 0, latinLetters: false };
   private tr = { key: '', on: null as boolean | null, busy: false };
   private trFill: unknown = null;
   private ctl: AbortController | null = null;
@@ -152,6 +153,23 @@ export class LyricsEngine implements LyricsHost {
     if (typeof o.translateTo === 'string' && o.translateTo.trim()) this.options.translateTo = o.translateTo.trim();
     if (typeof o.showTranslations === 'boolean') this.options.showTranslations = o.showTranslations;
     if (typeof o.offsetMs === 'number' && Number.isFinite(o.offsetMs)) this.options.offsetMs = o.offsetMs;
+    if (typeof o.latinLetters === 'boolean') this.options.latinLetters = o.latinLetters;
+    this.onChange('translation');
+  }
+
+  /** Text as it's shown: in Latin letters when that's turned on. Only ever for showing, never for looking up lyrics. */
+  shown(text: string | null | undefined): string {
+    return this.options.latinLetters ? toLatin(text) : String(text || '');
+  }
+
+  /** Would the Latin letters button change anything for this song? */
+  canLatinize(): boolean {
+    return hasOtherLetters(this.media.title) || hasOtherLetters(this.media.artist)
+      || this.textItems().some((it) => hasOtherLetters(it.text) || hasOtherLetters(it.tr) || hasOtherLetters(it.aiTr));
+  }
+
+  toggleLatin(): void {
+    this.options.latinLetters = !this.options.latinLetters;
     this.onChange('translation');
   }
 

@@ -388,12 +388,15 @@
 
   // ---------- loudness in the vocal range, so the lyrics can check which timing fits ----------
   // Only levels leave this function. Nothing is recorded, saved or downloaded.
-  const audio = { on: false, ctx: null, analyser: null, element: null, bins: null, from: 0, to: 0, ts: [], es: [], silent: 0 };
+  const audio = { on: false, ctx: null, analyser: null, element: null, bins: null, from: 0, to: 0, ts: [], es: [], silent: 0, proved: false };
+  // The same levels by frequency for the visualizers, sent only while one is on screen.
+  const VIS_BANDS = 32;
+  const vis = { fps: 0, at: 0, edges: [] };
 
-  const startAudio = () => {
+  const connectAudio = () => {
     const v = video();
-    if (!v) return;
-    if (localStorage.getItem('telnes.noAudioLevels')) { post({ type: 'audioOff' }); return; }
+    if (!v) return false;
+    if (localStorage.getItem('telnes.noAudioLevels')) { post({ type: 'audioOff' }); return false; }
     if (!audio.ctx) {
       audio.ctx = new AudioContext();
       audio.analyser = audio.ctx.createAnalyser();
@@ -404,38 +407,64 @@
       const hz = audio.ctx.sampleRate / audio.analyser.fftSize;
       audio.from = Math.round(200 / hz);
       audio.to = Math.min(audio.bins.length - 1, Math.round(4000 / hz));
+      // Evenly spaced to the ear, from 40 Hz to 14 kHz, and at least one reading wide each.
+      let edge = 0;
+      for (let i = 0; i <= VIS_BANDS; i++) {
+        edge = Math.max(edge + 1, Math.round(40 * Math.pow(350, i / VIS_BANDS) / hz));
+        vis.edges.push(Math.min(edge, audio.bins.length));
+      }
     }
     if (audio.element !== v) {
       audio.ctx.createMediaElementSource(v).connect(audio.analyser);
       audio.element = v;
+      audio.proved = false;
+      audio.silent = 0;
     }
     audio.ctx.resume();
-    audio.on = true;
+    return true;
+  };
+
+  const sendVisLevels = () => {
+    const now = performance.now();
+    if (now - vis.at < 1000 / vis.fps - 8) return;
+    vis.at = now;
+    const b = [];
+    for (let i = 0; i < VIS_BANDS; i++) {
+      const from = vis.edges[i], to = Math.max(from + 1, vis.edges[i + 1]);
+      let sum = 0;
+      for (let k = from; k < to; k++) sum += Math.pow(10, audio.bins[k] / 20);
+      b.push(Math.round(sum / (to - from) * 100000));
+    }
+    post({ type: 'vis', b });
   };
 
   setInterval(() => {
     const v = audio.element;
-    if (!audio.on || !v || v.paused || audio.ctx.state !== 'running') return;
+    if ((!audio.on && !vis.fps) || !v || v.paused || audio.ctx.state !== 'running') return;
     audio.analyser.getFloatFrequencyData(audio.bins);
     let e = 0;
     for (let i = audio.from; i <= audio.to; i++) e += Math.pow(10, audio.bins[i] / 20);
-    audio.ts.push(Math.round(v.currentTime * 1000) / 1000);
-    audio.es.push(Math.round(e * 100000) / 100000);
-    if (audio.ts.length < 25) return;
-    // Complete silence for this long means the connection cut the sound: undo it for good.
-    audio.silent = audio.es.some((x) => x > 0) ? 0 : audio.silent + 1;
-    if (audio.silent >= 25) {
+    // Sound has passed through, so the connection is fine: a song's own long silence means nothing.
+    if (e >= 0.00001) audio.proved = true;
+    // Complete silence from the start, for this long, means the connection cut the sound: undo it for good.
+    else if (!audio.proved && ++audio.silent >= 625) {
       localStorage.setItem('telnes.noAudioLevels', '1');
       post({ type: 'audioOff' });
       location.reload();
       return;
     }
+    if (vis.fps) sendVisLevels();
+    if (!audio.on) return;
+    audio.ts.push(Math.round(v.currentTime * 1000) / 1000);
+    audio.es.push(Math.round(e * 100000) / 100000);
+    if (audio.ts.length < 25) return;
     post({ type: 'audio', t: audio.ts, e: audio.es });
     audio.ts = []; audio.es = [];
   }, 33);
 
   const commands = {
-    audio: (c) => { if (c.value) startAudio(); else audio.on = false; },
+    audio: (c) => { audio.on = !!c.value && connectAudio(); },
+    vis: (c) => { vis.fps = c.value > 0 && connectAudio() ? c.value : 0; },
     fetch: (c) => fetchData(JSON.parse(c.id)),
     act: (c) => runAction(JSON.parse(c.id)),
     play: (c) => playEndpoint(JSON.parse(c.id)),

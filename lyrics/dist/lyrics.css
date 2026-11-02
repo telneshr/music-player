@@ -77,7 +77,7 @@ html, body {
 .line.seekable { cursor: pointer; }
 .line.seekable:not(.active):hover { opacity: .85 !important; filter: none !important; }
 html.hidecursor, html.hidecursor * { cursor: none !important; }
-html.big .trbtn { bottom: 112px; right: 34px; }
+html.big .lbtns { bottom: 112px; right: 34px; }
 .np { pointer-events: none; }
 /* The app shows the song beside the lyrics, so here only a status message stays. */
 .lyrics-root.has-lyrics .np { background: none; }
@@ -125,18 +125,22 @@ html.big .trbtn { bottom: 112px; right: 34px; }
   background: var(--accent); opacity: .25;
   transition: opacity .3s ease;
 }
-.gap.active { animation: breathe 2.4s ease-in-out infinite; }
+.gap .gb { display: none; }
+.gap.bars { align-items: flex-end; height: 1.5em; gap: .15em; padding: .3em 0; }
+.gap.bars .dot { display: none; }
+.gap.bars .gb { display: block; width: .17em; height: .9em; border-radius: .09em; background: var(--fill, var(--accent)); transform-origin: 50% 100%; transform: scaleY(.22); }
+.gap.active:not(.bars) { animation: breathe 2.4s ease-in-out infinite; }
 @keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.14); } }
 
 /* ---------- translate button, notices ---------- */
+.lbtns { position: absolute; right: 14px; bottom: 14px; z-index: 2; display: flex; gap: 8px; }
 .trbtn {
-  position: absolute; right: 14px; bottom: 14px; z-index: 2;
   font: 600 12px var(--font); color: #fff; letter-spacing: .02em;
   padding: 7px 13px; border-radius: 999px; cursor: pointer;
   background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .16);
-  opacity: 0; pointer-events: none; transition: opacity .4s ease, background .2s ease;
+  display: none; opacity: .75; transition: opacity .4s ease, background .2s ease;
 }
-.trbtn.on { opacity: .75; pointer-events: auto; }
+.trbtn.on { display: block; }
 .trbtn.on:hover { opacity: 1; background: rgba(255, 255, 255, .14); }
 .trbtn.active { background: rgba(255, 255, 255, .22); }
 .trbtn.busy { opacity: .5; }

@@ -30,6 +30,7 @@ export class LyricsView {
   private readonly npArtist: HTMLElement;
   private readonly npStatus: HTMLElement;
   private readonly trbtn: HTMLButtonElement;
+  private readonly latbtn: HTMLButtonElement;
   private readonly toastEl: HTMLElement;
   private nodes: HTMLElement[] = [];
   private idx = -2;
@@ -43,6 +44,11 @@ export class LyricsView {
 
   /** Set by the host: called with a line's start time (seconds) when the line is clicked. */
   onSeek: ((seconds: number) => void) | null = null;
+  /** Set by the host: called when the Latin letters button is pressed, so the choice can be remembered. */
+  onLatinChange: ((on: boolean) => void) | null = null;
+  // Five levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
+  private levels: number[] | null = null;
+  setLevels(levels: number[] | null): void { this.levels = levels; }
 
   private readonly engine: LyricsEngine;
 
@@ -61,8 +67,17 @@ export class LyricsView {
     this.trbtn = el('button', 'trbtn', 'Translate');
     this.trbtn.type = 'button';
     this.trbtn.addEventListener('click', (ev) => { ev.stopPropagation(); void engine.toggleTranslation(); });
+    this.latbtn = el('button', 'trbtn', 'Latin letters');
+    this.latbtn.type = 'button';
+    this.latbtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      engine.toggleLatin();
+      if (this.onLatinChange) this.onLatinChange(engine.options.latinLetters);
+    });
+    const buttons = el('div', 'lbtns');
+    buttons.append(this.latbtn, this.trbtn);
     this.toastEl = el('div', 'toast');
-    root.append(this.stage, this.np, this.trbtn, this.toastEl);
+    root.append(this.stage, this.np, buttons, this.toastEl);
     window.addEventListener('resize', () => { this.geoKey++; if (engine.model.kind === 'synced') this.layoutTo(this.idx); });
     if (document.fonts && document.fonts.ready) void document.fonts.ready.then(() => { this.geoKey++; }); // word widths change with the font
   }
@@ -92,8 +107,9 @@ export class LyricsView {
     this.root.classList.toggle('idle', !has);
     const showLyrics = m.kind === 'synced' || m.kind === 'plain';
     this.root.classList.toggle('has-lyrics', showLyrics);
-    if (this.npTitle.textContent !== e.media.title) this.npTitle.textContent = e.media.title;
-    if (this.npArtist.textContent !== e.media.artist) this.npArtist.textContent = e.media.artist;
+    const title = e.shown(e.media.title), artist = e.shown(e.media.artist);
+    if (this.npTitle.textContent !== title) this.npTitle.textContent = title;
+    if (this.npArtist.textContent !== artist) this.npArtist.textContent = artist;
     const st = has ? e.statusText() : 'Nothing playing';
     if (this.npStatus.textContent !== st) this.npStatus.textContent = st;
     this.stage.classList.toggle('on', showLyrics);
@@ -104,6 +120,9 @@ export class LyricsView {
     this.trbtn.classList.toggle('busy', e.translating);
     const label = e.translating ? 'Translating…' : showing ? 'Original' : 'Translate';
     if (this.trbtn.textContent !== label) this.trbtn.textContent = label;
+    this.latbtn.classList.toggle('on', has && e.canLatinize());
+    this.latbtn.classList.toggle('active', e.options.latinLetters);
+    this.latbtn.setAttribute('aria-pressed', String(e.options.latinLetters));
   }
 
   /* ---------- lines ---------- */
@@ -118,9 +137,9 @@ export class LyricsView {
     const trOn = e.trShown();
     if (m.kind === 'plain') {
       for (const it of m.plain) {
-        const n = el('div', 'line plain-line', it.text || ' ');
+        const n = el('div', 'line plain-line', e.shown(it.text) || ' ');
         const trText = trOn ? (it.tr || it.aiTr || '') : '';
-        if (trText && it.text) n.appendChild(el('span', 'tr', trText));
+        if (trText && it.text) n.appendChild(el('span', 'tr', e.shown(trText)));
         this.track.appendChild(n); this.nodes.push(n);
       }
       return;
@@ -132,10 +151,11 @@ export class LyricsView {
       if (it.gap) {
         n.className = 'line gap';
         for (let i = 0; i < 3; i++) n.appendChild(el('span', 'dot'));
+        for (let i = 0; i < 5; i++) n.appendChild(el('span', 'gb'));
       } else if (it.show) {
         n.className = 'line words';
         for (const w of it.show) {
-          const mm = w.text.match(/^(\s*)(.*?)(\s*)$/s)!;
+          const mm = e.shown(w.text).match(/^(\s*)(.*?)(\s*)$/s)!;
           if (mm[1]) n.appendChild(document.createTextNode(' '));
           // Background vocals (in parentheses) aren't highlighted: shown as they are, a little quieter.
           if (mm[2]) { const s = el('span', w.bg ? 'bgv' : w.bgTimed ? 'w bgs' : 'w', mm[2]); n.appendChild(s); if (!w.bg) w.el = s; }
@@ -143,7 +163,7 @@ export class LyricsView {
         }
       } else {
         n.className = 'line';
-        n.textContent = it.text || '';
+        n.textContent = e.shown(it.text);
       }
       if (it.fill) n.classList.add('fill');
       if (it.sc != null && it.sc >= 0 && !it.gap) {
@@ -151,10 +171,10 @@ export class LyricsView {
         n.style.setProperty('--fill', SINGER_COLOURS[it.sc]);
         n.style.setProperty('--lo', SINGER_COLOURS[it.sc].replace('1)', '.34)'));
       }
-      if (it.who && !it.gap) n.insertBefore(el('span', 'who', it.who), n.firstChild);
+      if (it.who && !it.gap) n.insertBefore(el('span', 'who', e.shown(it.who)), n.firstChild);
       const trText = trOn ? (it.tr || it.aiTr || '') : '';
-      if (trText && !it.gap) n.appendChild(el('span', 'tr', trText));
-      if (!it.gap && (it.text || '').length > 46) n.classList.add('long');
+      if (trText && !it.gap) n.appendChild(el('span', 'tr', e.shown(trText)));
+      if (!it.gap && e.shown(it.text).length > 46) n.classList.add('long');
       if (!it.gap) {
         n.classList.add('seekable');
         n.addEventListener('click', () => { if (this.onSeek) this.onSeek(it.t); });
@@ -295,8 +315,10 @@ export class LyricsView {
     if (!cur) return;
     if (cur.gap) {
       const p = (t - cur.t) / Math.max(0.1, cur.end - cur.t);
-      const dots = this.nodes[idx].children as HTMLCollectionOf<HTMLElement>;
-      for (let i = 0; i < 3 && i < dots.length; i++) dots[i].style.opacity = (0.25 + 0.75 * Math.min(1, Math.max(0, p * 3 - i))).toFixed(3);
+      const parts = this.nodes[idx].children as HTMLCollectionOf<HTMLElement>;
+      this.nodes[idx].classList.toggle('bars', !!this.levels);
+      if (this.levels) for (let i = 0; i < 5; i++) parts[3 + i].style.transform = `scaleY(${(0.22 + 0.78 * this.levels[i]).toFixed(3)})`;
+      else for (let i = 0; i < 3; i++) parts[i].style.opacity = (0.25 + 0.75 * Math.min(1, Math.max(0, p * 3 - i))).toFixed(3);
     } else if (cur.show) {
       const geo = this.fillGeo(cur);
       for (const w of cur.show) {

@@ -322,6 +322,12 @@ public partial class MainWindow : Window
     {
         if (HostOf(e.Source) != "music.youtube.com") return;
         var json = e.WebMessageAsJson;
+        // Visualizer levels come many times a second, so they skip everything below.
+        if (json.StartsWith("{\"type\":\"vis\"", StringComparison.Ordinal))
+        {
+            if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(json);
+            return;
+        }
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
@@ -374,7 +380,6 @@ public partial class MainWindow : Window
         else if (type == "audioOff")
         {
             Log("audio levels turned off");
-            return;
         }
         else if (type == "error")
         {
@@ -442,7 +447,7 @@ public partial class MainWindow : Window
             case "log":
                 Log(id ?? "");
                 return;
-            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat" or "audio" or "act":
+            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat" or "audio" or "vis" or "act":
                 Log("cmd " + cmd);
                 // Only these fields ever reach the page.
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
