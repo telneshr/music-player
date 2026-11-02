@@ -309,6 +309,7 @@ function applyState(s) {
     all('[data-noart]').forEach((e) => { e.hidden = !!art; });
     refreshAmbient();
     Theme.sample(art);
+    Vis.setCover(art);
   }
 
   all('[data-toggle]').forEach((e) => e.setAttribute('aria-label', s.playing ? 'Pause' : 'Play'));
@@ -323,7 +324,7 @@ function applyState(s) {
   all('[data-dur]').forEach((e) => { e.textContent = fmt(s.dur); });
   if (!state.volumeHeld) all('[data-volume]').forEach((e) => { e.value = s.volume; fillSlider(e); });
 
-  if (s.signedIn && !homeLoaded) { homeLoaded = true; loadHome(); }
+  if (s.signedIn && !homeLoaded) { homeLoaded = true; loadHome(); loadRailLists(); }
   if (real) Stats.note(s);
 }
 
@@ -481,7 +482,9 @@ function switchView(name) {
   send('log', 0, 'view ' + name);
   all('.view').forEach((v) => v.classList.toggle('off', v.id !== 'view-' + name));
   all('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
-  $('navButton').classList.toggle('on', !!$('navMenu').querySelector(`[data-view="${name}"]`));
+  // The menu button lights up for the screens only the menu leads to.
+  $('navButton').classList.toggle('on', name === 'stats' || name === 'settings');
+  all('.raillist').forEach((b) => b.classList.toggle('on', name === 'detail' && !!detailItem && browseIdOf(detailItem) === b.dataset.id));
   // The box stays on screen everywhere, and coming back to the window shouldn't reopen Search.
   if (name !== 'search' && document.activeElement === $('q')) $('q').blur();
   $('bar').hidden = name === 'playing';
@@ -510,7 +513,7 @@ function applyData(m) {
   const req = pending.get(m.reqId);
   if (!req) return;
   pending.delete(m.reqId);
-  if (req.onMore) { req.onMore(m); return; }
+  if (req.onAnswer) { req.onAnswer(m); return; }
   // Going back quickly can leave an older answer arriving after the screen moved on.
   if (req.target.dataset.req !== String(m.reqId)) return;
   if (!m.ok) { req.target.replaceChildren(make('p', 'note', 'Could not load this. Try again in a moment.')); return; }
@@ -538,7 +541,7 @@ function addLoadMore(list, token, path, addItems) {
     observer.disconnect();
     const reqId = nextRequest++;
     pending.set(reqId, {
-      onMore: (m) => {
+      onAnswer: (m) => {
         marker.remove();
         if (!m.ok) { list.after(make('p', 'note', 'Could not load the rest of this list.')); return; }
         const items = m.shelves.flatMap((s) => s.items);
@@ -709,7 +712,7 @@ async function openAddDialog(videoId, title) {
     $('addStatus').textContent = 'Creating…';
     const result = await act({ kind: 'create', title: name, videoId });
     $('addStatus').textContent = result.ok ? `Created "${name}" with this song.` : 'YouTube didn\'t accept this, so nothing changed.';
-    if (result.ok) { $('addNewName').value = ''; libraryLoaded = false; }
+    if (result.ok) { $('addNewName').value = ''; libraryLoaded = false; loadRailLists(); }
   };
   $('addDialog').showModal();
   const result = await act({ kind: 'options', videoId });
@@ -792,6 +795,7 @@ function hideButton(item, wrap) {
     store('hiddenPlaylists', hiddenPlaylists);
     wrap.remove();
     showHiddenNote();
+    showRailLists();
   });
   return b;
 }
@@ -802,6 +806,38 @@ function libraryCard(item) {
   const wrap = make('div', 'cardwrap');
   wrap.append(card(item), hideButton(item, wrap));
   return wrap;
+}
+
+// Your playlists on the bar, as covers: the same list and the same hiding as the Library.
+let railItems = [];
+function loadRailLists() {
+  const reqId = nextRequest++;
+  pending.set(reqId, {
+    onAnswer: (m) => {
+      if (!m.ok) return;
+      railItems = m.shelves.flatMap((s) => s.items).filter((i) => browseIdOf(i));
+      showRailLists();
+    },
+  });
+  send('fetch', 0, JSON.stringify({ kind: 'playlists', reqId }));
+}
+
+function showRailLists() {
+  $('railLists').replaceChildren(...railItems.filter((i) => !isHidden(i)).map((item) => {
+    const b = make('button', 'raillist');
+    b.type = 'button';
+    b.dataset.id = browseIdOf(item);
+    b.title = item.title;
+    b.setAttribute('aria-label', item.title);
+    b.classList.toggle('on', current === 'detail' && !!detailItem && browseIdOf(detailItem) === b.dataset.id);
+    b.addEventListener('click', () => openItem(item));
+    attachMenu(b, item);
+    const img = make('img');
+    img.alt = '';
+    setItemCover(img, item, 120);
+    b.append(img);
+    return b;
+  }));
 }
 
 // Home: the first shelf's best eight beside the current song, everything else below.
@@ -999,6 +1035,7 @@ function afterPlaylistGone() {
   switchView('library');
   loadLibrary();
   loadHome();
+  loadRailLists();
 }
 
 let libraryLoaded = false;
@@ -1077,6 +1114,7 @@ $('showHidden').addEventListener('click', () => {
   hiddenPlaylists = [];
   store('hiddenPlaylists', hiddenPlaylists);
   showHiddenStatus();
+  showRailLists();
   if (libraryLoaded) loadLibrary();
 });
 
@@ -1244,7 +1282,8 @@ let bigLyrics = false, bigBarTimer = 0;
 function setBigLyrics(on) {
   if (on === bigLyrics) return;
   bigLyrics = on;
-  if (on) { showView('playing'); showTab('lyrics'); }
+  // Lyrics or the visualizer can fill the screen, whichever is open. The queue can't.
+  if (on) { showView('playing'); if (visTab === 'queue') showTab('lyrics'); }
   document.body.classList.toggle('biglyrics', on);
   send('fullscreen', on ? 1 : 0);
   const win = lyricsFrame.contentWindow, doc = lyricsFrame.contentDocument;
@@ -1310,7 +1349,7 @@ const SHORTCUTS = [
   ['Space', 'Play or pause'], ['N', 'Next song'], ['P', 'Previous song'],
   ['Left, Right', 'Back or ahead 5 seconds'], ['Shift + Left, Right', 'Back or ahead 30 seconds'],
   ['Ctrl + Up, Down', 'Volume'], ['M', 'Mute'], ['L', 'Like'], ['S', 'Shuffle queue'], ['R', 'Repeat'],
-  ['F', 'Full-screen lyrics'], ['Ctrl + F or /', 'Search'], ['Esc or mouse back button', 'Go back'],
+  ['F', 'Full screen, for lyrics or the visualizer'], ['Ctrl + F or /', 'Search'], ['Esc or mouse back button', 'Go back'],
 ];
 $('keyList').replaceChildren(...SHORTCUTS.flatMap(([key, what]) => [make('dt', '', key), make('dd', 't2', what)]));
 

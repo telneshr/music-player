@@ -28,8 +28,8 @@ const Theme = (() => {
     if (message !== sent) { sent = message; send('setTheme', 0, message); }
   }
 
-  // The most colourful part of the cover, made light enough to read and to hold dark text.
-  function accentFrom(pixels) {
+  // The colours of a cover, strongest first.
+  function coverHues(pixels) {
     const hues = new Array(24).fill(0), sat = new Array(24).fill(0);
     let total = 0;
     for (let i = 0; i < pixels.length; i += 4) {
@@ -45,32 +45,47 @@ const Theme = (() => {
       total += weight;
     }
     // Mostly black, white or grey: nothing to take a colour from.
-    if (total < 12) return '';
-    const best = hues.indexOf(Math.max(...hues));
-    const s = Math.max(68, Math.min(92, sat[best] / hues[best] * 100));
-    return `hsl(${best * 15 + 7} ${Math.round(s)}% 70%)`;
+    if (total < 12) return [];
+    return hues.map((weight, i) => ({ hue: i * 15 + 7, sat: weight ? sat[i] / weight * 100 : 0, weight }))
+      .filter((c) => c.weight > 0).sort((a, b) => b.weight - a.weight);
   }
 
-  function sample(url) {
+  // The most colourful part of the cover, made light enough to read and to hold dark text.
+  function accentFrom(pixels) {
+    const [top] = coverHues(pixels);
+    return top ? `hsl(${top.hue} ${Math.round(Math.max(68, Math.min(92, top.sat)))}% 70%)` : '';
+  }
+
+  // A cover's pixels at a small size, or nothing if it can't be read.
+  function coverPixels(url) {
+    return new Promise((resolve) => {
+      const src = safeArt(url);
+      if (!src) { resolve(null); return; }
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = c.height = 48;
+          const g = c.getContext('2d', { willReadFrequently: true });
+          g.drawImage(img, 0, 0, 48, 48);
+          resolve(g.getImageData(0, 0, 48, 48).data);
+        } catch { resolve(null); }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src.replace(/=w\d+-h\d+[^/]*$/, '=w96-h96').replace(/=s\d+[^/]*$/, '=s96');
+    });
+  }
+
+  async function sample(url) {
     const src = safeArt(url);
     if (src === sampled) return;
     sampled = src;
     if (!follow || !src) { coverAccent = ''; apply(); return; }
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      if (sampled !== src) return;
-      try {
-        const c = document.createElement('canvas');
-        c.width = c.height = 48;
-        const g = c.getContext('2d', { willReadFrequently: true });
-        g.drawImage(img, 0, 0, 48, 48);
-        coverAccent = accentFrom(g.getImageData(0, 0, 48, 48).data);
-      } catch { coverAccent = ''; }
-      apply();
-    };
-    img.onerror = () => { if (sampled === src) { coverAccent = ''; apply(); } };
-    img.src = src.replace(/=w\d+-h\d+[^/]*$/, '=w96-h96').replace(/=s\d+[^/]*$/, '=s96');
+    const pixels = await coverPixels(src);
+    if (sampled !== src) return;
+    coverAccent = pixels ? accentFrom(pixels) : '';
+    apply();
   }
 
   function buildChooser() {
@@ -111,5 +126,5 @@ const Theme = (() => {
   apply();
   sampled = null;
   sample(state.art);
-  return { apply, sample };
+  return { apply, sample, coverHues, coverPixels };
 })();
