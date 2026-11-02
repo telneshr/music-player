@@ -41,6 +41,9 @@ export class LyricsView {
   private lastWork = 0;
   private lastKind: string | null = null;
 
+  /** Set by the host: called with a line's start time (seconds) when the line is clicked. */
+  onSeek: ((seconds: number) => void) | null = null;
+
   private readonly engine: LyricsEngine;
 
   constructor(root: HTMLElement, engine: LyricsEngine) {
@@ -151,6 +154,10 @@ export class LyricsView {
       const trText = trOn ? (it.tr || it.aiTr || '') : '';
       if (trText && !it.gap) n.appendChild(el('span', 'tr', trText));
       if (!it.gap && (it.text || '').length > 46) n.classList.add('long');
+      if (!it.gap) {
+        n.classList.add('seekable');
+        n.addEventListener('click', () => { if (this.onSeek) this.onSeek(it.t); });
+      }
       this.track.appendChild(n);
       this.nodes.push(n);
     }

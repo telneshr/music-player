@@ -28,6 +28,14 @@ lyricsFrame.addEventListener('load', () => {
   style.setProperty('--bg', '#121212');
   style.setProperty('--hi', '#ffd23f');
   lyricsTrack = null;
+  const api = lyricsApi();
+  if (api) {
+    api.view.onSeek = (seconds) => {
+      state.pos = seconds; state.at = performance.now();
+      api.setPlayback({ position: seconds, playing: state.playing, at: Date.now() });
+      send('seek', seconds);
+    };
+  }
 });
 
 function feedLyrics(s) {

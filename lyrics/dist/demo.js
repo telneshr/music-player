@@ -5142,6 +5142,8 @@ ${exception.mark.snippet}`;
     frameQueued = false;
     lastWork = 0;
     lastKind = null;
+    /** Set by the host: called with a line's start time (seconds) when the line is clicked. */
+    onSeek = null;
     engine;
     constructor(root, engine) {
       this.root = root;
@@ -5260,6 +5262,12 @@ ${exception.mark.snippet}`;
         const trText = trOn ? it.tr || it.aiTr || "" : "";
         if (trText && !it.gap) n.appendChild(el("span", "tr", trText));
         if (!it.gap && (it.text || "").length > 46) n.classList.add("long");
+        if (!it.gap) {
+          n.classList.add("seekable");
+          n.addEventListener("click", () => {
+            if (this.onSeek) this.onSeek(it.t);
+          });
+        }
         this.track.appendChild(n);
         this.nodes.push(n);
       }

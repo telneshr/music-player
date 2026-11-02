@@ -1,10 +1,14 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
+using Windows.Media.Control;
 using Forms = System.Windows.Forms;
 
 namespace YTMusicDesktop;
@@ -24,7 +28,8 @@ public partial class MainWindow : Window
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YTMusicDesktop");
     readonly string logFile, placeFile;
     readonly Forms.NotifyIcon tray;
-    bool quitting, uiReady, signedIn, autoPressed, pageOpen = true;
+    bool quitting, uiReady, signedIn, hasSong, keysHeld, pageOpen = true;
+    GlobalSystemMediaTransportControlsSessionManager? media;
     DateTime lastStateLog = DateTime.MinValue;
 
     public MainWindow(bool testLog)
@@ -80,6 +85,66 @@ public partial class MainWindow : Window
         ui.Navigate($"https://{UiHost}/index.html");
         player.Navigate(Home);
         ShowPage(true);
+
+        HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnWindowMessage);
+        media = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) => UpdateMediaKeys();
+        timer.Start();
+    }
+
+    // ---------- media keys and headphone buttons ----------
+    // Windows sends these to whichever player it considers current, and once everything is paused
+    // that can be a browser tab. So the app claims them, except while another player is playing.
+    const int WM_HOTKEY = 0x0312, KeyNext = 1, KeyPrev = 2, KeyPlayPause = 3;
+    const uint VK_MEDIA_NEXT_TRACK = 0xB0, VK_MEDIA_PREV_TRACK = 0xB1, VK_MEDIA_PLAY_PAUSE = 0xB3;
+
+    [DllImport("user32.dll", SetLastError = true)] static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+
+    void UpdateMediaKeys()
+    {
+        if (media == null || quitting) return;
+        var otherPlaying = false;
+        try
+        {
+            otherPlaying = media.GetSessions().Any(s =>
+                !s.SourceAppUserModelId.Contains("webview", StringComparison.OrdinalIgnoreCase)
+                && s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
+        }
+        catch (COMException) { return; }
+
+        var want = hasSong && !otherPlaying;
+        if (want == keysHeld) return;
+        keysHeld = want;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (want)
+        {
+            var ok = RegisterHotKey(hwnd, KeyNext, 0, VK_MEDIA_NEXT_TRACK)
+                & RegisterHotKey(hwnd, KeyPrev, 0, VK_MEDIA_PREV_TRACK)
+                & RegisterHotKey(hwnd, KeyPlayPause, 0, VK_MEDIA_PLAY_PAUSE);
+            Log("media keys claimed ok=" + ok);
+        }
+        else
+        {
+            UnregisterHotKey(hwnd, KeyNext);
+            UnregisterHotKey(hwnd, KeyPrev);
+            UnregisterHotKey(hwnd, KeyPlayPause);
+            Log("media keys released");
+        }
+    }
+
+    IntPtr OnWindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != WM_HOTKEY) return IntPtr.Zero;
+        var cmd = wParam.ToInt32() switch { KeyNext => "next", KeyPrev => "prev", KeyPlayPause => "toggle", _ => null };
+        if (cmd != null)
+        {
+            Log("media key " + cmd);
+            Player.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd }));
+            handled = true;
+        }
+        return IntPtr.Zero;
     }
 
     // ---------- which view is on screen ----------
@@ -132,14 +197,7 @@ public partial class MainWindow : Window
                 lastStateLog = DateTime.UtcNow;
                 Log("state " + json);
             }
-            // --test-log: press play once by itself, so a start-up failure shows in the log.
-            if (testLog && !autoPressed && signedIn && root.GetProperty("title").GetString() is { Length: > 0 }
-                && !root.GetProperty("playing").GetBoolean())
-            {
-                autoPressed = true;
-                Log("auto play");
-                Player.CoreWebView2.PostWebMessageAsJson("""{"cmd":"toggle"}""");
-            }
+            hasSong = root.GetProperty("title").GetString() is { Length: > 0 };
         }
         else if (type == "queue")
         {
