@@ -76,7 +76,112 @@
     }
   };
 
+  // ---------- music data: the same requests the site makes for itself, from inside the site ----------
+  const safeEndpoint = (e) => {
+    if (!e) return null;
+    if (e.watchEndpoint) return { watchEndpoint: e.watchEndpoint };
+    if (e.watchPlaylistEndpoint) return { watchPlaylistEndpoint: e.watchPlaylistEndpoint };
+    if (e.browseEndpoint && e.browseEndpoint.browseId) {
+      return { browseEndpoint: { browseId: e.browseEndpoint.browseId, params: e.browseEndpoint.params } };
+    }
+    return null;
+  };
+
+  const playOverlay = (o) => {
+    const c = o && o.musicItemThumbnailOverlayRenderer && o.musicItemThumbnailOverlayRenderer.content;
+    return c && c.musicPlayButtonRenderer && c.musicPlayButtonRenderer.playNavigationEndpoint;
+  };
+
+  const toItem = (o) => {
+    const two = o.musicTwoRowItemRenderer, row = o.musicResponsiveListItemRenderer;
+    let item = null;
+    if (two) {
+      const thumb = two.thumbnailRenderer && two.thumbnailRenderer.musicThumbnailRenderer;
+      item = {
+        title: text(two.title), subtitle: text(two.subtitle), art: lastThumb(thumb && thumb.thumbnail),
+        endpoint: safeEndpoint(two.navigationEndpoint), play: safeEndpoint(playOverlay(two.thumbnailOverlay)),
+      };
+    } else if (row) {
+      const cols = (row.flexColumns || []).map((c) => c.musicResponsiveListItemFlexColumnRenderer && c.musicResponsiveListItemFlexColumnRenderer.text);
+      const first = cols[0] && cols[0].runs && cols[0].runs[0];
+      const fixed = row.fixedColumns && row.fixedColumns[0] && row.fixedColumns[0].musicResponsiveListItemFixedColumnRenderer;
+      const thumb = row.thumbnail && row.thumbnail.musicThumbnailRenderer;
+      const play = safeEndpoint(playOverlay(row.overlay));
+      item = {
+        title: text(cols[0]), subtitle: cols.slice(1).map(text).filter(Boolean).join(' · '),
+        art: lastThumb(thumb && thumb.thumbnail), time: fixed ? text(fixed.text) : '',
+        endpoint: safeEndpoint(row.navigationEndpoint) || safeEndpoint(first && first.navigationEndpoint) || play, play,
+      };
+    }
+    return item && item.title && (item.endpoint || item.play) ? item : null;
+  };
+
+  const SHELVES = {
+    musicCarouselShelfRenderer: (s) => [text(s.header && s.header.musicCarouselShelfBasicHeaderRenderer && s.header.musicCarouselShelfBasicHeaderRenderer.title), s.contents],
+    musicShelfRenderer: (s) => [text(s.title), s.contents],
+    musicPlaylistShelfRenderer: (s) => ['', s.contents],
+    gridRenderer: (s) => [text(s.header && s.header.gridHeaderRenderer && s.header.gridHeaderRenderer.title), s.items],
+  };
+
+  const toShelves = (root) => {
+    const shelves = [], seen = new Set();
+    const walk = (o) => {
+      if (!o || typeof o !== 'object' || seen.has(o)) return;
+      seen.add(o);
+      for (const k of Object.keys(o)) {
+        if (SHELVES[k]) {
+          const [title, contents] = SHELVES[k](o[k]);
+          const items = (contents || []).map(toItem).filter(Boolean);
+          if (items.length) shelves.push({ title, items });
+        } else walk(o[k]);
+      }
+    };
+    walk(root);
+    return shelves;
+  };
+
+  const requestFor = (q) => {
+    if (q.kind === 'home') return ['/browse', { browseId: 'FEmusic_home' }];
+    if (q.kind === 'playlists') return ['/browse', { browseId: 'FEmusic_liked_playlists' }];
+    if (q.kind === 'albums') return ['/browse', { browseId: 'FEmusic_liked_albums' }];
+    if (q.kind === 'liked') return ['/browse', { browseId: 'FEmusic_liked_videos' }];
+    if (q.kind === 'search' && typeof q.query === 'string' && q.query.trim()) return ['/search', { query: q.query.trim().slice(0, 200) }];
+    if (q.kind === 'browse' && /^[A-Za-z0-9_-]+$/.test(q.browseId || '')) {
+      return ['/browse', q.params ? { browseId: q.browseId, params: q.params } : { browseId: q.browseId }];
+    }
+    return null;
+  };
+
+  const waitForNetwork = async () => {
+    for (let i = 0; i < 40; i++) {
+      const app = $('ytmusic-app');
+      if (app && app.networkManager) return app.networkManager;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error('site not ready');
+  };
+
+  const fetchData = async (q) => {
+    const reply = { type: 'data', reqId: q.reqId };
+    try {
+      const req = requestFor(q);
+      if (!req) throw new Error('bad request');
+      const net = await waitForNetwork();
+      post({ ...reply, ok: true, shelves: toShelves(await net.fetch(req[0], req[1])) });
+    } catch (err) {
+      post({ ...reply, ok: false, shelves: [], error: err.name });
+    }
+  };
+
+  const playEndpoint = (e) => {
+    const safe = safeEndpoint(e);
+    if (!safe || safe.browseEndpoint) return;
+    $('ytmusic-app').dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint: safe } }));
+  };
+
   const commands = {
+    fetch: (c) => fetchData(JSON.parse(c.id)),
+    play: (c) => playEndpoint(JSON.parse(c.id)),
     toggle: () => { const p = player(), v = video(); if (v && v.paused) p.playVideo(); else p.pauseVideo(); },
     next: () => player().nextVideo(),
     prev: () => player().previousVideo(),

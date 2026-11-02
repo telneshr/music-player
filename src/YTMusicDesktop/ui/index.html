@@ -10,53 +10,126 @@
 <div class="app">
   <nav class="rail" aria-label="Main">
     <img class="logo" src="icon.png" alt="telnes">
-    <button class="nav on" type="button">
+    <button class="nav" data-view="home" type="button">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home
+    </button>
+    <button class="nav" data-view="search" type="button">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.500-4.500"/></svg>Search
+    </button>
+    <button class="nav" data-view="library" type="button">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v15"/><path d="M9 5v15"/><path d="M14 5l6 15"/></svg>Library
+    </button>
+    <button class="nav" data-view="playing" type="button">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Playing
     </button>
-    <button class="nav" id="browse" type="button">
-      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.500-4.500"/></svg>Browse
+    <button class="nav page" id="openPage" type="button">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v6H4V6h6"/></svg>YouTube
     </button>
   </nav>
 
-  <main class="np">
-    <div class="npl">
-      <img class="npart" id="art" alt="" hidden>
-      <div class="npart empty" id="noart"></div>
-      <div class="npinfo">
-        <div class="txt"><span class="t1" id="title">Nothing playing</span><span class="t2" id="artist">Choose something with Browse</span></div>
-        <button class="ib" id="like" type="button" aria-label="Like">
-          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.500-9-9a5 5 0 019-3 5 5 0 019 3c-2 4.500-9 9-9 9z"/></svg>
-        </button>
-      </div>
-      <div class="seek">
-        <input id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="Seek">
-        <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div>
-      </div>
-      <div class="ctrl">
-        <button class="ib" id="prev" type="button" aria-label="Previous"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg></button>
-        <button class="pb" id="toggle" type="button" aria-label="Play">
-          <svg class="fi" id="iplay" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-          <svg class="fi" id="ipause" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
-        </button>
-        <button class="ib" id="next" type="button" aria-label="Next"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM5 5v14l10-7z"/></svg></button>
-      </div>
-      <label class="vol">
-        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 010 6"/></svg>
-        <input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
-      </label>
-    </div>
+  <div class="views">
+    <section class="view scroll off" id="view-home" aria-label="Home">
+      <h1 class="pageh"><img class="wordmark" src="logo.png" alt="telnes"></h1>
+      <div id="homeBody"></div>
+    </section>
 
-    <div class="npr">
-      <div class="tabs" role="group" aria-label="Side panel">
-        <button class="tab on" id="tabl" type="button">Lyrics</button>
-        <button class="tab" id="tabq" type="button">Up next</button>
+    <section class="view scroll off" id="view-search" aria-label="Search">
+      <h1 class="pageh">Search</h1>
+      <form id="searchForm">
+        <label class="lab" for="q">Song, artist or album</label>
+        <input id="q" class="search" type="search" autocomplete="off" placeholder="Search and press Enter">
+      </form>
+      <div id="searchBody"></div>
+    </section>
+
+    <section class="view scroll off" id="view-library" aria-label="Library">
+      <h1 class="pageh">Library</h1>
+      <div class="chips" role="group" aria-label="Library section">
+        <button class="chip" data-lib="playlists" type="button">Playlists</button>
+        <button class="chip" data-lib="albums" type="button">Albums</button>
+        <button class="chip" data-lib="liked" type="button">Liked songs</button>
       </div>
-      <div class="panes">
-        <iframe class="pane" id="lyrics" src="lyrics/index.html" title="Lyrics"></iframe>
-        <div class="pane scroll off" id="queue"></div>
+      <div id="libraryBody"></div>
+    </section>
+
+    <section class="view scroll off" id="view-detail" aria-label="Album or playlist">
+      <button class="back" id="back" type="button">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back
+      </button>
+      <div class="head">
+        <img class="headart" id="detailArt" alt="">
+        <div class="headtxt">
+          <h1 id="detailTitle"></h1>
+          <p class="t2 wrap" id="detailSub"></p>
+          <button class="pb small" id="detailPlay" type="button" aria-label="Play all" hidden>
+            <svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          </button>
+        </div>
       </div>
+      <div id="detailBody"></div>
+    </section>
+
+    <section class="view np" id="view-playing" aria-label="Now playing">
+      <div class="npl">
+        <img class="npart" data-art alt="" hidden>
+        <div class="npart empty" data-noart></div>
+        <div class="npinfo">
+          <div class="txt"><span class="t1" data-title>Nothing playing</span><span class="t2" data-artist>Choose something on Home</span></div>
+          <button class="ib" id="like" type="button" aria-label="Like">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.500-9-9a5 5 0 019-3 5 5 0 019 3c-2 4.500-9 9-9 9z"/></svg>
+          </button>
+        </div>
+        <div class="seek">
+          <input data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek">
+          <div class="times"><span data-pos>0:00</span><span data-dur>0:00</span></div>
+        </div>
+        <div class="ctrl">
+          <button class="ib" data-cmd="prev" type="button" aria-label="Previous"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg></button>
+          <button class="pb" data-toggle type="button" aria-label="Play">
+            <svg class="fi" data-iplay viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            <svg class="fi" data-ipause viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+          </button>
+          <button class="ib" data-cmd="next" type="button" aria-label="Next"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM5 5v14l10-7z"/></svg></button>
+        </div>
+        <label class="vol">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 010 6"/></svg>
+          <input data-volume type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
+        </label>
+      </div>
+
+      <div class="npr">
+        <div class="tabs" role="group" aria-label="Side panel">
+          <button class="tab on" id="tabl" type="button">Lyrics</button>
+          <button class="tab" id="tabq" type="button">Up next</button>
+        </div>
+        <div class="panes">
+          <iframe class="pane" id="lyrics" src="lyrics/index.html" title="Lyrics"></iframe>
+          <div class="pane scroll off" id="queue"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="bar" id="bar">
+    <input class="barseek" data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek">
+    <button class="barnow" id="barNow" type="button" aria-label="Open now playing">
+      <img class="thumb" data-art alt="" hidden>
+      <span class="thumb" data-noart></span>
+      <span class="txt"><span class="t1" data-title>Nothing playing</span><span class="t2" data-artist></span></span>
+    </button>
+    <div class="ctrl">
+      <button class="ib" data-cmd="prev" type="button" aria-label="Previous"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg></button>
+      <button class="pb small" data-toggle type="button" aria-label="Play">
+        <svg class="fi" data-iplay viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        <svg class="fi" data-ipause viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+      </button>
+      <button class="ib" data-cmd="next" type="button" aria-label="Next"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM5 5v14l10-7z"/></svg></button>
     </div>
-  </main>
+    <label class="vol side">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 010 6"/></svg>
+      <input data-volume type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
+    </label>
+  </div>
 </div>
 <script src="app.js"></script>
 </body>

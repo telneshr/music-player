@@ -307,6 +307,11 @@ public partial class MainWindow : Window
         {
             Log("queue length " + root.GetProperty("items").GetArrayLength());
         }
+        else if (type == "data")
+        {
+            var shelves = root.GetProperty("shelves");
+            Log($"data ok={root.GetProperty("ok").GetBoolean()} shelves={shelves.GetArrayLength()} items={shelves.EnumerateArray().Sum(x => x.GetProperty("items").GetArrayLength())}");
+        }
         else if (type == "error")
         {
             Log("command failed " + json);
@@ -337,7 +342,7 @@ public partial class MainWindow : Window
             case "log":
                 Log(id ?? "");
                 return;
-            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump":
+            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play":
                 Log("cmd " + cmd);
                 // Only these fields ever reach the page.
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
