@@ -84,7 +84,13 @@ function applyState(s) {
     state.id = s.id;
     all('.track').forEach((r) => r.classList.toggle('current', !!s.id && r.dataset.id === s.id));
   }
-  $('repeat').classList.toggle('liked', s.repeat && s.repeat !== 'NONE');
+  state.repeat = s.repeat;
+  const repeating = s.repeat === 'ONE' || s.repeat === 'ALL';
+  $('repeat').classList.toggle('active', repeating);
+  $('repeat').setAttribute('aria-pressed', String(repeating));
+  $('repeat').setAttribute('aria-label', s.repeat === 'ONE' ? 'Repeat: this song' : s.repeat === 'ALL' ? 'Repeat: this queue' : 'Repeat: off');
+  $('repeatOne').hidden = s.repeat !== 'ONE';
+  showQueueNote();
 
   all('[data-title]').forEach((e) => { e.textContent = s.title || 'Nothing playing'; });
   all('[data-artist]').forEach((e) => { e.textContent = s.title ? [s.artist, s.album].filter(Boolean).join(' · ') : 'Choose something on Home'; });
@@ -110,6 +116,24 @@ function applyState(s) {
 
   if (s.signedIn && !homeLoaded) { homeLoaded = true; load({ kind: 'home' }, $('homeBody')); }
 }
+
+let queueTabOpen = false, shuffledUntil = 0;
+
+function showQueueNote() {
+  const text = performance.now() < shuffledUntil ? 'Queue shuffled'
+    : state.repeat === 'ONE' ? 'Repeating this song'
+    : state.repeat === 'ALL' ? 'Repeating this queue' : '';
+  $('queueNote').textContent = text;
+  $('queueNote').hidden = !text || !queueTabOpen;
+}
+
+// Shuffle mixes the queue once rather than staying on, so it lights up briefly to confirm.
+$('shuffle').addEventListener('click', () => {
+  shuffledUntil = performance.now() + 2500;
+  $('shuffle').classList.add('active');
+  showQueueNote();
+  setTimeout(() => { $('shuffle').classList.remove('active'); showQueueNote(); }, 2500);
+});
 
 function applyQueue(items) {
   // Up next starts at the current song: what already played is left out.
@@ -163,6 +187,7 @@ function applyData(m) {
   if (req.onMore) { req.onMore(m); return; }
   if (!m.ok) { req.target.replaceChildren(make('p', 'note', 'Could not load this. Try again in a moment.')); return; }
   if (!m.shelves.length) { req.target.replaceChildren(make('p', 'note', 'Nothing here.')); }
+  else if (req.options.search) req.target.replaceChildren(renderSearch(m.shelves, req.path));
   else req.target.replaceChildren(...m.shelves.map((s) => renderShelf(s, req.options, req.path)));
   if (req.after) req.after(m.shelves);
 }
@@ -244,11 +269,41 @@ function trackRow(item, number, fallbackArt) {
   img.loading = 'lazy';
   const art = safeArt(item.art) || safeArt(fallbackArt);
   if (art) img.src = art;
-  const parts = (item.subtitle || '').split(' · ');
+  // YouTube runs these together: "Song • Artist • Album • 3:21". A search result keeps its type.
+  const parts = (item.subtitle || '').split(/\s*[·•]\s*/).filter(Boolean);
+  const length = item.time || (/^\d+:\d\d(:\d\d)?$/.test(parts[parts.length - 1] || '') ? parts.pop() : '');
+  const under = number == null ? 2 : 1;
   const txt = make('span', 'txt');
-  txt.append(make('span', 't1', item.title), make('span', 't2', parts[0] || ''));
-  row.append(make('span', 'num', String(number)), img, txt, make('span', 't2 album', parts.slice(1).join(' · ')), make('span', 't2 len', item.time || ''));
+  txt.append(make('span', 't1', item.title), make('span', 't2', parts.slice(0, under).join(' · ')));
+  if (number == null) row.classList.add('nonum');
+  else row.append(make('span', 'num', String(number)));
+  row.append(img, txt, make('span', 't2 album', parts.slice(under).join(' · ')), make('span', 't2 len', length));
   return row;
+}
+
+// Search: the best match large on the left, everything else one under another beside it.
+function renderSearch(shelves, path) {
+  const items = shelves.flatMap((s) => s.items);
+  const [top, ...rest] = items;
+  const layout = make('div', 'searchlay');
+
+  const best = make('button', 'topresult');
+  best.type = 'button';
+  best.addEventListener('click', () => openItem(top));
+  const img = make('img', 'topart');
+  img.alt = '';
+  const art = safeArt(top.art);
+  if (art) img.src = art;
+  best.append(make('span', 'lab', 'Top result'), img, make('span', 'toptitle', top.title), make('span', 't2 wrap', top.subtitle || ''));
+
+  const list = make('div', 'tracks');
+  const addItems = (more) => list.append(...more.map((i) => trackRow(i, null)));
+  addItems(rest);
+  const side = make('div', 'searchlist');
+  side.append(list);
+  layout.append(best, side);
+  addLoadMore(list, (shelves.find((s) => s.more) || {}).more, path, addItems);
+  return layout;
 }
 
 function hideButton(item, wrap) {
@@ -403,7 +458,7 @@ all('.chip').forEach((c) => c.addEventListener('click', () => showLibrary(c.data
 $('searchForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const query = $('q').value.trim();
-  if (query) load({ kind: 'search', query }, $('searchBody'));
+  if (query) load({ kind: 'search', query }, $('searchBody'), null, { search: true });
 });
 
 all('[data-seek]').forEach((input) => {
@@ -428,6 +483,8 @@ const showTab = (lyrics) => {
   $('lyrics').classList.toggle('off', !lyrics);
   $('tabq').classList.toggle('on', !lyrics);
   $('tabl').classList.toggle('on', lyrics);
+  queueTabOpen = !lyrics;
+  showQueueNote();
 };
 $('tabq').addEventListener('click', () => showTab(false));
 $('tabl').addEventListener('click', () => showTab(true));

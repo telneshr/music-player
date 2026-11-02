@@ -30,15 +30,29 @@
     return cfg === false || !!$('.sign-in-link');
   };
 
+  // Read only. YouTube keeps this in different places over time, and the button's label is translated.
+  const repeatInfo = () => {
+    const bar = $('ytmusic-player-bar'), button = $('ytmusic-player-bar .repeat');
+    const label = button ? button.getAttribute('title') || button.getAttribute('aria-label') || '' : '';
+    let mode = bar && bar.repeatMode_;
+    if (!mode) {
+      const q = $('ytmusic-player-queue'), s = q && q.queue && q.queue.store;
+      const st = s && (s.store || s).getState();
+      mode = st && st.queue && st.queue.repeatMode;
+    }
+    if (!mode) mode = /\bone\b/i.test(label) ? 'ONE' : /\ball\b/i.test(label) ? 'ALL' : 'NONE';
+    return { mode: String(mode).toUpperCase(), label };
+  };
+
   const sendState = () => {
     const p = player(), v = video(), m = navigator.mediaSession.metadata;
     const art = (m && m.artwork) || [];
     const like = $('ytmusic-player-bar ytmusic-like-button-renderer');
-    const bar = $('ytmusic-player-bar');
+    const repeat = repeatInfo();
     post({
       type: 'state',
       id: p && p.getVideoData ? p.getVideoData().video_id || '' : '',
-      repeat: (bar && (bar.repeatMode_ || bar.getAttribute('repeat-mode_'))) || 'NONE',
+      repeat: repeat.mode, repeatLabel: repeat.label,
       signedIn: !signedOut(),
       title: m ? m.title : '', artist: m ? m.artist : '', album: m ? m.album : '',
       art: art.length ? art[art.length - 1].src : '',
