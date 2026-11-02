@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; frame-src 'self'; img-src 'self' https://*.googleusercontent.com https://*.ytimg.com https://*.ggpht.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; frame-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://*.ytimg.com https://*.ggpht.com">
 <title>telnes</title>
+<link rel="stylesheet" href="fonts/cover-fonts.css">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -78,6 +79,9 @@
               <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l10 10h4"/><path d="M3 17h4l3-3"/><path d="M14 10l3-3h4"/><path d="M18 4l3 3-3 3"/><path d="M18 14l3 3-3 3"/></svg>Shuffle
             </button>
           </div>
+          <button class="btn" id="detailCover" type="button" hidden>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>Edit cover
+          </button>
         </div>
       </div>
       <div id="detailBody"></div>
@@ -195,6 +199,41 @@
     </label>
   </div>
 </div>
+<dialog id="coverEditor" class="editor" aria-labelledby="coverHead">
+  <h2 class="sec first" id="coverHead">Playlist cover</h2>
+  <p class="t2 wrap editnote">Saved in this app on this PC. Your playlist on YouTube doesn't change.</p>
+  <div class="editgrid">
+    <canvas id="coverPreview" class="coverpreview" width="680" height="680" role="img" aria-label="Cover preview"></canvas>
+    <div class="editside">
+      <p class="lab">Shapes</p>
+      <div class="stylegrid" id="coverStyles"></div>
+      <button class="btn small" id="coverShuffle" type="button">New arrangement</button>
+      <p class="lab">Background</p>
+      <div class="swatches" id="coverBg"></div>
+      <p class="lab">Shape colour</p>
+      <div class="swatches" id="coverFg"></div>
+      <label class="lab" for="coverText">Text</label>
+      <input id="coverText" class="text wide" type="text" maxlength="80" autocomplete="off">
+      <div class="editrow">
+        <div><label class="lab" for="coverFont">Font</label><select id="coverFont" class="text"></select></div>
+        <div><label class="lab" for="coverPos">Position</label><select id="coverPos" class="text"><option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option></select></div>
+        <div><label class="lab" for="coverAlign">Align</label><select id="coverAlign" class="text"><option value="left">Left</option><option value="center">Centre</option></select></div>
+      </div>
+      <label class="lab" for="coverSize">Text size</label>
+      <input id="coverSize" class="wide" type="range" min="25" max="130" step="5">
+      <p class="lab">Text colour</p>
+      <div class="swatches" id="coverTxt"></div>
+      <label class="check"><input id="coverOutline" type="checkbox"> Outline, like the telnes logo</label>
+    </div>
+  </div>
+  <div class="editbtns">
+    <button class="btn" id="coverRemove" type="button">Use YouTube's cover</button>
+    <span class="spacer"></span>
+    <button class="btn" id="coverCancel" type="button">Cancel</button>
+    <button class="btn primary" id="coverSave" type="button">Save cover</button>
+  </div>
+</dialog>
+<script src="covers.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

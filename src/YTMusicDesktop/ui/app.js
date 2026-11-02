@@ -28,6 +28,20 @@ function setCover(img, url, size, videoId) {
   img.src = big;
 }
 
+// A cover made in the app wins over YouTube's. When it's removed, the original comes back.
+const browseIdOf = (item) => (item.endpoint && item.endpoint.browseEndpoint && item.endpoint.browseEndpoint.browseId) || '';
+function setItemCover(img, item, size) {
+  const id = browseIdOf(item);
+  img.coverItem = item;
+  if (id && Covers.apply(img, id, size)) return;
+  setCover(img, item.art, size, item.id);
+}
+Covers.onChange((id) => {
+  all('img[data-cover-id]').forEach((img) => {
+    if (img.dataset.coverId === id && img.coverItem && !Covers.has(id)) setCover(img, img.coverItem.art, Number(img.dataset.coverSize), img.coverItem.id);
+  });
+});
+
 const make = (tag, cls, text) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -274,7 +288,7 @@ function card(item) {
   const img = make('img', 'cardart');
   img.alt = '';
   img.loading = 'lazy';
-  setCover(img, item.art, 480, item.id);
+  setItemCover(img, item, 480);
   const txt = make('span', 'txt');
   txt.append(make('span', 't1', item.title), make('span', 't2', item.subtitle || ''));
   b.append(img, txt);
@@ -328,7 +342,7 @@ function renderSearch(shelves, path) {
   best.addEventListener('click', () => openItem(top));
   const img = make('img', 'topart');
   img.alt = '';
-  setCover(img, top.art, 680, top.id);
+  setItemCover(img, top, 680);
   best.append(make('span', 'lab', 'Top result'), img, make('span', 'toptitle', top.title), make('span', 't2 wrap', top.subtitle || ''));
 
   // YouTube pads short result lists with loosely related songs: those go under their own heading.
@@ -391,8 +405,12 @@ function renderShelf(shelf, options, path) {
 }
 
 function openDetail(item) {
-  $('detailArt').hidden = !safeArt(item.art);
-  setCover($('detailArt'), item.art, 680);
+  const id = browseIdOf(item);
+  $('detailArt').hidden = !safeArt(item.art) && !Covers.has(id);
+  setItemCover($('detailArt'), item, 680);
+  // Your own playlists have ids starting with VL; albums keep their real covers.
+  $('detailCover').hidden = !id.startsWith('VL');
+  $('detailCover').onclick = () => Covers.open(id, item.title);
   $('detailTitle').textContent = item.title;
   $('detailSub').textContent = item.subtitle || '';
   $('detailBtns').hidden = true;
