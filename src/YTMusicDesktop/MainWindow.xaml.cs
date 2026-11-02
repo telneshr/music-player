@@ -87,10 +87,16 @@ public partial class MainWindow : Window
         ShowPage(true);
 
         HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnWindowMessage);
-        media = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => UpdateMediaKeys();
         timer.Start();
+        Log("media key timer started");
+        try
+        {
+            media = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask().ConfigureAwait(true);
+            Log("media sessions ready");
+        }
+        catch (Exception e) { Log("media sessions failed " + e.GetType().Name); }
     }
 
     // ---------- media keys and headphone buttons ----------
@@ -112,7 +118,7 @@ public partial class MainWindow : Window
                 !s.SourceAppUserModelId.Contains("webview", StringComparison.OrdinalIgnoreCase)
                 && s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
         }
-        catch (COMException) { return; }
+        catch (COMException e) { Log("media sessions read failed " + e.HResult); return; }
 
         var want = hasSong && !otherPlaying;
         if (want == keysHeld) return;
