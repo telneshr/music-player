@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://*.googleusercontent.com https://*.ytimg.com https://*.ggpht.com">
+<title>telnes</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="Main">
+    <img class="logo" src="icon.png" alt="telnes">
+    <button class="nav on" type="button">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Playing
+    </button>
+    <button class="nav" id="browse" type="button">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.500-4.500"/></svg>Browse
+    </button>
+  </nav>
+
+  <main class="np">
+    <div class="npl">
+      <img class="npart" id="art" alt="" hidden>
+      <div class="npart empty" id="noart"></div>
+      <div class="npinfo">
+        <div class="txt"><span class="t1" id="title">Nothing playing</span><span class="t2" id="artist">Choose something with Browse</span></div>
+        <button class="ib" id="like" type="button" aria-label="Like">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.500-9-9a5 5 0 019-3 5 5 0 019 3c-2 4.500-9 9-9 9z"/></svg>
+        </button>
+      </div>
+      <div class="seek">
+        <input id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="Seek">
+        <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div>
+      </div>
+      <div class="ctrl">
+        <button class="ib" id="prev" type="button" aria-label="Previous"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg></button>
+        <button class="pb" id="toggle" type="button" aria-label="Play">
+          <svg class="fi" id="iplay" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          <svg class="fi" id="ipause" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+        </button>
+        <button class="ib" id="next" type="button" aria-label="Next"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM5 5v14l10-7z"/></svg></button>
+      </div>
+      <label class="vol">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 010 6"/></svg>
+        <input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
+      </label>
+    </div>
+
+    <div class="npr">
+      <div class="tabs" role="group" aria-label="Side panel">
+        <button class="tab on" id="tabq" type="button">Up next</button>
+        <button class="tab" id="tabl" type="button">Lyrics</button>
+      </div>
+      <div class="scroll" id="queue"></div>
+      <div class="scroll" id="lyrics" hidden>
+        <p class="soon">Synced lyrics are the next thing to connect.</p>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

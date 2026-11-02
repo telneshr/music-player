@@ -3,124 +3,40 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
-using System.Windows.Threading;
+using System.Windows.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
-using Windows.Media.Control;
 using Forms = System.Windows.Forms;
 
 namespace YTMusicDesktop;
 
+// Two views in one window: the official YouTube Music page does the playing, normally hidden,
+// and the telnes interface sits in front. They only talk through this class. No port is opened:
+// the interface loads from local files through a hostname that never touches the network.
 public partial class MainWindow : Window
 {
     const string Home = "https://music.youtube.com/";
-
-    // --test-log only. Runs on the top-level YouTube Music page, never on Google's sign-in pages. It only reads.
-    const string Probe = """
-        (() => {
-          if (window.top !== window || location.origin !== 'https://music.youtube.com') return;
-          const send = (o) => window.chrome.webview.postMessage(o);
-          setInterval(() => {
-            const m = navigator.mediaSession.metadata, v = document.querySelector('video');
-            send({
-              title: m ? m.title : '', artist: m ? m.artist : '',
-              state: navigator.mediaSession.playbackState,
-              pos: v ? v.currentTime : -1, dur: v ? v.duration : -1, paused: v ? v.paused : true,
-            });
-          }, 5000);
-        })();
-        """;
-
-    // --bridge-test only. Tries each thing a custom interface needs from the page. Reports only
-    // whether each step worked and how many items came back, never titles or library contents.
-    const string BridgeTest = """
-        (async () => {
-          const send = (step, ok, info) => window.chrome.webview.postMessage({ bridge: step, ok, info: info ?? null });
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-          const attempt = async (step, fn) => {
-            try { send(step, true, await fn()); } catch (e) { send(step, false, (e && e.name) || 'error'); }
-          };
-          const KEYS = ['musicCarouselShelfRenderer', 'musicShelfRenderer', 'musicResponsiveListItemRenderer', 'musicTwoRowItemRenderer'];
-          const count = (root) => {
-            const n = {}, seen = new Set(); let videoId = null;
-            const walk = (o) => {
-              if (!o || typeof o !== 'object' || seen.has(o)) return;
-              seen.add(o);
-              for (const k of Object.keys(o)) {
-                if (KEYS.includes(k)) n[k] = (n[k] || 0) + 1;
-                if (k === 'watchEndpoint' && !videoId && o[k] && o[k].videoId) videoId = o[k].videoId;
-                walk(o[k]);
-              }
-            };
-            walk(root);
-            return { counts: n, videoId };
-          };
-          const app = document.querySelector('ytmusic-app');
-          const player = document.querySelector('#movie_player');
-          const net = app && app.networkManager;
-          send('elements', !!(app && player), { app: !!app, player: !!player, network: !!net });
-          if (!player) { send('done', false); return; }
-          send('functions', true, Object.fromEntries(['playVideo', 'pauseVideo', 'seekTo', 'nextVideo', 'previousVideo', 'loadVideoById', 'getCurrentTime', 'getVideoData', 'setVolume']
-            .map((f) => [f, typeof player[f] === 'function'])));
-
-          await attempt('seek', async () => { player.seekTo(30, true); await sleep(1500); return { landedNear30: Math.abs(player.getCurrentTime() - 30) < 5 }; });
-          await attempt('pause', async () => { player.pauseVideo(); await sleep(1000); return { paused: player.getPlayerState() === 2 }; });
-          await attempt('play', async () => { player.playVideo(); await sleep(1000); return { playing: player.getPlayerState() === 1 }; });
-          await attempt('next', async () => {
-            const before = player.getVideoData().video_id;
-            player.nextVideo(); await sleep(3000);
-            return { changed: player.getVideoData().video_id !== before };
-          });
-          await attempt('queue', async () => {
-            const q = document.querySelector('ytmusic-player-queue');
-            return { element: !!q, items: document.querySelectorAll('ytmusic-player-queue-item').length, store: !!(q && q.queue && q.queue.store) };
-          });
-
-          let pick = null;
-          for (const [step, path, body] of [
-            ['home', '/browse', { browseId: 'FEmusic_home' }],
-            ['library', '/browse', { browseId: 'FEmusic_liked_playlists' }],
-            ['liked', '/browse', { browseId: 'FEmusic_liked_videos' }],
-            ['search', '/search', { query: 'piano' }],
-          ]) {
-            await attempt(step, async () => {
-              const r = count(await net.fetch(path, body));
-              if (step === 'home') pick = r.videoId;
-              await sleep(1500);
-              return r.counts;
-            });
-          }
-          await attempt('playChosen', async () => {
-            if (!pick) return { skipped: true };
-            const title = () => (navigator.mediaSession.metadata || {}).title;
-            const beforeId = player.getVideoData().video_id, beforeTitle = title();
-            player.loadVideoById(pick); await sleep(4000);
-            return { changed: player.getVideoData().video_id !== beforeId, windowsInfoChanged: title() !== beforeTitle, playing: player.getPlayerState() === 1 };
-          });
-          send('done', true);
-        })();
-        """;
+    const string UiHost = "telnes-music.example";
 
     record WindowPlace(double Left, double Top, double Width, double Height, bool Maximized);
 
-    readonly bool bridgeTest;
     readonly bool testLog;
     readonly string dataDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YTMusicDesktop");
     readonly string logFile, placeFile;
     readonly Forms.NotifyIcon tray;
-    GlobalSystemMediaTransportControlsSessionManager? media;
-    bool quitting;
+    bool quitting, uiReady, signedIn, pageOpen = true;
+    DateTime lastStateLog = DateTime.MinValue;
 
-    public MainWindow(bool testLog, bool bridgeTest = false)
+    public MainWindow(bool testLog)
     {
-        this.bridgeTest = bridgeTest;
-        this.testLog = testLog || bridgeTest;
+        this.testLog = testLog;
         InitializeComponent();
         Directory.CreateDirectory(dataDir);
         logFile = Path.Combine(dataDir, "test-log.txt");
         placeFile = Path.Combine(dataDir, "window.json");
-        if (this.testLog) File.WriteAllText(logFile, "");
+        if (testLog) File.WriteAllText(logFile, "");
         RestorePlace();
+        Icon = BitmapFrame.Create(new Uri(Path.Combine(AppContext.BaseDirectory, "ui", "icon.png")));
         tray = MakeTray();
         Closing += OnClosing;
         Loaded += async (_, _) => await Start();
@@ -129,51 +45,116 @@ public partial class MainWindow : Window
     async Task Start()
     {
         var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"));
-        await Web.EnsureCoreWebView2Async(env);
-        var core = Web.CoreWebView2;
+        await Player.EnsureCoreWebView2Async(env);
+        await Ui.EnsureCoreWebView2Async(env);
         Log("webview2 " + env.BrowserVersionString);
 
-        core.Settings.AreHostObjectsAllowed = false;
-        core.Settings.AreDevToolsEnabled = false;
-        core.Settings.IsPasswordAutosaveEnabled = false;
-        core.Settings.IsGeneralAutofillEnabled = false;
-
-        core.NavigationStarting += OnNavigationStarting;
-        core.NewWindowRequested += OnNewWindowRequested;
-        core.DownloadStarting += (_, e) => { e.Cancel = true; Log("download blocked"); };
-        core.PermissionRequested += OnPermissionRequested;
-        core.DocumentTitleChanged += (_, _) => UpdateTitle(core.DocumentTitle);
-
-        if (testLog)
+        foreach (var core in new[] { Player.CoreWebView2, Ui.CoreWebView2 })
         {
-            core.WebMessageReceived += OnWebMessage;
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(Probe);
-            media = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-            timer.Tick += async (_, _) => await LogMediaSessions();
-            timer.Start();
+            core.Settings.AreHostObjectsAllowed = false;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.IsPasswordAutosaveEnabled = false;
+            core.Settings.IsGeneralAutofillEnabled = false;
+            core.DownloadStarting += (_, e) => { e.Cancel = true; Log("download blocked"); };
         }
 
-        if (bridgeTest)
-        {
-            var ran = false;
-            core.NavigationCompleted += async (_, e) =>
-            {
-                if (ran || !e.IsSuccess || HostOf(core.Source) != "music.youtube.com") return;
-                ran = true;
-                await Task.Delay(8000);
-                await core.ExecuteScriptAsync(BridgeTest);
-            };
-        }
+        var player = Player.CoreWebView2;
+        player.NavigationStarting += OnPlayerNavigationStarting;
+        player.NewWindowRequested += OnPlayerNewWindowRequested;
+        player.PermissionRequested += OnPermissionRequested;
+        player.WebMessageReceived += OnPlayerMessage;
+        await player.AddScriptToExecuteOnDocumentCreatedAsync(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "bridge", "player-bridge.js")));
 
-        core.Navigate(Home);
+        var ui = Ui.CoreWebView2;
+        ui.Settings.AreDefaultContextMenusEnabled = false;
+        ui.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        ui.SetVirtualHostNameToFolderMapping(UiHost, Path.Combine(AppContext.BaseDirectory, "ui"),
+            CoreWebView2HostResourceAccessKind.DenyCors);
+        ui.NavigationStarting += OnUiNavigationStarting;
+        ui.NewWindowRequested += (_, e) => e.Handled = true;
+        ui.WebMessageReceived += OnUiMessage;
+
+        ui.Navigate($"https://{UiHost}/index.html");
+        player.Navigate(Home);
+        ShowPage(true);
     }
 
-    void UpdateTitle(string title)
+    // ---------- which view is on screen ----------
+    void ShowPage(bool open)
     {
-        Title = string.IsNullOrWhiteSpace(title) ? "YouTube Music" : title;
-        // A tray tooltip can hold at most 127 characters.
-        tray.Text = Title.Length > 127 ? Title[..127] : Title;
+        pageOpen = open;
+        // Sign-in needs the page; without an account there is nothing for the interface to show.
+        var mustSignIn = !signedIn;
+        Player.Visibility = open ? Visibility.Visible : Visibility.Hidden;
+        Ui.Visibility = open ? Visibility.Hidden : Visibility.Visible;
+        PageBar.Visibility = open && !mustSignIn ? Visibility.Visible : Visibility.Collapsed;
+        PageBarText.Text = "Pick something to play on YouTube Music, then go back.";
+    }
+
+    void OnBackClick(object sender, RoutedEventArgs e) => ShowPage(false);
+
+    // ---------- messages between the two views ----------
+    void OnPlayerMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (HostOf(e.Source) != "music.youtube.com") return;
+        var json = e.WebMessageAsJson;
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
+
+        if (type == "state")
+        {
+            var now = root.GetProperty("signedIn").GetBoolean();
+            if (now != signedIn)
+            {
+                Log("signedIn " + now);
+                signedIn = now;
+                ShowPage(!signedIn);
+            }
+            if (testLog && (DateTime.UtcNow - lastStateLog).TotalSeconds >= 5)
+            {
+                lastStateLog = DateTime.UtcNow;
+                Log("state " + json);
+            }
+        }
+        else if (type == "queue")
+        {
+            Log("queue length " + root.GetProperty("items").GetArrayLength());
+        }
+        else if (type == "error")
+        {
+            Log("command failed " + json);
+            return;
+        }
+        else return;
+
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(json);
+    }
+
+    void OnUiMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (HostOf(e.Source) != UiHost) return;
+        using var doc = JsonDocument.Parse(e.WebMessageAsJson);
+        var root = doc.RootElement;
+        var cmd = root.TryGetProperty("cmd", out var c) ? c.GetString() : null;
+        var value = root.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+        var id = root.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.String ? i.GetString() : null;
+
+        switch (cmd)
+        {
+            case "ready":
+                uiReady = true;
+                return;
+            case "showPage":
+                ShowPage(true);
+                return;
+            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump":
+                Log("cmd " + cmd);
+                // Only these fields ever reach the page.
+                Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
+                return;
+        }
     }
 
     // ---------- tray: closing the window keeps the music playing ----------
@@ -182,10 +163,12 @@ public partial class MainWindow : Window
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open", null, (_, _) => ShowFromTray());
         menu.Items.Add("Quit", null, (_, _) => Quit());
+        using var source = new System.Drawing.Bitmap(Path.Combine(AppContext.BaseDirectory, "ui", "icon.png"));
+        using var small = new System.Drawing.Bitmap(source, 32, 32);
         var icon = new Forms.NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Application,
-            Text = "YouTube Music",
+            Icon = System.Drawing.Icon.FromHandle(small.GetHicon()),
+            Text = "telnes",
             ContextMenuStrip = menu,
             Visible = true,
         };
@@ -266,7 +249,7 @@ public partial class MainWindow : Window
             || h.StartsWith("accounts.google.");
     }
 
-    void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    void OnPlayerNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
         if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) || u.Scheme == "about") return;
         if (Allowed(u)) { Log("go " + u.Host); return; }
@@ -275,13 +258,18 @@ public partial class MainWindow : Window
         OpenInBrowser(u);
     }
 
-    void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    void OnPlayerNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
         if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var u)) { e.Handled = true; return; }
-        if (Allowed(u)) { e.NewWindow = Web.CoreWebView2; Log("popup kept " + u.Host); return; }
+        if (Allowed(u)) { e.NewWindow = Player.CoreWebView2; Log("popup kept " + u.Host); return; }
         e.Handled = true;
         Log("popup sent to browser " + u.Host);
         OpenInBrowser(u);
+    }
+
+    void OnUiNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        if (HostOf(e.Uri) != UiHost) e.Cancel = true;
     }
 
     static void OpenInBrowser(Uri u)
@@ -296,29 +284,6 @@ public partial class MainWindow : Window
         if (e.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.Camera
             or CoreWebView2PermissionKind.Geolocation)
             e.State = CoreWebView2PermissionState.Deny;
-    }
-
-    // ---------- --test-log: what the page and Windows each report ----------
-    void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
-    {
-        if (HostOf(e.Source) != "music.youtube.com") return;
-        Log("page " + e.WebMessageAsJson);
-    }
-
-    async Task LogMediaSessions()
-    {
-        if (media == null) return;
-        try
-        {
-            foreach (var s in media.GetSessions())
-            {
-                if (!s.SourceAppUserModelId.Contains("webview", StringComparison.OrdinalIgnoreCase)) continue;
-                var p = await s.TryGetMediaPropertiesAsync();
-                var t = s.GetTimelineProperties();
-                Log($"windows {s.SourceAppUserModelId} | {s.GetPlaybackInfo().PlaybackStatus} | {p.Title} | {p.Artist} | {t.Position.TotalSeconds:0.0}/{t.EndTime.TotalSeconds:0.0}");
-            }
-        }
-        catch (Exception ex) { Log("windows sessions failed: " + ex.GetType().Name); }
     }
 
     void Log(string line)

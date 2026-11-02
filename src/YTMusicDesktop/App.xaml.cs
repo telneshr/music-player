@@ -21,7 +21,7 @@ public partial class App : Application
             return;
         }
 
-        var window = new MainWindow(e.Args.Contains("--test-log"), e.Args.Contains("--bridge-test"));
+        var window = new MainWindow(e.Args.Contains("--test-log"));
         window.Show();
 
         var waiter = new Thread(() =>

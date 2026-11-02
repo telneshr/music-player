@@ -2,6 +2,21 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
-        Title="YouTube Music" Width="1200" Height="800" Background="#0f0f0f">
-    <wv2:WebView2 x:Name="Web" />
+        Title="telnes" Width="1200" Height="800" Background="#121212">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Shown only while the YouTube page itself is on screen. -->
+        <DockPanel x:Name="PageBar" Grid.Row="0" Background="#1d1d1f" Visibility="Collapsed">
+            <Button x:Name="BackButton" DockPanel.Dock="Right" Content="Back to player" Margin="10,8" Padding="16,7"
+                    Background="#ffd23f" Foreground="#111111" BorderThickness="0" FontWeight="SemiBold" Click="OnBackClick" />
+            <TextBlock x:Name="PageBarText" Foreground="#f4f4f5" VerticalAlignment="Center" Margin="16,0" />
+        </DockPanel>
+
+        <wv2:WebView2 x:Name="Player" Grid.Row="1" />
+        <wv2:WebView2 x:Name="Ui" Grid.Row="1" Visibility="Hidden" />
+    </Grid>
 </Window>
