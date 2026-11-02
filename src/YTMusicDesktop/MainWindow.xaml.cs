@@ -8,8 +8,11 @@ using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
+using Windows.Media;
 using Windows.Media.Control;
+using Windows.Storage.Streams;
 using Forms = System.Windows.Forms;
+using MediaPlayer = Windows.Media.Playback.MediaPlayer;
 
 namespace YTMusicDesktop;
 
@@ -30,6 +33,7 @@ public partial class MainWindow : Window
     readonly Forms.NotifyIcon tray;
     bool quitting, uiReady, signedIn, hasSong, keysHeld, pageOpen = true;
     GlobalSystemMediaTransportControlsSessionManager? media;
+    string lastSessionLine = "";
     DateTime lastStateLog = DateTime.MinValue;
 
     public MainWindow(bool testLog)
@@ -50,7 +54,9 @@ public partial class MainWindow : Window
     async Task Start()
     {
         // The page starts songs because of clicks made in the interface, which it cannot see.
-        var options = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required");
+        // The app reports to Windows' media controls itself (see StartMediaControls), not the page.
+        var options = new CoreWebView2EnvironmentOptions(
+            "--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling");
         var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"), options);
         await Player.EnsureCoreWebView2Async(env);
         await Ui.EnsureCoreWebView2Async(env);
@@ -86,6 +92,7 @@ public partial class MainWindow : Window
         player.Navigate(Home);
         ShowPage(true);
 
+        StartMediaControls();
         HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnWindowMessage);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => UpdateMediaKeys();
@@ -99,8 +106,90 @@ public partial class MainWindow : Window
         catch (Exception e) { Log("media sessions failed " + e.GetType().Name); }
     }
 
-    // ---------- media keys and headphone buttons ----------
-    // Windows sends these to whichever player it considers current, and once everything is paused
+    // ---------- Windows media controls: the overlay, headphones and other apps reading the song ----------
+    MediaPlayer? mediaOwner; // plays nothing: it only gives the app its own entry in Windows' media controls
+    SystemMediaTransportControls? controls;
+    string shownSong = "";
+    DateTime lastTimeline = DateTime.MinValue;
+    bool shownPlaying;
+
+    void StartMediaControls()
+    {
+        mediaOwner = new MediaPlayer();
+        mediaOwner.CommandManager.IsEnabled = false;
+        controls = mediaOwner.SystemMediaTransportControls;
+        controls.IsEnabled = true;
+        controls.IsPlayEnabled = controls.IsPauseEnabled = controls.IsNextEnabled = controls.IsPreviousEnabled = true;
+        controls.ButtonPressed += (_, e) =>
+        {
+            var cmd = e.Button switch
+            {
+                SystemMediaTransportControlsButton.Play or SystemMediaTransportControlsButton.Pause => "toggle",
+                SystemMediaTransportControlsButton.Next => "next",
+                SystemMediaTransportControlsButton.Previous => "prev",
+                _ => null,
+            };
+            if (cmd == null) return;
+            Dispatcher.BeginInvoke(() =>
+            {
+                Log("windows button " + e.Button);
+                Player.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd }));
+            });
+        };
+        controls.PlaybackPositionChangeRequested += (_, e) =>
+        {
+            var value = e.RequestedPlaybackPosition.TotalSeconds;
+            Dispatcher.BeginInvoke(() => Player.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "seek", value })));
+        };
+    }
+
+    void UpdateMediaControls(JsonElement s)
+    {
+        if (controls == null) return;
+        var title = s.GetProperty("title").GetString() ?? "";
+        var artist = s.GetProperty("artist").GetString() ?? "";
+        var album = s.GetProperty("album").GetString() ?? "";
+        var art = s.GetProperty("art").GetString() ?? "";
+        var playing = s.GetProperty("playing").GetBoolean();
+        var pos = s.GetProperty("pos").GetDouble();
+        var dur = s.GetProperty("dur").GetDouble();
+
+        var song = string.Join('\n', title, artist, album, art);
+        if (song != shownSong)
+        {
+            shownSong = song;
+            var d = controls.DisplayUpdater;
+            d.Type = MediaPlaybackType.Music;
+            d.MusicProperties.Title = title;
+            d.MusicProperties.Artist = artist;
+            d.MusicProperties.AlbumTitle = album;
+            d.Thumbnail = Uri.TryCreate(art, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
+                ? RandomAccessStreamReference.CreateFromUri(u) : null;
+            d.Update();
+        }
+
+        var changed = playing != shownPlaying;
+        if (changed || title.Length == 0)
+        {
+            shownPlaying = playing;
+            controls.PlaybackStatus = title.Length == 0 ? MediaPlaybackStatus.Closed
+                : playing ? MediaPlaybackStatus.Playing : MediaPlaybackStatus.Paused;
+        }
+
+        if (changed || (DateTime.UtcNow - lastTimeline).TotalSeconds >= 1)
+        {
+            lastTimeline = DateTime.UtcNow;
+            var end = TimeSpan.FromSeconds(Math.Max(0, dur));
+            controls.UpdateTimelineProperties(new SystemMediaTransportControlsTimelineProperties
+            {
+                StartTime = TimeSpan.Zero, MinSeekTime = TimeSpan.Zero, EndTime = end, MaxSeekTime = end,
+                Position = TimeSpan.FromSeconds(Math.Clamp(pos, 0, Math.Max(0, dur))),
+            });
+        }
+    }
+
+    // ---------- media keys ----------
+    // Keyboard keys go to whichever player Windows considers current, and once everything is paused
     // that can be a browser tab. So the app claims them, except while another player is playing.
     const int WM_HOTKEY = 0x0312, KeyNext = 1, KeyPrev = 2, KeyPlayPause = 3;
     const uint VK_MEDIA_NEXT_TRACK = 0xB0, VK_MEDIA_PREV_TRACK = 0xB1, VK_MEDIA_PLAY_PAUSE = 0xB3;
@@ -114,9 +203,17 @@ public partial class MainWindow : Window
         var otherPlaying = false;
         try
         {
-            otherPlaying = media.GetSessions().Any(s =>
+            var sessions = media.GetSessions();
+            otherPlaying = sessions.Any(s =>
                 !s.SourceAppUserModelId.Contains("webview", StringComparison.OrdinalIgnoreCase)
+                && !s.SourceAppUserModelId.Contains(App.AppId, StringComparison.OrdinalIgnoreCase)
                 && s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
+            if (testLog)
+            {
+                var line = "windows current=" + (media.GetCurrentSession()?.SourceAppUserModelId ?? "none") + " sessions="
+                    + string.Join(", ", sessions.Select(s => s.SourceAppUserModelId + ":" + s.GetPlaybackInfo().PlaybackStatus));
+                if (line != lastSessionLine) { lastSessionLine = line; Log(line); }
+            }
         }
         catch (COMException e) { Log("media sessions read failed " + e.HResult); return; }
 
@@ -204,6 +301,7 @@ public partial class MainWindow : Window
                 Log("state " + json);
             }
             hasSong = root.GetProperty("title").GetString() is { Length: > 0 };
+            UpdateMediaControls(root);
         }
         else if (type == "queue")
         {
