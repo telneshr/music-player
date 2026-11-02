@@ -41,15 +41,25 @@ const Covers = (() => {
       c.globalAlpha = 0.55;
       c.fillRect(0, S * 0.66, S, S * 0.34);
     },
-    Waves: (c, S, r) => {
-      const lift = S * 0.13;
-      for (let k = 0; k < 4; k++) {
-        const base = S * 0.42 + k * lift, phase = r() * 6.3, size = S * (0.03 + r() * 0.04);
-        c.globalAlpha = 0.3 + k * 0.22;
-        c.beginPath(); c.moveTo(0, S);
-        for (let x = 0; x <= S; x += S / 60) c.lineTo(x, base + Math.sin(x / S * 8 + phase) * size);
-        c.lineTo(S, S); c.closePath(); c.fill();
+    Waves: (c, S, r, fg) => {
+      const lift = S * 0.115, over = S * 0.05, step = Math.max(2, S / 120);
+      for (let k = 0; k < 5; k++) {
+        const base = S * 0.34 + k * lift, phase = r() * 6.3, phase2 = r() * 6.3;
+        const size = S * (0.03 + r() * 0.03), size2 = S * (0.01 + r() * 0.015);
+        // Each wave fades out towards its foot, so the layers show through one another.
+        const fade = c.createLinearGradient(0, base - size, 0, S);
+        fade.addColorStop(0, fg);
+        fade.addColorStop(1, fg + '55');
+        c.fillStyle = fade;
+        c.globalAlpha = 0.34 + k * 0.15;
+        // Drawn past both sides of the cover, so a wave always reaches the edge.
+        c.beginPath(); c.moveTo(-over, S + over);
+        for (let x = -over; x <= S + over; x += step) {
+          c.lineTo(x, base + Math.sin(x / S * 7 + phase) * size + Math.sin(x / S * 17 + phase2) * size2);
+        }
+        c.lineTo(S + over, S + over); c.closePath(); c.fill();
       }
+      c.fillStyle = fg;
     },
     Rings: (c, S, r, fg) => {
       const x = S * (0.2 + r() * 0.6), y = S * (0.2 + r() * 0.5);
@@ -87,6 +97,20 @@ const Covers = (() => {
     return { lines: [design.text.slice(0, 40)], px: 10 };
   }
 
+  // A very fine grain, the same each time for a design, so flat colour looks less digital.
+  function addGrain(c, S, seed) {
+    const r = random(seed ^ 0x5bd1e995), dots = Math.round(S * 5), size = Math.max(1, S / 500);
+    for (let i = 0; i < dots; i++) {
+      c.fillStyle = r() > 0.5 ? 'rgba(255, 255, 255, .05)' : 'rgba(0, 0, 0, .06)';
+      c.fillRect(r() * S, r() * S, size, size);
+    }
+  }
+
+  const isLight = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150;
+  };
+
   function draw(canvas, design, withText = true) {
     const S = canvas.width, c = canvas.getContext('2d');
     c.globalAlpha = 1;
@@ -94,11 +118,28 @@ const Covers = (() => {
     c.fillStyle = design.fg;
     (STYLES[design.style] || STYLES.Plain)(c, S, random(design.seed), design.fg, design.bg);
     c.globalAlpha = 1;
-    if (!withText || !design.text.trim()) return;
+    if (!withText) return;
+    addGrain(c, S, design.seed);
+    if (!design.text.trim()) return;
 
     const { lines, px } = layoutText(c, design, S);
     const lh = px * 1.12, h = lines.length * lh, pad = S * 0.08;
     const top = design.pos === 'top' ? pad : design.pos === 'middle' ? (S - h) / 2 : S - pad - h;
+
+    // Gentle shading behind the text, so it stays readable on busy shapes.
+    const light = isLight(design.txt), shade = light ? '0, 0, 0' : '255, 255, 255';
+    if (!design.outline && design.pos !== 'middle') {
+      const reach = Math.min(S, h + pad + S * 0.22);
+      const g = design.pos === 'top' ? c.createLinearGradient(0, 0, 0, reach) : c.createLinearGradient(0, S, 0, S - reach);
+      g.addColorStop(0, `rgba(${shade}, ${light ? 0.5 : 0.42})`);
+      g.addColorStop(1, `rgba(${shade}, 0)`);
+      c.fillStyle = g;
+      c.fillRect(0, design.pos === 'top' ? 0 : S - reach, S, reach);
+    }
+    c.shadowColor = design.outline ? 'transparent' : `rgba(${shade}, .4)`;
+    c.shadowBlur = px * 0.22;
+    c.shadowOffsetY = px * 0.03;
+
     c.font = fontFor(design, px);
     c.textAlign = design.align === 'center' ? 'center' : 'left';
     c.textBaseline = 'top';
@@ -113,6 +154,7 @@ const Covers = (() => {
       c.fillStyle = design.txt;
       c.fillText(l, x, y);
     });
+    c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0;
   }
 
   const fontReady = (design) => document.fonts.load(fontFor(design, 40), design.text || 'telnes').catch(() => []);
