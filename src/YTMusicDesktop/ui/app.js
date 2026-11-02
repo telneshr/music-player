@@ -78,6 +78,8 @@ let audioWanted = false;
 
 lyricsFrame.addEventListener('load', () => {
   const doc = lyricsFrame.contentDocument, style = doc.documentElement.style;
+  // Clicking a lyric line moves the keyboard into the lyrics, so the keys have to work there too.
+  lyricsFrame.contentWindow.addEventListener('keydown', onKey);
   // See-through, so the colour behind the Playing screen shows through the lyrics too.
   style.setProperty('--bg', 'transparent');
   style.setProperty('--fill', '#ffd23f');
@@ -224,11 +226,36 @@ function tick() {
 }
 
 // ---------- screens ----------
-let current = 'home', previous = 'home', homeLoaded = false;
+let current = 'home', homeLoaded = false;
+
+// Screens left behind, newest last, for Esc and the Back button. An album or playlist keeps its item to reopen it.
+const MAX_VISITED = 30;
+let visited = [], detailItem = null;
+
+function rememberScreen() {
+  visited.push({ view: current, item: current === 'detail' ? detailItem : null, scroll: $('view-' + current).scrollTop });
+  if (visited.length > MAX_VISITED) visited.shift();
+}
 
 function showView(name) {
-  if (name !== 'detail') previous = name === current ? previous : current;
+  if (name !== current) rememberScreen();
+  switchView(name);
+}
+
+function goBack() {
+  let last = visited.pop();
+  // Forgetting a deleted playlist can leave the screen we're already on next in line.
+  while (last && last.view === current && last.view !== 'detail') last = visited.pop();
+  if (!last) return;
+  // The detail screen still holds the last album or playlist, so only a different one is fetched again.
+  if (last.view === 'detail' && last.item !== detailItem) { fillDetail(last.item, last.scroll); return; }
+  switchView(last.view);
+  $('view-' + last.view).scrollTop = last.scroll;
+}
+
+function switchView(name) {
   current = name;
+  send('log', 0, 'view ' + name);
   all('.view').forEach((v) => v.classList.toggle('off', v.id !== 'view-' + name));
   all('.nav[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
   $('bar').hidden = name === 'playing';
@@ -245,6 +272,7 @@ const pending = new Map();
 
 function load(query, target, after, options = {}) {
   const reqId = nextRequest++;
+  target.dataset.req = reqId;
   target.replaceChildren(make('p', 'note', 'Loading…'));
   pending.set(reqId, { target, after, options, path: query.kind === 'search' ? '/search' : '/browse' });
   send('fetch', 0, JSON.stringify({ ...query, reqId }));
@@ -255,6 +283,8 @@ function applyData(m) {
   if (!req) return;
   pending.delete(m.reqId);
   if (req.onMore) { req.onMore(m); return; }
+  // Going back quickly can leave an older answer arriving after the screen moved on.
+  if (req.target.dataset.req !== String(m.reqId)) return;
   if (!m.ok) { req.target.replaceChildren(make('p', 'note', 'Could not load this. Try again in a moment.')); return; }
   req.options.editable = !!m.editable;
   if (req.options.limit) {
@@ -266,6 +296,7 @@ function applyData(m) {
   else if (req.options.home) renderHome(m.shelves, req);
   else req.target.replaceChildren(...m.shelves.map((s) => renderShelf(s, req.options, req.path)));
   if (req.after) req.after(m.shelves, !!m.editable);
+  if (req.options.scrollTo) req.target.closest('.view').scrollTop = req.options.scrollTo;
 }
 
 // Long lists arrive in batches: the next one is fetched as the end of the list comes into view.
@@ -588,6 +619,12 @@ function renderShelf(shelf, options, path) {
 }
 
 function openDetail(item) {
+  rememberScreen();
+  fillDetail(item);
+}
+
+function fillDetail(item, scrollTo = 0) {
+  detailItem = item;
   const id = browseIdOf(item);
   $('detailArt').hidden = !safeArt(item.art) && !Covers.has(id);
   setItemCover($('detailArt'), item, 680);
@@ -597,7 +634,7 @@ function openDetail(item) {
   $('detailTitle').textContent = item.title;
   $('detailSub').textContent = item.subtitle || '';
   $('detailBtns').hidden = true;
-  showView('detail');
+  switchView('detail');
   $('view-detail').scrollTop = 0;
   const browseId = item.endpoint.browseEndpoint.browseId;
   const isPlaylist = browseId.startsWith('VL');
@@ -627,11 +664,15 @@ function openDetail(item) {
     const playlistId = withList ? withList.playlistId : browseId.replace(/^VL/, '');
     // YouTube's own "shuffle this playlist" request.
     $('detailShuffle').onclick = () => send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId, params: 'wAEB8gECKAE%3D' } }));
-  }, { tracks: true, art: item.art, playlistId: playlistKey });
+  }, { tracks: true, art: item.art, playlistId: playlistKey, scrollTo });
 }
 
 function afterPlaylistGone() {
-  showView('library');
+  // Going back must not lead to the playlist that no longer exists.
+  const goneId = browseIdOf(detailItem);
+  visited = visited.filter((v) => !v.item || browseIdOf(v.item) !== goneId);
+  detailItem = null;
+  switchView('library');
   loadLibrary();
   loadHome();
 }
@@ -783,7 +824,7 @@ $('openPage').addEventListener('click', () => send('showPage'));
 $('barNow').addEventListener('click', () => showView('playing'));
 $('heroOpen').addEventListener('click', () => showView('playing'));
 $('detailArt').addEventListener('load', refreshAmbient);
-$('back').addEventListener('click', () => showView(previous));
+$('back').addEventListener('click', goBack);
 all('.nav[data-view]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
 // Only on Enter: each search goes to YouTube and may appear in the account's search history.
 let searchFilter = 'songs';
@@ -829,10 +870,20 @@ const showTab = (lyrics) => {
 $('tabq').addEventListener('click', () => showTab(false));
 $('tabl').addEventListener('click', () => showTab(true));
 
-window.addEventListener('keydown', (e) => {
+function onKey(e) {
+  if (e.key === 'Escape') {
+    // An open dialog closes by itself; holding the key shouldn't run through every screen.
+    if (e.repeat || document.querySelector('dialog[open]')) return;
+    // Text not searched yet is cleared first, by the search box itself.
+    if (e.target === $('q') && $('q').value.trim() && $('q').value.trim() !== lastQuery) return;
+    e.preventDefault();
+    goBack();
+    return;
+  }
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
   if (e.code === 'Space') { e.preventDefault(); send('toggle'); }
-});
+}
+window.addEventListener('keydown', onKey);
 
 // For the test log: whether lyrics were found and the status line, never the lyrics themselves.
 setInterval(() => {

@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -58,6 +59,7 @@ public partial class MainWindow : Window
         tray = MakeTray();
         SourceInitialized += (_, _) => DarkTitleBar();
         Closing += OnClosing;
+        PreviewKeyDown += OnPreviewKey;
         Loaded += async (_, _) => await Start();
     }
 
@@ -285,9 +287,19 @@ public partial class MainWindow : Window
             Player.Margin = new Thickness(-(width + 200), 0, 0, 0);
         }
         Ui.Visibility = open ? Visibility.Hidden : Visibility.Visible;
+        // Keys must reach what's on screen, not the page that just moved away.
+        if (!open) Ui.Focus();
     }
 
     void OnBackClick(object sender, RoutedEventArgs e) => ShowPage(false);
+
+    // Esc on the official page returns to the interface; while signing in there's nothing to return to.
+    void OnPreviewKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || !pageOpen || !signedIn) return;
+        e.Handled = true;
+        ShowPage(false);
+    }
 
     // ---------- messages between the two views ----------
     void OnPlayerMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
