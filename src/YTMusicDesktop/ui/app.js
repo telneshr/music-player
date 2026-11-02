@@ -171,8 +171,10 @@ function noteRealSong(s) {
     else if (s.playing) { send('seek', parkedAt); parkedAt = null; }
     else return;
   }
-  const now = performance.now();
-  if (!s.id || (lastSong && s.id === lastSong.id && now - lastSongSaved < 5000)) return;
+  // A song YouTube has only loaded hasn't been listened to, so it doesn't replace the saved one.
+  if (!s.id || (!s.playing && (s.playerState === -1 || s.playerState === 5))) return;
+  const now = performance.now(), same = lastSong && s.id === lastSong.id;
+  if (same && (s.playing ? now - lastSongSaved < 5000 : Math.abs(s.pos - lastSong.pos) < 1)) return;
   lastSongSaved = now;
   const links = queueNow.find((t) => t.selected && t.id === s.id) || {};
   lastSong = {
