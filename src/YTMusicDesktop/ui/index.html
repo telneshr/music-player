@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://*.googleusercontent.com https://*.ytimg.com https://*.ggpht.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; frame-src 'self'; img-src 'self' https://*.googleusercontent.com https://*.ytimg.com https://*.ggpht.com">
 <title>telnes</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -48,12 +48,12 @@
 
     <div class="npr">
       <div class="tabs" role="group" aria-label="Side panel">
-        <button class="tab on" id="tabq" type="button">Up next</button>
-        <button class="tab" id="tabl" type="button">Lyrics</button>
+        <button class="tab on" id="tabl" type="button">Lyrics</button>
+        <button class="tab" id="tabq" type="button">Up next</button>
       </div>
-      <div class="scroll" id="queue"></div>
-      <div class="scroll" id="lyrics" hidden>
-        <p class="soon">Synced lyrics are the next thing to connect.</p>
+      <div class="panes">
+        <iframe class="pane" id="lyrics" src="lyrics/index.html" title="Lyrics"></iframe>
+        <div class="pane scroll off" id="queue"></div>
       </div>
     </div>
   </main>

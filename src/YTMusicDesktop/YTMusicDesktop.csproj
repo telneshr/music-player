@@ -24,6 +24,8 @@
   <ItemGroup>
     <Content Include="ui\**\*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="bridge\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\lyrics\dist\**\*" Exclude="..\..\lyrics\dist\demo.*"
+             Link="ui\lyrics\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

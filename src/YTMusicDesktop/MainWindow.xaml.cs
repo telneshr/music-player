@@ -172,6 +172,9 @@ public partial class MainWindow : Window
             case "showPage":
                 ShowPage(true);
                 return;
+            case "log":
+                Log(id ?? "");
+                return;
             case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump":
                 Log("cmd " + cmd);
                 // Only these fields ever reach the page.

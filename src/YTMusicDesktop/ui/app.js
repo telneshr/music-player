@@ -18,8 +18,42 @@ const safeArt = (url) => {
 
 const state = { pos: 0, dur: 0, playing: false, at: 0, seeking: false, volumeHeld: false, art: '' };
 
+// ---------- the lyrics view, a page of its own inside the Lyrics tab ----------
+const lyricsFrame = $('lyrics');
+const lyricsApi = () => { try { return lyricsFrame.contentWindow.lyrics || null; } catch { return null; } };
+let lyricsTrack = null;
+
+lyricsFrame.addEventListener('load', () => {
+  const style = lyricsFrame.contentDocument.documentElement.style;
+  style.setProperty('--bg', '#121212');
+  style.setProperty('--hi', '#ffd23f');
+  lyricsTrack = null;
+});
+
+function feedLyrics(s) {
+  const api = lyricsApi();
+  if (!api) return;
+  // The length decides between uploads, so a length that arrives late counts as a change.
+  const key = s.title ? JSON.stringify([s.title, s.artist, Math.round(s.dur)]) : '';
+  if (key !== lyricsTrack) {
+    lyricsTrack = key;
+    api.setTrack(s.title ? { title: s.title, artist: s.artist, album: s.album, duration: s.dur } : null);
+  }
+  if (s.title) api.setPlayback({ position: s.pos, playing: s.playing, at: Date.now() });
+}
+
+// For the test log: whether lyrics were found and the status line, never the lyrics themselves.
+setInterval(() => {
+  const doc = lyricsFrame.contentDocument;
+  const root = doc && doc.querySelector('.lyrics-root');
+  if (!root) { send('log', 0, 'lyrics view not loaded'); return; }
+  const status = doc.querySelector('.np-status');
+  send('log', 0, 'lyrics found=' + root.classList.contains('has-lyrics') + ' status=' + (status ? status.textContent : ''));
+}, 5000);
+
 function applyState(s) {
   state.pos = s.pos; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
+  feedLyrics(s);
 
   $('title').textContent = s.title || 'Nothing playing';
   $('artist').textContent = s.title ? [s.artist, s.album].filter(Boolean).join(' · ') : 'Choose something with Browse';
@@ -116,8 +150,8 @@ $('volume').addEventListener('input', () => {
 $('volume').addEventListener('change', () => { state.volumeHeld = false; });
 
 const showTab = (lyrics) => {
-  $('queue').hidden = lyrics;
-  $('lyrics').hidden = !lyrics;
+  $('queue').classList.toggle('off', lyrics);
+  $('lyrics').classList.toggle('off', !lyrics);
   $('tabq').classList.toggle('on', !lyrics);
   $('tabl').classList.toggle('on', lyrics);
 };

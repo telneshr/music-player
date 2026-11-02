@@ -48,12 +48,15 @@ input[type=range] { accent-color: var(--accent); cursor: pointer; }
 .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
 .tab { height: 44px; padding: 0 20px; border-radius: 22px; font-weight: 700; color: #e4e4e7; background: rgba(255, 255, 255, .09); }
 .tab.on { background: var(--text); color: #111; }
-.scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.panes { position: relative; flex: 1; min-height: 0; }
+.pane { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+/* The lyrics measure their lines, so a tab that is not showing stays laid out. */
+.pane.off { visibility: hidden; }
+.scroll { overflow-y: auto; }
 .row { display: flex; align-items: center; gap: 13px; width: 100%; padding: 7px; border-radius: 10px; min-width: 0; }
 .row:hover { background: rgba(255, 255, 255, .07); }
 .row.current .t1 { color: var(--accent); }
 .thumb { display: block; width: 52px; height: 52px; border-radius: 7px; object-fit: cover; background: var(--panel); flex: none; }
-.soon { color: var(--muted); padding: 8px; margin: 0; }
 
 @media (max-width: 860px) {
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 64px; }
