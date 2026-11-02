@@ -350,6 +350,11 @@ public partial class MainWindow : Window
             case "ready":
                 uiReady = true;
                 SendGeminiKey();
+                SendStartup();
+                return;
+            case "setStartup":
+                SetStartup(value != 0);
+                SendStartup();
                 return;
             case "setKey":
                 SaveGeminiKey(id);
@@ -382,6 +387,23 @@ public partial class MainWindow : Window
             var v = value;
             DwmSetWindowAttribute(hwnd, attribute, ref v, sizeof(int));
         }
+    }
+
+    // ---------- Start with Windows (off unless turned on in Settings) ----------
+    public const string StartHiddenArg = "--tray";
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "telnes";
+
+    static void SetStartup(bool on)
+    {
+        using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey);
+        if (on) key.SetValue(RunName, $"\"{Environment.ProcessPath}\" {StartHiddenArg}");
+        else key.DeleteValue(RunName, false);
+    }
+
+    void SendStartup()
+    {
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey);
+        Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "startup", on = key?.GetValue(RunName) != null }));
     }
 
     // ---------- Gemini key: encrypted for this Windows account, and never logged ----------

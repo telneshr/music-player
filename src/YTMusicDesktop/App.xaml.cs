@@ -29,6 +29,7 @@ public partial class App : Application
 
         var window = new MainWindow(e.Args.Contains("--test-log"));
         window.Show();
+        if (e.Args.Contains(YTMusicDesktop.MainWindow.StartHiddenArg)) window.Hide(); // started with Windows: tray only
 
         var waiter = new Thread(() =>
         {

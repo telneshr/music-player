@@ -462,6 +462,7 @@ $('offset').addEventListener('change', () => {
   store('offsetMs', settings.offsetMs);
   applyLyricsOptions();
 });
+$('startup').addEventListener('change', () => send('setStartup', $('startup').checked ? 1 : 0));
 $('showHidden').addEventListener('click', () => {
   hiddenPlaylists = [];
   store('hiddenPlaylists', hiddenPlaylists);
@@ -475,6 +476,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   if (m.type === 'state') applyState(m);
   else if (m.type === 'queue') applyQueue(m.items);
   else if (m.type === 'data') applyData(m);
+  else if (m.type === 'startup') $('startup').checked = m.on;
   else if (m.type === 'audio') {
     const api = lyricsApi();
     if (api) api.engine.pushAudio(m.t, m.e);

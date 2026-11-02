@@ -1,0 +1,54 @@
+# Builds telnes and installs it for this Windows user: no administrator rights needed.
+# Your sign-in, settings and Gemini key are kept in a separate folder, so reinstalling keeps them.
+# To remove it: run this script with -Uninstall.
+param([switch]$Uninstall)
+
+$ErrorActionPreference = 'Stop'
+$target = Join-Path $env:LOCALAPPDATA 'Programs\telnes'
+$desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'telnes.lnk'
+$startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'telnes.lnk'
+$appIdKey = 'HKCU:\Software\Classes\AppUserModelId\telnes.Music'
+
+function Stop-Telnes {
+    Get-Process telnes, YTMusicDesktop -ErrorAction SilentlyContinue | Stop-Process -Force -Confirm:$false
+    Start-Sleep -Seconds 2
+}
+
+if ($Uninstall) {
+    Stop-Telnes
+    Remove-Item $desktop, $startMenu -ErrorAction SilentlyContinue
+    if (Test-Path $appIdKey) { Remove-Item $appIdKey }
+    Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name telnes -ErrorAction SilentlyContinue
+    if (Test-Path $target) { Remove-Item $target -Recurse -Force -Confirm:$false }
+    Write-Output 'Removed telnes. Your sign-in and settings are still in %LOCALAPPDATA%\YTMusicDesktop.'
+    return
+}
+
+$project = Join-Path $PSScriptRoot 'src\YTMusicDesktop\YTMusicDesktop.csproj'
+$output = Join-Path $env:TEMP 'telnes-publish'
+if (Test-Path $output) { Remove-Item $output -Recurse -Force -Confirm:$false }
+dotnet publish $project -c Release -o $output -v quiet -nologo
+if ($LASTEXITCODE -ne 0) { throw 'The build failed, so nothing was installed.' }
+
+Stop-Telnes
+if (Test-Path $target) { Remove-Item $target -Recurse -Force -Confirm:$false }
+New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+Move-Item $output $target
+
+$exe = Join-Path $target 'telnes.exe'
+$shell = New-Object -ComObject WScript.Shell
+foreach ($path in @($desktop, $startMenu)) {
+    $link = $shell.CreateShortcut($path)
+    $link.TargetPath = $exe
+    $link.WorkingDirectory = $target
+    $link.IconLocation = "$exe,0"
+    $link.Description = 'telnes music player'
+    $link.Save()
+}
+
+# The name and icon Windows shows for this app in its media controls.
+New-Item -Path $appIdKey -Force | Out-Null
+Set-ItemProperty $appIdKey -Name DisplayName -Value 'telnes'
+Set-ItemProperty $appIdKey -Name IconUri -Value (Join-Path $target 'ui\icon.png')
+
+Write-Output "Installed to $target"
