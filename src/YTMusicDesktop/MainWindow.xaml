@@ -4,19 +4,36 @@
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="telnes" Width="1200" Height="800" Background="#121212">
     <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
         <!-- Shown only while the YouTube page itself is on screen. -->
-        <DockPanel x:Name="PageBar" Grid.Row="0" Background="#1d1d1f" Visibility="Collapsed">
-            <Button x:Name="BackButton" DockPanel.Dock="Right" Content="Back to player" Margin="10,8" Padding="16,7"
-                    Background="#ffd23f" Foreground="#111111" BorderThickness="0" FontWeight="SemiBold" Click="OnBackClick" />
-            <TextBlock x:Name="PageBarText" Foreground="#f4f4f5" VerticalAlignment="Center" Margin="16,0" />
-        </DockPanel>
+        <StackPanel x:Name="PageBack" Grid.Column="0" Width="92" Visibility="Collapsed" Background="#121212">
+            <Grid Width="48" Height="48" Margin="0,22,0,14" ToolTip="YouTube Music">
+                <Ellipse Fill="#FF0033" />
+                <Ellipse Width="26" Height="26" Stroke="White" StrokeThickness="2" />
+                <Path Data="M 20.5,17.5 L 31,24 L 20.5,30.5 Z" Fill="White" />
+            </Grid>
+            <Button Content="Go back" Click="OnBackClick" Cursor="Hand" Width="72" Height="40"
+                    Foreground="#111111" FontWeight="Bold" FontSize="12">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Face" Background="#ffd23f" CornerRadius="20">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Face" Property="Background" Value="#ffdc66" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+        </StackPanel>
 
-        <wv2:WebView2 x:Name="Player" Grid.Row="1" />
-        <wv2:WebView2 x:Name="Ui" Grid.Row="1" Visibility="Hidden" />
+        <wv2:WebView2 x:Name="Player" Grid.Column="1" />
+        <wv2:WebView2 x:Name="Ui" Grid.Column="0" Grid.ColumnSpan="2" Visibility="Hidden" />
     </Grid>
 </Window>

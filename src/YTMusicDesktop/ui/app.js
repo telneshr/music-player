@@ -30,8 +30,12 @@ function setCover(img, url, size, videoId) {
 
 // A cover made in the app wins over YouTube's. When it's removed, the original comes back.
 const browseIdOf = (item) => (item.endpoint && item.endpoint.browseEndpoint && item.endpoint.browseEndpoint.browseId) || '';
+// Home sometimes offers a playlist as "play this" instead of "open this", with the id elsewhere.
+const coverIdOf = (item) => browseIdOf(item)
+  || (item.play && item.play.watchPlaylistEndpoint && item.play.watchPlaylistEndpoint.playlistId)
+  || (item.endpoint && item.endpoint.watchPlaylistEndpoint && item.endpoint.watchPlaylistEndpoint.playlistId) || '';
 function setItemCover(img, item, size) {
-  const id = browseIdOf(item);
+  const id = coverIdOf(item);
   img.coverItem = item;
   if (id && Covers.apply(img, id, size)) return;
   setCover(img, item.art, size, item.id);
@@ -226,10 +230,11 @@ function applyData(m) {
   pending.delete(m.reqId);
   if (req.onMore) { req.onMore(m); return; }
   if (!m.ok) { req.target.replaceChildren(make('p', 'note', 'Could not load this. Try again in a moment.')); return; }
+  req.options.editable = !!m.editable;
   if (!m.shelves.length) { req.target.replaceChildren(make('p', 'note', 'Nothing here.')); }
   else if (req.options.search) req.target.replaceChildren(renderSearch(m.shelves, req.path));
   else req.target.replaceChildren(...m.shelves.map((s) => renderShelf(s, req.options, req.path)));
-  if (req.after) req.after(m.shelves);
+  if (req.after) req.after(m.shelves, !!m.editable);
 }
 
 // Long lists arrive in batches: the next one is fetched as the end of the list comes into view.
@@ -273,7 +278,7 @@ function songRow(item, onClick) {
   const img = make('img', 'thumb');
   img.alt = '';
   img.loading = 'lazy';
-  setCover(img, item.art, 180);
+  setItemCover(img, item, 180);
   const txt = make('span', 'txt');
   txt.append(make('span', 't1', item.title), make('span', 't2', item.subtitle || ''));
   row.append(img, txt);
@@ -296,7 +301,7 @@ function card(item) {
 }
 
 // One song in an album or playlist: number, cover, title, artist, album, length.
-function trackRow(item, number, fallbackArt) {
+function trackRow(item, number, fallbackArt, options) {
   const row = make('button', 'track');
   row.type = 'button';
   row.dataset.id = item.id || '';
@@ -315,8 +320,109 @@ function trackRow(item, number, fallbackArt) {
   if (number == null) row.classList.add('nonum');
   else row.append(make('span', 'num', String(number)));
   row.append(img, txt, make('span', 't2 album', parts.slice(under).join(' · ')), make('span', 't2 len', length));
-  return row;
+  if (!item.id) return row;
+
+  // The buttons sit beside the row rather than inside it, as a button can't hold other buttons.
+  const wrap = make('div', 'trackwrap');
+  const actions = make('div', 'rowacts');
+  actions.append(rowAction('Add to playlist', ADD_ICON, () => openAddDialog(item.id, item.title)));
+  if (options && options.editable && item.setVideoId) {
+    actions.append(rowAction('Remove from this playlist', REMOVE_ICON, () => askConfirm({
+      title: 'Remove this song?', text: `"${item.title}" will be removed from this playlist on your YouTube account.`, yes: 'Remove',
+      run: () => act({ kind: 'remove', playlistId: options.playlistId, videoId: item.id, setVideoId: item.setVideoId }),
+      done: () => wrap.remove(),
+    })));
+  }
+  wrap.append(row, actions);
+  return wrap;
 }
+
+const ADD_ICON = 'M4 6h12M4 12h12M4 18h7M18 14v7M14.5 17.5h7';
+const REMOVE_ICON = 'M6 6l12 12M18 6L6 18';
+
+function rowAction(label, icon, onClick) {
+  const b = make('button', 'ib');
+  b.type = 'button';
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'ic'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', icon);
+  svg.append(path);
+  b.append(svg);
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+// ---------- changes to your YouTube account ----------
+let nextAct = 1;
+const pendingActs = new Map();
+function act(query) {
+  return new Promise((resolve) => {
+    const reqId = nextAct++;
+    pendingActs.set(reqId, resolve);
+    send('act', 0, JSON.stringify({ ...query, reqId }));
+  });
+}
+
+function askConfirm({ title, text, yes, run, done }) {
+  $('confirmHead').textContent = title;
+  $('confirmText').textContent = text;
+  $('confirmError').textContent = '';
+  $('confirmYes').textContent = yes;
+  $('confirmYes').disabled = false;
+  $('confirmYes').onclick = async () => {
+    $('confirmYes').disabled = true;
+    const result = await run();
+    if (result.ok) { $('confirmDialog').close(); done(); return; }
+    $('confirmYes').disabled = false;
+    $('confirmError').textContent = 'YouTube didn\'t accept this, so nothing changed. Try again in a moment.';
+  };
+  $('confirmDialog').showModal();
+}
+
+async function openAddDialog(videoId, title) {
+  $('addSong').textContent = title || '';
+  $('addStatus').textContent = '';
+  $('addNewName').value = '';
+  $('addList').replaceChildren(make('p', 'note', 'Loading your playlists…'));
+  $('addNew').onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $('addNewName').value.trim();
+    if (!name) return;
+    $('addStatus').textContent = 'Creating…';
+    const result = await act({ kind: 'create', title: name, videoId });
+    $('addStatus').textContent = result.ok ? `Created "${name}" with this song.` : 'YouTube didn\'t accept this, so nothing changed.';
+    if (result.ok) { $('addNewName').value = ''; libraryLoaded = false; }
+  };
+  $('addDialog').showModal();
+  const result = await act({ kind: 'options', videoId });
+  if (!result.ok) { $('addList').replaceChildren(make('p', 'note', 'Could not load your playlists. Try again in a moment.')); return; }
+  $('addList').replaceChildren(...result.playlists.map((p) => {
+    const b = make('button', 'addrow');
+    b.type = 'button';
+    const added = make('span', 't2');
+    b.append(make('span', 't1', p.title), added);
+    const mark = () => { b.disabled = true; added.textContent = 'Added'; };
+    if (p.has) mark();
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      $('addStatus').textContent = 'Adding…';
+      const r = await act({ kind: 'add', playlistId: p.id, videoId });
+      if (r.ok) mark(); else b.disabled = false;
+      $('addStatus').textContent = r.ok ? `Added to "${p.title}".` : 'YouTube didn\'t accept this, so nothing changed.';
+    });
+    return b;
+  }));
+  if (!result.playlists.length) $('addList').replaceChildren(make('p', 'note', 'No playlists yet. Create one below.'));
+}
+
+$('addClose').addEventListener('click', () => $('addDialog').close());
+$('confirmNo').addEventListener('click', () => $('confirmDialog').close());
+all('[data-add]').forEach((b) => b.addEventListener('click', () => {
+  if (state.id) openAddDialog(state.id, document.querySelector('[data-title]').textContent);
+}));
 
 // Letters without accents, so "Ceca" finds "Čeča"; words of one letter don't count.
 const plainWords = (s) => String(s).toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/\p{M}/gu, '')
@@ -393,7 +499,7 @@ function renderShelf(shelf, options, path) {
   } else if (options.tracks) {
     list = make('div', 'tracks');
     let number = 0;
-    addItems = (items) => list.append(...items.map((i) => trackRow(i, ++number, options.art)));
+    addItems = (items) => list.append(...items.map((i) => trackRow(i, ++number, options.art, options)));
   } else {
     list = make('div', 'rows');
     addItems = (items) => list.append(...songsFirst(items).map((i) => songRow(i, () => openItem(i))));
@@ -417,7 +523,22 @@ function openDetail(item) {
   showView('detail');
   $('view-detail').scrollTop = 0;
   const browseId = item.endpoint.browseEndpoint.browseId;
-  load({ kind: 'browse', browseId, params: item.endpoint.browseEndpoint.params }, $('detailBody'), (shelves) => {
+  const isPlaylist = browseId.startsWith('VL');
+  const playlistKey = browseId.replace(/^VL/, '');
+  $('detailDelete').hidden = true;
+  load({ kind: 'browse', browseId, params: item.endpoint.browseEndpoint.params }, $('detailBody'), (shelves, editable) => {
+    // Liked songs is a built-in list, so it can't be deleted.
+    if (isPlaylist && playlistKey !== 'LM') {
+      $('detailDelete').hidden = false;
+      $('detailDelete').textContent = editable ? 'Delete playlist' : 'Remove from library';
+      $('detailDelete').onclick = () => askConfirm(editable ? {
+        title: 'Delete this playlist?', text: `"${item.title}" will be permanently deleted from your YouTube account, on every device. This can't be undone.`, yes: 'Delete playlist',
+        run: () => act({ kind: 'deletePlaylist', playlistId: playlistKey }), done: afterPlaylistGone,
+      } : {
+        title: 'Remove from your library?', text: `"${item.title}" belongs to someone else. It will leave your library on every device, and you can save it again later.`, yes: 'Remove',
+        run: () => act({ kind: 'removeFromLibrary', playlistId: playlistKey }), done: afterPlaylistGone,
+      });
+    }
     const songs = shelves.flatMap((s) => s.items).filter((i) => !(i.endpoint && i.endpoint.browseEndpoint));
     const first = item.play ? item : songs[0];
     if (!first) return;
@@ -427,7 +548,14 @@ function openDetail(item) {
     const playlistId = withList ? withList.playlistId : browseId.replace(/^VL/, '');
     // YouTube's own "shuffle this playlist" request.
     $('detailShuffle').onclick = () => send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId, params: 'wAEB8gECKAE%3D' } }));
-  }, { tracks: true, art: item.art });
+  }, { tracks: true, art: item.art, playlistId: playlistKey });
+}
+
+function afterPlaylistGone() {
+  showView('library');
+  showLibrary('playlists');
+  homeLoaded = true;
+  load({ kind: 'home' }, $('homeBody'));
 }
 
 let libraryLoaded = false;
@@ -495,6 +623,11 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'queue') applyQueue(m.items);
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
+  else if (m.type === 'actResult') {
+    const done = pendingActs.get(m.reqId);
+    pendingActs.delete(m.reqId);
+    if (done) done(m);
+  }
   else if (m.type === 'audio') {
     const api = lyricsApi();
     if (api) api.engine.pushAudio(m.t, m.e);

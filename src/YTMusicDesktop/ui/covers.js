@@ -6,6 +6,9 @@ const Covers = (() => {
   const KEY = 'telnes.covers';
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { saved = {}; }
+  // The same playlist is "VL…" on some screens and plain on others: all use the plain id.
+  const plainId = (id) => String(id || '').replace(/^VL/, '');
+  saved = Object.fromEntries(Object.entries(saved).map(([k, v]) => [plainId(k), v]));
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* not saved */ } };
 
   const PALETTE = ['#ffd23f', '#ff5c5c', '#f472b6', '#a78bfa', '#5cc8ff', '#34d399', '#f4f4f5', '#121212', '#1e3a5f', '#5b1e3a'];
@@ -173,7 +176,8 @@ const Covers = (() => {
   }
 
   /** Shows the made cover on this image if there is one. Returns whether it did. */
-  function apply(img, id, size) {
+  function apply(img, rawId, size) {
+    const id = plainId(rawId);
     img.dataset.coverId = id;
     img.dataset.coverSize = size;
     const design = saved[id];
@@ -285,7 +289,8 @@ const Covers = (() => {
     changed(editing);
   });
 
-  function open(id, title) {
+  function open(rawId, title) {
+    const id = plainId(rawId);
     editing = id;
     design = saved[id] ? { ...saved[id] } : {
       style: 'Circles', seed: Math.floor(Math.random() * 2 ** 31), bg: '#121212', fg: '#ffd23f', txt: '#f4f4f5',
@@ -296,5 +301,5 @@ const Covers = (() => {
     refresh();
   }
 
-  return { apply, open, has: (id) => !!saved[id], onChange: (fn) => onChange.push(fn) };
+  return { apply, open, plainId, has: (id) => !!saved[plainId(id)], onChange: (fn) => onChange.push(fn) };
 })();

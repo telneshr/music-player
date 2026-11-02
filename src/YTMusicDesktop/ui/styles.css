@@ -26,6 +26,10 @@ h1, h2, p { margin: 0; }
 .nav.on { background: rgba(255, 255, 255, .1); color: var(--accent); }
 .nav.page { margin-top: auto; }
 .nav.pagelink { height: 56px; }
+.ytlogo { display: block; width: 36px; height: 36px; }
+.ytdisc { fill: #ff0033; }
+.ytring { fill: none; stroke: #fff; stroke-width: 2; }
+.ytplay { fill: #fff; }
 
 .views { position: relative; grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; }
 .view { position: absolute; inset: 0; }
@@ -121,7 +125,21 @@ h1, h2, p { margin: 0; }
 .btn.primary:hover { background: var(--accent); filter: brightness(1.08); }
 .btn .fi { width: 22px; height: 22px; }
 
-#detailCover { align-self: flex-start; }
+#detailCover, #detailDelete { align-self: flex-start; }
+.btn.danger { color: #ff9a9a; }
+.btn.danger:hover { background: rgba(255, 92, 92, .18); }
+.editor.small { width: min(460px, calc(100vw - 48px)); }
+.addlist { max-height: 300px; margin: 12px 0; }
+.addrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 6px 10px; border-radius: 9px; font-weight: 600; }
+.addrow:hover { background: rgba(255, 255, 255, .08); }
+.addrow[disabled] { cursor: default; color: var(--accent); background: none; }
+.addnew { margin-top: 4px; }
+.errortext { color: #ff9a9a; min-height: 1em; margin-top: 8px; }
+.trackwrap { position: relative; }
+.rowacts { position: absolute; top: 50%; right: 70px; display: flex; gap: 4px; padding-left: 8px; transform: translateY(-50%); background: #242426; border-radius: 9px; opacity: 0; }
+.trackwrap:hover .rowacts, .rowacts:focus-within { opacity: 1; }
+.rowacts .ib { width: 38px; height: 38px; }
+.rowacts .ic { width: 19px; height: 19px; }
 .editor { width: min(1000px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow-y: auto; padding: 26px 28px; border: 0; border-radius: 16px; color: var(--text); background: var(--panel); }
 .editor::backdrop { background: rgba(0, 0, 0, .68); }
 .editnote { margin: -8px 0 18px; }
@@ -208,6 +226,7 @@ select.text { cursor: pointer; }
   .bar .ctrl .ib:first-child, .barside { display: none; }
   .rows { grid-template-columns: minmax(0, 1fr); }
   .track { grid-template-columns: 26px 44px minmax(0, 1fr) 46px; }
+  .rowacts { opacity: 1; right: 50px; }
   .editgrid { grid-template-columns: minmax(0, 1fr); }
   .coverpreview { max-width: 260px; }
   .track .album { display: none; }

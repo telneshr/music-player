@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Shell;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -26,8 +28,15 @@ public sealed class MiniWindow : Window
         this.uiHost = uiHost;
         this.onMessage = onMessage;
         placeFile = Path.Combine(dataDir, "mini.json");
-        Title = "telnes";
-        WindowStyle = WindowStyle.ToolWindow;
+        Title = "";
+        WindowStyle = WindowStyle.None;
+        // No title bar. The thin frame around the page is what the mouse resizes the window by.
+        WindowChrome.SetWindowChrome(this, new WindowChrome
+        {
+            CaptionHeight = 0, ResizeBorderThickness = new Thickness(6),
+            GlassFrameThickness = new Thickness(0), UseAeroCaptionButtons = false,
+        });
+        web.Margin = new Thickness(5);
         Topmost = true;
         ShowInTaskbar = false;
         MinWidth = 280;
@@ -37,9 +46,27 @@ public sealed class MiniWindow : Window
         Background = new SolidColorBrush(Color.FromRgb(0x12, 0x12, 0x12));
         Content = web;
         RestorePlace();
-        SourceInitialized += (_, _) => MainWindow.DarkTitleBar(new WindowInteropHelper(this).Handle);
+        SourceInitialized += (_, _) =>
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            MainWindow.DarkTitleBar(hwnd);
+            int round = 2; // Windows 11's rounded corners
+            DwmSetWindowAttribute(hwnd, 33, ref round, sizeof(int));
+        };
         Loaded += async (_, _) => await Start();
         Closing += (_, e) => { SavePlace(); e.Cancel = !closingForGood; if (e.Cancel) Hide(); };
+    }
+
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    [DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    /// <summary>The mouse went down on an empty part of the page: move the window with it.</summary>
+    public void StartDrag()
+    {
+        const int WM_NCLBUTTONDOWN = 0xA1, HTCAPTION = 2;
+        ReleaseCapture();
+        SendMessage(new WindowInteropHelper(this).Handle, WM_NCLBUTTONDOWN, HTCAPTION, IntPtr.Zero);
     }
 
     bool closingForGood;

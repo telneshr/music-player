@@ -39,7 +39,7 @@ public partial class MainWindow : Window
     int audioBatches;
     CoreWebView2Environment? environment;
     MiniWindow? mini;
-    string lastState = "", lastLine = "";
+    string lastState = "", lastLine = "", repeatMode = "NONE";
     DateTime lastStateLog = DateTime.MinValue;
 
     public MainWindow(bool testLog)
@@ -264,6 +264,7 @@ public partial class MainWindow : Window
         pageOpen = open;
         // Sign-in needs the page; without an account there is nothing for the interface to show.
         var mustSignIn = !signedIn;
+        PageBack.Visibility = open && !mustSignIn ? Visibility.Visible : Visibility.Collapsed;
         // The page moves off-screen rather than being hidden, so it keeps running like a visible page.
         if (open)
         {
@@ -279,8 +280,6 @@ public partial class MainWindow : Window
             Player.Margin = new Thickness(-(width + 200), 0, 0, 0);
         }
         Ui.Visibility = open ? Visibility.Hidden : Visibility.Visible;
-        PageBar.Visibility = open && !mustSignIn ? Visibility.Visible : Visibility.Collapsed;
-        PageBarText.Text = "Pick something to play on YouTube Music, then go back.";
     }
 
     void OnBackClick(object sender, RoutedEventArgs e) => ShowPage(false);
@@ -312,6 +311,7 @@ public partial class MainWindow : Window
             UpdateMediaControls(root);
             lastState = json;
             mini?.Post(json);
+            repeatMode = root.TryGetProperty("repeat", out var rm) ? rm.GetString() ?? "NONE" : "NONE";
         }
         else if (type == "queue")
         {
@@ -321,6 +321,10 @@ public partial class MainWindow : Window
         {
             var shelves = root.GetProperty("shelves");
             Log($"data ok={root.GetProperty("ok").GetBoolean()} shelves={shelves.GetArrayLength()} items={shelves.EnumerateArray().Sum(x => x.GetProperty("items").GetArrayLength())}");
+        }
+        else if (type == "actResult")
+        {
+            Log("account action ok=" + root.GetProperty("ok").GetBoolean());
         }
         else if (type == "audio")
         {
@@ -379,7 +383,7 @@ public partial class MainWindow : Window
             case "log":
                 Log(id ?? "");
                 return;
-            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat" or "audio":
+            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat" or "audio" or "act":
                 Log("cmd " + cmd);
                 // Only these fields ever reach the page.
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
@@ -412,6 +416,12 @@ public partial class MainWindow : Window
             case "expand":
                 mini?.Hide();
                 ShowFromTray();
+                return;
+            case "close":
+                mini?.Hide();
+                return;
+            case "drag":
+                mini?.StartDrag();
                 return;
             case "toggle" or "next" or "prev" or "seek":
                 Log("mini cmd " + cmd);
@@ -484,6 +494,12 @@ public partial class MainWindow : Window
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open", null, (_, _) => ShowFromTray());
         menu.Items.Add("Mini player", null, (_, _) => OpenMini());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("Shuffle queue", null, (_, _) => SendToPlayer("shuffle"));
+        var repeat = new Forms.ToolStripMenuItem("Repeat: off", null, (_, _) => SendToPlayer("repeat"));
+        menu.Items.Add(repeat);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Opening += (_, _) => repeat.Text = repeatMode switch { "ONE" => "Repeat: this song", "ALL" => "Repeat: this queue", _ => "Repeat: off" };
         menu.Items.Add("Quit", null, (_, _) => Quit());
         using var source = new System.Drawing.Bitmap(Path.Combine(AppContext.BaseDirectory, "ui", "icon.png"));
         using var small = new System.Drawing.Bitmap(source, 32, 32);
@@ -497,6 +513,8 @@ public partial class MainWindow : Window
         icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) ShowFromTray(); };
         return icon;
     }
+
+    void SendToPlayer(string cmd) => Player.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd }));
 
     public void ShowFromTray()
     {

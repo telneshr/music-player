@@ -84,6 +84,11 @@ $('toggle').addEventListener('click', () => send('toggle'));
 $('prev').addEventListener('click', () => send('prev'));
 $('next-track').addEventListener('click', () => send('next'));
 $('expand').addEventListener('click', () => send('expand'));
+$('close').addEventListener('click', () => send('close'));
+// Anywhere that isn't a control moves the window.
+window.addEventListener('mousedown', (e) => {
+  if (e.button === 0 && !e.target.closest('button, input')) send('drag');
+});
 $('seek').addEventListener('input', () => { state.seeking = true; });
 $('seek').addEventListener('change', () => {
   const value = Number($('seek').value);

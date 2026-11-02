@@ -127,6 +127,7 @@
       item = {
         title: text(cols[0]), subtitle: cols.slice(1).map(text).filter(Boolean).join(' · '),
         art: lastThumb(thumb && thumb.thumbnail), time: fixed ? text(fixed.text) : '',
+        setVideoId: (row.playlistItemData && row.playlistItemData.playlistSetVideoId) || '',
         endpoint: safeEndpoint(row.navigationEndpoint) || safeEndpoint(first && first.navigationEndpoint) || play, play,
       };
     }
@@ -215,9 +216,63 @@
       const req = requestFor(q);
       if (!req) throw new Error('bad request');
       const net = await waitForNetwork();
-      post({ ...reply, ok: true, shelves: toShelves(await net.fetch(req[0], req[1])) });
+      const res = await net.fetch(req[0], req[1]);
+      post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves: toShelves(res) });
     } catch (err) {
       post({ ...reply, ok: false, shelves: [], error: err.name });
+    }
+  };
+
+  const hasKey = (root, key) => {
+    const seen = new Set();
+    const walk = (o) => {
+      if (!o || typeof o !== 'object' || seen.has(o)) return false;
+      seen.add(o);
+      return Object.keys(o).some((k) => k === key || walk(o[k]));
+    };
+    return walk(root);
+  };
+
+  // ---------- changes to the account: only ever from a button the person pressed ----------
+  const isId = (s) => typeof s === 'string' && /^[\w-]+$/.test(s);
+  const isSetId = (s) => typeof s === 'string' && /^[\w+/=-]+$/.test(s);
+
+  const addOptions = (res) => {
+    const out = [], seen = new Set();
+    const walk = (o) => {
+      if (!o || typeof o !== 'object' || seen.has(o)) return;
+      seen.add(o);
+      const p = o.playlistAddToOptionRenderer;
+      if (p) out.push({ id: p.playlistId, title: text(p.title), has: p.containsSelectedVideos === 'ALL' });
+      Object.keys(o).forEach((k) => walk(o[k]));
+    };
+    walk(res);
+    return out.filter((p) => isId(p.id));
+  };
+
+  const ACTIONS = {
+    options: (q) => isId(q.videoId) && ['/playlist/get_add_to_playlist', { videoIds: [q.videoId] }],
+    add: (q) => isId(q.playlistId) && isId(q.videoId)
+      && ['/browse/edit_playlist', { playlistId: q.playlistId, actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: q.videoId, dedupeOption: 'DEDUPE_OPTION_SKIP' }] }],
+    remove: (q) => isId(q.playlistId) && isId(q.videoId) && isSetId(q.setVideoId)
+      && ['/browse/edit_playlist', { playlistId: q.playlistId, actions: [{ action: 'ACTION_REMOVE_VIDEO', removedVideoId: q.videoId, setVideoId: q.setVideoId }] }],
+    create: (q) => typeof q.title === 'string' && q.title.trim() && isId(q.videoId)
+      && ['/playlist/create', { title: q.title.trim().slice(0, 150), privacyStatus: 'PRIVATE', videoIds: [q.videoId] }],
+    deletePlaylist: (q) => isId(q.playlistId) && ['/playlist/delete', { playlistId: q.playlistId }],
+    removeFromLibrary: (q) => isId(q.playlistId) && ['/like/removelike', { target: { playlistId: q.playlistId } }],
+  };
+
+  const runAction = async (q) => {
+    const reply = { type: 'actResult', reqId: q.reqId };
+    try {
+      const make = ACTIONS[q.kind], req = make && make(q);
+      if (!req) throw new Error('bad request');
+      const net = await waitForNetwork();
+      const res = await net.fetch(req[0], req[1]);
+      const failed = res && res.status && res.status !== 'STATUS_SUCCEEDED';
+      post({ ...reply, ok: !failed, playlists: q.kind === 'options' ? addOptions(res) : undefined });
+    } catch (err) {
+      post({ ...reply, ok: false });
     }
   };
 
@@ -278,6 +333,7 @@
   const commands = {
     audio: (c) => { if (c.value) startAudio(); else audio.on = false; },
     fetch: (c) => fetchData(JSON.parse(c.id)),
+    act: (c) => runAction(JSON.parse(c.id)),
     play: (c) => playEndpoint(JSON.parse(c.id)),
     toggle: () => { const p = player(), v = video(); if (v && v.paused) p.playVideo(); else p.pauseVideo(); },
     next: () => player().nextVideo(),
