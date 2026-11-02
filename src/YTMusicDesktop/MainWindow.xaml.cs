@@ -30,8 +30,79 @@ public partial class MainWindow : Window
         })();
         """;
 
+    // --bridge-test only. Tries each thing a custom interface needs from the page. Reports only
+    // whether each step worked and how many items came back, never titles or library contents.
+    const string BridgeTest = """
+        (async () => {
+          const send = (step, ok, info) => window.chrome.webview.postMessage({ bridge: step, ok, info: info ?? null });
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const attempt = async (step, fn) => {
+            try { send(step, true, await fn()); } catch (e) { send(step, false, (e && e.name) || 'error'); }
+          };
+          const KEYS = ['musicCarouselShelfRenderer', 'musicShelfRenderer', 'musicResponsiveListItemRenderer', 'musicTwoRowItemRenderer'];
+          const count = (root) => {
+            const n = {}, seen = new Set(); let videoId = null;
+            const walk = (o) => {
+              if (!o || typeof o !== 'object' || seen.has(o)) return;
+              seen.add(o);
+              for (const k of Object.keys(o)) {
+                if (KEYS.includes(k)) n[k] = (n[k] || 0) + 1;
+                if (k === 'watchEndpoint' && !videoId && o[k] && o[k].videoId) videoId = o[k].videoId;
+                walk(o[k]);
+              }
+            };
+            walk(root);
+            return { counts: n, videoId };
+          };
+          const app = document.querySelector('ytmusic-app');
+          const player = document.querySelector('#movie_player');
+          const net = app && app.networkManager;
+          send('elements', !!(app && player), { app: !!app, player: !!player, network: !!net });
+          if (!player) { send('done', false); return; }
+          send('functions', true, Object.fromEntries(['playVideo', 'pauseVideo', 'seekTo', 'nextVideo', 'previousVideo', 'loadVideoById', 'getCurrentTime', 'getVideoData', 'setVolume']
+            .map((f) => [f, typeof player[f] === 'function'])));
+
+          await attempt('seek', async () => { player.seekTo(30, true); await sleep(1500); return { landedNear30: Math.abs(player.getCurrentTime() - 30) < 5 }; });
+          await attempt('pause', async () => { player.pauseVideo(); await sleep(1000); return { paused: player.getPlayerState() === 2 }; });
+          await attempt('play', async () => { player.playVideo(); await sleep(1000); return { playing: player.getPlayerState() === 1 }; });
+          await attempt('next', async () => {
+            const before = player.getVideoData().video_id;
+            player.nextVideo(); await sleep(3000);
+            return { changed: player.getVideoData().video_id !== before };
+          });
+          await attempt('queue', async () => {
+            const q = document.querySelector('ytmusic-player-queue');
+            return { element: !!q, items: document.querySelectorAll('ytmusic-player-queue-item').length, store: !!(q && q.queue && q.queue.store) };
+          });
+
+          let pick = null;
+          for (const [step, path, body] of [
+            ['home', '/browse', { browseId: 'FEmusic_home' }],
+            ['library', '/browse', { browseId: 'FEmusic_liked_playlists' }],
+            ['liked', '/browse', { browseId: 'FEmusic_liked_videos' }],
+            ['search', '/search', { query: 'piano' }],
+          ]) {
+            await attempt(step, async () => {
+              const r = count(await net.fetch(path, body));
+              if (step === 'home') pick = r.videoId;
+              await sleep(1500);
+              return r.counts;
+            });
+          }
+          await attempt('playChosen', async () => {
+            if (!pick) return { skipped: true };
+            const title = () => (navigator.mediaSession.metadata || {}).title;
+            const beforeId = player.getVideoData().video_id, beforeTitle = title();
+            player.loadVideoById(pick); await sleep(4000);
+            return { changed: player.getVideoData().video_id !== beforeId, windowsInfoChanged: title() !== beforeTitle, playing: player.getPlayerState() === 1 };
+          });
+          send('done', true);
+        })();
+        """;
+
     record WindowPlace(double Left, double Top, double Width, double Height, bool Maximized);
 
+    readonly bool bridgeTest;
     readonly bool testLog;
     readonly string dataDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YTMusicDesktop");
@@ -40,14 +111,15 @@ public partial class MainWindow : Window
     GlobalSystemMediaTransportControlsSessionManager? media;
     bool quitting;
 
-    public MainWindow(bool testLog)
+    public MainWindow(bool testLog, bool bridgeTest = false)
     {
-        this.testLog = testLog;
+        this.bridgeTest = bridgeTest;
+        this.testLog = testLog || bridgeTest;
         InitializeComponent();
         Directory.CreateDirectory(dataDir);
         logFile = Path.Combine(dataDir, "test-log.txt");
         placeFile = Path.Combine(dataDir, "window.json");
-        if (testLog) File.WriteAllText(logFile, "");
+        if (this.testLog) File.WriteAllText(logFile, "");
         RestorePlace();
         tray = MakeTray();
         Closing += OnClosing;
@@ -80,6 +152,18 @@ public partial class MainWindow : Window
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
             timer.Tick += async (_, _) => await LogMediaSessions();
             timer.Start();
+        }
+
+        if (bridgeTest)
+        {
+            var ran = false;
+            core.NavigationCompleted += async (_, e) =>
+            {
+                if (ran || !e.IsSuccess || HostOf(core.Source) != "music.youtube.com") return;
+                ran = true;
+                await Task.Delay(8000);
+                await core.ExecuteScriptAsync(BridgeTest);
+            };
         }
 
         core.Navigate(Home);
