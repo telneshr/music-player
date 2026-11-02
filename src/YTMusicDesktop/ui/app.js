@@ -242,10 +242,14 @@ const linkItem = (link, subtitle = '') => ({ title: link.name, subtitle, art: ''
 // ---------- what is playing ----------
 let artistLineKey = '';
 function applyState(s) {
-  const real = !!s.title;
+  // YouTube's own pick when the page opens can be a different song from the one last played here.
+  // Only something actually started replaces the song waiting to continue.
+  const onlyLoaded = !s.playing && (s.playerState === -1 || s.playerState === 5);
+  const waits = !!lastSong && s.signedIn && (!s.title || (onlyLoaded && s.id !== lastSong.id));
+  const real = !!s.title && !waits;
   lastStateSeen = s;
   if (real) noteRealSong(s);
-  else if (lastSong && s.signedIn) {
+  else if (waits) {
     if (!resuming) announceResume(s);
     resuming = true;
     s = resumeState(s);

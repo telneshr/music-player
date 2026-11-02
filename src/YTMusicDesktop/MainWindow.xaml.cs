@@ -303,8 +303,9 @@ public partial class MainWindow : Window
             Player.Margin = new Thickness(-(width + 200), 0, 0, 0);
         }
         Ui.Visibility = open ? Visibility.Hidden : Visibility.Visible;
-        // Keys must reach what's on screen, not the page that just moved away.
-        if (!open) Ui.Focus();
+        // Keys must reach what's on screen, not the page that just moved away. Only if the app is
+        // what you're using: starting up in the background must not take the keyboard from anything.
+        if (!open && IsActive) Ui.Focus();
     }
 
     void OnBackClick(object sender, RoutedEventArgs e) => ShowPage(false);
@@ -346,8 +347,8 @@ public partial class MainWindow : Window
                 lastStateLog = DateTime.UtcNow;
                 Log("state " + json);
             }
-            // With nothing loaded yet, Windows and the mini player show the song waiting to continue.
-            var waiting = root.GetProperty("title").GetString() is not { Length: > 0 } && resumeSong != null;
+            // Until something starts, Windows and the mini player show the song waiting to continue.
+            var waiting = resumeSong != null;
             var shown = waiting ? resumeSong!.RootElement : root;
             hasSong = shown.GetProperty("title").GetString() is { Length: > 0 };
             UpdateMediaControls(shown);

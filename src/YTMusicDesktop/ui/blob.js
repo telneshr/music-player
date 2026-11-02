@@ -53,7 +53,8 @@ const VisBlob = (() => {
       // Soft light from above, with shade underneath, a rim where light gathers, and a faint sheen.
       vec3 light = normalize(vec3(-0.42, 0.62, 0.72));
       float lit = 0.5 + 0.5 * dot(n, light);
-      col *= mix(0.42, 1.12, lit * lit);
+      // Shade leans warm and deep rather than just darker, which turns yellow into a muddy olive.
+      col = mix(col * vec3(0.62, 0.36, 0.58), col * 1.12, lit * lit);
       float rim = pow(1.0 - z, 3.0);
       col += mix(uB, vec3(1.0), 0.3) * rim * 0.34;
       float sheen = pow(max(dot(n, normalize(light + vec3(0.0, 0.0, 1.0))), 0.0), 14.0);
