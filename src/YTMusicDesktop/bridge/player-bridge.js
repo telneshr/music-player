@@ -34,8 +34,11 @@
     const p = player(), v = video(), m = navigator.mediaSession.metadata;
     const art = (m && m.artwork) || [];
     const like = $('ytmusic-player-bar ytmusic-like-button-renderer');
+    const bar = $('ytmusic-player-bar');
     post({
       type: 'state',
+      id: p && p.getVideoData ? p.getVideoData().video_id || '' : '',
+      repeat: (bar && (bar.repeatMode_ || bar.getAttribute('repeat-mode_'))) || 'NONE',
       signedIn: !signedOut(),
       title: m ? m.title : '', artist: m ? m.artist : '', album: m ? m.album : '',
       art: art.length ? art[art.length - 1].src : '',
@@ -113,34 +116,57 @@
         endpoint: safeEndpoint(row.navigationEndpoint) || safeEndpoint(first && first.navigationEndpoint) || play, play,
       };
     }
-    return item && item.title && (item.endpoint || item.play) ? item : null;
+    if (!item || !item.title || !(item.endpoint || item.play)) return null;
+    const song = (item.endpoint && item.endpoint.watchEndpoint) || (item.play && item.play.watchEndpoint);
+    item.id = song ? song.videoId || '' : '';
+    item.playlistId = song ? song.playlistId || '' : '';
+    return item;
   };
 
-  const SHELVES = {
-    musicCarouselShelfRenderer: (s) => [text(s.header && s.header.musicCarouselShelfBasicHeaderRenderer && s.header.musicCarouselShelfBasicHeaderRenderer.title), s.contents],
-    musicShelfRenderer: (s) => [text(s.title), s.contents],
-    musicPlaylistShelfRenderer: (s) => ['', s.contents],
-    gridRenderer: (s) => [text(s.header && s.header.gridHeaderRenderer && s.header.gridHeaderRenderer.title), s.items],
+  const isItem = (o) => !!(o && (o.musicTwoRowItemRenderer || o.musicResponsiveListItemRenderer));
+
+  // The heading of a list: on the object holding it, or one level down in its header.
+  const titleOf = (parent) => {
+    if (!parent) return '';
+    const own = text(parent.title);
+    if (own) return own;
+    const header = parent.header;
+    if (header) for (const k of Object.keys(header)) { const t = text(header[k] && header[k].title); if (t) return t; }
+    return '';
   };
 
+  const moreToken = (parent, list) => {
+    const last = list[list.length - 1];
+    const cmd = last && last.continuationItemRenderer && last.continuationItemRenderer.continuationEndpoint
+      && last.continuationItemRenderer.continuationEndpoint.continuationCommand;
+    if (cmd && cmd.token) return cmd.token;
+    const next = parent && parent.continuations && parent.continuations[0] && parent.continuations[0].nextContinuationData;
+    return (next && next.continuation) || '';
+  };
+
+  // YouTube arranges pages differently from screen to screen, so any list holding music items counts.
   const toShelves = (root) => {
     const shelves = [], seen = new Set();
-    const walk = (o) => {
+    const walk = (o, parent) => {
       if (!o || typeof o !== 'object' || seen.has(o)) return;
       seen.add(o);
-      for (const k of Object.keys(o)) {
-        if (SHELVES[k]) {
-          const [title, contents] = SHELVES[k](o[k]);
-          const items = (contents || []).map(toItem).filter(Boolean);
-          if (items.length) shelves.push({ title, items });
-        } else walk(o[k]);
+      if (Array.isArray(o)) {
+        if (o.some(isItem)) {
+          const items = o.map(toItem).filter(Boolean);
+          if (items.length) shelves.push({ title: titleOf(parent), items, more: moreToken(parent, o) });
+          return;
+        }
+        o.forEach((x) => walk(x, parent));
+        return;
       }
+      for (const k of Object.keys(o)) walk(o[k], o);
     };
-    walk(root);
+    walk(root, null);
     return shelves;
   };
 
   const requestFor = (q) => {
+    if (q.kind === 'more' && /^[\w%=-]+$/.test(q.token || '')) return [q.path === '/search' ? '/search' : '/browse', { continuation: q.token }];
     if (q.kind === 'home') return ['/browse', { browseId: 'FEmusic_home' }];
     if (q.kind === 'playlists') return ['/browse', { browseId: 'FEmusic_liked_playlists' }];
     if (q.kind === 'albums') return ['/browse', { browseId: 'FEmusic_liked_albums' }];
@@ -192,6 +218,8 @@
       const b = $('ytmusic-player-bar ytmusic-like-button-renderer #button-shape-like button');
       if (b) b.click();
     },
+    shuffle: () => { const b = $('ytmusic-player-bar .shuffle'); if (b) b.click(); },
+    repeat: () => { const b = $('ytmusic-player-bar .repeat'); if (b) b.click(); },
   };
 
   window.chrome.webview.addEventListener('message', (e) => {

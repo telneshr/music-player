@@ -71,18 +71,21 @@ html, body {
   text-wrap: balance;
   will-change: opacity, transform;
 }
-.line.active { opacity: 1; transform: scale(1); }
+.line.active { opacity: 1; transform: scale(1); color: var(--fill, var(--hi)); }
 .line.long { font-size: calc(min(6vw, 7.2vh, 56px) * var(--scale) * 0.84); } /* very long lines stay at two lines */
 .line.far { visibility: hidden; }
 .line.seekable { cursor: pointer; }
 .line.seekable:not(.active):hover { opacity: .85 !important; filter: none !important; }
 .np { pointer-events: none; }
+/* The app shows the song beside the lyrics, so here only a status message stays. */
+.lyrics-root.has-lyrics .np { background: none; }
+.lyrics-root.has-lyrics .np-title, .lyrics-root.has-lyrics .np-artist { display: none; }
 
 .w { display: inline-block; transition: transform .45s var(--ease); }
 .line.words.active .w {
   --x: -20%;
   color: transparent;
-  background-image: linear-gradient(90deg, var(--hi) calc(var(--x) - var(--h, 14%)), var(--lo) calc(var(--x) + var(--h, 14%)));
+  background-image: linear-gradient(90deg, var(--fill, var(--hi)) calc(var(--x) - var(--h, 14%)), var(--lo) calc(var(--x) + var(--h, 14%)));
   background-size: 100% 100%;
   -webkit-background-clip: text; background-clip: text;
   /* room inside the clipped box for descenders, accents and letters that reach past their box;

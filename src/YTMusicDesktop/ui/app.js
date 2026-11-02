@@ -24,7 +24,22 @@ const make = (tag, cls, text) => {
   return e;
 };
 
-const state = { pos: 0, dur: 0, playing: false, at: 0, seeking: false, volumeHeld: false, art: '' };
+const state = { pos: 0, dur: 0, playing: false, at: 0, seeking: false, volumeHeld: false, art: '', id: '' };
+
+// ---------- settings kept on this PC (the Gemini key is kept encrypted by the app instead) ----------
+const stored = (key, fallback) => {
+  try { const v = localStorage.getItem('telnes.' + key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; }
+};
+const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
+
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0) };
+let hiddenPlaylists = stored('hiddenPlaylists', []);
+let geminiKey = '';
+
+function applyLyricsOptions() {
+  const api = lyricsApi();
+  if (api) api.setOptions({ ...settings });
+}
 
 // ---------- the lyrics view, a page of its own inside the Lyrics tab ----------
 const lyricsFrame = $('lyrics');
@@ -34,10 +49,12 @@ let lyricsTrack = null;
 lyricsFrame.addEventListener('load', () => {
   const style = lyricsFrame.contentDocument.documentElement.style;
   style.setProperty('--bg', '#121212');
-  style.setProperty('--hi', '#ffd23f');
+  style.setProperty('--fill', '#ffd23f');
   lyricsTrack = null;
   const api = lyricsApi();
   if (api) {
+    api.setGeminiKey(geminiKey);
+    applyLyricsOptions();
     api.view.onSeek = (seconds) => {
       state.pos = seconds; state.at = performance.now();
       api.setPlayback({ position: seconds, playing: state.playing, at: Date.now() });
@@ -62,6 +79,12 @@ function feedLyrics(s) {
 function applyState(s) {
   state.pos = s.pos; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
   feedLyrics(s);
+
+  if (s.id !== state.id) {
+    state.id = s.id;
+    all('.track').forEach((r) => r.classList.toggle('current', !!s.id && r.dataset.id === s.id));
+  }
+  $('repeat').classList.toggle('liked', s.repeat && s.repeat !== 'NONE');
 
   all('[data-title]').forEach((e) => { e.textContent = s.title || 'Nothing playing'; });
   all('[data-artist]').forEach((e) => { e.textContent = s.title ? [s.artist, s.album].filter(Boolean).join(' · ') : 'Choose something on Home'; });
@@ -119,16 +142,17 @@ function showView(name) {
   all('.nav[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
   $('bar').hidden = name === 'playing';
   if (name === 'library' && !libraryLoaded) showLibrary('playlists');
+  if (name === 'settings') showHiddenStatus();
 }
 
 // ---------- music data ----------
 let nextRequest = 1;
 const pending = new Map();
 
-function load(query, target, after) {
+function load(query, target, after, options = {}) {
   const reqId = nextRequest++;
   target.replaceChildren(make('p', 'note', 'Loading…'));
-  pending.set(reqId, { target, after });
+  pending.set(reqId, { target, after, options, path: query.kind === 'search' ? '/search' : '/browse' });
   send('fetch', 0, JSON.stringify({ ...query, reqId }));
 }
 
@@ -136,10 +160,34 @@ function applyData(m) {
   const req = pending.get(m.reqId);
   if (!req) return;
   pending.delete(m.reqId);
+  if (req.onMore) { req.onMore(m); return; }
   if (!m.ok) { req.target.replaceChildren(make('p', 'note', 'Could not load this. Try again in a moment.')); return; }
   if (!m.shelves.length) { req.target.replaceChildren(make('p', 'note', 'Nothing here.')); }
-  else req.target.replaceChildren(...m.shelves.map(renderShelf));
+  else req.target.replaceChildren(...m.shelves.map((s) => renderShelf(s, req.options, req.path)));
   if (req.after) req.after(m.shelves);
+}
+
+// Long lists arrive in batches: the next one is fetched as the end of the list comes into view.
+function addLoadMore(list, token, path, addItems) {
+  if (!token) return;
+  const marker = make('p', 'note', 'Loading more…');
+  list.after(marker);
+  const observer = new IntersectionObserver((seen) => {
+    if (!seen.some((e) => e.isIntersecting)) return;
+    observer.disconnect();
+    const reqId = nextRequest++;
+    pending.set(reqId, {
+      onMore: (m) => {
+        marker.remove();
+        if (!m.ok) { list.after(make('p', 'note', 'Could not load the rest of this list.')); return; }
+        const items = m.shelves.flatMap((s) => s.items);
+        addItems(items);
+        addLoadMore(list, (m.shelves.find((s) => s.more) || {}).more, path, addItems);
+      },
+    });
+    send('fetch', 0, JSON.stringify({ kind: 'more', token, path, reqId }));
+  }, { rootMargin: '600px' });
+  observer.observe(marker);
 }
 
 function openItem(item) {
@@ -184,20 +232,66 @@ function card(item) {
   return b;
 }
 
-// A shelf of albums and playlists scrolls sideways; a shelf of songs is a list.
-function renderShelf(shelf) {
+// One song in an album or playlist: number, cover, title, artist, album, length.
+function trackRow(item, number, fallbackArt) {
+  const row = make('button', 'track');
+  row.type = 'button';
+  row.dataset.id = item.id || '';
+  if (item.id && item.id === state.id) row.classList.add('current');
+  row.addEventListener('click', () => openItem(item));
+  const img = make('img', 'thumb small');
+  img.alt = '';
+  img.loading = 'lazy';
+  const art = safeArt(item.art) || safeArt(fallbackArt);
+  if (art) img.src = art;
+  const parts = (item.subtitle || '').split(' · ');
+  const txt = make('span', 'txt');
+  txt.append(make('span', 't1', item.title), make('span', 't2', parts[0] || ''));
+  row.append(make('span', 'num', String(number)), img, txt, make('span', 't2 album', parts.slice(1).join(' · ')), make('span', 't2 len', item.time || ''));
+  return row;
+}
+
+function hideButton(item, wrap) {
+  const b = make('button', 'hide', 'Hide');
+  b.type = 'button';
+  b.setAttribute('aria-label', 'Hide ' + item.title + ' from this library');
+  b.addEventListener('click', () => {
+    hiddenPlaylists = [...new Set([...hiddenPlaylists, item.endpoint.browseEndpoint.browseId])];
+    store('hiddenPlaylists', hiddenPlaylists);
+    wrap.remove();
+  });
+  return b;
+}
+
+const isHidden = (i) => hiddenPlaylists.includes(i.endpoint && i.endpoint.browseEndpoint && i.endpoint.browseEndpoint.browseId);
+
+function libraryCard(item) {
+  const wrap = make('div', 'cardwrap');
+  wrap.append(card(item), hideButton(item, wrap));
+  return wrap;
+}
+
+// Songs of an album or playlist are one long list; other shelves of albums and playlists scroll
+// sideways (or wrap into a grid in the library), and other songs fill the width.
+function renderShelf(shelf, options, path) {
   const wrap = make('section', 'shelf');
-  if (shelf.title) wrap.append(make('h2', 'sec', shelf.title));
+  if (shelf.title && !options.tracks) wrap.append(make('h2', 'sec', shelf.title));
   const opens = shelf.items.filter((i) => i.endpoint && i.endpoint.browseEndpoint).length;
+  let list, addItems;
   if (opens > shelf.items.length / 2) {
-    const list = make('div', 'cards');
-    list.append(...shelf.items.map(card));
-    wrap.append(list);
+    list = make('div', options.library ? 'grid' : 'cards');
+    addItems = (items) => list.append(...(options.library ? items.filter((i) => !isHidden(i)).map(libraryCard) : items.map(card)));
+  } else if (options.tracks) {
+    list = make('div', 'tracks');
+    let number = 0;
+    addItems = (items) => list.append(...items.map((i) => trackRow(i, ++number, options.art)));
   } else {
-    const list = make('div', 'rows');
-    list.append(...shelf.items.map((i) => songRow(i, () => openItem(i))));
-    wrap.append(list);
+    list = make('div', 'rows');
+    addItems = (items) => list.append(...items.map((i) => songRow(i, () => openItem(i))));
   }
+  addItems(shelf.items);
+  wrap.append(list);
+  addLoadMore(list, shelf.more, path, addItems);
   return wrap;
 }
 
@@ -207,23 +301,79 @@ function openDetail(item) {
   if (art) $('detailArt').src = art;
   $('detailTitle').textContent = item.title;
   $('detailSub').textContent = item.subtitle || '';
-  $('detailPlay').hidden = true;
+  $('detailBtns').hidden = true;
   showView('detail');
   $('view-detail').scrollTop = 0;
-  load({ kind: 'browse', browseId: item.endpoint.browseEndpoint.browseId, params: item.endpoint.browseEndpoint.params }, $('detailBody'), (shelves) => {
-    const first = item.play ? item : shelves.flatMap((s) => s.items).find((i) => !(i.endpoint && i.endpoint.browseEndpoint));
+  const browseId = item.endpoint.browseEndpoint.browseId;
+  load({ kind: 'browse', browseId, params: item.endpoint.browseEndpoint.params }, $('detailBody'), (shelves) => {
+    const songs = shelves.flatMap((s) => s.items).filter((i) => !(i.endpoint && i.endpoint.browseEndpoint));
+    const first = item.play ? item : songs[0];
     if (!first) return;
-    $('detailPlay').hidden = false;
+    $('detailBtns').hidden = false;
     $('detailPlay').onclick = () => playItem(first);
-  });
+    const withList = songs.find((s) => s.playlistId);
+    const playlistId = withList ? withList.playlistId : browseId.replace(/^VL/, '');
+    // YouTube's own "shuffle this playlist" request.
+    $('detailShuffle').onclick = () => send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId, params: 'wAEB8gECKAE%3D' } }));
+  }, { tracks: true, art: item.art });
 }
 
 let libraryLoaded = false;
 function showLibrary(section) {
   libraryLoaded = true;
   all('.chip').forEach((c) => c.classList.toggle('on', c.dataset.lib === section));
-  load({ kind: section }, $('libraryBody'));
+  load({ kind: section }, $('libraryBody'), null, { library: true, tracks: section === 'liked' });
 }
+
+// ---------- settings screen ----------
+function showHiddenStatus() {
+  const n = hiddenPlaylists.length;
+  $('hiddenStatus').textContent = n === 0
+    ? 'Hover over a playlist in your Library and press Hide to remove it from this app. Nothing is deleted from your YouTube account.'
+    : n + (n === 1 ? ' playlist is' : ' playlists are') + ' hidden in this app. Nothing was deleted from your YouTube account.';
+  $('showHidden').hidden = n === 0;
+}
+
+function showKeyStatus(message) {
+  $('keyRemove').hidden = !geminiKey;
+  $('geminiKey').placeholder = geminiKey ? 'Saved. Type a new key to replace it.' : 'Paste your Gemini API key';
+  $('keyStatus').textContent = message || (geminiKey ? 'Key saved and encrypted on this PC.' : 'No key saved.');
+}
+
+$('keyForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const key = $('geminiKey').value.trim();
+  if (!key) return;
+  $('geminiKey').value = '';
+  send('setKey', 0, key);
+});
+$('keyRemove').addEventListener('click', () => send('setKey', 0, ''));
+
+$('trLang').value = settings.translateTo;
+$('showTr').checked = settings.showTranslations;
+$('offset').value = settings.offsetMs;
+$('trLang').addEventListener('change', () => {
+  settings.translateTo = $('trLang').value.trim() || 'English';
+  $('trLang').value = settings.translateTo;
+  store('translateTo', settings.translateTo);
+  applyLyricsOptions();
+});
+$('showTr').addEventListener('change', () => {
+  settings.showTranslations = $('showTr').checked;
+  store('showTranslations', settings.showTranslations);
+  applyLyricsOptions();
+});
+$('offset').addEventListener('change', () => {
+  settings.offsetMs = Number($('offset').value) || 0;
+  store('offsetMs', settings.offsetMs);
+  applyLyricsOptions();
+});
+$('showHidden').addEventListener('click', () => {
+  hiddenPlaylists = [];
+  store('hiddenPlaylists', hiddenPlaylists);
+  showHiddenStatus();
+  if (libraryLoaded) showLibrary('playlists');
+});
 
 // ---------- messages from the app ----------
 window.chrome.webview.addEventListener('message', (e) => {
@@ -231,6 +381,12 @@ window.chrome.webview.addEventListener('message', (e) => {
   if (m.type === 'state') applyState(m);
   else if (m.type === 'queue') applyQueue(m.items);
   else if (m.type === 'data') applyData(m);
+  else if (m.type === 'geminiKey') {
+    geminiKey = m.key || '';
+    const api = lyricsApi();
+    if (api) api.setGeminiKey(geminiKey);
+    showKeyStatus();
+  }
 });
 
 // ---------- controls ----------

@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
@@ -47,6 +49,7 @@ public partial class MainWindow : Window
         RestorePlace();
         Icon = BitmapFrame.Create(new Uri(Path.Combine(AppContext.BaseDirectory, "ui", "icon.png")));
         tray = MakeTray();
+        SourceInitialized += (_, _) => DarkTitleBar();
         Closing += OnClosing;
         Loaded += async (_, _) => await Start();
     }
@@ -335,6 +338,11 @@ public partial class MainWindow : Window
         {
             case "ready":
                 uiReady = true;
+                SendGeminiKey();
+                return;
+            case "setKey":
+                SaveGeminiKey(id);
+                SendGeminiKey();
                 return;
             case "showPage":
                 ShowPage(true);
@@ -342,12 +350,52 @@ public partial class MainWindow : Window
             case "log":
                 Log(id ?? "");
                 return;
-            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play":
+            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat":
                 Log("cmd " + cmd);
                 // Only these fields ever reach the page.
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
                 return;
         }
+    }
+
+    // ---------- title bar: the app's dark colour instead of the white default (Windows 11) ----------
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    void DarkTitleBar()
+    {
+        const int UseDarkMode = 20, BorderColor = 34, CaptionColor = 35, TextColor = 36;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        // Colours here are written blue-green-red.
+        foreach (var (attribute, value) in new[] { (UseDarkMode, 1), (BorderColor, 0x121212), (CaptionColor, 0x121212), (TextColor, 0xF5F4F4) })
+        {
+            var v = value;
+            DwmSetWindowAttribute(hwnd, attribute, ref v, sizeof(int));
+        }
+    }
+
+    // ---------- Gemini key: encrypted for this Windows account, and never logged ----------
+    string KeyFile => Path.Combine(dataDir, "gemini.key");
+
+    void SaveGeminiKey(string? key)
+    {
+        try
+        {
+            key = key?.Trim();
+            if (string.IsNullOrEmpty(key)) { File.Delete(KeyFile); return; }
+            File.WriteAllBytes(KeyFile, ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { Log("key save failed " + e.GetType().Name); }
+    }
+
+    void SendGeminiKey()
+    {
+        var key = "";
+        try
+        {
+            if (File.Exists(KeyFile)) key = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(KeyFile), null, DataProtectionScope.CurrentUser));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { Log("key read failed " + e.GetType().Name); }
+        Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "geminiKey", key }));
     }
 
     // ---------- tray: closing the window keeps the music playing ----------

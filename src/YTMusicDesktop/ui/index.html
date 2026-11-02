@@ -22,7 +22,10 @@
     <button class="nav" data-view="playing" type="button">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>Playing
     </button>
-    <button class="nav page" id="openPage" type="button">
+    <button class="nav page" data-view="settings" type="button">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings
+    </button>
+    <button class="nav pagelink" id="openPage" type="button">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v6H4V6h6"/></svg>YouTube
     </button>
   </nav>
@@ -61,12 +64,49 @@
         <div class="headtxt">
           <h1 id="detailTitle"></h1>
           <p class="t2 wrap" id="detailSub"></p>
-          <button class="pb small" id="detailPlay" type="button" aria-label="Play all" hidden>
-            <svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-          </button>
+          <div class="headbtns" id="detailBtns" hidden>
+            <button class="btn primary" id="detailPlay" type="button">
+              <svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Play
+            </button>
+            <button class="btn" id="detailShuffle" type="button">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l10 10h4"/><path d="M3 17h4l3-3"/><path d="M14 10l3-3h4"/><path d="M18 4l3 3-3 3"/><path d="M18 14l3 3-3 3"/></svg>Shuffle
+            </button>
+          </div>
         </div>
       </div>
       <div id="detailBody"></div>
+    </section>
+
+    <section class="view scroll off" id="view-settings" aria-label="Settings">
+      <h1 class="pageh">Settings</h1>
+      <div class="set">
+        <h2 class="sec first">Gemini</h2>
+        <p class="t2 wrap">Optional. It translates lyrics and works out messy song titles when LRCLIB can't find a match. Song titles go to Google when that happens, and lyrics only when you press Translate.</p>
+        <form id="keyForm" class="field">
+          <label class="lab" for="geminiKey">API key</label>
+          <div class="inline">
+            <input id="geminiKey" class="text" type="password" autocomplete="off" spellcheck="false">
+            <button class="btn primary" type="submit">Save</button>
+            <button class="btn" id="keyRemove" type="button" hidden>Remove</button>
+          </div>
+          <p class="t2 wrap" id="keyStatus" role="status"></p>
+        </form>
+        <div class="field">
+          <label class="lab" for="trLang">Translate lyrics into</label>
+          <input id="trLang" class="text" type="text" autocomplete="off">
+        </div>
+
+        <h2 class="sec">Lyrics</h2>
+        <label class="check"><input id="showTr" type="checkbox"> Show translations included in the lyrics</label>
+        <div class="field">
+          <label class="lab" for="offset">Timing shift in milliseconds (positive shows lyrics earlier)</label>
+          <input id="offset" class="text short" type="number" step="50">
+        </div>
+
+        <h2 class="sec">Library</h2>
+        <p class="t2 wrap" id="hiddenStatus"></p>
+        <div class="field"><button class="btn" id="showHidden" type="button">Show hidden playlists again</button></div>
+      </div>
     </section>
 
     <section class="view np" id="view-playing" aria-label="Now playing">
@@ -84,12 +124,14 @@
           <div class="times"><span data-pos>0:00</span><span data-dur>0:00</span></div>
         </div>
         <div class="ctrl">
+          <button class="ib" data-cmd="shuffle" type="button" aria-label="Shuffle queue"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l10 10h4"/><path d="M3 17h4l3-3"/><path d="M14 10l3-3h4"/><path d="M18 4l3 3-3 3"/><path d="M18 14l3 3-3 3"/></svg></button>
           <button class="ib" data-cmd="prev" type="button" aria-label="Previous"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg></button>
           <button class="pb" data-toggle type="button" aria-label="Play">
             <svg class="fi" data-iplay viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
             <svg class="fi" data-ipause viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
           </button>
           <button class="ib" data-cmd="next" type="button" aria-label="Next"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM5 5v14l10-7z"/></svg></button>
+          <button class="ib" id="repeat" data-cmd="repeat" type="button" aria-label="Repeat"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 013-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 01-3 3H3"/></svg></button>
         </div>
         <label class="vol">
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9a4 4 0 010 6"/></svg>

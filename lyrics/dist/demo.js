@@ -5256,6 +5256,7 @@ ${exception.mark.snippet}`;
         if (it.fill) n.classList.add("fill");
         if (it.sc != null && it.sc >= 0 && !it.gap) {
           n.style.setProperty("--hi", SINGER_COLOURS[it.sc]);
+          n.style.setProperty("--fill", SINGER_COLOURS[it.sc]);
           n.style.setProperty("--lo", SINGER_COLOURS[it.sc].replace("1)", ".34)"));
         }
         if (it.who && !it.gap) n.insertBefore(el("span", "who", it.who), n.firstChild);
