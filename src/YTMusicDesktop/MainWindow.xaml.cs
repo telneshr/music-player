@@ -368,6 +368,7 @@ public partial class MainWindow : Window
                 uiReady = true;
                 SendGeminiKey();
                 SendStartup();
+                SendDiscord();
                 return;
             case "openMini":
                 OpenMini();
@@ -376,6 +377,13 @@ public partial class MainWindow : Window
                 // Lyrics pass through here for the mini player and are never logged.
                 lastLine = id ?? "";
                 if (lastLine.Length > 0) mini?.Post(lastLine);
+                return;
+            case "setDiscord":
+                SaveDiscord(id);
+                SendDiscord();
+                return;
+            case "openDiscordPortal":
+                Process.Start(new ProcessStartInfo("https://discord.com/developers/applications") { UseShellExecute = true });
                 return;
             case "setStartup":
                 SetStartup(value != 0);
