@@ -36,8 +36,8 @@ const Vis = (() => {
       g.fillStyle = colour;
       for (let i = 0; i < count; i++) {
         const fromCentre = i < count / 2 ? count / 2 - 1 - i : i - count / 2;
-        // Softened with its neighbours, or it looks grainy.
-        const v = (levels[Math.max(0, fromCentre - 1)] + 2 * levels[fromCentre] + levels[Math.min(levels.length - 1, fromCentre + 1)]) / 4;
+        // Softened with its neighbours, or it looks grainy; then the dips are deepened, or loud music is a wall.
+        const v = Math.pow((levels[Math.max(0, fromCentre - 1)] + 2 * levels[fromCentre] + levels[Math.min(levels.length - 1, fromCentre + 1)]) / 4, 1.8);
         const half = Math.max(width / 2, v * tall);
         g.beginPath();
         g.roundRect(i * step + (step - width) / 2, middle - half, width, half * 2, width / 2);
