@@ -1,0 +1,99 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const send = (cmd, value) => window.chrome.webview.postMessage({ cmd, value });
+
+const fmt = (s) => {
+  const t = Math.max(0, Math.floor(s || 0));
+  return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+};
+
+const safeArt = (url) => {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && /(^|\.)(googleusercontent\.com|ytimg\.com|ggpht\.com)$/.test(u.hostname) ? u.href : '';
+  } catch { return ''; }
+};
+
+const state = { pos: 0, dur: 0, playing: false, at: 0, seeking: false, art: '' };
+let words = [], offset = 0;
+
+function applyState(s) {
+  state.pos = s.pos; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
+  $('title').textContent = s.title || 'Nothing playing';
+  $('artist').textContent = s.title ? s.artist : '';
+  const art = safeArt(s.art);
+  if (art !== state.art) {
+    state.art = art;
+    $('art').hidden = !art;
+    $('noart').hidden = !!art;
+    if (art) $('art').src = art;
+  }
+  $('toggle').setAttribute('aria-label', s.playing ? 'Pause' : 'Play');
+  $('iplay').hidden = s.playing;
+  $('ipause').hidden = !s.playing;
+  $('seek').max = Math.max(1, Math.floor(s.dur));
+  $('dur').textContent = fmt(s.dur);
+}
+
+// One line at a time arrives from the main window, with its word timing when there is any.
+function applyLine(m) {
+  offset = m.offset || 0;
+  words = [];
+  const line = $('line');
+  line.className = 'miniline';
+  if (m.status != null) {
+    line.classList.add('plain');
+    line.textContent = m.status;
+  } else if (m.gap) {
+    line.classList.add('plain');
+    line.textContent = '· · ·';
+  } else {
+    const parts = m.words.map((w) => {
+      const span = document.createElement('span');
+      span.className = 'word';
+      span.textContent = w.text;
+      words.push({ span, t: w.t, end: w.end });
+      return span;
+    });
+    line.replaceChildren(...parts);
+  }
+  $('next').textContent = m.next || '';
+}
+
+function tick() {
+  const pos = state.playing ? state.pos + (performance.now() - state.at) / 1000 : state.pos;
+  const shown = state.dur ? Math.min(pos, state.dur) : pos;
+  if (!state.seeking) $('seek').value = Math.floor(shown);
+  $('pos').textContent = fmt(shown);
+  const t = pos + offset;
+  for (const w of words) {
+    const p = w.end > w.t ? (t - w.t) / (w.end - w.t) : (t >= w.t ? 1 : 0);
+    w.span.style.setProperty('--x', Math.max(-14, Math.min(114, p * 128 - 14)).toFixed(1) + '%');
+  }
+  requestAnimationFrame(tick);
+}
+
+window.chrome.webview.addEventListener('message', (e) => {
+  const m = e.data;
+  if (m.type === 'state') applyState(m);
+  else if (m.type === 'line') applyLine(m);
+});
+
+$('toggle').addEventListener('click', () => send('toggle'));
+$('prev').addEventListener('click', () => send('prev'));
+$('next-track').addEventListener('click', () => send('next'));
+$('expand').addEventListener('click', () => send('expand'));
+$('seek').addEventListener('input', () => { state.seeking = true; });
+$('seek').addEventListener('change', () => {
+  const value = Number($('seek').value);
+  state.seeking = false; state.pos = value; state.at = performance.now();
+  send('seek', value);
+});
+window.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
+  if (e.code === 'Space') { e.preventDefault(); send('toggle'); }
+});
+
+requestAnimationFrame(tick);
+send('ready');

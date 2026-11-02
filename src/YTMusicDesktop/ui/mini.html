@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://*.googleusercontent.com https://*.ytimg.com https://*.ggpht.com">
+<title>telnes</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="mini.css">
+</head>
+<body>
+<main class="miniapp">
+  <div class="minitop">
+    <img class="miniart" id="art" alt="" hidden>
+    <span class="miniart" id="noart"></span>
+    <div class="txt"><span class="t1" id="title">Nothing playing</span><span class="t2" id="artist"></span></div>
+    <button class="ib" id="expand" type="button" aria-label="Open the full player">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-7 7"/><path d="M10 20H4v-6"/><path d="M4 20l7-7"/></svg>
+    </button>
+  </div>
+  <div class="minilyric" aria-live="off">
+    <p class="miniline" id="line"></p>
+    <p class="mininext" id="next"></p>
+  </div>
+  <input id="seek" class="miniseek" type="range" min="0" max="1" step="1" value="0" aria-label="Seek">
+  <div class="minictrl">
+    <span class="minitime" id="pos">0:00</span>
+    <div class="ctrl">
+      <button class="ib" id="prev" type="button" aria-label="Previous"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg></button>
+      <button class="pb small" id="toggle" type="button" aria-label="Play">
+        <svg class="fi" id="iplay" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        <svg class="fi" id="ipause" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+      </button>
+      <button class="ib" id="next-track" type="button" aria-label="Next"><svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM5 5v14l10-7z"/></svg></button>
+    </div>
+    <span class="minitime end" id="dur">0:00</span>
+  </div>
+</main>
+<script src="mini.js"></script>
+</body>
+</html>

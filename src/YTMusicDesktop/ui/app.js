@@ -511,6 +511,37 @@ window.chrome.webview.addEventListener('message', (e) => {
 all('[data-toggle]').forEach((b) => b.addEventListener('click', () => send('toggle')));
 all('[data-cmd]').forEach((b) => b.addEventListener('click', () => send(b.dataset.cmd)));
 $('like').addEventListener('click', () => send('like'));
+all('[data-mini]').forEach((b) => b.addEventListener('click', () => send('openMini')));
+
+// The mini player shows the current line, using the lyrics already found here. Sent when the line
+// changes; the mini player runs the word fill itself.
+let miniKey = '';
+setInterval(() => {
+  const api = lyricsApi();
+  if (!api) return;
+  const e = api.engine, m = e.model;
+  const offset = settings.offsetMs / 1000;
+  let key, message;
+  if (m.kind === 'synced' && m.items.length) {
+    const i = e.indexAt(e.lyricTime() + 0.15);
+    key = [e.key, m.trackId, m.shift, i].join('|');
+    if (key === miniKey) return;
+    const it = m.items[i], next = m.items.slice(i + 1).find((x) => !x.gap && x.text);
+    const end = it ? it.end : 0;
+    const shown = it && (it.show || it.words || it.est);
+    const words = !it || it.gap ? [] : shown && shown.length
+      ? shown.filter((w) => w.text.trim()).map((w) => ({ text: w.text.trim(), t: w.t, end: w.end }))
+      : [{ text: it.text || '', t: it.t, end }];
+    message = { type: 'line', offset, gap: !it || !!it.gap, words, next: next ? next.text : '' };
+  } else {
+    const text = !e.key ? '' : m.kind === 'plain' ? 'Unsynced lyrics' : e.statusText();
+    key = [e.key, m.kind, text].join('|');
+    if (key === miniKey) return;
+    message = { type: 'line', offset, status: text, next: '' };
+  }
+  miniKey = key;
+  send('miniLine', 0, JSON.stringify(message));
+}, 150);
 $('openPage').addEventListener('click', () => send('showPage'));
 $('barNow').addEventListener('click', () => showView('playing'));
 $('back').addEventListener('click', () => showView(previous));

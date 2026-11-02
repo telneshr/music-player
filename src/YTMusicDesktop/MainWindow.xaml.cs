@@ -37,6 +37,9 @@ public partial class MainWindow : Window
     GlobalSystemMediaTransportControlsSessionManager? media;
     string lastSessionLine = "";
     int audioBatches;
+    CoreWebView2Environment? environment;
+    MiniWindow? mini;
+    string lastState = "", lastLine = "";
     DateTime lastStateLog = DateTime.MinValue;
 
     public MainWindow(bool testLog)
@@ -62,7 +65,7 @@ public partial class MainWindow : Window
         var options = new CoreWebView2EnvironmentOptions(
             "--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling"
             + " --disable-background-timer-throttling --disable-renderer-backgrounding");
-        var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"), options);
+        var env = environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"), options);
         await Player.EnsureCoreWebView2Async(env);
         await Ui.EnsureCoreWebView2Async(env);
         Log("webview2 " + env.BrowserVersionString);
@@ -307,6 +310,8 @@ public partial class MainWindow : Window
             }
             hasSong = root.GetProperty("title").GetString() is { Length: > 0 };
             UpdateMediaControls(root);
+            lastState = json;
+            mini?.Post(json);
         }
         else if (type == "queue")
         {
@@ -352,6 +357,14 @@ public partial class MainWindow : Window
                 SendGeminiKey();
                 SendStartup();
                 return;
+            case "openMini":
+                OpenMini();
+                return;
+            case "miniLine":
+                // Lyrics pass through here for the mini player and are never logged.
+                lastLine = id ?? "";
+                if (lastLine.Length > 0) mini?.Post(lastLine);
+                return;
             case "setStartup":
                 SetStartup(value != 0);
                 SendStartup();
@@ -374,13 +387,47 @@ public partial class MainWindow : Window
         }
     }
 
+    // ---------- mini player ----------
+    void OpenMini()
+    {
+        if (environment == null) return;
+        mini ??= new MiniWindow(environment, dataDir, UiHost, OnMiniMessage);
+        mini.Open();
+        Hide();
+    }
+
+    void OnMiniMessage(CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (HostOf(e.Source) != UiHost) return;
+        using var doc = JsonDocument.Parse(e.WebMessageAsJson);
+        var root = doc.RootElement;
+        var cmd = root.TryGetProperty("cmd", out var c) ? c.GetString() : null;
+        var value = root.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+        switch (cmd)
+        {
+            case "ready":
+                if (lastState.Length > 0) mini?.Post(lastState);
+                if (lastLine.Length > 0) mini?.Post(lastLine);
+                return;
+            case "expand":
+                mini?.Hide();
+                ShowFromTray();
+                return;
+            case "toggle" or "next" or "prev" or "seek":
+                Log("mini cmd " + cmd);
+                Player.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id = (string?)null }));
+                return;
+        }
+    }
+
     // ---------- title bar: the app's dark colour instead of the white default (Windows 11) ----------
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-    void DarkTitleBar()
+    void DarkTitleBar() => DarkTitleBar(new WindowInteropHelper(this).Handle);
+
+    public static void DarkTitleBar(IntPtr hwnd)
     {
         const int UseDarkMode = 20, BorderColor = 34, CaptionColor = 35, TextColor = 36;
-        var hwnd = new WindowInteropHelper(this).Handle;
         // Colours here are written blue-green-red.
         foreach (var (attribute, value) in new[] { (UseDarkMode, 1), (BorderColor, 0x121212), (CaptionColor, 0x121212), (TextColor, 0xF5F4F4) })
         {
@@ -436,6 +483,7 @@ public partial class MainWindow : Window
     {
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open", null, (_, _) => ShowFromTray());
+        menu.Items.Add("Mini player", null, (_, _) => OpenMini());
         menu.Items.Add("Quit", null, (_, _) => Quit());
         using var source = new System.Drawing.Bitmap(Path.Combine(AppContext.BaseDirectory, "ui", "icon.png"));
         using var small = new System.Drawing.Bitmap(source, 32, 32);
@@ -468,6 +516,7 @@ public partial class MainWindow : Window
     void Quit()
     {
         quitting = true;
+        mini?.CloseForGood();
         tray.Visible = false;
         tray.Dispose();
         Close();
