@@ -90,7 +90,15 @@ function applyState(s) {
   $('repeat').setAttribute('aria-pressed', String(repeating));
   $('repeat').setAttribute('aria-label', s.repeat === 'ONE' ? 'Repeat: this song' : s.repeat === 'ALL' ? 'Repeat: this queue' : 'Repeat: off');
   $('repeatOne').hidden = s.repeat !== 'ONE';
+  $('repeatFlag').hidden = s.repeat !== 'ONE';
   showQueueNote();
+
+  // Real word-by-word timing is rare, so it gets the colours of LRCLIB's "Word Synced" label.
+  const api = lyricsApi();
+  const lyrics = api && api.engine.model;
+  const wordSynced = !!(lyrics && lyrics.kind === 'synced' && lyrics.items.some((i) => i.words));
+  $('wordFlag').hidden = !wordSynced;
+  all('[data-art]').forEach((e) => e.classList.toggle('wordsync', wordSynced));
 
   all('[data-title]').forEach((e) => { e.textContent = s.title || 'Nothing playing'; });
   all('[data-artist]').forEach((e) => { e.textContent = s.title ? [s.artist, s.album].filter(Boolean).join(' · ') : 'Choose something on Home'; });
@@ -117,14 +125,12 @@ function applyState(s) {
   if (s.signedIn && !homeLoaded) { homeLoaded = true; load({ kind: 'home' }, $('homeBody')); }
 }
 
-let queueTabOpen = false, shuffledUntil = 0;
+let shuffledUntil = 0;
 
+// Sits beside the tabs, so it never moves the queue. A repeating song shows under the song instead.
 function showQueueNote() {
-  const text = performance.now() < shuffledUntil ? 'Queue shuffled'
-    : state.repeat === 'ONE' ? 'Repeating this song'
-    : state.repeat === 'ALL' ? 'Repeating this queue' : '';
-  $('queueNote').textContent = text;
-  $('queueNote').hidden = !text || !queueTabOpen;
+  $('tabNote').textContent = performance.now() < shuffledUntil ? 'Queue shuffled'
+    : state.repeat === 'ALL' ? 'Repeating queue' : '';
 }
 
 // Shuffle mixes the queue once rather than staying on, so it lights up briefly to confirm.
@@ -281,9 +287,12 @@ function trackRow(item, number, fallbackArt) {
   return row;
 }
 
+// Songs come before videos, keeping YouTube's order otherwise.
+const songsFirst = (items) => [...items.filter((i) => !i.isVideo), ...items.filter((i) => i.isVideo)];
+
 // Search: the best match large on the left, everything else one under another beside it.
 function renderSearch(shelves, path) {
-  const items = shelves.flatMap((s) => s.items);
+  const items = songsFirst(shelves.flatMap((s) => s.items));
   const [top, ...rest] = items;
   const layout = make('div', 'searchlay');
 
@@ -297,7 +306,7 @@ function renderSearch(shelves, path) {
   best.append(make('span', 'lab', 'Top result'), img, make('span', 'toptitle', top.title), make('span', 't2 wrap', top.subtitle || ''));
 
   const list = make('div', 'tracks');
-  const addItems = (more) => list.append(...more.map((i) => trackRow(i, null)));
+  const addItems = (more) => list.append(...songsFirst(more).map((i) => trackRow(i, null)));
   addItems(rest);
   const side = make('div', 'searchlist');
   side.append(list);
@@ -342,7 +351,7 @@ function renderShelf(shelf, options, path) {
     addItems = (items) => list.append(...items.map((i) => trackRow(i, ++number, options.art)));
   } else {
     list = make('div', 'rows');
-    addItems = (items) => list.append(...items.map((i) => songRow(i, () => openItem(i))));
+    addItems = (items) => list.append(...songsFirst(items).map((i) => songRow(i, () => openItem(i))));
   }
   addItems(shelf.items);
   wrap.append(list);
@@ -376,7 +385,7 @@ function openDetail(item) {
 let libraryLoaded = false;
 function showLibrary(section) {
   libraryLoaded = true;
-  all('.chip').forEach((c) => c.classList.toggle('on', c.dataset.lib === section));
+  all('.chip[data-lib]').forEach((c) => c.classList.toggle('on', c.dataset.lib === section));
   load({ kind: section }, $('libraryBody'), null, { library: true, tracks: section === 'liked' });
 }
 
@@ -452,14 +461,20 @@ $('openPage').addEventListener('click', () => send('showPage'));
 $('barNow').addEventListener('click', () => showView('playing'));
 $('back').addEventListener('click', () => showView(previous));
 all('.nav[data-view]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
-all('.chip').forEach((c) => c.addEventListener('click', () => showLibrary(c.dataset.lib)));
+all('.chip[data-lib]').forEach((c) => c.addEventListener('click', () => showLibrary(c.dataset.lib)));
 
 // Only on Enter: each search goes to YouTube and may appear in the account's search history.
-$('searchForm').addEventListener('submit', (e) => {
-  e.preventDefault();
+let searchFilter = 'songs';
+const runSearch = () => {
   const query = $('q').value.trim();
-  if (query) load({ kind: 'search', query }, $('searchBody'), null, { search: true });
-});
+  if (query) load({ kind: 'search', query, filter: searchFilter }, $('searchBody'), null, { search: true });
+};
+$('searchForm').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
+all('.chip[data-filter]').forEach((c) => c.addEventListener('click', () => {
+  searchFilter = c.dataset.filter;
+  all('.chip[data-filter]').forEach((x) => x.classList.toggle('on', x === c));
+  runSearch();
+}));
 
 all('[data-seek]').forEach((input) => {
   input.addEventListener('input', () => { state.seeking = true; });
@@ -483,8 +498,6 @@ const showTab = (lyrics) => {
   $('lyrics').classList.toggle('off', !lyrics);
   $('tabq').classList.toggle('on', !lyrics);
   $('tabl').classList.toggle('on', lyrics);
-  queueTabOpen = !lyrics;
-  showQueueNote();
 };
 $('tabq').addEventListener('click', () => showTab(false));
 $('tabl').addEventListener('click', () => showTab(true));

@@ -42,6 +42,11 @@
         <label class="lab" for="q">Song, artist or album</label>
         <input id="q" class="search" type="search" autocomplete="off" placeholder="Search and press Enter">
       </form>
+      <div class="chips searchchips" role="group" aria-label="Search for">
+        <button class="chip on" data-filter="songs" type="button">Songs</button>
+        <button class="chip" data-filter="videos" type="button">Videos</button>
+        <button class="chip" data-filter="all" type="button">All</button>
+      </div>
       <div id="searchBody"></div>
     </section>
 
@@ -127,6 +132,12 @@
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.500-9-9a5 5 0 019-3 5 5 0 019 3c-2 4.500-9 9-9 9z"/></svg>
           </button>
         </div>
+        <div class="flags">
+          <span class="flag" id="repeatFlag" hidden>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 013-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 01-3 3H3"/></svg>Repeating
+          </span>
+          <span class="wordflag" id="wordFlag" hidden>Word Synced</span>
+        </div>
         <div class="seek">
           <input data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek">
           <div class="times"><span data-pos>0:00</span><span data-dur>0:00</span></div>
@@ -151,8 +162,8 @@
         <div class="tabs" role="group" aria-label="Side panel">
           <button class="tab on" id="tabl" type="button">Lyrics</button>
           <button class="tab" id="tabq" type="button">Up next</button>
+          <span class="tabnote" id="tabNote" role="status"></span>
         </div>
-        <p class="queuenote" id="queueNote" role="status" hidden></p>
         <div class="panes">
           <iframe class="pane" id="lyrics" src="lyrics/index.html" title="Lyrics"></iframe>
           <div class="pane scroll off" id="queue"></div>

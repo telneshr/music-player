@@ -134,6 +134,10 @@
     const song = (item.endpoint && item.endpoint.watchEndpoint) || (item.play && item.play.watchEndpoint);
     item.id = song ? song.videoId || '' : '';
     item.playlistId = song ? song.playlistId || '' : '';
+    // YouTube's own marker, the same in every language: "ATV" is the song itself.
+    const config = song && song.watchEndpointMusicSupportedConfigs && song.watchEndpointMusicSupportedConfigs.watchEndpointMusicConfig;
+    const type = config && config.musicVideoType;
+    item.isVideo = !!type && type !== 'MUSIC_VIDEO_TYPE_ATV';
     return item;
   };
 
@@ -185,7 +189,11 @@
     if (q.kind === 'playlists') return ['/browse', { browseId: 'FEmusic_liked_playlists' }];
     if (q.kind === 'albums') return ['/browse', { browseId: 'FEmusic_liked_albums' }];
     if (q.kind === 'liked') return ['/browse', { browseId: 'FEmusic_liked_videos' }];
-    if (q.kind === 'search' && typeof q.query === 'string' && q.query.trim()) return ['/search', { query: q.query.trim().slice(0, 200) }];
+    if (q.kind === 'search' && typeof q.query === 'string' && q.query.trim()) {
+      const body = { query: q.query.trim().slice(0, 200) };
+      const params = { songs: 'EgWKAQIIAWoMEA4QChADEAQQCRAF', videos: 'EgWKAQIQAWoMEA4QChADEAQQCRAF' }[q.filter];
+      return ['/search', params ? { ...body, params } : body];
+    }
     if (q.kind === 'browse' && /^[A-Za-z0-9_-]+$/.test(q.browseId || '')) {
       return ['/browse', q.params ? { browseId: q.browseId, params: q.params } : { browseId: q.browseId }];
     }
