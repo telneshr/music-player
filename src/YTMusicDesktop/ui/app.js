@@ -45,6 +45,7 @@ function applyLyricsOptions() {
 const lyricsFrame = $('lyrics');
 const lyricsApi = () => { try { return lyricsFrame.contentWindow.lyrics || null; } catch { return null; } };
 let lyricsTrack = null;
+let audioWanted = false;
 
 lyricsFrame.addEventListener('load', () => {
   const style = lyricsFrame.contentDocument.documentElement.style;
@@ -99,6 +100,13 @@ function applyState(s) {
   const wordSynced = !!(lyrics && lyrics.kind === 'synced' && lyrics.items.some((i) => i.words));
   $('wordFlag').hidden = !wordSynced;
   all('[data-art]').forEach((e) => e.classList.toggle('wordsync', wordSynced));
+
+  // Audio levels are only read while the lyrics have several timings to choose between.
+  const wantAudio = !!(api && api.engine.picker.wanted && s.playing);
+  if (wantAudio !== audioWanted) {
+    audioWanted = wantAudio;
+    send('audio', wantAudio ? 1 : 0);
+  }
 
   all('[data-title]').forEach((e) => { e.textContent = s.title || 'Nothing playing'; });
   all('[data-artist]').forEach((e) => { e.textContent = s.title ? [s.artist, s.album].filter(Boolean).join(' · ') : 'Choose something on Home'; });
@@ -176,6 +184,7 @@ function showView(name) {
 }
 
 // ---------- music data ----------
+let lastQuery = '';
 let nextRequest = 1;
 const pending = new Map();
 
@@ -287,6 +296,10 @@ function trackRow(item, number, fallbackArt) {
   return row;
 }
 
+// Letters without accents, so "Ceca" finds "Čeča"; words of one letter don't count.
+const plainWords = (s) => String(s).toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/\p{M}/gu, '')
+  .split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1);
+
 // Songs come before videos, keeping YouTube's order otherwise.
 const songsFirst = (items) => [...items.filter((i) => !i.isVideo), ...items.filter((i) => i.isVideo)];
 
@@ -294,6 +307,12 @@ const songsFirst = (items) => [...items.filter((i) => !i.isVideo), ...items.filt
 function renderSearch(shelves, path) {
   const items = songsFirst(shelves.flatMap((s) => s.items));
   const [top, ...rest] = items;
+  const words = plainWords(lastQuery);
+  const isRelated = (i) => {
+    const text = plainWords(i.title + ' ' + (i.subtitle || ''));
+    const hits = words.filter((w) => text.includes(w)).length;
+    return hits >= Math.ceil(words.length / 2);
+  };
   const layout = make('div', 'searchlay');
 
   const best = make('button', 'topresult');
@@ -305,12 +324,17 @@ function renderSearch(shelves, path) {
   if (art) img.src = art;
   best.append(make('span', 'lab', 'Top result'), img, make('span', 'toptitle', top.title), make('span', 't2 wrap', top.subtitle || ''));
 
+  // YouTube pads short result lists with loosely related songs: those go under their own heading.
   const list = make('div', 'tracks');
-  const addItems = (more) => list.append(...songsFirst(more).map((i) => trackRow(i, null)));
+  const otherHead = make('h2', 'sec', 'Less related');
+  const others = make('div', 'tracks');
+  const addItems = (more) => songsFirst(more).forEach((i) => (isRelated(i) ? list : others).append(trackRow(i, null)));
   addItems(rest);
+  otherHead.hidden = !others.children.length;
   const side = make('div', 'searchlist');
-  side.append(list);
+  side.append(list, otherHead, others);
   layout.append(best, side);
+  new MutationObserver(() => { otherHead.hidden = !others.children.length; }).observe(others, { childList: true });
   addLoadMore(list, (shelves.find((s) => s.more) || {}).more, path, addItems);
   return layout;
 }
@@ -445,6 +469,10 @@ window.chrome.webview.addEventListener('message', (e) => {
   if (m.type === 'state') applyState(m);
   else if (m.type === 'queue') applyQueue(m.items);
   else if (m.type === 'data') applyData(m);
+  else if (m.type === 'audio') {
+    const api = lyricsApi();
+    if (api) api.engine.pushAudio(m.t, m.e);
+  }
   else if (m.type === 'geminiKey') {
     geminiKey = m.key || '';
     const api = lyricsApi();
@@ -467,6 +495,7 @@ all('.chip[data-lib]').forEach((c) => c.addEventListener('click', () => showLibr
 let searchFilter = 'songs';
 const runSearch = () => {
   const query = $('q').value.trim();
+  lastQuery = query;
   if (query) load({ kind: 'search', query, filter: searchFilter }, $('searchBody'), null, { search: true });
 };
 $('searchForm').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
@@ -513,7 +542,9 @@ setInterval(() => {
   const root = doc && doc.querySelector('.lyrics-root');
   if (!root) { send('log', 0, 'lyrics view not loaded'); return; }
   const status = doc.querySelector('.np-status');
-  send('log', 0, 'lyrics found=' + root.classList.contains('has-lyrics') + ' status=' + (status ? status.textContent : ''));
+  const api = lyricsApi();
+  send('log', 0, 'lyrics found=' + root.classList.contains('has-lyrics') + ' status=' + (status ? status.textContent : '')
+    + ' picker=' + (api ? api.engine.picker.note : ''));
 }, 5000);
 
 showView('home');

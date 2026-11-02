@@ -36,6 +36,7 @@ public partial class MainWindow : Window
     bool quitting, uiReady, signedIn, hasSong, keysHeld, pageOpen = true;
     GlobalSystemMediaTransportControlsSessionManager? media;
     string lastSessionLine = "";
+    int audioBatches;
     DateTime lastStateLog = DateTime.MinValue;
 
     public MainWindow(bool testLog)
@@ -59,7 +60,8 @@ public partial class MainWindow : Window
         // The page starts songs because of clicks made in the interface, which it cannot see.
         // The app reports to Windows' media controls itself (see StartMediaControls), not the page.
         var options = new CoreWebView2EnvironmentOptions(
-            "--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling");
+            "--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling"
+            + " --disable-background-timer-throttling --disable-renderer-backgrounding");
         var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"), options);
         await Player.EnsureCoreWebView2Async(env);
         await Ui.EnsureCoreWebView2Async(env);
@@ -315,6 +317,15 @@ public partial class MainWindow : Window
             var shelves = root.GetProperty("shelves");
             Log($"data ok={root.GetProperty("ok").GetBoolean()} shelves={shelves.GetArrayLength()} items={shelves.EnumerateArray().Sum(x => x.GetProperty("items").GetArrayLength())}");
         }
+        else if (type == "audio")
+        {
+            if (++audioBatches % 10 == 1) Log($"audio batch {audioBatches} loudest={root.GetProperty("e").EnumerateArray().Max(x => x.GetDouble()):0.000}");
+        }
+        else if (type == "audioOff")
+        {
+            Log("audio levels turned off");
+            return;
+        }
         else if (type == "error")
         {
             Log("command failed " + json);
@@ -350,7 +361,7 @@ public partial class MainWindow : Window
             case "log":
                 Log(id ?? "");
                 return;
-            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat":
+            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat" or "audio":
                 Log("cmd " + cmd);
                 // Only these fields ever reach the page.
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));

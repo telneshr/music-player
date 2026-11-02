@@ -227,7 +227,56 @@
     $('ytmusic-app').dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint: safe } }));
   };
 
+  // ---------- loudness in the vocal range, so the lyrics can check which timing fits ----------
+  // Only levels leave this function. Nothing is recorded, saved or downloaded.
+  const audio = { on: false, ctx: null, analyser: null, element: null, bins: null, from: 0, to: 0, ts: [], es: [], silent: 0 };
+
+  const startAudio = () => {
+    const v = video();
+    if (!v) return;
+    if (localStorage.getItem('telnes.noAudioLevels')) { post({ type: 'audioOff' }); return; }
+    if (!audio.ctx) {
+      audio.ctx = new AudioContext();
+      audio.analyser = audio.ctx.createAnalyser();
+      audio.analyser.fftSize = 1024;
+      audio.analyser.smoothingTimeConstant = 0;
+      audio.analyser.connect(audio.ctx.destination);
+      audio.bins = new Float32Array(audio.analyser.frequencyBinCount);
+      const hz = audio.ctx.sampleRate / audio.analyser.fftSize;
+      audio.from = Math.round(200 / hz);
+      audio.to = Math.min(audio.bins.length - 1, Math.round(4000 / hz));
+    }
+    if (audio.element !== v) {
+      audio.ctx.createMediaElementSource(v).connect(audio.analyser);
+      audio.element = v;
+    }
+    audio.ctx.resume();
+    audio.on = true;
+  };
+
+  setInterval(() => {
+    const v = audio.element;
+    if (!audio.on || !v || v.paused || audio.ctx.state !== 'running') return;
+    audio.analyser.getFloatFrequencyData(audio.bins);
+    let e = 0;
+    for (let i = audio.from; i <= audio.to; i++) e += Math.pow(10, audio.bins[i] / 20);
+    audio.ts.push(Math.round(v.currentTime * 1000) / 1000);
+    audio.es.push(Math.round(e * 100000) / 100000);
+    if (audio.ts.length < 25) return;
+    // Complete silence for this long means the connection cut the sound: undo it for good.
+    audio.silent = audio.es.some((x) => x > 0) ? 0 : audio.silent + 1;
+    if (audio.silent >= 25) {
+      localStorage.setItem('telnes.noAudioLevels', '1');
+      post({ type: 'audioOff' });
+      location.reload();
+      return;
+    }
+    post({ type: 'audio', t: audio.ts, e: audio.es });
+    audio.ts = []; audio.es = [];
+  }, 33);
+
   const commands = {
+    audio: (c) => { if (c.value) startAudio(); else audio.on = false; },
     fetch: (c) => fetchData(JSON.parse(c.id)),
     play: (c) => playEndpoint(JSON.parse(c.id)),
     toggle: () => { const p = player(), v = video(); if (v && v.paused) p.playVideo(); else p.pauseVideo(); },

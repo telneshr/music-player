@@ -6,6 +6,7 @@ import { Gemini, trFor } from './gemini.ts';
 import { Finder, ALT_VERSION, cacheKeyOf, type CacheEntry } from './lookup.ts';
 import { buildLyrics } from './lyrics.ts';
 import { PlaybackClock } from './clock.ts';
+import { VersionPicker } from './picker.ts';
 import { hasSynced } from './record.ts';
 import { cleanText, lineLike, norm } from './text.ts';
 import type { LyricsHost, LyricsOptions, PlaybackInfo, TrackInfo } from './host.ts';
@@ -46,6 +47,7 @@ export class LyricsEngine implements LyricsHost {
   readonly gemini: Gemini;
   readonly finder: Finder;
   readonly clock = new PlaybackClock();
+  readonly picker: VersionPicker;
   readonly media: Media = { title: '', artist: '', album: '', duration: 0 };
   /** Song key ('' when nothing plays). */
   key = '';
@@ -73,6 +75,10 @@ export class LyricsEngine implements LyricsHost {
     this.lrclib = new Lrclib({ fetch: o.fetch, now: this.now, base: o.lrclibBase });
     this.gemini = new Gemini(this.store, { fetch: o.fetch, now: this.now });
     this.finder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.media, now: this.now, durationWaitMs: o.durationWaitMs });
+    this.picker = new VersionPicker({
+      store: this.store, media: this.media, perfNow: this.perfNow, now: this.now,
+      apply: (r) => { this.model = buildLyrics(r, this.media); this.applyCachedTr(); this.onChange('lyrics'); },
+    });
     this.clock.snapOK = (c) => this.snapOK(c);
     const prune = setTimeout(() => { try { this.store.prune(0); } catch { /* storage unavailable */ } }, 20000);
     (prune as { unref?: () => void }).unref?.(); // (in Node, as in the tests: don't keep the process alive)
@@ -99,6 +105,7 @@ export class LyricsEngine implements LyricsHost {
       return;
     }
     this.key = key;
+    this.picker.stop();
     Object.assign(this.media, { title, artist, album, duration });
     this.clock.reset(0, this.perfNow());
     this.tr = { key: '', on: null, busy: false };
@@ -126,6 +133,13 @@ export class LyricsEngine implements LyricsHost {
       const age = typeof p.at === 'number' && Number.isFinite(p.at) ? Math.min(60000, Math.max(0, this.now() - p.at)) : 0;
       this.clock.observeAt(p.position, now, age / 1000);
     }
+  }
+
+  /** Vocal-range loudness readings at song positions (seconds), for the version picker. */
+  pushAudio(times: number[], levels: number[]): void {
+    if (this.model.kind !== 'synced') return;
+    const shift = this.options.offsetMs / 1000;
+    this.picker.push(shift ? times.map((t) => t + shift) : times, levels);
   }
 
   setGeminiKey(key: string | null): void {
@@ -198,6 +212,7 @@ export class LyricsEngine implements LyricsHost {
 
   private endTrack() {
     this.abort();
+    this.picker.stop();
     this.key = '';
     Object.assign(this.media, { title: '', artist: '', album: '', duration: 0 });
     this.model = emptyModel(null);
@@ -230,6 +245,8 @@ export class LyricsEngine implements LyricsHost {
       // Looked again with the song's length known: only switch if that found a different upload.
       if (job.recheck && (!r || !hasSynced(r) || (r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0)))) return;
       this.model = buildLyrics(r, this.media);
+      if (this.model.kind === 'synced') this.picker.start(r, cacheKeyOf(artist, title));
+      else this.picker.stop();
     } catch (err) {
       if (ctl.signal.aborted || this.key !== key) return;
       console.warn('Lyrics lookup failed', err);

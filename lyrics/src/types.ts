@@ -94,6 +94,8 @@ export interface LrcRecord {
   full?: string;
   alts?: LrcRecord[];
   altv?: number;
+  /** The audio already chose this timing. */
+  picked?: boolean;
 }
 
 /** What the host says is playing. */

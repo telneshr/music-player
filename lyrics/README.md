@@ -127,12 +127,10 @@ parts listed below:
 ## Left out (compared with the wallpaper)
 
 - Wallpaper Engine: its media and audio APIs, its settings panel and its pause handling.
-- Everything that listened to the audio: auto-sync, choosing between timings by comparing them
-  with the vocals, and the audio visuals (bars, beat pulse, bass swell). Versions are matched on
-  length and metadata only. Where the wallpaper let the audio choose between several fits
-  (an upload moved or stretched to this length), the view keeps the first choice, the one the
-  wallpaper also showed before the audio decided. Instrumental breaks show three dots instead
-  of bars.
+- Auto-sync and the audio visuals (bars, beat pulse, bass swell). Instrumental breaks show three
+  dots instead of bars. Choosing between timings by comparing them with the vocals is kept
+  (`src/picker.ts`): the host sends loudness readings with `engine.pushAudio(times, levels)` while
+  `engine.picker.wanted` is true.
 - The clock screen, listening stats and night dimming.
 - Album covers (player cover, iTunes / Deezer / MusicBrainz lookup), backgrounds and the
   video/streaming-service detection.

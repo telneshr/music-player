@@ -64,6 +64,7 @@ export function slimOf(r: LrcRecord): LrcRecord {
   if (r.bulk) s.bulk = true;
   if (r.anchors && r.anchors.length) { s.anchors = r.anchors; s.anchorsFrom = r.anchorsFrom; }
   if (r.full) s.full = r.full;
+  if (r.picked) s.picked = true;
   return s;
 }
 
