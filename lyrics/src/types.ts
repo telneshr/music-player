@@ -1,0 +1,122 @@
+/* Shared data shapes. */
+
+/** One word with its timing (seconds). */
+export interface Word {
+  t: number;
+  end?: number | null;
+  text: string;
+  /** Background vocals (in parentheses) that run over the main words: not highlighted. */
+  bg?: boolean;
+  /** Background vocals or opening parentheses that keep the highlight, a little smaller. */
+  bgTimed?: boolean;
+  /** Timed by another upload (see applyAnchors). */
+  from?: boolean;
+  /** Set by the view: the word's element. */
+  el?: HTMLElement;
+}
+
+/** A parsed line. */
+export interface Line {
+  t: number;
+  end?: number | null;
+  text: string;
+  words?: Word[] | null;
+  /** Translation shown small under the line. */
+  tr?: string;
+  /** Small label above the line (who sings, or "Not timed on LRCLIB"). */
+  who?: string;
+  /** Singer colour index (0-3), -1 for several singers, null for none. */
+  sc?: number | null;
+  /** Filled in from the complete text: timing guessed. */
+  fill?: boolean;
+  /** Word times borrowed from another upload (see applyAnchors). */
+  borrowed?: Word[] | null;
+  /** Cache for lineKey. */
+  _k?: { s: string; g: Map<string, number>; n: number };
+}
+
+/** A display item of synced lyrics: a sung line or an instrumental gap. */
+export interface Item {
+  t: number;
+  end: number;
+  gap?: boolean;
+  text?: string;
+  tr?: string;
+  aiTr?: string;
+  who?: string;
+  sc?: number | null;
+  fill?: boolean;
+  /** Real word timing. */
+  words?: Word[] | null;
+  /** Estimated (or borrowed) word timing. */
+  est?: Word[] | null;
+  /** Set by the view. */
+  show?: Word[] | null;
+  geo?: unknown;
+}
+
+/** A plain (unsynced) line. */
+export interface PlainItem {
+  text: string;
+  tr?: string;
+  aiTr?: string;
+}
+
+export interface Fit {
+  from: number | string | undefined;
+  a: number;
+  b: number;
+  cands: [number, number][] | null;
+}
+
+/** An LRCLIB record (as the API returns it), plus what this engine adds to it. */
+export interface LrcRecord {
+  id?: number | string;
+  trackName?: string;
+  artistName?: string;
+  albumName?: string;
+  duration?: number;
+  instrumental?: boolean;
+  plainLyrics?: string | null;
+  syncedLyrics?: string | null;
+  lyricsfile?: string | null;
+  hasWordSync?: boolean;
+  // Added here:
+  fit?: Fit;
+  shift?: number;
+  trs?: Record<string, string>;
+  fam?: number;
+  votes?: number;
+  moves?: [number, number][] | null;
+  bulk?: boolean;
+  anchors?: [number, number, number][];
+  anchorsFrom?: number | string;
+  full?: string;
+  alts?: LrcRecord[];
+  altv?: number;
+}
+
+/** What the host says is playing. */
+export interface Media {
+  title: string;
+  artist: string;
+  album: string;
+  /** Seconds; 0 when unknown. */
+  duration: number;
+}
+
+export type LyricsKind = 'synced' | 'plain' | 'instrumental' | 'none' | 'loading' | 'error' | null;
+
+/** Lyrics ready to show. */
+export interface LyricsModel {
+  kind: LyricsKind;
+  items: Item[];
+  plain: PlainItem[];
+  hasWords: boolean;
+  source: '' | 'lyricsfile' | 'lrc';
+  matchDuration: number;
+  trackId: number | string;
+  shift: number;
+  timingEnd: number;
+  fit: boolean;
+}
