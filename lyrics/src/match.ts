@@ -1,0 +1,73 @@
+/* Candidate titles, and scoring LRCLIB results against what is playing. */
+import { cleanText, core, FEAT, jaccard, jaccardCore, NOISE, norm, tagMatch, tokens } from './text.ts';
+import { hasAny, hasSynced, hasWordTiming, lyricsText } from './record.ts';
+import { overruns } from './timing.ts';
+import type { LrcRecord } from './types.ts';
+
+export interface Cand { t: string; a: string; ai?: boolean }
+
+// The names to search with: as given, cleaned of "(Official Video)" and the like, without featured
+// artists, the first artist only, and "Artist - Title" titles split.
+export function candidates(title: string, artist: string): Cand[] {
+  const list: Cand[] = [];
+  const add = (t: string, a: string) => {
+    t = cleanText(t); a = cleanText(a);
+    if (!t) return;
+    if (!list.some((c) => norm(c.t) === norm(t) && norm(c.a) === norm(a))) list.push({ t, a });
+  };
+  const a0 = cleanText(artist).replace(/\s*-\s*topic$/i, '').replace(/vevo$/i, '').trim();
+  add(title, artist);
+  const t1 = title.replace(NOISE, '').replace(/\s*\|.*$/, '').trim();
+  add(t1, a0);
+  const t2 = t1.replace(FEAT, '').replace(/\s+[-–]\s+.*(remaster|version|edit|mix|live).*$/i, '').trim();
+  add(t2, a0);
+  const firstArtist = a0.split(/\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\band\b)\s*/i)[0];
+  add(t2, firstArtist);
+  // "Artist - Title" titles (YouTube & co.)
+  const dash = t2.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (dash) { add(dash[2], dash[1]); add(dash[2].replace(FEAT, ''), dash[1].split(/\s*(?:,|&|feat\.?|ft\.?)\s*/i)[0]); }
+  return list;
+}
+
+// Score a search result against what we asked for. Returns -Infinity when the title
+// or artist clearly doesn't match, so e.g. a translated version with a different
+// title is never picked just because the artist and length fit.
+export function scoreResult(r: LrcRecord, c: Cand, duration: number): number {
+  if (!hasAny(r)) return -Infinity;
+  const tq = core(c.t) || norm(c.t), tr = core(r.trackName) || norm(r.trackName);
+  let s: number;
+  // ("Song - TV Size", as Gemini may name it, is LRCLIB's "Song (TV Size)".)
+  if (tq === tr || norm(c.t) === norm(r.trackName)) s = 60;
+  else { const j = Math.max(jaccard(tq, tr), jaccardCore(tq, tr)); if (j < 0.6) return -Infinity; s = 60 * j - 10; }
+  // Penalise extra words in the result's full title, e.g. "(Spanish Version)", "(Live)".
+  if (norm(r.trackName) !== norm(c.t) && /\b(version|versi[oó]n|live|remix|mix|edit|acoustic|instrumental|karaoke|cover|translation|traduc|sped|slowed)\b/i.test(r.trackName || '') &&
+      !/\b(version|versi[oó]n|live|remix|mix|edit|acoustic|instrumental|karaoke|cover|sped|slowed)\b/i.test(c.t)) s -= 25;
+  if (c.a) {
+    const aq = norm(c.a), ar = norm(r.artistName);
+    if (aq === ar) s += 35;
+    else if (ar.includes(aq) || aq.includes(ar) || jaccard(aq, ar) >= 0.5) s += 20;
+    else return -Infinity;
+  }
+  // The version name in brackets: the same one, none, or another.
+  s += [-12, -4, 0, 8][tagMatch(c.t, r.trackName) + 2];
+  if (hasSynced(r)) s += 30; else if (r.instrumental) s += 5;
+  if (hasWordTiming(r)) s += 10;
+  // Songs almost always contain their own title; translations usually don't.
+  if (!r.instrumental && tq.length >= 3) {
+    const lt = lyricsText(r);
+    if (lt.includes(tq)) s += 15; else if ([...tokens(tq)].every((w) => w.length < 3 || lt.includes(w))) s += 8; else s -= 10;
+  }
+  if (duration > 0 && r.duration) { const d = Math.abs(r.duration - duration); s += d <= 2 ? 15 : d <= 5 ? 5 : d <= 15 ? -15 : -45; }
+  if (overruns(r, duration)) s -= 60; // timed for a longer version
+  return s;
+}
+
+export function pick(results: unknown, c: Cand, duration: number): LrcRecord | null {
+  if (!Array.isArray(results)) return null;
+  let best: LrcRecord | null = null, bestScore = -Infinity;
+  for (const r of results as LrcRecord[]) {
+    const s = scoreResult(r, c, duration);
+    if (s > bestScore) { bestScore = s; best = r; }
+  }
+  return bestScore >= 60 ? best : null;
+}

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lyrics demo</title>
+<link rel="stylesheet" href="lyrics.css">
+<style>
+  body { display: flex; flex-direction: column; }
+  .bar {
+    flex: none; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
+    padding: 10px 14px; background: #16161b; border-bottom: 1px solid #26262e;
+    font: 13px "Segoe UI", system-ui, sans-serif; color: #ddd; user-select: text;
+  }
+  .bar select, .bar button { font: inherit; color: #eee; background: #24242c; border: 1px solid #34343e; border-radius: 6px; padding: 4px 8px; }
+  .bar button { cursor: pointer; }
+  .bar .grow { flex: 1 1 100%; color: #999; font-size: 12px; }
+  #readout { font-variant-numeric: tabular-nums; color: #9ad; }
+  #lyrics { flex: 1; min-height: 0; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <label>Song <select id="song"></select></label>
+  <button id="playpause" type="button">Pause</button>
+  <button id="back" type="button">&minus;10 s</button>
+  <button id="fwd" type="button">+10 s</button>
+  <button id="restart" type="button">Restart</button>
+  <label>Position report every
+    <select id="interval">
+      <option value="1">1 s</option>
+      <option value="5">5 s</option>
+      <option value="20" selected>20 s</option>
+      <option value="60">60 s</option>
+    </select>
+  </label>
+  <label>Report error
+    <select id="err">
+      <option value="0" selected>none</option>
+      <option value="0.25">&plusmn;0.25 s</option>
+      <option value="0.5">&plusmn;0.5 s</option>
+    </select>
+  </label>
+  <span id="readout"></span>
+  <span class="grow" id="note"></span>
+</div>
+<div id="lyrics"></div>
+<script src="demo.js"></script>
+</body>
+</html>

@@ -1,0 +1,170 @@
+/* The engine end to end (host input -> lookup -> lyrics model), translations, and labels. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { LyricsEngine } from '../src/engine.ts';
+import { MemoryStorage } from '../src/cache.ts';
+import { singerLabels, fillHoles, buildLyrics } from '../src/lyrics.ts';
+import { handleHostMessage } from '../src/app.ts';
+import { fakeFetch, fakeResponse } from '../demo/fake-lrclib.ts';
+import { DEMO_SONGS } from '../demo/songs.ts';
+import type { FetchLike } from '../src/lrclib.ts';
+import { placeholderLines, times, synced } from './helpers.ts';
+
+const records = DEMO_SONGS.flatMap((s) => s.records);
+const song = (id: string) => DEMO_SONGS.find((s) => s.id === id)!;
+
+function engine(fetch: FetchLike, storage = new MemoryStorage()) {
+  const changes: string[] = [], notices: string[] = [];
+  const e = new LyricsEngine({ fetch, storage, debounceMs: 0, durationWaitMs: 0, onChange: (w) => changes.push(w), onNotice: (m) => notices.push(m) });
+  return { e, changes, notices, storage };
+}
+async function until(cond: () => boolean, ms = 8000) {
+  const t0 = Date.now();
+  while (!cond()) { if (Date.now() - t0 > ms) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 20)); }
+}
+const play = (e: LyricsEngine, id: string) => { const s = song(id); e.setTrack({ title: s.title, artist: s.artist, album: s.album, duration: s.duration }); };
+
+test('setTrack finds the lyrics; setPlayback moves them', async () => {
+  const { e } = engine(fakeFetch(records));
+  play(e, 'lanterns');
+  assert.equal(e.model.kind, 'loading');
+  assert.equal(e.statusText(), 'Finding lyrics…');
+  await until(() => e.model.kind === 'synced');
+  assert.equal(e.model.source, 'lyricsfile');
+  assert.ok(e.model.hasWords);
+  e.setPlayback({ position: 11.0, playing: true, at: Date.now() });
+  const i = e.indexAt(e.lyricTime());
+  assert.equal(e.model.items[i].text, 'Every light a little louder');
+});
+
+test('statuses: unsynced, instrumental, nothing found, fitted timing', async () => {
+  const { e } = engine(fakeFetch(records));
+  play(e, 'letters'); await until(() => e.model.kind === 'plain');
+  assert.equal(e.statusText(), 'Unsynced lyrics');
+  play(e, 'interlude'); await until(() => e.model.kind === 'instrumental');
+  assert.equal(e.statusText(), 'Instrumental');
+  play(e, 'missing'); await until(() => e.model.kind === 'none');
+  assert.equal(e.statusText(), 'No lyrics on LRCLIB');
+  play(e, 'harbor'); await until(() => e.model.kind === 'synced');
+  assert.equal(e.statusText(), 'Timing fitted from another version');
+});
+
+test('LRCLIB down: "Waiting for LRCLIB…", and the lookup tries again', async () => {
+  let down = true;
+  const inner = fakeFetch(records);
+  const fetch: FetchLike = async (url, init) => (down ? fakeResponse({ status: 503, headers: { 'Retry-After': '0.05' } }) : inner(url, init));
+  const { e } = engine(fetch);
+  play(e, 'northbound');
+  await until(() => e.model.kind === 'error');
+  assert.equal(e.statusText(), 'Waiting for LRCLIB…');
+  down = false;
+  // (The first retry comes 10 s later; run it now.)
+  (e as unknown as { runLookup: (j: object) => Promise<void> }).runLookup({ title: song('northbound').title, artist: song('northbound').artist, key: e.key, ctl: (e as unknown as { ctl: AbortController }).ctl, attempt: 1 });
+  await until(() => e.model.kind === 'synced');
+});
+
+test('a translation included in the lyrics is shown, and the button hides it', async () => {
+  const { e } = engine(fakeFetch(records));
+  play(e, 'papersun'); await until(() => e.model.kind === 'synced');
+  const first = e.model.items.find((it) => !it.gap)!;
+  assert.equal(first.text, 'Sol de papel sobre la mesa');
+  assert.equal(first.tr, 'Paper sun upon the table');
+  assert.ok(e.canTranslate() && e.translationVisible());
+  await e.toggleTranslation();
+  assert.equal(e.translationVisible(), false);
+  await e.toggleTranslation();
+  assert.equal(e.translationVisible(), true);
+});
+
+test('Gemini translation: asked with the key the host gave, and the key is never stored', async () => {
+  const seen: { url: string; key?: string }[] = [];
+  const KEY = 'test-key-for-this-test-only';
+  const fetch = fakeFetch(records, { onRequest: (url, init) => seen.push({ url, key: init?.headers?.['x-goog-api-key'] }) });
+  const { e, storage } = engine(fetch);
+  play(e, 'northbound'); await until(() => e.model.kind === 'synced');
+  assert.equal(e.canTranslate(), false, 'no key, no translation included: nothing to translate with');
+  e.setGeminiKey(KEY);
+  assert.equal(e.canTranslate(), true);
+  await e.toggleTranslation();
+  assert.ok(e.translationVisible());
+  assert.ok(e.model.items.some((it) => it.aiTr && it.aiTr.startsWith('(demo translation)')));
+  // The key went only to Gemini...
+  assert.ok(seen.some((s) => s.url.startsWith('https://generativelanguage.googleapis.com/') && s.key === KEY));
+  assert.ok(seen.filter((s) => s.url.includes('lrclib')).every((s) => !s.key && !s.url.includes(KEY)));
+  // ...and nowhere in storage.
+  for (let i = 0; i < storage.length; i++) {
+    const k = storage.key(i)!;
+    assert.ok(!k.includes(KEY) && !(storage.getItem(k) || '').includes(KEY), 'key found in storage under ' + k);
+  }
+  // The translation itself is kept, so the next time needs no Gemini request.
+  const before = seen.length;
+  play(e, 'lanterns'); await until(() => e.model.kind === 'synced');
+  play(e, 'northbound'); await until(() => e.model.kind === 'synced');
+  const n = seen.slice(before).filter((s) => s.url.includes('generativelanguage')).length;
+  assert.equal(n, 0);
+  e.setGeminiKey(null);
+  assert.equal(e.gemini.enabled, false);
+});
+
+test('host messages (WebView2) reach the same functions', () => {
+  const calls: string[] = [];
+  const host = {
+    setTrack: () => { calls.push('track'); }, setPlayback: () => { calls.push('playback'); },
+    setGeminiKey: () => { calls.push('key'); }, setOptions: () => { calls.push('options'); },
+    toggleTranslation: async () => { calls.push('toggle'); },
+  };
+  handleHostMessage(host, { type: 'setTrack', track: { title: 'x', artist: 'y' } });
+  handleHostMessage(host, JSON.stringify({ type: 'setPlayback', playback: { position: 1, playing: true } }));
+  handleHostMessage(host, { type: 'toggleTranslation' });
+  handleHostMessage(host, 'not json');
+  handleHostMessage(host, { type: 'unknown' });
+  assert.deepEqual(calls, ['track', 'playback', 'toggle']);
+});
+
+test('singer labels: a line naming the singers becomes a label, colours only for two or more', () => {
+  const lines = [
+    { t: 1, text: 'Ana:' }, { t: 2, text: 'first verse line' }, { t: 3, text: 'second verse line' },
+    { t: 4, text: '[Marko]' }, { t: 5, text: 'his line' },
+    { t: 6, text: '[Chorus]' }, { t: 7, text: 'Ana i Marko' }, { t: 8, text: 'both sing this' },
+  ];
+  const out = singerLabels(lines, null, { title: 'Made Up Duet', artist: 'Ana & Marko' });
+  assert.deepEqual(out.map((l) => [l.text, l.who || '', l.sc ?? null]), [
+    ['first verse line', 'Ana', 0], ['second verse line', '', 0], ['his line', 'Marko', 1], ['both sing this', 'Ana i Marko', -1],
+  ]);
+  // A name sung twice is a lyric, not a label.
+  const twice = singerLabels([{ t: 1, text: 'Ana, Ana' }], null, { title: 'x', artist: 'Ana' });
+  assert.equal(twice[0].text, 'Ana, Ana');
+});
+
+test('sections an upload left out are filled in from the complete text, marked as not timed', () => {
+  const all = placeholderLines(12);
+  const T = times(12, 10, 4);
+  // The timed upload lacks lines 5-7: a 16-second hole between lines 4 and 8.
+  const timed = all.map((text, i) => ({ t: T[i], text })).filter((_, i) => i < 5 || i > 7);
+  const out = fillHoles(timed, all.join('\n'));
+  assert.equal(out.length, 12);
+  const filled = out.filter((l) => l.fill);
+  assert.deepEqual(filled.map((l) => l.text), all.slice(5, 8));
+  assert.equal(filled[0].who, 'Not timed on LRCLIB');
+  assert.ok(filled.every((l) => l.t > T[4] && l.t < T[8]));
+});
+
+test('lyrics timed for a longer version are marked as such', async () => {
+  const words = placeholderLines(12);
+  // Last line at 109 s; the upload's own length says nothing more (so it can't be moved or stretched).
+  const longer = synced('Long Placeholder', 'Demo Band', 110, words, times(12, 10, 9));
+  const { e } = engine(fakeFetch([longer]));
+  e.setTrack({ title: 'Long Placeholder', artist: 'Demo Band', duration: 100 });
+  await until(() => e.model.kind === 'synced');
+  assert.equal(e.statusText(), 'Lyrics from a longer version');
+  const m = buildLyrics(longer, { title: 'Long Placeholder', artist: 'Demo Band', album: '', duration: 120 });
+  assert.equal(m.kind, 'synced');
+});
+
+test('setTrack(null) clears everything', async () => {
+  const { e } = engine(fakeFetch(records));
+  play(e, 'lanterns'); await until(() => e.model.kind === 'synced');
+  e.setTrack(null);
+  assert.equal(e.key, '');
+  assert.equal(e.model.kind, null);
+});

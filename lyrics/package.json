@@ -1,0 +1,22 @@
+{
+  "name": "telnes-ytmusic-lyrics",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lyrics view for the telnes YouTube Music desktop app (ported from the lyrics wallpaper).",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "js-yaml": "5.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}

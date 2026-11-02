@@ -1,0 +1,5843 @@
+"use strict";
+(() => {
+  // src/lrclib.ts
+  var LRCLIB_API = "https://lrclib.net/api";
+  var LRCLIB_CLIENT = "telnes-ytmusic-desktop";
+  var LRC_GAP = 200;
+  var abortError = () => new DOMException("Aborted", "AbortError");
+  function sleepFor(ms, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal && signal.aborted) {
+        reject(abortError());
+        return;
+      }
+      const stop = () => {
+        clearTimeout(t);
+        reject(abortError());
+      };
+      const t = setTimeout(() => {
+        if (signal) signal.removeEventListener("abort", stop);
+        resolve();
+      }, Math.max(0, ms));
+      if (signal) signal.addEventListener("abort", stop, { once: true });
+    });
+  }
+  function retryAfterSeconds(h, nowMs) {
+    if (h == null || h.trim() === "") return NaN;
+    const s = Number(h.trim());
+    if (Number.isFinite(s)) return Math.max(0, s);
+    const d = Date.parse(h);
+    return Number.isFinite(d) ? Math.max(0, (d - nowMs) / 1e3) : NaN;
+  }
+  var Lrclib = class {
+    fetchFn;
+    now;
+    sleep;
+    base;
+    gap;
+    timeouts;
+    chain = Promise.resolve();
+    lastEnd = 0;
+    /** No request starts before this time (ms, wall clock): set by Retry-After and failures. */
+    pauseUntil = 0;
+    // Answers are kept for the song being looked up: the lookup asks LRCLIB the same things several
+    // times (the same search for word timing, alternatives, the fallback).
+    memo = { signal: null, map: /* @__PURE__ */ new Map() };
+    constructor(opts = {}) {
+      this.fetchFn = opts.fetch || ((url, init) => globalThis.fetch(url, init));
+      this.now = opts.now || (() => Date.now());
+      this.sleep = opts.sleep || sleepFor;
+      this.base = opts.base || LRCLIB_API;
+      this.gap = opts.gapMs ?? LRC_GAP;
+      this.timeouts = opts.timeouts || [9e3, 12e3];
+    }
+    /** GET /api/<path>; null for 404. Same question for the same lookup (signal): asked once. */
+    get(path, params, signal) {
+      if (this.memo.signal !== signal) this.memo = { signal, map: /* @__PURE__ */ new Map() };
+      const key = path + "?" + Object.entries(params).filter(([, v]) => v !== void 0 && v !== null && v !== "").map(([k, v]) => k + "=" + String(v).toLowerCase().replace(/\s+/g, " ").trim()).sort().join("&");
+      let p = this.memo.map.get(key);
+      if (!p) {
+        p = this.request(path, params, signal);
+        this.memo.map.set(key, p);
+        const memo = this.memo, pp = p;
+        p.catch(() => {
+          if (memo.map.get(key) === pp) memo.map.delete(key);
+        });
+      }
+      return p.then((v) => Array.isArray(v) ? v.slice() : v);
+    }
+    /** Runs one request after the previous one has finished, the gap, and any Retry-After pause. */
+    queue(signal, run) {
+      const p = this.chain.then(async () => {
+        await this.sleep(Math.max(this.lastEnd + this.gap, this.pauseUntil) - this.now(), signal);
+        try {
+          return await run();
+        } finally {
+          this.lastEnd = this.now();
+        }
+      });
+      this.chain = p.catch(() => {
+      });
+      return p;
+    }
+    async request(path, params, signal) {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(params)) if (v !== void 0 && v !== null && v !== "") qs.set(k, String(v));
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const got = await this.queue(signal, async () => {
+          const ctl = new AbortController();
+          const onAbort = () => ctl.abort();
+          signal.addEventListener("abort", onAbort);
+          const timer = setTimeout(() => ctl.abort(), this.timeouts[attempt ? 1 : 0]);
+          try {
+            const res = await this.fetchFn(`${this.base}/${path}?${qs}`, { headers: { "Lrclib-Client": LRCLIB_CLIENT }, signal: ctl.signal });
+            return { status: res.status, ok: res.ok, wait: retryAfterSeconds(res.headers.get("Retry-After"), this.now()), data: res.ok ? await res.json() : null };
+          } catch (err) {
+            if (!signal.aborted) this.pauseUntil = Math.max(this.pauseUntil, this.now() + (attempt ? 1e4 : 1500));
+            if (attempt || signal.aborted) throw err;
+            return null;
+          } finally {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", onAbort);
+          }
+        });
+        if (!got) continue;
+        if (got.status === 404) return null;
+        if (got.status === 429 || got.status >= 500) {
+          const sec = got.wait > 0 ? got.wait : got.status === 429 ? 30 : 1.5;
+          this.pauseUntil = Math.max(this.pauseUntil, this.now() + sec * 1e3);
+          if (got.status !== 429 && attempt === 0 && sec <= 5) continue;
+          throw new LrclibError(got.status, sec);
+        }
+        if (!got.ok) throw new LrclibError(got.status, 0);
+        return got.data;
+      }
+      return null;
+    }
+  };
+  var LrclibError = class extends Error {
+    status;
+    retryAfter;
+    constructor(status, retryAfter) {
+      super("LRCLIB HTTP " + status);
+      this.status = status;
+      this.retryAfter = retryAfter;
+    }
+  };
+
+  // src/cache.ts
+  var MemoryStorage = class {
+    m = /* @__PURE__ */ new Map();
+    get length() {
+      return this.m.size;
+    }
+    key(i) {
+      return [...this.m.keys()][i] ?? null;
+    }
+    getItem(k) {
+      return this.m.has(k) ? this.m.get(k) : null;
+    }
+    setItem(k, v) {
+      this.m.set(k, String(v));
+    }
+    removeItem(k) {
+      this.m.delete(k);
+    }
+  };
+  var CACHE_PREFIX = "yl1:";
+  var KEEP_SONGS = 300;
+  var SONG_DATA = /^(ai):/;
+  var Store = class {
+    storage;
+    constructor(storage) {
+      this.storage = storage || defaultStorage();
+    }
+    get(k) {
+      try {
+        const v = this.storage.getItem(CACHE_PREFIX + k);
+        return v ? JSON.parse(v) : null;
+      } catch {
+        return null;
+      }
+    }
+    set(k, v) {
+      try {
+        this.storage.setItem(CACHE_PREFIX + k, JSON.stringify(v));
+      } catch {
+        try {
+          this.prune(0.6);
+          this.storage.setItem(CACHE_PREFIX + k, JSON.stringify(v));
+        } catch {
+        }
+      }
+    }
+    remove(k) {
+      try {
+        this.storage.removeItem(CACHE_PREFIX + k);
+      } catch {
+      }
+    }
+    keys() {
+      const out = [];
+      for (let i = 0; i < this.storage.length; i++) {
+        const k = this.storage.key(i);
+        if (k != null) out.push(k);
+      }
+      return out;
+    }
+    /** Forget all but the most recently played songs (fraction: keep that share instead). */
+    prune(fraction = 0) {
+      const songs = [], extra = [];
+      for (const k of this.keys()) {
+        if (!k.startsWith(CACHE_PREFIX)) continue;
+        const rest = k.slice(CACHE_PREFIX.length);
+        if (SONG_DATA.test(rest)) {
+          extra.push(k);
+          continue;
+        }
+        if (/^[a-z0-9]+:/.test(rest)) continue;
+        let at = 0;
+        try {
+          at = JSON.parse(this.storage.getItem(k) || "null").at || 0;
+        } catch {
+        }
+        songs.push([at, k]);
+      }
+      songs.sort((a, b) => a[0] - b[0]);
+      const keep = fraction ? Math.floor(songs.length * fraction) : KEEP_SONGS;
+      const drop = songs.slice(0, Math.max(0, songs.length - keep));
+      drop.forEach(([, k]) => this.storage.removeItem(k));
+      if (extra.length > keep * 3) extra.slice(0, extra.length - keep * 3).forEach((k) => this.storage.removeItem(k));
+      return drop.length;
+    }
+  };
+  function defaultStorage() {
+    try {
+      const ls = globalThis.localStorage;
+      if (ls) {
+        const k = CACHE_PREFIX + "__probe";
+        ls.setItem(k, "1");
+        ls.removeItem(k);
+        return ls;
+      }
+    } catch {
+    }
+    return new MemoryStorage();
+  }
+
+  // src/text.ts
+  function cleanText(s) {
+    return String(s ?? "").replace(/\s+/g, " ").trim();
+  }
+  function norm(s) {
+    return String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/&/g, "and").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  }
+  var NOISE = /\s*[\(\[\{][^\)\]\}]*\b(official|video|audio|lyrics?|visuali[sz]er|music\s*video|mv|hd|hq|4k|remaster(ed)?|explicit|clean|color\s*coded|full\s*album|topic|live\s*performance|performance\s*video)\b[^\)\]\}]*[\)\]\}]/gi;
+  var FEAT = /\s*[\(\[]\s*(feat\.?|ft\.?|featuring|with)\s+[^\)\]]*[\)\]]/gi;
+  var MESSY = /[\(\[\|]|\s[-–—]\s|official|lyric|video|vevo|topic|remaster|\bhd\b|\bmv\b/i;
+  var SECTION = /^[\[\(]?\s*(verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)\b[^\]\)]*[\]\)]?:?$/i;
+  function core(s) {
+    return norm(String(s || "").replace(/\s*[\(\[\{][^\)\]\}]*[\)\]\}]/g, " "));
+  }
+  function tokens(s) {
+    return new Set(s.split(" ").filter(Boolean));
+  }
+  var FILLER = /* @__PURE__ */ new Set(["the", "a", "an", "of", "from", "to", "in", "on", "for", "and", "main", "song"]);
+  function jaccard(a, b) {
+    const A = tokens(a), B = tokens(b);
+    if (!A.size || !B.size) return 0;
+    let n = 0;
+    for (const x of A) if (B.has(x)) n++;
+    return n / (A.size + B.size - n);
+  }
+  function jaccardCore(a, b) {
+    const f = (s) => s.split(" ").filter((w) => w && !FILLER.has(w)).join(" ");
+    return jaccard(f(a), f(b));
+  }
+  function searchTitle(t) {
+    return t.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, "").trim() || t;
+  }
+  function versionTag(t) {
+    const s = String(t || "").replace(NOISE, " ").replace(FEAT, " ");
+    return norm((s.match(/[\(\[\{][^\)\]\}]*[\)\]\}]/g) || []).join(" "));
+  }
+  function taggedTitle(t) {
+    return String(t || "").replace(NOISE, "").replace(FEAT, "").replace(/\s*\|.*$/, "").replace(/\s+/g, " ").trim();
+  }
+  function tagMatch(want, title) {
+    const Q = tokens(versionTag(want));
+    if (!Q.size) return 0;
+    const R = tokens(versionTag(title));
+    return [...Q].every((w) => R.has(w)) ? 1 : R.size ? -2 : -1;
+  }
+  var VARIANT = /\b(remix|mix|edit|version|versi[oó]n|live|acoustic|unplugged|instrumental|karaoke|sped|slowed|rework|bootleg|vip|cover|remaster(ed)?|demo|extended|club|dub)\b/gi;
+  function variantOf(title) {
+    const extra = String(title || "").match(/[\(\[][^\)\]]*[\)\]]|\s[-–—]\s.*$/g) || [];
+    const words2 = extra.join(" ").replace(NOISE, " ").match(VARIANT) || [];
+    return [...new Set(words2.map((w) => w.toLowerCase().replace(/ed$/, "").replace("versión", "version")))].sort().join(" ");
+  }
+  function lineLike(a, b) {
+    a = norm(a).replace(/ /g, "");
+    b = norm(b).replace(/ /g, "");
+    if (a === b) return 1;
+    if (a.length < 2 || b.length < 2) return 0;
+    const m = /* @__PURE__ */ new Map();
+    for (let i = 0; i < a.length - 1; i++) {
+      const g = a.slice(i, i + 2);
+      m.set(g, (m.get(g) || 0) + 1);
+    }
+    let n = 0;
+    for (let i = 0; i < b.length - 1; i++) {
+      const g = b.slice(i, i + 2), c = m.get(g);
+      if (c) {
+        n++;
+        m.set(g, c - 1);
+      }
+    }
+    return 2 * n / (a.length + b.length - 2);
+  }
+  function lowerBound(arr, x) {
+    let lo = 0, hi = arr.length;
+    while (lo < hi) {
+      const m = lo + hi >> 1;
+      if (arr[m] < x) lo = m + 1;
+      else hi = m;
+    }
+    return lo;
+  }
+
+  // src/gemini.ts
+  var AI_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"];
+  var AI_BIG_MODELS = ["gemini-flash-latest", "gemini-3.5-flash", "gemini-pro-latest"];
+  var ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/";
+  var Gemini = class {
+    key = "";
+    model = null;
+    cooldownUntil = 0;
+    problem = "";
+    fetchFn;
+    now;
+    store;
+    constructor(store, opts = {}) {
+      this.store = store;
+      this.fetchFn = opts.fetch || ((url, init) => globalThis.fetch(url, init));
+      this.now = opts.now || (() => Date.now());
+    }
+    /** Sets (or with '' / null, clears) the key. Kept in memory only. */
+    setKey(key) {
+      const k = String(key || "").trim();
+      if (k === this.key) return;
+      this.key = k;
+      this.cooldownUntil = 0;
+      this.model = null;
+      this.problem = "";
+    }
+    get enabled() {
+      return !!this.key;
+    }
+    async call(body, models, signal) {
+      if (!this.key) return { problem: "No Gemini key" };
+      if (this.now() < this.cooldownUntil) return { problem: this.problem || "Gemini is resting" };
+      for (const m of models) {
+        let res;
+        try {
+          res = await this.fetchFn(ENDPOINT + encodeURIComponent(m) + ":generateContent", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": this.key },
+            body: JSON.stringify(body),
+            signal
+          });
+        } catch (e) {
+          if (signal && signal.aborted) throw e;
+          return { problem: this.problem = "Gemini unreachable" };
+        }
+        if (res.status === 429) {
+          this.cooldownUntil = this.now() + 6e4;
+          return { problem: this.problem = "Gemini rate limit, try again in a minute" };
+        }
+        if (res.status === 401 || res.status === 403) {
+          this.cooldownUntil = this.now() + 6e5;
+          return { problem: this.problem = "Gemini key rejected" };
+        }
+        if (!res.ok) {
+          const txt = await res.text().catch(() => "");
+          if (/API[_ ]?KEY/i.test(txt)) {
+            this.cooldownUntil = this.now() + 6e5;
+            return { problem: this.problem = "Gemini key rejected" };
+          }
+          continue;
+        }
+        try {
+          const j = await res.json();
+          const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+          this.model = m;
+          this.problem = "";
+          return { data: JSON.parse(text) };
+        } catch {
+          return { problem: "Gemini answer unreadable" };
+        }
+      }
+      return { problem: this.problem = "No Gemini model available" };
+    }
+    /** Titles like "Artist - Song (Official Video)": up to 3 likely songs, best first. */
+    async identify(meta, signal) {
+      if (!this.key || this.now() < this.cooldownUntil) return [];
+      const ck = "ai:" + norm(meta.artist) + "|" + norm(meta.title);
+      const cached = this.store.get(ck);
+      if (cached && Array.isArray(cached.list)) return cached.list;
+      const prompt = `A desktop media player reports this "now playing" info. It may come from YouTube or a browser, so the title and artist can be messy (channel names, "Official Video", "Artist - Title" in the title, etc.).
+Title: ${meta.title}
+Artist: ${meta.artist || "(none)"}
+Album: ${meta.album || "(none)"}
+
+Identify the song. Return up to 3 likely matches, best first, as the official song title and the primary performing artist as they would appear on Spotify. Keep the title in the language the info is in; do not translate it. Leave out "Official Video", "Lyrics", "Remastered", years and featured artists. If this clearly is not a song (podcast, video, stream), return an empty list.`;
+      const out = await this.call({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0,
+          maxOutputTokens: 256,
+          responseMimeType: "application/json",
+          responseSchema: { type: "ARRAY", items: { type: "OBJECT", properties: { title: { type: "STRING" }, artist: { type: "STRING" } }, required: ["title", "artist"] } }
+        }
+      }, this.model ? [this.model] : AI_MODELS, signal);
+      if (!Array.isArray(out.data)) return [];
+      const list = out.data.filter((x) => !!x && typeof x.title === "string" && x.title.trim()).slice(0, 3).map((x) => ({ t: cleanText(x.title), a: cleanText(x.artist || ""), ai: true }));
+      this.store.set(ck, { list, at: this.now() });
+      return list;
+    }
+    /** Translates the lines that aren't in `lang` already. Returns { line: translation } (only real
+        translations), the language Gemini says the lines are in, or a problem. */
+    async translate(lines, lang, song) {
+      const ask = (models) => this.call({
+        contents: [{ role: "user", parts: [{ text: `These are the lyrics of the song "${song.title}" by ${song.artist || "unknown artist"}, one line per array item. Lines can be in different languages (a verse in one, a chorus or a single line in another).
+First name the language or languages they are in. Then go through every line on its own: if it is in any language other than ${lang}, translate it into ${lang}, natural and short; if it is already in ${lang}, or is only names or sounds like "oh oh", return an empty string for it. Return exactly ${lines.length} items, one per line, same order.
+
+` + JSON.stringify(lines) }] }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 8192,
+          responseMimeType: "application/json",
+          responseSchema: { type: "OBJECT", properties: { language: { type: "STRING" }, translations: { type: "ARRAY", items: { type: "STRING" } } }, required: ["language", "translations"] }
+        }
+      }, models);
+      const build = (data) => {
+        const m = { t: {}, language: String(data && data.language || "") };
+        const tl = data && Array.isArray(data.translations) ? data.translations : [];
+        lines.forEach((l, i) => {
+          const x = cleanText(tl[i] || "");
+          if (x && norm(x) !== norm(l)) m.t[l] = x;
+        });
+        return m;
+      };
+      const sameLang = (m) => norm(m.language).split(" ").includes(norm(lang).split(" ")[0]);
+      const out = await ask(this.model ? [this.model] : AI_MODELS);
+      if (!out.data) return { problem: out.problem || "Translation failed" };
+      let map = build(out.data);
+      if (!sameLang(map) && Object.keys(map.t).length < lines.length * 0.3) {
+        const out2 = await ask(AI_BIG_MODELS);
+        if (out2.data) {
+          const m2 = build(out2.data);
+          if (Object.keys(m2.t).length > Object.keys(map.t).length) map = m2;
+        }
+      }
+      return map;
+    }
+  };
+  function trFor(text, map, like) {
+    if (!map || !map.t) return "";
+    if (map.t[text]) return map.t[text];
+    let best = "", bs = 0.7;
+    for (const k in map.t) {
+      const sc = like(k, text);
+      if (sc > bs) {
+        bs = sc;
+        best = map.t[k];
+      }
+    }
+    return best;
+  }
+
+  // src/record.ts
+  function hasSynced(r) {
+    return !!(r && (r.syncedLyrics || r.lyricsfile && /start_ms/.test(r.lyricsfile)));
+  }
+  function hasAny(r) {
+    return !!(r && (hasSynced(r) || r.plainLyrics || r.instrumental));
+  }
+  function hasWordTiming(r) {
+    if (r && typeof r.hasWordSync === "boolean") return r.hasWordSync && !!r.lyricsfile;
+    return !!(r && r.lyricsfile && /\bwords:[ \t]*(\r?\n[ \t]*-|\[[ \t]*\{)/.test(r.lyricsfile));
+  }
+  function lyricsText(r) {
+    return norm((r.plainLyrics || r.syncedLyrics || r.lyricsfile || "").slice(0, 2e4));
+  }
+  var wordSets = /* @__PURE__ */ new WeakMap();
+  function lyricWords(x) {
+    let w = wordSets.get(x);
+    if (!w) {
+      w = new Set(norm(String(x.syncedLyrics || x.plainLyrics || "").replace(/\[[^\]]*\]/g, " ")).split(" ").filter(Boolean));
+      wordSets.set(x, w);
+    }
+    return w;
+  }
+  function otherRecording(a, b) {
+    if (!a || !b || versionTag(a.trackName) === versionTag(b.trackName)) return false;
+    const A = lyricWords(a), B = lyricWords(b);
+    if (A.size < 10 || B.size < 10) return false;
+    let n = 0;
+    for (const w of A) if (B.has(w)) n++;
+    return n / (A.size + B.size - n) < 0.3;
+  }
+
+  // node_modules/js-yaml/dist/js-yaml.mjs
+  var NOT_RESOLVED = /* @__PURE__ */ Symbol("NOT_RESOLVED");
+  function defineScalarTag(tagName, options) {
+    return {
+      tagName,
+      nodeKind: "scalar",
+      implicit: options.implicit ?? false,
+      matchByTagPrefix: options.matchByTagPrefix ?? false,
+      implicitFirstChars: options.implicitFirstChars ?? null,
+      resolve: options.resolve,
+      identify: options.identify,
+      represent: options.represent ?? ((data) => String(data)),
+      representTagName: options.representTagName ?? (() => tagName)
+    };
+  }
+  function defineSequenceTag(tagName, options) {
+    const carrierIsResult = options.finalize === void 0;
+    return {
+      tagName,
+      nodeKind: "sequence",
+      implicit: false,
+      matchByTagPrefix: options.matchByTagPrefix ?? false,
+      create: options.create,
+      addItem: options.addItem,
+      finalize: options.finalize ?? ((carrier) => carrier),
+      carrierIsResult,
+      identify: options.identify,
+      represent: options.represent ?? ((data) => data),
+      representTagName: options.representTagName ?? (() => tagName)
+    };
+  }
+  function defineMappingTag(tagName, options) {
+    const carrierIsResult = options.finalize === void 0;
+    return {
+      tagName,
+      nodeKind: "mapping",
+      implicit: false,
+      matchByTagPrefix: options.matchByTagPrefix ?? false,
+      create: options.create,
+      addPair: options.addPair,
+      has: options.has,
+      keys: options.keys,
+      get: options.get,
+      finalize: options.finalize ?? ((carrier) => carrier),
+      carrierIsResult,
+      identify: options.identify,
+      represent: options.represent ?? ((data) => data),
+      representTagName: options.representTagName ?? (() => tagName)
+    };
+  }
+  var strTag = defineScalarTag("tag:yaml.org,2002:str", {
+    resolve: (source) => source,
+    identify: (data) => typeof data === "string"
+  });
+  var NULL_VALUES$1 = [
+    "",
+    "~",
+    "null",
+    "Null",
+    "NULL"
+  ];
+  var nullCoreTag = defineScalarTag("tag:yaml.org,2002:null", {
+    implicit: true,
+    implicitFirstChars: [
+      "",
+      "~",
+      "n",
+      "N"
+    ],
+    resolve: (source) => {
+      if (NULL_VALUES$1.indexOf(source) !== -1) return null;
+      return NOT_RESOLVED;
+    },
+    identify: (object) => object === null,
+    represent: () => "null"
+  });
+  var nullJsonTag = defineScalarTag("tag:yaml.org,2002:null", {
+    implicit: true,
+    implicitFirstChars: ["n"],
+    resolve: (source, isExplicit) => {
+      if (source === "null" || isExplicit && source === "") return null;
+      return NOT_RESOLVED;
+    },
+    identify: (object) => object === null,
+    represent: () => "null"
+  });
+  var NULL_VALUES = [
+    "",
+    "~",
+    "null",
+    "Null",
+    "NULL"
+  ];
+  var nullYaml11Tag = defineScalarTag("tag:yaml.org,2002:null", {
+    implicit: true,
+    implicitFirstChars: [
+      "",
+      "~",
+      "n",
+      "N"
+    ],
+    resolve: (source) => {
+      if (NULL_VALUES.indexOf(source) !== -1) return null;
+      return NOT_RESOLVED;
+    },
+    identify: (object) => object === null,
+    represent: () => "null"
+  });
+  var TRUE_VALUES$2 = [
+    "true",
+    "True",
+    "TRUE"
+  ];
+  var FALSE_VALUES$2 = [
+    "false",
+    "False",
+    "FALSE"
+  ];
+  var boolCoreTag = defineScalarTag("tag:yaml.org,2002:bool", {
+    implicit: true,
+    implicitFirstChars: [
+      "t",
+      "T",
+      "f",
+      "F"
+    ],
+    resolve: (source) => {
+      if (TRUE_VALUES$2.indexOf(source) !== -1) return true;
+      if (FALSE_VALUES$2.indexOf(source) !== -1) return false;
+      return NOT_RESOLVED;
+    },
+    identify: (object) => Object.prototype.toString.call(object) === "[object Boolean]",
+    represent: (object) => object ? "true" : "false"
+  });
+  var TRUE_VALUES$1 = ["true"];
+  var FALSE_VALUES$1 = ["false"];
+  var boolJsonTag = defineScalarTag("tag:yaml.org,2002:bool", {
+    implicit: true,
+    implicitFirstChars: ["t", "f"],
+    resolve: (source) => {
+      if (TRUE_VALUES$1.indexOf(source) !== -1) return true;
+      if (FALSE_VALUES$1.indexOf(source) !== -1) return false;
+      return NOT_RESOLVED;
+    },
+    identify: (object) => Object.prototype.toString.call(object) === "[object Boolean]",
+    represent: (object) => object ? "true" : "false"
+  });
+  var TRUE_VALUES = [
+    "true",
+    "True",
+    "TRUE",
+    "y",
+    "Y",
+    "yes",
+    "Yes",
+    "YES",
+    "on",
+    "On",
+    "ON"
+  ];
+  var FALSE_VALUES = [
+    "false",
+    "False",
+    "FALSE",
+    "n",
+    "N",
+    "no",
+    "No",
+    "NO",
+    "off",
+    "Off",
+    "OFF"
+  ];
+  var boolYaml11Tag = defineScalarTag("tag:yaml.org,2002:bool", {
+    implicit: true,
+    implicitFirstChars: [
+      "y",
+      "Y",
+      "n",
+      "N",
+      "t",
+      "T",
+      "f",
+      "F",
+      "o",
+      "O"
+    ],
+    resolve: (source) => {
+      if (TRUE_VALUES.indexOf(source) !== -1) return true;
+      if (FALSE_VALUES.indexOf(source) !== -1) return false;
+      return NOT_RESOLVED;
+    },
+    identify: (object) => Object.prototype.toString.call(object) === "[object Boolean]",
+    represent: (object) => object ? "true" : "false"
+  });
+  var YAML_INTEGER_IMPLICIT_PATTERN$1 = /* @__PURE__ */ new RegExp("^(?:0o[0-7]+|0x[0-9a-fA-F]+|[-+]?[0-9]+)$");
+  var YAML_INTEGER_EXPLICIT_PATTERN$1 = /* @__PURE__ */ new RegExp("^(?:[-+]?0b[0-1]+|[-+]?0o[0-7]+|[-+]?0x[0-9a-fA-F]+|[-+]?[0-9]+)$");
+  function parseYamlInteger$2(source) {
+    let value = source;
+    let sign = 1;
+    if (value[0] === "-" || value[0] === "+") {
+      if (value[0] === "-") sign = -1;
+      value = value.slice(1);
+    }
+    if (value.startsWith("0b")) return sign * parseInt(value.slice(2), 2);
+    if (value.startsWith("0o")) return sign * parseInt(value.slice(2), 8);
+    if (value.startsWith("0x")) return sign * parseInt(value.slice(2), 16);
+    return sign * parseInt(value, 10);
+  }
+  function resolveYamlInteger$2(source, isExplicit) {
+    if (isExplicit) {
+      if (!YAML_INTEGER_EXPLICIT_PATTERN$1.test(source)) return NOT_RESOLVED;
+    } else if (!YAML_INTEGER_IMPLICIT_PATTERN$1.test(source)) return NOT_RESOLVED;
+    const result = parseYamlInteger$2(source);
+    return Number.isFinite(result) ? result : NOT_RESOLVED;
+  }
+  var intCoreTag = defineScalarTag("tag:yaml.org,2002:int", {
+    implicit: true,
+    implicitFirstChars: [
+      "-",
+      "+",
+      ..."0123456789"
+    ],
+    resolve: resolveYamlInteger$2,
+    identify: (object) => Number.isInteger(object) && !Object.is(object, -0) && object.toString(10).indexOf("e") < 0,
+    represent: (object) => object.toString(10)
+  });
+  var YAML_INTEGER_IMPLICIT_PATTERN = /* @__PURE__ */ new RegExp("^-?(?:0|[1-9][0-9]*)$");
+  var YAML_INTEGER_EXPLICIT_PATTERN = /* @__PURE__ */ new RegExp("^(?:[-+]?0b[0-1]+|[-+]?0o[0-7]+|[-+]?0x[0-9a-fA-F]+|[-+]?[0-9]+)$");
+  function parseYamlInteger$1(source) {
+    let value = source;
+    let sign = 1;
+    if (value[0] === "-" || value[0] === "+") {
+      if (value[0] === "-") sign = -1;
+      value = value.slice(1);
+    }
+    if (value.startsWith("0b")) return sign * parseInt(value.slice(2), 2);
+    if (value.startsWith("0o")) return sign * parseInt(value.slice(2), 8);
+    if (value.startsWith("0x")) return sign * parseInt(value.slice(2), 16);
+    return sign * parseInt(value, 10);
+  }
+  function resolveYamlInteger$1(source, isExplicit) {
+    if (isExplicit) {
+      if (!YAML_INTEGER_EXPLICIT_PATTERN.test(source)) return NOT_RESOLVED;
+    } else if (!YAML_INTEGER_IMPLICIT_PATTERN.test(source)) return NOT_RESOLVED;
+    const result = parseYamlInteger$1(source);
+    return Number.isFinite(result) ? result : NOT_RESOLVED;
+  }
+  var intJsonTag = defineScalarTag("tag:yaml.org,2002:int", {
+    implicit: true,
+    implicitFirstChars: ["-", ..."0123456789"],
+    resolve: resolveYamlInteger$1,
+    identify: (object) => Number.isInteger(object) && !Object.is(object, -0) && object.toString(10).indexOf("e") < 0,
+    represent: (object) => object.toString(10)
+  });
+  var YAML_INTEGER_PATTERN = /* @__PURE__ */ new RegExp("^(?:[-+]?0b[0-1_]+|[-+]?0[0-7_]+|[-+]?0x[0-9a-fA-F_]+|[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+|[-+]?(?:0|[1-9][0-9_]*))$");
+  function parseYamlInteger(source) {
+    let value = source.replace(/_/g, "");
+    let sign = 1;
+    if (value[0] === "-" || value[0] === "+") {
+      if (value[0] === "-") sign = -1;
+      value = value.slice(1);
+    }
+    if (value.startsWith("0b")) return sign * parseInt(value.slice(2), 2);
+    if (value.startsWith("0x")) return sign * parseInt(value.slice(2), 16);
+    if (value.includes(":")) {
+      let result = 0;
+      for (const part of value.split(":")) result = result * 60 + Number(part);
+      return sign * result;
+    }
+    if (value !== "0" && value[0] === "0") return sign * parseInt(value, 8);
+    return sign * parseInt(value, 10);
+  }
+  function resolveYamlInteger(source) {
+    if (!YAML_INTEGER_PATTERN.test(source)) return NOT_RESOLVED;
+    const result = parseYamlInteger(source);
+    return Number.isFinite(result) ? result : NOT_RESOLVED;
+  }
+  var intYaml11Tag = defineScalarTag("tag:yaml.org,2002:int", {
+    implicit: true,
+    implicitFirstChars: [
+      "-",
+      "+",
+      ..."0123456789"
+    ],
+    resolve: resolveYamlInteger,
+    identify: (object) => Number.isInteger(object) && !Object.is(object, -0) && object.toString(10).indexOf("e") < 0,
+    represent: (object) => object.toString(10)
+  });
+  var YAML_FLOAT_PATTERN$1 = /* @__PURE__ */ new RegExp("^(?:[-+]?[0-9]+(?:\\.[0-9]*)?(?:[eE][-+]?[0-9]+)?|[-+]?\\.[0-9]+(?:[eE][-+]?[0-9]+)?|[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN))$");
+  var YAML_FLOAT_SPECIAL_PATTERN$1 = /* @__PURE__ */ new RegExp("^(?:[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN))$");
+  function resolveYamlFloat$2(source) {
+    if (!YAML_FLOAT_PATTERN$1.test(source)) return NOT_RESOLVED;
+    let value = source.toLowerCase();
+    const sign = value[0] === "-" ? -1 : 1;
+    if ("+-".includes(value[0])) value = value.slice(1);
+    if (value === ".inf") return sign === 1 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
+    if (value === ".nan") return NaN;
+    const result = sign * parseFloat(value);
+    if (Number.isFinite(result) || YAML_FLOAT_SPECIAL_PATTERN$1.test(source)) return result;
+    return NOT_RESOLVED;
+  }
+  function representYamlFloat$2(object) {
+    if (isNaN(object)) return ".nan";
+    if (object === Number.POSITIVE_INFINITY) return ".inf";
+    if (object === Number.NEGATIVE_INFINITY) return "-.inf";
+    if (Object.is(object, -0)) return "-0.0";
+    const result = object.toString(10);
+    return /^[-+]?[0-9]+e/.test(result) ? result.replace("e", ".e") : result;
+  }
+  var floatCoreTag = defineScalarTag("tag:yaml.org,2002:float", {
+    implicit: true,
+    implicitFirstChars: [
+      "-",
+      "+",
+      ".",
+      ..."0123456789"
+    ],
+    resolve: resolveYamlFloat$2,
+    identify: (object) => typeof object === "number" && (!Number.isInteger(object) || Object.is(object, -0) || object.toString(10).indexOf("e") >= 0),
+    represent: representYamlFloat$2
+  });
+  var YAML_FLOAT_IMPLICIT_PATTERN = /* @__PURE__ */ new RegExp("^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]*)?(?:[eE][-+]?[0-9]+)?$");
+  var YAML_FLOAT_EXPLICIT_PATTERN = /* @__PURE__ */ new RegExp("^(?:[-+]?[0-9]+(?:\\.[0-9]*)?(?:[eE][-+]?[0-9]+)?|[-+]?\\.[0-9]+(?:[eE][-+]?[0-9]+)?|[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN))$");
+  function resolveYamlFloat$1(source, isExplicit) {
+    if (isExplicit) {
+      if (!YAML_FLOAT_EXPLICIT_PATTERN.test(source)) return NOT_RESOLVED;
+      let value = source.toLowerCase();
+      const sign = value[0] === "-" ? -1 : 1;
+      if ("+-".includes(value[0])) value = value.slice(1);
+      if (value === ".inf") return sign === 1 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
+      if (value === ".nan") return NaN;
+      const result2 = sign * parseFloat(value);
+      return Number.isFinite(result2) ? result2 : NOT_RESOLVED;
+    }
+    if (!YAML_FLOAT_IMPLICIT_PATTERN.test(source)) return NOT_RESOLVED;
+    const result = Number(source);
+    if (Number.isFinite(result)) return result;
+    return NOT_RESOLVED;
+  }
+  function representYamlFloat$1(object) {
+    if (isNaN(object)) return ".nan";
+    if (object === Number.POSITIVE_INFINITY) return ".inf";
+    if (object === Number.NEGATIVE_INFINITY) return "-.inf";
+    if (Object.is(object, -0)) return "-0.0";
+    const result = object.toString(10);
+    return /^[-+]?[0-9]+e/.test(result) ? result.replace("e", ".e") : result;
+  }
+  var floatJsonTag = defineScalarTag("tag:yaml.org,2002:float", {
+    implicit: true,
+    implicitFirstChars: ["-", ..."0123456789"],
+    resolve: resolveYamlFloat$1,
+    identify: (object) => typeof object === "number" && (!Number.isInteger(object) || Object.is(object, -0) || object.toString(10).indexOf("e") >= 0),
+    represent: representYamlFloat$1
+  });
+  var YAML_FLOAT_PATTERN = /* @__PURE__ */ new RegExp("^(?:[-+]?(?:(?:[0-9][0-9_]*)?\\.[0-9_]*)(?:[eE][-+][0-9]+)?|[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\\.[0-9_]*|[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN))$");
+  var YAML_FLOAT_SPECIAL_PATTERN = /* @__PURE__ */ new RegExp("^(?:[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN))$");
+  function resolveYamlFloat(source) {
+    if (!YAML_FLOAT_PATTERN.test(source)) return NOT_RESOLVED;
+    let value = source.toLowerCase().replace(/_/g, "");
+    const sign = value[0] === "-" ? -1 : 1;
+    if ("+-".includes(value[0])) value = value.slice(1);
+    if (value === ".inf") return sign === 1 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
+    if (value === ".nan") return NaN;
+    let result = 0;
+    if (value.includes(":")) {
+      for (const part of value.split(":")) result = result * 60 + Number(part);
+      result *= sign;
+    } else result = sign * parseFloat(value);
+    if (Number.isFinite(result) || YAML_FLOAT_SPECIAL_PATTERN.test(source)) return result;
+    return NOT_RESOLVED;
+  }
+  function representYamlFloat(object) {
+    if (isNaN(object)) return ".nan";
+    if (object === Number.POSITIVE_INFINITY) return ".inf";
+    if (object === Number.NEGATIVE_INFINITY) return "-.inf";
+    if (Object.is(object, -0)) return "-0.0";
+    const result = object.toString(10);
+    return /^[-+]?[0-9]+e/.test(result) ? result.replace("e", ".e") : result;
+  }
+  var floatYaml11Tag = defineScalarTag("tag:yaml.org,2002:float", {
+    implicit: true,
+    implicitFirstChars: [
+      "-",
+      "+",
+      ".",
+      ..."0123456789"
+    ],
+    resolve: resolveYamlFloat,
+    identify: (object) => typeof object === "number" && (!Number.isInteger(object) || Object.is(object, -0) || object.toString(10).indexOf("e") >= 0),
+    represent: representYamlFloat
+  });
+  var mergeTag = defineScalarTag("tag:yaml.org,2002:merge", {
+    implicit: true,
+    implicitFirstChars: ["<"],
+    resolve: (source, isExplicit) => {
+      if (source === "<<" || isExplicit && source === "") return "<<";
+      return NOT_RESOLVED;
+    },
+    identify: () => false
+  });
+  var BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
+  function resolveYamlBinary(source) {
+    const input = source.replace(/\s/g, "");
+    if (input.length % 4 !== 0 || !BASE64_PATTERN.test(input)) return NOT_RESOLVED;
+    const binary = atob(input);
+    const result = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) result[index] = binary.charCodeAt(index);
+    return result;
+  }
+  function representYamlBinary(object) {
+    let binary = "";
+    for (let index = 0; index < object.length; index++) binary += String.fromCharCode(object[index]);
+    return btoa(binary);
+  }
+  var binaryTag = defineScalarTag("tag:yaml.org,2002:binary", {
+    resolve: resolveYamlBinary,
+    identify: (object) => Object.prototype.toString.call(object) === "[object Uint8Array]",
+    represent: representYamlBinary
+  });
+  var YAML_DATE_REGEXP = /* @__PURE__ */ new RegExp("^([0-9][0-9][0-9][0-9])-([0-9][0-9])-([0-9][0-9])$");
+  var YAML_TIMESTAMP_REGEXP = /* @__PURE__ */ new RegExp("^([0-9][0-9][0-9][0-9])-([0-9][0-9]?)-([0-9][0-9]?)(?:[Tt]|[ \\t]+)([0-9][0-9]?):([0-9][0-9]):([0-9][0-9])(?:\\.([0-9]*))?(?:[ \\t]*(Z|([-+])([0-9][0-9]?)(?::([0-9][0-9]))?))?$");
+  function makeUtcDate(year, month, day, hour = 0, minute = 0, second = 0, fraction = 0) {
+    const date = new Date(Date.UTC(year, month, day, hour, minute, second, fraction));
+    date.setUTCFullYear(year, month, day);
+    return date;
+  }
+  function resolveYamlTimestamp(source) {
+    let match = YAML_DATE_REGEXP.exec(source);
+    if (match === null) match = YAML_TIMESTAMP_REGEXP.exec(source);
+    if (match === null) return NOT_RESOLVED;
+    const year = +match[1];
+    const month = +match[2] - 1;
+    const day = +match[3];
+    if (!match[4]) {
+      const date2 = makeUtcDate(year, month, day);
+      if (date2.getUTCFullYear() !== year || date2.getUTCMonth() !== month || date2.getUTCDate() !== day) return NOT_RESOLVED;
+      return date2;
+    }
+    const hour = +match[4];
+    const minute = +match[5];
+    const second = +match[6];
+    let fraction = 0;
+    if (hour > 23 || minute > 59 || second > 59) return NOT_RESOLVED;
+    if (match[7]) {
+      let value = match[7].slice(0, 3);
+      while (value.length < 3) value += "0";
+      fraction = +value;
+    }
+    const date = makeUtcDate(year, month, day, hour, minute, second, fraction);
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month || date.getUTCDate() !== day) return NOT_RESOLVED;
+    if (match[9]) {
+      const offsetHour = +match[10];
+      const offsetMinute = +(match[11] || 0);
+      if (offsetHour > 23 || offsetMinute > 59) return NOT_RESOLVED;
+      const offset = (offsetHour * 60 + offsetMinute) * 6e4;
+      date.setTime(date.getTime() - (match[9] === "-" ? -offset : offset));
+    }
+    return date;
+  }
+  var timestampTag = defineScalarTag("tag:yaml.org,2002:timestamp", {
+    implicit: true,
+    implicitFirstChars: [..."0123456789"],
+    resolve: resolveYamlTimestamp,
+    identify: (object) => object instanceof Date,
+    represent: (object) => object.toISOString()
+  });
+  var seqTag = defineSequenceTag("tag:yaml.org,2002:seq", {
+    create: () => [],
+    addItem: (container, item) => {
+      container.push(item);
+    },
+    identify: Array.isArray
+  });
+  function isPlainObject(data) {
+    if (data === null || typeof data !== "object" || Array.isArray(data)) return false;
+    const prototype = Object.getPrototypeOf(data);
+    return prototype === null || prototype === Object.prototype;
+  }
+  function pick(object, keys) {
+    const result = {};
+    for (const key of keys) if (object[key] !== void 0) result[key] = object[key];
+    return result;
+  }
+  var omapTag = defineSequenceTag("tag:yaml.org,2002:omap", {
+    create: () => ({
+      list: [],
+      seen: /* @__PURE__ */ new Set()
+    }),
+    addItem: (carrier, item) => {
+      let key;
+      if (item instanceof Map) {
+        if (item.size !== 1) return "cannot resolve an ordered map item";
+        key = item.keys().next().value;
+      } else if (isPlainObject(item)) {
+        const itemKeys = Object.keys(item);
+        if (itemKeys.length !== 1) return "cannot resolve an ordered map item";
+        key = itemKeys[0];
+      } else return "cannot resolve an ordered map item";
+      if (carrier.seen.has(key)) return "duplicate key in ordered map";
+      carrier.seen.add(key);
+      carrier.list.push(item);
+      return "";
+    },
+    finalize: (carrier) => carrier.list,
+    identify: () => false
+  });
+  var pairsTag = defineSequenceTag("tag:yaml.org,2002:pairs", {
+    create: () => [],
+    addItem: (container, item) => {
+      if (item instanceof Map) {
+        if (item.size !== 1) return "cannot resolve a pairs item";
+        container.push(item.entries().next().value);
+        return "";
+      }
+      if (Object.prototype.toString.call(item) !== "[object Object]") return "cannot resolve a pairs item";
+      const object = item;
+      const keys = Object.keys(object);
+      if (keys.length !== 1) return "cannot resolve a pairs item";
+      container.push([keys[0], object[keys[0]]]);
+      return "";
+    },
+    identify: () => false
+  });
+  var mapTag = defineMappingTag("tag:yaml.org,2002:map", {
+    create: () => ({}),
+    identify: isPlainObject,
+    represent: (o) => {
+      const map = /* @__PURE__ */ new Map();
+      for (const key of Object.keys(o)) map.set(key, o[key]);
+      return map;
+    },
+    addPair: (container, key, value) => {
+      if (key !== null && typeof key === "object") return "object-based map does not support complex keys";
+      const normalizedKey = String(key);
+      if (normalizedKey === "__proto__") Object.defineProperty(container, normalizedKey, {
+        value,
+        enumerable: true,
+        configurable: true,
+        writable: true
+      });
+      else container[normalizedKey] = value;
+      return "";
+    },
+    has: (container, key) => {
+      if (key !== null && typeof key === "object") return false;
+      return Object.prototype.hasOwnProperty.call(container, String(key));
+    },
+    keys: (container) => Object.keys(container),
+    get: (container, key) => {
+      const normalizedKey = String(key);
+      if (!Object.prototype.hasOwnProperty.call(container, normalizedKey)) return null;
+      return container[normalizedKey];
+    }
+  });
+  var setTag = defineMappingTag("tag:yaml.org,2002:set", {
+    create: () => /* @__PURE__ */ new Set(),
+    identify: (data) => data instanceof Set,
+    represent: (data) => {
+      const map = /* @__PURE__ */ new Map();
+      for (const key of data) map.set(key, null);
+      return map;
+    },
+    addPair: (container, key, value) => {
+      if (value !== null) return "cannot resolve a set item";
+      container.add(key);
+      return "";
+    },
+    has: (container, key) => container.has(key),
+    keys: (container) => container.keys(),
+    get: () => null
+  });
+  function createTagDefinitionMap() {
+    return {
+      scalar: /* @__PURE__ */ Object.create(null),
+      sequence: /* @__PURE__ */ Object.create(null),
+      mapping: /* @__PURE__ */ Object.create(null)
+    };
+  }
+  function createTagDefinitionListMap() {
+    return {
+      scalar: [],
+      sequence: [],
+      mapping: []
+    };
+  }
+  function compileTags(tags) {
+    const result = [];
+    for (const tag of tags) {
+      let index = result.length;
+      for (let previousIndex = 0; previousIndex < result.length; previousIndex++) {
+        const previous = result[previousIndex];
+        if (previous.nodeKind === tag.nodeKind && previous.tagName === tag.tagName && previous.matchByTagPrefix === tag.matchByTagPrefix) {
+          index = previousIndex;
+          break;
+        }
+      }
+      result[index] = tag;
+    }
+    return result;
+  }
+  var Schema = class Schema2 {
+    tags;
+    /** @internal */
+    implicitScalarTags;
+    /**
+    * Dispatch implicit scalar resolvers by `source.charAt(0)`. Each bucket holds
+    * the resolvers that may match that key, in schema order; a key absent from
+    * the map uses
+    * {@link Schema.implicitScalarAnyFirstChar}
+    * (resolvers that declared no first-char constraint, so they apply to any
+    * first character).
+    */
+    implicitScalarByFirstChar;
+    implicitScalarAnyFirstChar;
+    /**
+    * The default scalar tag (`!!str`), resolved once so the composer's fallback
+    * for unresolved plain scalars avoids a keyed lookup per scalar.
+    *
+    * @internal
+    */
+    defaultScalarTag;
+    /**
+    * The default container tags (`!!seq` / `!!map`), used by the dumper: when a
+    * value is identified by its default tag, the tag is implicit and not
+    * printed. Undefined if the schema does not define them (then such values
+    * can't be dumped).
+    *
+    * @internal
+    */
+    defaultSequenceTag;
+    /** @internal */
+    defaultMappingTag;
+    exact;
+    prefix;
+    constructor(tags) {
+      const compiledTags = compileTags(tags);
+      const implicitScalarTags = [];
+      const exact = createTagDefinitionMap();
+      const prefix = createTagDefinitionListMap();
+      for (const tag of compiledTags) {
+        if (tag.nodeKind === "scalar" && tag.implicit) {
+          if (tag.matchByTagPrefix) throw new Error("Implicit scalar tags cannot match by tag prefix");
+          implicitScalarTags.push(tag);
+        }
+        switch (tag.nodeKind) {
+          case "scalar":
+            if (tag.matchByTagPrefix) prefix.scalar.push(tag);
+            else exact.scalar[tag.tagName] = tag;
+            break;
+          case "sequence":
+            if (tag.matchByTagPrefix) prefix.sequence.push(tag);
+            else exact.sequence[tag.tagName] = tag;
+            break;
+          case "mapping":
+            if (tag.matchByTagPrefix) prefix.mapping.push(tag);
+            else exact.mapping[tag.tagName] = tag;
+        }
+      }
+      const implicitScalarAnyFirstChar = implicitScalarTags.filter((tag) => tag.implicitFirstChars === null);
+      const keys = /* @__PURE__ */ new Set();
+      for (const tag of implicitScalarTags) if (tag.implicitFirstChars !== null) for (const key of tag.implicitFirstChars) keys.add(key);
+      const implicitScalarByFirstChar = /* @__PURE__ */ new Map();
+      for (const key of keys) implicitScalarByFirstChar.set(key, implicitScalarTags.filter((tag) => tag.implicitFirstChars === null || tag.implicitFirstChars.indexOf(key) !== -1));
+      const defaultScalarTag = exact.scalar["tag:yaml.org,2002:str"];
+      if (!defaultScalarTag) throw new Error("schema does not define the default scalar tag (tag:yaml.org,2002:str)");
+      this.tags = compiledTags;
+      this.implicitScalarTags = implicitScalarTags;
+      this.implicitScalarByFirstChar = implicitScalarByFirstChar;
+      this.implicitScalarAnyFirstChar = implicitScalarAnyFirstChar;
+      this.defaultScalarTag = defaultScalarTag;
+      this.defaultSequenceTag = exact.sequence["tag:yaml.org,2002:seq"];
+      this.defaultMappingTag = exact.mapping["tag:yaml.org,2002:map"];
+      this.exact = exact;
+      this.prefix = prefix;
+    }
+    /** @internal */
+    lookupScalarTag(tagName) {
+      const exactTag = this.exact.scalar[tagName];
+      if (exactTag) return exactTag;
+      for (const tag of this.prefix.scalar) if (tagName.startsWith(tag.tagName)) return tag;
+    }
+    /** @internal */
+    lookupSequenceTag(tagName) {
+      const exactTag = this.exact.sequence[tagName];
+      if (exactTag) return exactTag;
+      for (const tag of this.prefix.sequence) if (tagName.startsWith(tag.tagName)) return tag;
+    }
+    /** @internal */
+    lookupMappingTag(tagName) {
+      const exactTag = this.exact.mapping[tagName];
+      if (exactTag) return exactTag;
+      for (const tag of this.prefix.mapping) if (tagName.startsWith(tag.tagName)) return tag;
+    }
+    /** @internal */
+    resolveImplicitScalarTag(source) {
+      const candidates2 = this.implicitScalarByFirstChar.get(source.charAt(0)) ?? this.implicitScalarAnyFirstChar;
+      for (const tag2 of candidates2) {
+        const value = tag2.resolve(source, false, tag2.tagName);
+        if (value !== NOT_RESOLVED) return {
+          value,
+          tag: tag2
+        };
+      }
+      const tag = this.defaultScalarTag;
+      return {
+        value: tag.resolve(source, false, tag.tagName),
+        tag
+      };
+    }
+    /**
+    * Creates a new schema with the specified tags added. If a tag already
+    * exists, it is replaced by the specified tag.
+    *
+    * @example
+    *
+    * ```javascript
+    * import { CORE_SCHEMA, mergeTag, realMapTag } from 'js-yaml'
+    *
+    * const schema = CORE_SCHEMA.withTags(mergeTag, realMapTag)
+    * ```
+    */
+    withTags(...tags) {
+      let flatTags = [];
+      for (const tag of tags) flatTags = flatTags.concat(tag);
+      return new Schema2([...this.tags, ...flatTags]);
+    }
+  };
+  var FAILSAFE_SCHEMA = new Schema([
+    strTag,
+    seqTag,
+    mapTag
+  ]);
+  var JSON_SCHEMA = new Schema([
+    ...FAILSAFE_SCHEMA.tags,
+    nullJsonTag,
+    boolJsonTag,
+    intJsonTag,
+    floatJsonTag
+  ]);
+  var CORE_SCHEMA = new Schema([
+    ...FAILSAFE_SCHEMA.tags,
+    nullCoreTag,
+    boolCoreTag,
+    intCoreTag,
+    floatCoreTag
+  ]);
+  var YAML11_SCHEMA = new Schema([
+    ...FAILSAFE_SCHEMA.tags,
+    nullYaml11Tag,
+    boolYaml11Tag,
+    intYaml11Tag,
+    floatYaml11Tag,
+    timestampTag,
+    mergeTag,
+    binaryTag,
+    omapTag,
+    pairsTag,
+    setTag
+  ]);
+  var DUMP_SCHEMA = YAML11_SCHEMA.withTags({
+    ...intYaml11Tag,
+    resolve: (source, isExplicit, tagName) => {
+      const result = intYaml11Tag.resolve(source, isExplicit, tagName);
+      return result === NOT_RESOLVED ? intCoreTag.resolve(source, isExplicit, tagName) : result;
+    }
+  }, {
+    ...floatYaml11Tag,
+    resolve: (source, isExplicit, tagName) => {
+      const result = floatYaml11Tag.resolve(source, isExplicit, tagName);
+      return result === NOT_RESOLVED ? floatCoreTag.resolve(source, isExplicit, tagName) : result;
+    }
+  });
+  var realMapTag = defineMappingTag("tag:yaml.org,2002:map", {
+    create: () => /* @__PURE__ */ new Map(),
+    addPair: (container, key, value) => {
+      container.set(key, value);
+      return "";
+    },
+    has: (container, key) => container.has(key),
+    keys: (container) => container.keys(),
+    get: (container, key) => container.get(key),
+    identify: (data) => data instanceof Map || isPlainObject(data),
+    represent: (data) => {
+      if (data instanceof Map) return data;
+      const map = /* @__PURE__ */ new Map();
+      const obj = data;
+      for (const key of Object.keys(obj)) map.set(key, obj[key]);
+      return map;
+    }
+  });
+  function normalizeKey(key) {
+    if (Array.isArray(key)) {
+      const array = Array.prototype.slice.call(key);
+      for (let index = 0; index < array.length; index++) {
+        if (Array.isArray(array[index])) return null;
+        if (typeof array[index] === "object" && Object.prototype.toString.call(array[index]) === "[object Object]") array[index] = "[object Object]";
+      }
+      return String(array);
+    }
+    if (typeof key === "object" && Object.prototype.toString.call(key) === "[object Object]") return "[object Object]";
+    return String(key);
+  }
+  var legacyMapTag = defineMappingTag("tag:yaml.org,2002:map", {
+    create: () => ({}),
+    identify: isPlainObject,
+    represent: (o) => {
+      const map = /* @__PURE__ */ new Map();
+      for (const key of Object.keys(o)) map.set(key, o[key]);
+      return map;
+    },
+    addPair: (container, key, value) => {
+      const normalizedKey = normalizeKey(key);
+      if (normalizedKey === null) return "nested arrays are not supported inside keys";
+      if (normalizedKey === "__proto__") Object.defineProperty(container, normalizedKey, {
+        value,
+        enumerable: true,
+        configurable: true,
+        writable: true
+      });
+      else container[normalizedKey] = value;
+      return "";
+    },
+    has: (container, key) => {
+      const normalizedKey = normalizeKey(key);
+      return normalizedKey !== null && Object.prototype.hasOwnProperty.call(container, normalizedKey);
+    },
+    keys: (container) => Object.keys(container),
+    get: (container, key) => {
+      const normalizedKey = String(key);
+      if (!Object.prototype.hasOwnProperty.call(container, normalizedKey)) return null;
+      return container[normalizedKey];
+    }
+  });
+  var DEFAULT_SNIPPET_OPTIONS = {
+    maxLength: 79,
+    indent: 1,
+    linesBefore: 3,
+    linesAfter: 2
+  };
+  function getLine(buffer, lineStart, lineEnd, position, maxLineLength) {
+    let head = "";
+    let tail = "";
+    const maxHalfLength = Math.floor(maxLineLength / 2) - 1;
+    if (position - lineStart > maxHalfLength) {
+      head = " ... ";
+      lineStart = position - maxHalfLength + head.length;
+    }
+    if (lineEnd - position > maxHalfLength) {
+      tail = " ...";
+      lineEnd = position + maxHalfLength - tail.length;
+    }
+    return {
+      str: head + buffer.slice(lineStart, lineEnd).replace(/\t/g, "→") + tail,
+      pos: position - lineStart + head.length
+    };
+  }
+  function padStart(string, max) {
+    return " ".repeat(Math.max(max - string.length, 0)) + string;
+  }
+  function makeSnippet(mark, options) {
+    if (!mark.buffer) return null;
+    const opts = {
+      ...DEFAULT_SNIPPET_OPTIONS,
+      ...options
+    };
+    const re = /\r?\n|\r|\0/g;
+    const lineStarts = [0];
+    const lineEnds = [];
+    let match;
+    let foundLineNo = -1;
+    while (match = re.exec(mark.buffer)) {
+      lineEnds.push(match.index);
+      lineStarts.push(match.index + match[0].length);
+      if (mark.position <= match.index && foundLineNo < 0) foundLineNo = lineStarts.length - 2;
+    }
+    if (foundLineNo < 0) foundLineNo = lineStarts.length - 1;
+    let result = "";
+    const lineNoLength = Math.min(mark.line + opts.linesAfter, lineEnds.length).toString().length;
+    const maxLineLength = opts.maxLength - (opts.indent + lineNoLength + 3);
+    for (let i = 1; i <= opts.linesBefore; i++) {
+      if (foundLineNo - i < 0) break;
+      const line2 = getLine(mark.buffer, lineStarts[foundLineNo - i], lineEnds[foundLineNo - i], mark.position - (lineStarts[foundLineNo] - lineStarts[foundLineNo - i]), maxLineLength);
+      result = `${" ".repeat(opts.indent)}${padStart((mark.line - i + 1).toString(), lineNoLength)} | ${line2.str}
+${result}`;
+    }
+    const line = getLine(mark.buffer, lineStarts[foundLineNo], lineEnds[foundLineNo], mark.position, maxLineLength);
+    result += `${" ".repeat(opts.indent)}${padStart((mark.line + 1).toString(), lineNoLength)} | ${line.str}
+`;
+    result += `${"-".repeat(opts.indent + lineNoLength + 3 + line.pos)}^
+`;
+    for (let i = 1; i <= opts.linesAfter; i++) {
+      if (foundLineNo + i >= lineEnds.length) break;
+      const line2 = getLine(mark.buffer, lineStarts[foundLineNo + i], lineEnds[foundLineNo + i], mark.position - (lineStarts[foundLineNo] - lineStarts[foundLineNo + i]), maxLineLength);
+      result += `${" ".repeat(opts.indent)}${padStart((mark.line + i + 1).toString(), lineNoLength)} | ${line2.str}
+`;
+    }
+    return result.replace(/\n$/, "");
+  }
+  function formatError(exception, compact) {
+    let where = "";
+    if (!exception.mark) return exception.reason;
+    if (exception.mark.name) where += `in "${exception.mark.name}" `;
+    where += `(${exception.mark.line + 1}:${exception.mark.column + 1})`;
+    if (!compact && exception.mark.snippet) where += `
+
+${exception.mark.snippet}`;
+    return `${exception.reason} ${where}`;
+  }
+  var YAMLException = class YAMLException2 extends Error {
+    reason;
+    mark;
+    /**
+    * Optional `mark` contains source snippet data. Usually, use
+    * {@link YAMLException.throwAt} instead of passing it directly.
+    */
+    constructor(reason, mark) {
+      super();
+      this.name = "YAMLException";
+      this.reason = reason;
+      this.mark = mark;
+      this.message = formatError(this, false);
+      if (Error.captureStackTrace) Error.captureStackTrace(this, this.constructor);
+    }
+    /**
+    * Returns the formatted error, omitting the source snippet in compact mode.
+    */
+    toString(compact) {
+      return `${this.name}: ${formatError(this, compact)}`;
+    }
+    /**
+    * Builds a YAMLException with a source snippet and throws it. `source` is
+    * the raw input text; `position` is an offset into it.
+    */
+    static throwAt(source, position, message, filename = "") {
+      let line = 0;
+      let lineStart = 0;
+      for (let index = 0; index < position; index++) {
+        const ch = source.charCodeAt(index);
+        if (ch === 10) {
+          line++;
+          lineStart = index + 1;
+        } else if (ch === 13) {
+          line++;
+          if (source.charCodeAt(index + 1) === 10) index++;
+          lineStart = index + 1;
+        }
+      }
+      const mark = {
+        name: filename,
+        buffer: source,
+        position,
+        line,
+        column: position - lineStart
+      };
+      mark.snippet = makeSnippet(mark);
+      throw new YAMLException2(message, mark);
+    }
+  };
+  var EVENT_ID = {
+    DOCUMENT: 1,
+    SEQUENCE: 2,
+    MAPPING: 3,
+    SCALAR: 4,
+    ALIAS: 5,
+    POP: 6
+  };
+  var SCALAR_STYLE = {
+    PLAIN: 1,
+    SINGLE_QUOTED: 2,
+    DOUBLE_QUOTED: 3,
+    LITERAL_BLOCK: 4,
+    FOLDED_BLOCK: 5
+  };
+  var COLLECTION_STYLE = {
+    BLOCK: 1,
+    FLOW: 2
+  };
+  var CHOMPING_MODE = {
+    CLIP: 1,
+    STRIP: 2,
+    KEEP: 3
+  };
+  var NO_RANGE$3 = -1;
+  function simpleEscapeSequence(c) {
+    switch (c) {
+      case 48:
+        return "\0";
+      case 97:
+        return "\x07";
+      case 98:
+        return "\b";
+      case 116:
+        return "	";
+      case 9:
+        return "	";
+      case 110:
+        return "\n";
+      case 118:
+        return "\v";
+      case 102:
+        return "\f";
+      case 114:
+        return "\r";
+      case 101:
+        return "\x1B";
+      case 32:
+        return " ";
+      case 34:
+        return '"';
+      case 47:
+        return "/";
+      case 92:
+        return "\\";
+      case 78:
+        return "";
+      case 95:
+        return " ";
+      case 76:
+        return "\u2028";
+      case 80:
+        return "\u2029";
+      default:
+        return "";
+    }
+  }
+  var simpleEscapeCheck = new Array(256);
+  var simpleEscapeMap = new Array(256);
+  for (let i = 0; i < 256; i++) {
+    simpleEscapeCheck[i] = simpleEscapeSequence(i) ? 1 : 0;
+    simpleEscapeMap[i] = simpleEscapeSequence(i);
+  }
+  function charFromCodepoint(c) {
+    if (c <= 65535) return String.fromCharCode(c);
+    return String.fromCharCode((c - 65536 >> 10) + 55296, (c - 65536 & 1023) + 56320);
+  }
+  function fromHexCode$1(c) {
+    if (c >= 48 && c <= 57) return c - 48;
+    return (c | 32) - 97 + 10;
+  }
+  function escapedHexLen$1(c) {
+    if (c === 120) return 2;
+    if (c === 117) return 4;
+    return 8;
+  }
+  function skipFoldedBreaks(input, position, end) {
+    let breaks = 0;
+    while (position < end) {
+      const ch = input.charCodeAt(position);
+      if (ch === 10) {
+        breaks++;
+        position++;
+      } else if (ch === 13) {
+        breaks++;
+        position++;
+        if (input.charCodeAt(position) === 10) position++;
+      } else if (ch === 32 || ch === 9) position++;
+      else break;
+    }
+    return {
+      position,
+      breaks
+    };
+  }
+  function foldedBreaks(count) {
+    if (count === 1) return " ";
+    return "\n".repeat(count - 1);
+  }
+  function getPlainValue(input, start, end) {
+    let result = "";
+    let position = start;
+    let captureStart = start;
+    let captureEnd = start;
+    while (position < end) {
+      const ch = input.charCodeAt(position);
+      if (ch === 10 || ch === 13) {
+        result += input.slice(captureStart, captureEnd);
+        const fold = skipFoldedBreaks(input, position, end);
+        result += foldedBreaks(fold.breaks);
+        position = captureStart = captureEnd = fold.position;
+      } else {
+        position++;
+        if (ch !== 32 && ch !== 9) captureEnd = position;
+      }
+    }
+    return result + input.slice(captureStart, captureEnd);
+  }
+  function getSingleQuotedValue(input, start, end) {
+    let result = "";
+    let position = start;
+    let captureStart = start;
+    let captureEnd = start;
+    while (position < end) {
+      const ch = input.charCodeAt(position);
+      if (ch === 39) {
+        result += input.slice(captureStart, position) + "'";
+        position += 2;
+        captureStart = captureEnd = position;
+      } else if (ch === 10 || ch === 13) {
+        result += input.slice(captureStart, captureEnd);
+        const fold = skipFoldedBreaks(input, position, end);
+        result += foldedBreaks(fold.breaks);
+        position = captureStart = captureEnd = fold.position;
+      } else {
+        position++;
+        if (ch !== 32 && ch !== 9) captureEnd = position;
+      }
+    }
+    return result + input.slice(captureStart, end);
+  }
+  function getDoubleQuotedValue(input, start, end) {
+    let result = "";
+    let position = start;
+    let captureStart = start;
+    let captureEnd = start;
+    while (position < end) {
+      const ch = input.charCodeAt(position);
+      if (ch === 92) {
+        result += input.slice(captureStart, position);
+        position++;
+        const escaped = input.charCodeAt(position);
+        if (escaped === 10 || escaped === 13) position = skipFoldedBreaks(input, position, end).position;
+        else if (escaped < 256 && simpleEscapeCheck[escaped]) {
+          result += simpleEscapeMap[escaped];
+          position++;
+        } else {
+          let hexLength = escapedHexLen$1(escaped);
+          let hexResult = 0;
+          for (; hexLength > 0; hexLength--) {
+            position++;
+            const digit = fromHexCode$1(input.charCodeAt(position));
+            hexResult = (hexResult << 4) + digit;
+          }
+          result += charFromCodepoint(hexResult);
+          position++;
+        }
+        captureStart = captureEnd = position;
+      } else if (ch === 10 || ch === 13) {
+        result += input.slice(captureStart, captureEnd);
+        const fold = skipFoldedBreaks(input, position, end);
+        result += foldedBreaks(fold.breaks);
+        position = captureStart = captureEnd = fold.position;
+      } else {
+        position++;
+        if (ch !== 32 && ch !== 9) captureEnd = position;
+      }
+    }
+    return result + input.slice(captureStart, end);
+  }
+  function getBlockValue(input, start, end, indent, chomping, folded) {
+    const textIndent = indent < 0 ? 0 : indent;
+    const region = input.slice(start, end).replace(/\r\n?/g, "\n");
+    const lines = region === "" ? [] : (region.endsWith("\n") ? region.slice(0, -1) : region).split("\n");
+    let result = "";
+    let didReadContent = false;
+    let emptyLines = 0;
+    let atMoreIndented = false;
+    for (const line of lines) {
+      let column = 0;
+      while (column < textIndent && line.charCodeAt(column) === 32) column++;
+      if (indent < 0 || column >= line.length) {
+        emptyLines++;
+        continue;
+      }
+      const content = line.slice(textIndent);
+      const first = content.charCodeAt(0);
+      if (folded) {
+        if (first === 32 || first === 9) {
+          atMoreIndented = true;
+          result += "\n".repeat(didReadContent ? 1 + emptyLines : emptyLines);
+        } else if (atMoreIndented) {
+          atMoreIndented = false;
+          result += "\n".repeat(emptyLines + 1);
+        } else if (emptyLines === 0) {
+          if (didReadContent) result += " ";
+        } else result += "\n".repeat(emptyLines);
+      } else result += "\n".repeat(didReadContent ? 1 + emptyLines : emptyLines);
+      result += content;
+      didReadContent = true;
+      emptyLines = 0;
+    }
+    if (chomping === CHOMPING_MODE.KEEP) result += "\n".repeat(didReadContent ? 1 + emptyLines : emptyLines);
+    else if (chomping !== CHOMPING_MODE.STRIP) {
+      if (didReadContent) result += "\n";
+    }
+    return result;
+  }
+  function getScalarValue(input, scalar) {
+    if (scalar.valueStart === NO_RANGE$3) return "";
+    const { valueStart, valueEnd } = scalar;
+    if (scalar.fast) return input.slice(valueStart, valueEnd);
+    switch (scalar.style) {
+      case SCALAR_STYLE.SINGLE_QUOTED:
+        return getSingleQuotedValue(input, valueStart, valueEnd);
+      case SCALAR_STYLE.DOUBLE_QUOTED:
+        return getDoubleQuotedValue(input, valueStart, valueEnd);
+      case SCALAR_STYLE.LITERAL_BLOCK:
+        return getBlockValue(input, valueStart, valueEnd, scalar.indent, scalar.chomping, false);
+      case SCALAR_STYLE.FOLDED_BLOCK:
+        return getBlockValue(input, valueStart, valueEnd, scalar.indent, scalar.chomping, true);
+      default:
+        return getPlainValue(input, valueStart, valueEnd);
+    }
+  }
+  var DEFAULT_TAG_HANDLERS = Object.assign(/* @__PURE__ */ Object.create(null), {
+    "!": "!",
+    "!!": "tag:yaml.org,2002:"
+  });
+  var TAG_SUFFIX_CHARS = "-#;/?:@&=+$_.~*'()";
+  var TAG_URI_CHARS = TAG_SUFFIX_CHARS + "!,[]";
+  function tagPercentDecode(source) {
+    let result = "";
+    let index = 0;
+    while (index < source.length) {
+      if (source.charCodeAt(index) !== 37) {
+        result += source[index++];
+        continue;
+      }
+      let ch = parseInt(source.slice(index + 1, index + 3), 16);
+      index += 3;
+      if (ch >= 192) {
+        let remaining = ch < 224 ? 1 : ch < 240 ? 2 : 3;
+        ch &= (1 << 6 - remaining) - 1;
+        while (remaining-- > 0) {
+          ch = ch << 6 | parseInt(source.slice(index + 1, index + 3), 16) & 63;
+          index += 3;
+        }
+      }
+      if (ch < 65536) result += String.fromCharCode(ch);
+      else {
+        ch -= 65536;
+        result += String.fromCharCode(55296 | ch >> 10, 56320 | ch & 1023);
+      }
+    }
+    return result;
+  }
+  function tagNameFull(rawTag, tagHandlers) {
+    if (rawTag.startsWith("!<") && rawTag.endsWith(">")) return tagPercentDecode(rawTag.slice(2, -1));
+    const handleEnd = rawTag.indexOf("!", 1);
+    const handle = handleEnd === -1 ? "!" : rawTag.slice(0, handleEnd + 1);
+    return tagPercentDecode(tagHandlers?.[handle] ?? DEFAULT_TAG_HANDLERS[handle] ?? handle) + tagPercentDecode(rawTag.slice(handle.length));
+  }
+  var NO_RANGE$2 = -1;
+  var MERGE_TAG_NAME = "tag:yaml.org,2002:merge";
+  var DEFAULT_CONSTRUCTOR_OPTIONS = {
+    filename: "",
+    schema: CORE_SCHEMA,
+    json: false,
+    maxTotalMergeKeys: 1e4,
+    maxAliases: -1
+  };
+  function eventPosition$1(event) {
+    if ("tagStart" in event && event.tagStart !== NO_RANGE$2) return event.tagStart;
+    if ("anchorStart" in event && event.anchorStart !== NO_RANGE$2) return event.anchorStart;
+    if ("valueStart" in event && event.valueStart !== NO_RANGE$2) return event.valueStart;
+    if ("start" in event) return event.start;
+    return 0;
+  }
+  function throwError$1(state, message) {
+    YAMLException.throwAt(state.source, state.position, message, state.filename);
+  }
+  function finalizeCollection(state, position, tag, carrier) {
+    try {
+      return tag.finalize(carrier);
+    } catch (error) {
+      if (error instanceof YAMLException) throw error;
+      YAMLException.throwAt(state.source, position, error instanceof Error ? error.message : String(error), state.filename);
+    }
+  }
+  function constructScalar(state, event) {
+    const source = getScalarValue(state.source, event);
+    const rawTag = event.tagStart === NO_RANGE$2 ? "" : state.source.slice(event.tagStart, event.tagEnd);
+    const strTag2 = state.schema.defaultScalarTag;
+    if (rawTag !== "") {
+      if (rawTag === "!") return {
+        value: source,
+        tag: strTag2
+      };
+      const tagName = tagNameFull(rawTag, state.tagHandlers);
+      const scalarTag = state.schema.lookupScalarTag(tagName);
+      if (scalarTag) {
+        const result = scalarTag.resolve(source, true, tagName);
+        if (result === NOT_RESOLVED) throwError$1(state, `cannot resolve a node with !<${tagName}> explicit tag`);
+        return {
+          value: result,
+          tag: scalarTag
+        };
+      }
+      const collectionTagDef = state.schema.lookupMappingTag(tagName) ?? state.schema.lookupSequenceTag(tagName);
+      if (collectionTagDef) {
+        if (source !== "") throwError$1(state, `cannot resolve a node with !<${tagName}> explicit tag`);
+        const carrier = collectionTagDef.create(tagName);
+        return {
+          value: collectionTagDef.carrierIsResult ? carrier : finalizeCollection(state, state.position, collectionTagDef, carrier),
+          tag: collectionTagDef
+        };
+      }
+      throwError$1(state, `unknown scalar tag !<${tagName}>`);
+    }
+    if (event.style === SCALAR_STYLE.PLAIN) return state.schema.resolveImplicitScalarTag(source);
+    return {
+      value: strTag2.resolve(source, false, strTag2.tagName),
+      tag: strTag2
+    };
+  }
+  function collectionTagName(state, event, defaultTagName) {
+    const rawTag = event.tagStart === NO_RANGE$2 ? "" : state.source.slice(event.tagStart, event.tagEnd);
+    return rawTag === "" || rawTag === "!" ? defaultTagName : tagNameFull(rawTag, state.tagHandlers);
+  }
+  function isMappingTag(tag) {
+    return tag.nodeKind === "mapping";
+  }
+  function chargeMergeWork(state) {
+    state.totalMergeKeys++;
+    if (state.maxTotalMergeKeys !== -1 && state.totalMergeKeys > state.maxTotalMergeKeys) throwError$1(state, `merge keys exceeded maxTotalMergeKeys (${state.maxTotalMergeKeys})`);
+  }
+  function mergeKeys(state, frame, source, sourceTag) {
+    chargeMergeWork(state);
+    for (const sourceKey of sourceTag.keys(source)) {
+      chargeMergeWork(state);
+      if (frame.tag.has(frame.value, sourceKey)) continue;
+      const err = frame.tag.addPair(frame.value, sourceKey, sourceTag.get(source, sourceKey));
+      if (err) throwError$1(state, err);
+      frame.overridable ??= /* @__PURE__ */ new Set();
+      frame.overridable.add(sourceKey);
+    }
+  }
+  function mergeSource(state, frame, source, sourceTag) {
+    state.position = frame.keyPosition;
+    if (isMappingTag(sourceTag)) mergeKeys(state, frame, source, sourceTag);
+    else if (sourceTag.nodeKind === "sequence" && Array.isArray(source)) {
+      if (source.length > 100) throwError$1(state, "abnormal merge sequence size");
+      for (const element of source) {
+        const elementTag = state.nodeTags.get(element);
+        if (!elementTag) throwError$1(state, "cannot merge mappings; the provided source object is unacceptable");
+        mergeKeys(state, frame, element, elementTag);
+      }
+    } else throwError$1(state, "cannot merge mappings; the provided source object is unacceptable");
+  }
+  function addMappingValue(state, frame, key, value, tag) {
+    state.position = frame.keyPosition;
+    if (frame.keyIsMerge) {
+      mergeSource(state, frame, value, tag);
+      return;
+    }
+    if (!state.json && frame.tag.has(frame.value, key) && !frame.overridable?.has(key)) throwError$1(state, "duplicated mapping key");
+    const err = frame.tag.addPair(frame.value, key, value);
+    if (err) throwError$1(state, err);
+    frame.overridable?.delete(key);
+  }
+  function addValue(state, value, tag) {
+    const frame = state.frames[state.frames.length - 1];
+    if (frame.kind === "document") {
+      frame.value = value;
+      frame.hasValue = true;
+    } else if (frame.kind === "sequence") {
+      if (isMappingTag(tag)) state.nodeTags.set(value, tag);
+      const err = frame.tag.addItem(frame.value, value, frame.index++);
+      if (err) throwError$1(state, err);
+    } else if (frame.hasKey) {
+      const key = frame.key;
+      frame.key = void 0;
+      frame.hasKey = false;
+      addMappingValue(state, frame, key, value, tag);
+    } else {
+      frame.key = value;
+      frame.keyPosition = state.position;
+      frame.hasKey = true;
+      frame.keyIsMerge = tag.tagName === MERGE_TAG_NAME;
+    }
+  }
+  function storeAnchor(state, event, value, tag, isValueFinal) {
+    if (event.anchorStart !== NO_RANGE$2) {
+      const anchor = {
+        value,
+        tag,
+        isValueFinal
+      };
+      state.anchors.set(state.source.slice(event.anchorStart, event.anchorEnd), anchor);
+      return anchor;
+    }
+    return null;
+  }
+  function constructFromEvents(events, options) {
+    const state = {
+      ...DEFAULT_CONSTRUCTOR_OPTIONS,
+      ...options,
+      events,
+      documents: [],
+      eventIndex: 0,
+      position: 0,
+      frames: [],
+      anchors: /* @__PURE__ */ new Map(),
+      nodeTags: /* @__PURE__ */ new Map(),
+      tagHandlers: /* @__PURE__ */ Object.create(null),
+      totalMergeKeys: 0,
+      aliasCount: 0
+    };
+    while (state.eventIndex < state.events.length) {
+      const event = state.events[state.eventIndex++];
+      state.position = eventPosition$1(event);
+      switch (event.type) {
+        case EVENT_ID.DOCUMENT:
+          state.anchors = /* @__PURE__ */ new Map();
+          state.nodeTags = /* @__PURE__ */ new Map();
+          state.aliasCount = 0;
+          state.tagHandlers = /* @__PURE__ */ Object.create(null);
+          for (const directive of event.directives) if (directive.kind === "tag") state.tagHandlers[directive.handle] = directive.prefix;
+          state.frames.push({
+            kind: "document",
+            position: state.position,
+            value: void 0,
+            hasValue: false
+          });
+          break;
+        case EVENT_ID.SCALAR: {
+          const { value, tag } = constructScalar(state, event);
+          storeAnchor(state, event, value, tag, true);
+          addValue(state, value, tag);
+          break;
+        }
+        case EVENT_ID.SEQUENCE: {
+          const tagName = collectionTagName(state, event, "tag:yaml.org,2002:seq");
+          const tag = state.schema.lookupSequenceTag(tagName);
+          if (!tag) throwError$1(state, `unknown sequence tag !<${tagName}>`);
+          const value = tag.create(tagName);
+          const anchor = storeAnchor(state, event, value, tag, tag.carrierIsResult);
+          state.frames.push({
+            kind: "sequence",
+            position: state.position,
+            value,
+            tag,
+            anchor,
+            index: 0
+          });
+          break;
+        }
+        case EVENT_ID.MAPPING: {
+          const tagName = collectionTagName(state, event, "tag:yaml.org,2002:map");
+          const tag = state.schema.lookupMappingTag(tagName);
+          if (!tag) throwError$1(state, `unknown mapping tag !<${tagName}>`);
+          const value = tag.create(tagName);
+          const anchor = storeAnchor(state, event, value, tag, tag.carrierIsResult);
+          state.frames.push({
+            kind: "mapping",
+            position: state.position,
+            value,
+            tag,
+            anchor,
+            key: void 0,
+            keyPosition: state.position,
+            hasKey: false,
+            keyIsMerge: false,
+            overridable: null
+          });
+          break;
+        }
+        case EVENT_ID.ALIAS: {
+          if (state.maxAliases !== -1 && ++state.aliasCount > state.maxAliases) throwError$1(state, `aliases exceeded maxAliases (${state.maxAliases})`);
+          const name = state.source.slice(event.anchorStart, event.anchorEnd);
+          const anchor = state.anchors.get(name);
+          if (!anchor) throwError$1(state, `unidentified alias "${name}"`);
+          if (!anchor.isValueFinal) throwError$1(state, `recursive alias "${name}" is not supported for tag ${anchor.tag.tagName} because it uses finalize()`);
+          addValue(state, anchor.value, anchor.tag);
+          break;
+        }
+        case EVENT_ID.POP: {
+          const frame = state.frames.pop();
+          if (frame.kind === "mapping" && frame.hasKey) {
+            state.position = frame.keyPosition;
+            throwError$1(state, "incomplete mapping pair in event stream");
+          }
+          if (frame.kind === "document") state.documents.push(frame.value);
+          else {
+            const value = frame.tag.carrierIsResult ? frame.value : finalizeCollection(state, frame.position, frame.tag, frame.value);
+            if (frame.anchor) {
+              frame.anchor.value = value;
+              frame.anchor.isValueFinal = true;
+            }
+            addValue(state, value, frame.tag);
+          }
+          break;
+        }
+      }
+    }
+    return state.documents;
+  }
+  var NO_RANGE$1 = -1;
+  var HAS_OWN = Object.prototype.hasOwnProperty;
+  var CONTEXT_FLOW_IN = 1;
+  var CONTEXT_FLOW_OUT = 2;
+  var CONTEXT_BLOCK_IN = 3;
+  var CONTEXT_BLOCK_OUT = 4;
+  var PATTERN_NON_PRINTABLE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x84\x86-\x9F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/;
+  var PATTERN_FLOW_INDICATORS = /[,\[\]{}]/;
+  var PATTERN_TAG_HANDLE = /^(?:!|!!|![0-9A-Za-z-]+!)$/;
+  var NS_URI_CHAR = String.raw`(?:%[0-9A-Fa-f]{2}|[0-9A-Za-z\-#;/?:@&=+$,_.!~*'()\[\]])`;
+  var NS_TAG_CHAR = String.raw`(?:%[0-9A-Fa-f]{2}|[0-9A-Za-z\-#;/?:@&=+$.~*'()_])`;
+  var PATTERN_TAG_URI = new RegExp(`^(?:${NS_URI_CHAR})*$`);
+  var PATTERN_TAG_SUFFIX = new RegExp(`^(?:${NS_TAG_CHAR})+$`);
+  var PATTERN_TAG_PREFIX = new RegExp(`^(?:!(?:${NS_URI_CHAR})*|${NS_TAG_CHAR}(?:${NS_URI_CHAR})*)$`);
+  var DEFAULT_PARSER_OPTIONS = {
+    filename: "",
+    maxDepth: 100
+  };
+  function addDocumentEvent(state, explicitStart, explicitEnd) {
+    state.events.push({
+      type: EVENT_ID.DOCUMENT,
+      explicitStart,
+      explicitEnd,
+      directives: state.directives
+    });
+  }
+  function addSequenceEvent(state, start, anchorStart, anchorEnd, tagStart, tagEnd, style) {
+    state.events.push({
+      type: EVENT_ID.SEQUENCE,
+      start,
+      anchorStart,
+      anchorEnd,
+      tagStart,
+      tagEnd,
+      style
+    });
+  }
+  function addMappingEvent(state, start, anchorStart, anchorEnd, tagStart, tagEnd, style) {
+    state.events.push({
+      type: EVENT_ID.MAPPING,
+      start,
+      anchorStart,
+      anchorEnd,
+      tagStart,
+      tagEnd,
+      style
+    });
+  }
+  function insertFlowPairMappingEvent(state, snapshot) {
+    state.events.splice(snapshot.eventsLength, 0, {
+      type: EVENT_ID.MAPPING,
+      start: snapshot.position,
+      anchorStart: NO_RANGE$1,
+      anchorEnd: NO_RANGE$1,
+      tagStart: NO_RANGE$1,
+      tagEnd: NO_RANGE$1,
+      style: COLLECTION_STYLE.FLOW
+    });
+  }
+  function addScalarEvent(state, valueStart, valueEnd, anchorStart, anchorEnd, tagStart, tagEnd, style, chomping = CHOMPING_MODE.CLIP, indent = -1, fast = false) {
+    state.events.push({
+      type: EVENT_ID.SCALAR,
+      valueStart,
+      valueEnd,
+      anchorStart,
+      anchorEnd,
+      tagStart,
+      tagEnd,
+      style,
+      chomping,
+      indent,
+      fast
+    });
+  }
+  function addAliasEvent(state, anchorStart, anchorEnd) {
+    state.events.push({
+      type: EVENT_ID.ALIAS,
+      anchorStart,
+      anchorEnd
+    });
+  }
+  function addPopEvent(state) {
+    state.events.push({ type: EVENT_ID.POP });
+  }
+  function addEmptyScalarEvent(state) {
+    addScalarEvent(state, NO_RANGE$1, NO_RANGE$1, NO_RANGE$1, NO_RANGE$1, NO_RANGE$1, NO_RANGE$1, SCALAR_STYLE.PLAIN);
+  }
+  function emptyProperties() {
+    return {
+      anchorStart: NO_RANGE$1,
+      anchorEnd: NO_RANGE$1,
+      tagStart: NO_RANGE$1,
+      tagEnd: NO_RANGE$1
+    };
+  }
+  function snapshotState(state) {
+    return {
+      position: state.position,
+      line: state.line,
+      lineStart: state.lineStart,
+      lineIndent: state.lineIndent,
+      firstTabInLine: state.firstTabInLine,
+      eventsLength: state.events.length
+    };
+  }
+  function restoreState(state, snapshot) {
+    state.position = snapshot.position;
+    state.line = snapshot.line;
+    state.lineStart = snapshot.lineStart;
+    state.lineIndent = snapshot.lineIndent;
+    state.firstTabInLine = snapshot.firstTabInLine;
+    state.events.length = snapshot.eventsLength;
+  }
+  function throwError(state, message) {
+    YAMLException.throwAt(state.input.slice(0, state.length), state.position, message, state.filename);
+  }
+  function isEol(c) {
+    return c === 10 || c === 13;
+  }
+  function isWhiteSpace(c) {
+    return c === 9 || c === 32;
+  }
+  function isWsOrEol(c) {
+    return isWhiteSpace(c) || isEol(c);
+  }
+  function isWsOrEolOrEnd(c) {
+    return c === 0 || isWsOrEol(c);
+  }
+  function isFlowIndicator(c) {
+    return c === 44 || c === 91 || c === 93 || c === 123 || c === 125;
+  }
+  function fromDecimalCode(c) {
+    return c >= 48 && c <= 57 ? c - 48 : -1;
+  }
+  function fromHexCode(c) {
+    if (c >= 48 && c <= 57) return c - 48;
+    const lc = c | 32;
+    if (lc >= 97 && lc <= 102) return lc - 97 + 10;
+    return -1;
+  }
+  function escapedHexLen(c) {
+    if (c === 120) return 2;
+    if (c === 117) return 4;
+    if (c === 85) return 8;
+    return 0;
+  }
+  function isSimpleEscape(c) {
+    return c === 48 || c === 97 || c === 98 || c === 116 || c === 9 || c === 110 || c === 118 || c === 102 || c === 114 || c === 101 || c === 32 || c === 34 || c === 47 || c === 92 || c === 78 || c === 95 || c === 76 || c === 80;
+  }
+  function consumeLineBreak(state) {
+    if (state.input.charCodeAt(state.position) === 10) state.position++;
+    else {
+      state.position++;
+      if (state.input.charCodeAt(state.position) === 10) state.position++;
+    }
+    state.line++;
+    state.lineStart = state.position;
+    state.lineIndent = 0;
+    state.firstTabInLine = -1;
+  }
+  function skipSeparationSpace(state, allowComments) {
+    let lineBreaks = 0;
+    let ch = state.input.charCodeAt(state.position);
+    let hasSeparation = state.position === state.lineStart || isWsOrEol(state.input.charCodeAt(state.position - 1));
+    while (ch !== 0) {
+      while (isWhiteSpace(ch)) {
+        hasSeparation = true;
+        if (ch === 9 && state.firstTabInLine === -1) state.firstTabInLine = state.position;
+        ch = state.input.charCodeAt(++state.position);
+      }
+      if (allowComments && hasSeparation && ch === 35) do
+        ch = state.input.charCodeAt(++state.position);
+      while (!isEol(ch) && ch !== 0);
+      if (!isEol(ch)) break;
+      consumeLineBreak(state);
+      lineBreaks++;
+      hasSeparation = true;
+      ch = state.input.charCodeAt(state.position);
+      while (ch === 32) {
+        state.lineIndent++;
+        ch = state.input.charCodeAt(++state.position);
+      }
+    }
+    return lineBreaks;
+  }
+  function testDocumentSeparator(state, position = state.position) {
+    const ch = state.input.charCodeAt(position);
+    if ((ch === 45 || ch === 46) && ch === state.input.charCodeAt(position + 1) && ch === state.input.charCodeAt(position + 2)) {
+      const following = state.input.charCodeAt(position + 3);
+      return following === 0 || isWsOrEol(following);
+    }
+    return false;
+  }
+  function skipByteOrderMark(state) {
+    if (state.position === state.lineStart && state.input.charCodeAt(state.position) === 65279) {
+      state.position++;
+      state.lineStart = state.position;
+    }
+  }
+  function testDocumentBoundary(state) {
+    if (state.position !== state.lineStart) return false;
+    if (testDocumentSeparator(state)) return true;
+    if (state.input.charCodeAt(state.position) !== 65279) return false;
+    const snapshot = snapshotState(state);
+    skipByteOrderMark(state);
+    skipSeparationSpace(state, true);
+    const ch = state.input.charCodeAt(state.position);
+    const result = state.position === state.lineStart && (ch === 37 || ch === 45 && testDocumentSeparator(state));
+    restoreState(state, snapshot);
+    return result;
+  }
+  function skipUntilLineEnd(state) {
+    let ch = state.input.charCodeAt(state.position);
+    while (ch !== 0 && !isEol(ch)) ch = state.input.charCodeAt(++state.position);
+  }
+  function checkPrintable(state, start, end) {
+    const match = PATTERN_NON_PRINTABLE.exec(state.input.slice(start, end));
+    if (match !== null) {
+      state.position = start + match.index + match[0].length - 1;
+      throwError(state, "the stream contains non-printable characters");
+    }
+  }
+  function readTagProperty(state, props, inFlow) {
+    if (state.input.charCodeAt(state.position) !== 33) return false;
+    if (props.tagStart !== NO_RANGE$1) throwError(state, "duplication of a tag property");
+    const start = state.position;
+    let isVerbatim = false;
+    let isNamed = false;
+    let tagHandle = "!";
+    let ch = state.input.charCodeAt(++state.position);
+    if (ch === 60) {
+      isVerbatim = true;
+      ch = state.input.charCodeAt(++state.position);
+    } else if (ch === 33) {
+      isNamed = true;
+      tagHandle = "!!";
+      ch = state.input.charCodeAt(++state.position);
+    }
+    let suffixStart = state.position;
+    let tagName;
+    if (isVerbatim) {
+      while (ch !== 0 && ch !== 62) ch = state.input.charCodeAt(++state.position);
+      if (ch !== 62) throwError(state, "unexpected end of the stream within a verbatim tag");
+      tagName = state.input.slice(suffixStart, state.position);
+      state.position++;
+    } else {
+      while (ch !== 0 && !isWsOrEol(ch) && !(inFlow && isFlowIndicator(ch))) {
+        if (ch === 33) {
+          if (!isNamed) {
+            tagHandle = state.input.slice(suffixStart - 1, state.position + 1);
+            if (!PATTERN_TAG_HANDLE.test(tagHandle)) throwError(state, "named tag handle cannot contain such characters");
+            isNamed = true;
+            suffixStart = state.position + 1;
+          } else throwError(state, "tag suffix cannot contain exclamation marks");
+        }
+        ch = state.input.charCodeAt(++state.position);
+      }
+      tagName = state.input.slice(suffixStart, state.position);
+      if (PATTERN_FLOW_INDICATORS.test(tagName)) throwError(state, "tag suffix cannot contain flow indicator characters");
+    }
+    if (tagName && !(isVerbatim ? PATTERN_TAG_URI.test(tagName) : PATTERN_TAG_SUFFIX.test(tagName))) throwError(state, `tag name cannot contain such characters: ${tagName}`);
+    if (!isVerbatim && tagHandle !== "!" && tagHandle !== "!!" && !HAS_OWN.call(state.tagHandlers, tagHandle)) throwError(state, `undeclared tag handle "${tagHandle}"`);
+    props.tagStart = start;
+    props.tagEnd = state.position;
+    return true;
+  }
+  function readAnchorProperty(state, props) {
+    if (state.input.charCodeAt(state.position) !== 38) return false;
+    if (props.anchorStart !== NO_RANGE$1) throwError(state, "duplication of an anchor property");
+    state.position++;
+    const start = state.position;
+    while (state.input.charCodeAt(state.position) !== 0 && !isWsOrEol(state.input.charCodeAt(state.position)) && !isFlowIndicator(state.input.charCodeAt(state.position))) state.position++;
+    if (state.position === start) throwError(state, "name of an anchor node must contain at least one character");
+    props.anchorStart = start;
+    props.anchorEnd = state.position;
+    return true;
+  }
+  function readAlias(state, props) {
+    if (state.input.charCodeAt(state.position) !== 42) return false;
+    if (props.anchorStart !== NO_RANGE$1 || props.tagStart !== NO_RANGE$1) throwError(state, "alias node should not have any properties");
+    state.position++;
+    const start = state.position;
+    while (state.input.charCodeAt(state.position) !== 0 && !isWsOrEol(state.input.charCodeAt(state.position)) && !isFlowIndicator(state.input.charCodeAt(state.position))) state.position++;
+    if (state.position === start) throwError(state, "name of an alias node must contain at least one character");
+    addAliasEvent(state, start, state.position);
+    return true;
+  }
+  function readFlowScalarBreak(state, nodeIndent) {
+    skipSeparationSpace(state, false);
+    if (state.lineIndent < nodeIndent) throwError(state, "deficient indentation");
+  }
+  function readSingleQuotedScalar(state, nodeIndent, props) {
+    if (state.input.charCodeAt(state.position) !== 39) return false;
+    state.position++;
+    const start = state.position;
+    let simple = true;
+    while (state.input.charCodeAt(state.position) !== 0) {
+      const ch = state.input.charCodeAt(state.position);
+      if (ch === 39) {
+        if (state.input.charCodeAt(state.position + 1) === 39) {
+          simple = false;
+          state.position += 2;
+          continue;
+        }
+        const end = state.position;
+        state.position++;
+        addScalarEvent(state, start, end, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, SCALAR_STYLE.SINGLE_QUOTED, CHOMPING_MODE.CLIP, -1, simple);
+        return true;
+      }
+      if (isEol(ch)) {
+        simple = false;
+        readFlowScalarBreak(state, nodeIndent);
+      } else if (state.position === state.lineStart && testDocumentSeparator(state)) throwError(state, "unexpected end of the document within a single quoted scalar");
+      else if (ch !== 9 && ch < 32) throwError(state, "expected valid JSON character");
+      else state.position++;
+    }
+    throwError(state, "unexpected end of the stream within a single quoted scalar");
+  }
+  function readDoubleQuotedScalar(state, nodeIndent, props) {
+    if (state.input.charCodeAt(state.position) !== 34) return false;
+    state.position++;
+    const start = state.position;
+    let simple = true;
+    while (state.input.charCodeAt(state.position) !== 0) {
+      const ch = state.input.charCodeAt(state.position);
+      if (ch === 34) {
+        const end = state.position;
+        state.position++;
+        addScalarEvent(state, start, end, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, SCALAR_STYLE.DOUBLE_QUOTED, CHOMPING_MODE.CLIP, -1, simple);
+        return true;
+      }
+      if (ch === 92) {
+        simple = false;
+        const escaped = state.input.charCodeAt(++state.position);
+        if (isEol(escaped)) readFlowScalarBreak(state, nodeIndent);
+        else if (isSimpleEscape(escaped)) state.position++;
+        else {
+          let hexLength = escapedHexLen(escaped);
+          if (hexLength === 0) throwError(state, "unknown escape sequence");
+          while (hexLength-- > 0) {
+            state.position++;
+            if (fromHexCode(state.input.charCodeAt(state.position)) < 0) throwError(state, "expected hexadecimal character");
+          }
+          state.position++;
+        }
+      } else if (isEol(ch)) {
+        simple = false;
+        readFlowScalarBreak(state, nodeIndent);
+      } else if (state.position === state.lineStart && testDocumentSeparator(state)) throwError(state, "unexpected end of the document within a double quoted scalar");
+      else if (ch !== 9 && ch < 32) throwError(state, "expected valid JSON character");
+      else state.position++;
+    }
+    throwError(state, "unexpected end of the stream within a double quoted scalar");
+  }
+  function readBlockScalar(state, parentIndent, props) {
+    const ch = state.input.charCodeAt(state.position);
+    let chomping = CHOMPING_MODE.CLIP;
+    let indent = -1;
+    let detectedIndent = false;
+    if (ch !== 124 && ch !== 62) return false;
+    const style = ch === 124 ? SCALAR_STYLE.LITERAL_BLOCK : SCALAR_STYLE.FOLDED_BLOCK;
+    state.position++;
+    while (state.input.charCodeAt(state.position) !== 0) {
+      const current = state.input.charCodeAt(state.position);
+      const digit = fromDecimalCode(current);
+      if (current === 43 || current === 45) {
+        if (chomping !== CHOMPING_MODE.CLIP) throwError(state, "repeat of a chomping mode identifier");
+        chomping = current === 43 ? CHOMPING_MODE.KEEP : CHOMPING_MODE.STRIP;
+        state.position++;
+      } else if (digit >= 0) {
+        if (digit === 0) throwError(state, "bad explicit indentation width of a block scalar; it cannot be less than one");
+        if (detectedIndent) throwError(state, "repeat of an indentation width identifier");
+        indent = parentIndent + digit - 1;
+        detectedIndent = true;
+        state.position++;
+      } else break;
+    }
+    let hadWhitespace = false;
+    while (isWhiteSpace(state.input.charCodeAt(state.position))) {
+      hadWhitespace = true;
+      state.position++;
+    }
+    if (hadWhitespace && state.input.charCodeAt(state.position) === 35) skipUntilLineEnd(state);
+    if (isEol(state.input.charCodeAt(state.position))) consumeLineBreak(state);
+    else if (state.input.charCodeAt(state.position) !== 0) throwError(state, "a line break is expected");
+    let contentIndent = detectedIndent ? indent : -1;
+    let maxLeadingIndent = 0;
+    const valueStart = state.position;
+    let valueEnd = state.position;
+    while (state.input.charCodeAt(state.position) !== 0) {
+      const linePosition = state.position;
+      let column = 0;
+      while (state.input.charCodeAt(linePosition + column) === 32) column++;
+      const first = state.input.charCodeAt(linePosition + column);
+      if (first === 0) {
+        if (contentIndent >= 0) {
+          if (column > contentIndent) valueEnd = linePosition + column;
+        } else if (column > 0) valueEnd = linePosition + column;
+        break;
+      }
+      if (testDocumentBoundary(state)) break;
+      if (!detectedIndent && contentIndent === -1 && isEol(first)) maxLeadingIndent = Math.max(maxLeadingIndent, column);
+      if (!detectedIndent && contentIndent === -1 && !isEol(first)) {
+        if (first === 9 && column < parentIndent) {
+          state.position = linePosition + column;
+          throwError(state, "tab characters must not be used in indentation");
+        }
+        if (column >= parentIndent && column < maxLeadingIndent) {
+          state.position = linePosition + column;
+          throwError(state, "bad indentation of a mapping entry");
+        }
+      }
+      if (contentIndent === -1 && first !== 0 && !isEol(first) && column < parentIndent) {
+        state.lineIndent = column;
+        state.position = linePosition + column;
+        break;
+      }
+      if (!detectedIndent && first !== 0 && !isEol(first) && contentIndent === -1) contentIndent = column;
+      const requiredIndent = contentIndent === -1 ? parentIndent + 1 : contentIndent;
+      if (first !== 0 && !isEol(first) && column < requiredIndent) {
+        state.lineIndent = column;
+        state.position = linePosition + column;
+        break;
+      }
+      skipUntilLineEnd(state);
+      valueEnd = state.position;
+      if (isEol(state.input.charCodeAt(state.position))) {
+        consumeLineBreak(state);
+        valueEnd = state.position;
+      }
+    }
+    checkPrintable(state, valueStart, valueEnd);
+    addScalarEvent(state, valueStart, valueEnd, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, style, chomping, contentIndent);
+    return true;
+  }
+  function canStartPlainScalar(state, nodeContext) {
+    const ch = state.input.charCodeAt(state.position);
+    const inFlow = nodeContext === CONTEXT_FLOW_IN;
+    if (ch === 0 || isWsOrEol(ch) || ch === 35 || ch === 38 || ch === 42 || ch === 33 || ch === 124 || ch === 62 || ch === 39 || ch === 34 || ch === 37 || ch === 64 || ch === 96 || isFlowIndicator(ch)) return false;
+    if (ch === 63 || ch === 45) {
+      const following = state.input.charCodeAt(state.position + 1);
+      if (isWsOrEolOrEnd(following) || inFlow && isFlowIndicator(following)) return false;
+    }
+    return true;
+  }
+  function readPlainScalar(state, nodeIndent, nodeContext, props) {
+    if (!canStartPlainScalar(state, nodeContext)) return false;
+    const start = state.position;
+    let end = state.position;
+    let ch = state.input.charCodeAt(state.position);
+    const inFlow = nodeContext === CONTEXT_FLOW_IN;
+    let multiline = false;
+    while (ch !== 0) {
+      if (testDocumentBoundary(state)) break;
+      if (ch === 58) {
+        const following = state.input.charCodeAt(state.position + 1);
+        if (isWsOrEolOrEnd(following) || inFlow && isFlowIndicator(following)) break;
+      } else if (ch === 35) {
+        if (isWsOrEol(state.input.charCodeAt(state.position - 1))) break;
+      } else if (inFlow && isFlowIndicator(ch)) break;
+      else if (isEol(ch)) {
+        const savedPosition = state.position;
+        const savedLine = state.line;
+        const savedLineStart = state.lineStart;
+        const savedLineIndent = state.lineIndent;
+        skipSeparationSpace(state, false);
+        if (state.lineIndent >= nodeIndent) {
+          multiline = true;
+          ch = state.input.charCodeAt(state.position);
+          continue;
+        }
+        state.position = savedPosition;
+        state.line = savedLine;
+        state.lineStart = savedLineStart;
+        state.lineIndent = savedLineIndent;
+        break;
+      }
+      if (!isWhiteSpace(ch)) end = state.position + 1;
+      ch = state.input.charCodeAt(++state.position);
+    }
+    if (end === start) return false;
+    checkPrintable(state, start, end);
+    addScalarEvent(state, start, end, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, SCALAR_STYLE.PLAIN, CHOMPING_MODE.CLIP, -1, !multiline);
+    return true;
+  }
+  function skipFlowSeparationSpace(state, nodeIndent) {
+    const startLine = state.line;
+    skipSeparationSpace(state, true);
+    if (state.line > startLine && state.lineIndent < nodeIndent || state.firstTabInLine !== -1 && state.lineIndent < nodeIndent) throwError(state, "deficient indentation");
+  }
+  function readFlowCollection(state, nodeIndent, props) {
+    const ch = state.input.charCodeAt(state.position);
+    const isMapping = ch === 123;
+    const start = state.position;
+    let readNext = true;
+    if (ch !== 91 && ch !== 123) return false;
+    const terminator = isMapping ? 125 : 93;
+    if (isMapping) addMappingEvent(state, start, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, COLLECTION_STYLE.FLOW);
+    else addSequenceEvent(state, start, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, COLLECTION_STYLE.FLOW);
+    state.position++;
+    while (state.input.charCodeAt(state.position) !== 0) {
+      skipFlowSeparationSpace(state, nodeIndent);
+      let ch2 = state.input.charCodeAt(state.position);
+      if (ch2 === terminator) {
+        state.position++;
+        addPopEvent(state);
+        return true;
+      } else if (!readNext) throwError(state, "missed comma between flow collection entries");
+      else if (ch2 === 44) throwError(state, "expected the node content, but found ','");
+      let isPair = false;
+      let isExplicitPair = false;
+      if (ch2 === 63 && isWsOrEol(state.input.charCodeAt(state.position + 1))) {
+        isPair = isExplicitPair = true;
+        state.position += 1;
+        skipFlowSeparationSpace(state, nodeIndent);
+      }
+      const entryLine = state.line;
+      const entryStart = snapshotState(state);
+      const keyWasRead = parseNode(state, nodeIndent, CONTEXT_FLOW_IN, false, true);
+      skipFlowSeparationSpace(state, nodeIndent);
+      ch2 = state.input.charCodeAt(state.position);
+      if ((isMapping || isExplicitPair || state.line === entryLine) && ch2 === 58) {
+        isPair = true;
+        state.position++;
+        skipFlowSeparationSpace(state, nodeIndent);
+        if (!isMapping) {
+          insertFlowPairMappingEvent(state, entryStart);
+          if (!keyWasRead) addEmptyScalarEvent(state);
+        } else if (!keyWasRead) addEmptyScalarEvent(state);
+        if (!parseNode(state, nodeIndent, CONTEXT_FLOW_IN, false, true)) addEmptyScalarEvent(state);
+        skipFlowSeparationSpace(state, nodeIndent);
+        if (!isMapping) addPopEvent(state);
+      } else if (isMapping && isPair) {
+        if (!keyWasRead) addEmptyScalarEvent(state);
+        addEmptyScalarEvent(state);
+      } else if (isMapping) addEmptyScalarEvent(state);
+      else if (isPair) {
+        insertFlowPairMappingEvent(state, entryStart);
+        if (!keyWasRead) addEmptyScalarEvent(state);
+        addEmptyScalarEvent(state);
+        addPopEvent(state);
+      }
+      ch2 = state.input.charCodeAt(state.position);
+      if (ch2 === 44) {
+        readNext = true;
+        state.position++;
+      } else readNext = false;
+    }
+    throwError(state, "unexpected end of the stream within a flow collection");
+  }
+  function readBlockSequence(state, nodeIndent, props) {
+    if (state.firstTabInLine !== -1 || state.input.charCodeAt(state.position) !== 45 || !isWsOrEolOrEnd(state.input.charCodeAt(state.position + 1))) return false;
+    addSequenceEvent(state, state.position, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, COLLECTION_STYLE.BLOCK);
+    while (state.input.charCodeAt(state.position) === 45 && isWsOrEolOrEnd(state.input.charCodeAt(state.position + 1))) {
+      if (state.firstTabInLine !== -1) {
+        state.position = state.firstTabInLine;
+        throwError(state, "tab characters must not be used in indentation");
+      }
+      const entryLine = state.line;
+      state.position++;
+      const hadBreak = skipSeparationSpace(state, true) > 0;
+      if (state.firstTabInLine !== -1 && state.input.charCodeAt(state.position) === 45 && isWsOrEolOrEnd(state.input.charCodeAt(state.position + 1))) throwError(state, "bad indentation of a sequence entry");
+      if (hadBreak && state.lineIndent <= nodeIndent) addEmptyScalarEvent(state);
+      else parseNode(state, nodeIndent, CONTEXT_BLOCK_IN, false, true);
+      skipSeparationSpace(state, true);
+      if (state.lineIndent < nodeIndent || state.position >= state.length) break;
+      if (state.lineIndent > nodeIndent) throwError(state, "bad indentation of a sequence entry");
+      if (state.line === entryLine && state.input.charCodeAt(state.position) === 45 && isWsOrEolOrEnd(state.input.charCodeAt(state.position + 1))) throwError(state, "bad indentation of a sequence entry");
+    }
+    addPopEvent(state);
+    return true;
+  }
+  function readBlockMapping(state, nodeIndent, flowIndent, props) {
+    let atExplicitKey = false;
+    let detected = false;
+    let mappingOpened = false;
+    let pendingExplicitKey = false;
+    if (state.firstTabInLine !== -1) return false;
+    let ch = state.input.charCodeAt(state.position);
+    while (ch !== 0) {
+      if (!atExplicitKey && state.firstTabInLine !== -1) {
+        state.position = state.firstTabInLine;
+        throwError(state, "tab characters must not be used in indentation");
+      }
+      const following = state.input.charCodeAt(state.position + 1);
+      const entryLine = state.line;
+      if ((ch === 63 || ch === 58) && isWsOrEolOrEnd(following)) {
+        if (!mappingOpened) {
+          addMappingEvent(state, state.position, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, COLLECTION_STYLE.BLOCK);
+          mappingOpened = true;
+        }
+        if (ch === 63) {
+          if (atExplicitKey) addEmptyScalarEvent(state);
+          detected = true;
+          atExplicitKey = true;
+        } else if (atExplicitKey) atExplicitKey = false;
+        else {
+          addEmptyScalarEvent(state);
+          detected = true;
+          atExplicitKey = false;
+        }
+        state.position += 1;
+        pendingExplicitKey = true;
+      } else {
+        if (atExplicitKey) {
+          addEmptyScalarEvent(state);
+          atExplicitKey = false;
+        }
+        const beforeKey = snapshotState(state);
+        if (!parseNode(state, flowIndent, CONTEXT_FLOW_OUT, false, true)) break;
+        if (state.line === entryLine) {
+          ch = state.input.charCodeAt(state.position);
+          while (isWhiteSpace(ch)) ch = state.input.charCodeAt(++state.position);
+          if (ch === 58) {
+            ch = state.input.charCodeAt(++state.position);
+            if (!isWsOrEolOrEnd(ch)) throwError(state, "a whitespace character is expected after the key-value separator within a block mapping");
+            if (!mappingOpened) {
+              state.events.splice(beforeKey.eventsLength, 0, {
+                type: EVENT_ID.MAPPING,
+                start: beforeKey.position,
+                anchorStart: props.anchorStart,
+                anchorEnd: props.anchorEnd,
+                tagStart: props.tagStart,
+                tagEnd: props.tagEnd,
+                style: COLLECTION_STYLE.BLOCK
+              });
+              mappingOpened = true;
+            }
+            detected = true;
+            atExplicitKey = false;
+            pendingExplicitKey = false;
+          } else if (detected) throwError(state, "expected ':' after a mapping key");
+          else {
+            if (props.anchorStart !== NO_RANGE$1 || props.tagStart !== NO_RANGE$1) {
+              restoreState(state, beforeKey);
+              return false;
+            }
+            return true;
+          }
+        } else if (detected) throwError(state, "can not read a block mapping entry; a multiline key may not be an implicit key");
+        else {
+          if (props.anchorStart !== NO_RANGE$1 || props.tagStart !== NO_RANGE$1) {
+            restoreState(state, beforeKey);
+            return false;
+          }
+          return true;
+        }
+      }
+      if (parseNode(state, nodeIndent, CONTEXT_BLOCK_OUT, true, pendingExplicitKey)) pendingExplicitKey = false;
+      if (!atExplicitKey) {
+        if (pendingExplicitKey) {
+          addEmptyScalarEvent(state);
+          pendingExplicitKey = false;
+        }
+      }
+      skipSeparationSpace(state, true);
+      ch = state.input.charCodeAt(state.position);
+      if ((state.line === entryLine || state.lineIndent > nodeIndent) && ch !== 0) throwError(state, "bad indentation of a mapping entry");
+      else if (state.lineIndent < nodeIndent) break;
+    }
+    if (!detected) return false;
+    if (atExplicitKey) addEmptyScalarEvent(state);
+    if (mappingOpened) addPopEvent(state);
+    return true;
+  }
+  function parseNode(state, parentIndent, nodeContext, allowToSeek, allowCompact, allowPropertyMapping = true) {
+    if (state.depth >= state.maxDepth) throwError(state, `nesting exceeded maxDepth (${state.maxDepth})`);
+    state.depth++;
+    let indentStatus = 1;
+    let atNewLine = false;
+    let hasContent = false;
+    let propertyStart = null;
+    const props = emptyProperties();
+    let allowBlockScalars = nodeContext === CONTEXT_BLOCK_OUT || nodeContext === CONTEXT_BLOCK_IN;
+    let allowBlockCollections = allowBlockScalars;
+    const allowBlockStyles = allowBlockScalars;
+    if (allowToSeek && skipSeparationSpace(state, true)) {
+      atNewLine = true;
+      if (state.lineIndent > parentIndent) indentStatus = 1;
+      else if (state.lineIndent === parentIndent) indentStatus = 0;
+      else indentStatus = -1;
+    }
+    if (indentStatus === 1) while (true) {
+      const ch = state.input.charCodeAt(state.position);
+      const propertyState = snapshotState(state);
+      if (atNewLine && indentStatus !== 1 && (ch === 33 || ch === 38)) break;
+      if (atNewLine && allowBlockStyles && (props.tagStart !== NO_RANGE$1 || props.anchorStart !== NO_RANGE$1) && (ch === 33 || ch === 38)) {
+        const fallbackState = snapshotState(state);
+        const flowIndent = parentIndent + 1;
+        if (readBlockMapping(state, state.position - state.lineStart, flowIndent, props) && state.events[fallbackState.eventsLength]?.type === EVENT_ID.MAPPING) {
+          state.depth--;
+          return true;
+        }
+        restoreState(state, fallbackState);
+      }
+      if (atNewLine && (ch === 33 && props.tagStart !== NO_RANGE$1 || ch === 38 && props.anchorStart !== NO_RANGE$1)) break;
+      if (!readTagProperty(state, props, nodeContext === CONTEXT_FLOW_IN) && !readAnchorProperty(state, props)) break;
+      if (propertyStart === null) propertyStart = propertyState;
+      if (skipSeparationSpace(state, true)) {
+        atNewLine = true;
+        allowBlockCollections = allowBlockStyles;
+        if (state.lineIndent > parentIndent) indentStatus = 1;
+        else if (state.lineIndent === parentIndent) indentStatus = 0;
+        else indentStatus = -1;
+      } else allowBlockCollections = false;
+    }
+    if (allowBlockCollections) allowBlockCollections = atNewLine || allowCompact;
+    if (indentStatus === 1 || nodeContext === CONTEXT_BLOCK_OUT) {
+      const flowIndent = nodeContext === CONTEXT_FLOW_IN || nodeContext === CONTEXT_FLOW_OUT ? parentIndent : parentIndent + 1;
+      const blockIndent = state.position - state.lineStart;
+      if (indentStatus === 1) {
+        if (allowBlockCollections && (readBlockSequence(state, blockIndent, props) || readBlockMapping(state, blockIndent, flowIndent, props)) || readFlowCollection(state, flowIndent, props)) hasContent = true;
+        else {
+          const ch = state.input.charCodeAt(state.position);
+          if (propertyStart !== null && allowPropertyMapping && allowBlockStyles && !allowBlockCollections && ch !== 124 && ch !== 62) {
+            const fallbackState = snapshotState(state);
+            const propertyIndent = propertyStart.position - propertyStart.lineStart;
+            restoreState(state, propertyStart);
+            if (readBlockMapping(state, propertyIndent, flowIndent, emptyProperties()) && state.events[fallbackState.eventsLength]?.type === EVENT_ID.MAPPING) hasContent = true;
+            else restoreState(state, fallbackState);
+          }
+          if (!hasContent && (allowBlockScalars && readBlockScalar(state, flowIndent, props) || readSingleQuotedScalar(state, flowIndent, props) || readDoubleQuotedScalar(state, flowIndent, props) || readAlias(state, props) || readPlainScalar(state, flowIndent, nodeContext, props))) hasContent = true;
+        }
+      } else if (indentStatus === 0) hasContent = allowBlockCollections && readBlockSequence(state, blockIndent, props);
+    }
+    allowBlockScalars = allowBlockScalars && !hasContent;
+    if (!hasContent && (props.anchorStart !== NO_RANGE$1 || props.tagStart !== NO_RANGE$1 || allowBlockScalars)) {
+      addScalarEvent(state, NO_RANGE$1, NO_RANGE$1, props.anchorStart, props.anchorEnd, props.tagStart, props.tagEnd, SCALAR_STYLE.PLAIN);
+      hasContent = true;
+    }
+    state.depth--;
+    return hasContent || props.anchorStart !== NO_RANGE$1 || props.tagStart !== NO_RANGE$1;
+  }
+  function readDirective(state) {
+    if (state.lineIndent > 0 || state.input.charCodeAt(state.position) !== 37) return false;
+    state.position++;
+    const nameStart = state.position;
+    while (state.input.charCodeAt(state.position) !== 0 && !isWsOrEol(state.input.charCodeAt(state.position))) state.position++;
+    const name = state.input.slice(nameStart, state.position);
+    const args = [];
+    if (name.length === 0) throwError(state, "directive name must not be less than one character in length");
+    while (state.input.charCodeAt(state.position) !== 0 && !isEol(state.input.charCodeAt(state.position))) {
+      while (isWhiteSpace(state.input.charCodeAt(state.position))) state.position++;
+      if (state.input.charCodeAt(state.position) === 35 || isEol(state.input.charCodeAt(state.position)) || state.input.charCodeAt(state.position) === 0) break;
+      const start = state.position;
+      while (state.input.charCodeAt(state.position) !== 0 && !isWsOrEol(state.input.charCodeAt(state.position))) state.position++;
+      args.push(state.input.slice(start, state.position));
+    }
+    if (isEol(state.input.charCodeAt(state.position))) consumeLineBreak(state);
+    if (name === "YAML") {
+      if (state.directives.some((directive) => directive.kind === "yaml")) throwError(state, "duplication of %YAML directive");
+      if (args.length !== 1) throwError(state, "YAML directive accepts exactly one argument");
+      const match = /^([0-9]+)\.([0-9]+)$/.exec(args[0]);
+      if (match === null) throwError(state, "ill-formed argument of the YAML directive");
+      if (parseInt(match[1], 10) !== 1) throwError(state, "unacceptable YAML version of the document");
+      state.directives.push({
+        kind: "yaml",
+        version: args[0]
+      });
+    } else if (name === "TAG") {
+      if (args.length !== 2) throwError(state, "TAG directive accepts exactly two arguments");
+      const [handle, prefix] = args;
+      if (!PATTERN_TAG_HANDLE.test(handle)) throwError(state, "ill-formed tag handle (first argument) of the TAG directive");
+      if (HAS_OWN.call(state.tagHandlers, handle)) throwError(state, `there is a previously declared suffix for "${handle}" tag handle`);
+      if (!PATTERN_TAG_PREFIX.test(prefix)) throwError(state, "ill-formed tag prefix (second argument) of the TAG directive");
+      state.tagHandlers[handle] = prefix;
+      state.directives.push({
+        kind: "tag",
+        handle,
+        prefix
+      });
+    }
+    return true;
+  }
+  function readDocument(state) {
+    state.directives = [];
+    state.tagHandlers = /* @__PURE__ */ Object.create(null);
+    let hasDirectives = false;
+    skipSeparationSpace(state, true);
+    while (readDirective(state)) {
+      hasDirectives = true;
+      skipSeparationSpace(state, true);
+    }
+    let explicitStart = false;
+    let explicitEnd = false;
+    let allowCompact = true;
+    if (state.lineIndent === 0 && state.input.charCodeAt(state.position) === 45 && state.input.charCodeAt(state.position + 1) === 45 && state.input.charCodeAt(state.position + 2) === 45 && isWsOrEolOrEnd(state.input.charCodeAt(state.position + 3))) {
+      explicitStart = true;
+      const markerLine = state.line;
+      state.position += 3;
+      skipSeparationSpace(state, true);
+      allowCompact = state.line > markerLine;
+    } else if (hasDirectives) throwError(state, "directives end mark is expected");
+    const documentEventIndex = state.events.length;
+    if (!explicitStart && state.position === state.lineStart && state.input.charCodeAt(state.position) === 46 && testDocumentSeparator(state)) {
+      state.position += 3;
+      skipSeparationSpace(state, true);
+      return;
+    }
+    addDocumentEvent(state, explicitStart, false);
+    if (!parseNode(state, state.lineIndent - 1, CONTEXT_BLOCK_OUT, false, allowCompact, allowCompact)) addEmptyScalarEvent(state);
+    skipSeparationSpace(state, true);
+    if (state.position === state.lineStart && testDocumentSeparator(state)) {
+      explicitEnd = state.input.charCodeAt(state.position) === 46;
+      if (explicitEnd) {
+        const markerLine = state.line;
+        state.position += 3;
+        skipSeparationSpace(state, true);
+        if (state.line === markerLine && state.position < state.length) throwError(state, "end of the stream or a document separator is expected");
+      }
+    }
+    const documentEvent = state.events[documentEventIndex];
+    if (documentEvent?.type === EVENT_ID.DOCUMENT) documentEvent.explicitEnd = explicitEnd;
+    addPopEvent(state);
+    if (!explicitEnd && state.position < state.length && !testDocumentBoundary(state)) throwError(state, "end of the stream or a document separator is expected");
+  }
+  function parseEvents(input, options) {
+    const length = input.length;
+    const state = {
+      ...DEFAULT_PARSER_OPTIONS,
+      ...options,
+      input: `${input}\0`,
+      length,
+      position: 0,
+      line: 0,
+      lineStart: 0,
+      lineIndent: 0,
+      firstTabInLine: -1,
+      depth: 0,
+      directives: [],
+      tagHandlers: /* @__PURE__ */ Object.create(null),
+      events: []
+    };
+    const nullpos = input.indexOf("\0");
+    if (nullpos !== -1) YAMLException.throwAt(input, nullpos, "null byte is not allowed in input", state.filename);
+    while (state.position < state.length) {
+      skipByteOrderMark(state);
+      skipSeparationSpace(state, true);
+      if (state.position >= state.length) break;
+      const documentStart = state.position;
+      readDocument(state);
+      if (state.position === documentStart)
+        throwError(state, "can not read a document");
+    }
+    return state.events;
+  }
+  var DEFAULT_LOAD_OPTIONS = {
+    ...DEFAULT_PARSER_OPTIONS,
+    ...DEFAULT_CONSTRUCTOR_OPTIONS
+  };
+  function loadDocuments(input, options = {}) {
+    const opts = {
+      ...DEFAULT_LOAD_OPTIONS,
+      ...options
+    };
+    const source = String(input);
+    const PARSER_OPT_KEYS = Object.keys(DEFAULT_PARSER_OPTIONS);
+    const CONSTRUCTOR_OPT_KEYS = Object.keys(DEFAULT_CONSTRUCTOR_OPTIONS);
+    return constructFromEvents(parseEvents(source, pick(opts, PARSER_OPT_KEYS)), {
+      ...pick(opts, CONSTRUCTOR_OPT_KEYS),
+      source
+    });
+  }
+  function load(input, options) {
+    const documents = loadDocuments(input, options);
+    if (documents.length === 0) throw new YAMLException("expected a document, but the input is empty");
+    if (documents.length === 1) return documents[0];
+    throw new YAMLException("expected a single document in the stream, but found more");
+  }
+  function hasBit(mask, bit) {
+    return (mask & 1 << bit) !== 0;
+  }
+  var DEFAULT_SCALAR_STYLE_RULES = {
+    applyQuoteFlowKeysOption,
+    doubleQuoteForInvisibles,
+    doubleQuoteWhitespaceOnly,
+    applyForceQuotesOption,
+    tryLongOrMultilineAsBlock,
+    quoteInvalidPlain,
+    fallbackToDoubleQuoted
+  };
+  function _preferredQuotedStyle(layout) {
+    if (layout.presenterOptions.quoteStyle === "single" && hasBit(layout.allowedStylesMask, SCALAR_STYLE.SINGLE_QUOTED)) return SCALAR_STYLE.SINGLE_QUOTED;
+    return SCALAR_STYLE.DOUBLE_QUOTED;
+  }
+  function applyQuoteFlowKeysOption(layout) {
+    if (!layout.presenterOptions.quoteFlowKeys) return;
+    if (!layout.isKey || !layout.flowOnly || layout.style !== SCALAR_STYLE.PLAIN) return;
+    layout.style = SCALAR_STYLE.DOUBLE_QUOTED;
+  }
+  function doubleQuoteForInvisibles(layout) {
+    if (layout.style === SCALAR_STYLE.PLAIN && /[\t\x7F-\xA0\u2028\u2029\uFEFF\uFFFE\uFFFF]/.test(layout.node.value)) layout.style = SCALAR_STYLE.DOUBLE_QUOTED;
+  }
+  function doubleQuoteWhitespaceOnly(layout) {
+    if (layout.style === SCALAR_STYLE.PLAIN && /^\s+$/.test(layout.node.value)) layout.style = SCALAR_STYLE.DOUBLE_QUOTED;
+  }
+  function applyForceQuotesOption(layout) {
+    if (!layout.presenterOptions.forceQuotes) return;
+    if (layout.isKey || layout.style !== SCALAR_STYLE.PLAIN) return;
+    if (layout.node.tag !== layout.presenterOptions.schema.defaultScalarTag.tagName) return;
+    layout.style = layout.node.value.includes("\n") ? SCALAR_STYLE.DOUBLE_QUOTED : _preferredQuotedStyle(layout);
+  }
+  function tryLongOrMultilineAsBlock(layout) {
+    if (layout.style !== SCALAR_STYLE.PLAIN || layout.isKey) return;
+    const value = layout.node.value;
+    const multiline = value.indexOf("\n") !== -1;
+    if (!hasBit(layout.allowedStylesMask, SCALAR_STYLE.LITERAL_BLOCK)) {
+      if (multiline) layout.style = SCALAR_STYLE.DOUBLE_QUOTED;
+      return;
+    }
+    const w = layout.presenterOptions.lineWidth;
+    if (w === -1) {
+      if (multiline) layout.style = SCALAR_STYLE.LITERAL_BLOCK;
+      return;
+    }
+    const availableWidth = Math.max(Math.min(w, 40), w - layout.shiftOfContent);
+    let position = 0;
+    let shouldFold = false;
+    while (position <= value.length) {
+      let lineEnd = value.length;
+      const nextLineBreak = value.indexOf("\n", position);
+      if (nextLineBreak !== -1) lineEnd = nextLineBreak;
+      const line = value.slice(position, lineEnd);
+      if (line.length > availableWidth && line[0] !== " " && / [^ \t]/.test(line)) shouldFold = true;
+      if (nextLineBreak === -1) break;
+      position = nextLineBreak + 1;
+    }
+    if (shouldFold) layout.style = SCALAR_STYLE.FOLDED_BLOCK;
+    else if (multiline) layout.style = SCALAR_STYLE.LITERAL_BLOCK;
+  }
+  function quoteInvalidPlain(layout) {
+    if (layout.style === SCALAR_STYLE.PLAIN && !hasBit(layout.allowedStylesMask, SCALAR_STYLE.PLAIN)) layout.style = _preferredQuotedStyle(layout);
+  }
+  function fallbackToDoubleQuoted(layout) {
+    if (!hasBit(layout.allowedStylesMask, layout.style)) layout.style = SCALAR_STYLE.DOUBLE_QUOTED;
+  }
+  var SRC_C_PRINTABLE = "[\\x09\\x0A\\x0D\\x20-\\x7E\\x85\\xA0-\\uD7FF\\uE000-\\uFFFD\\u{10000}-\\u{10FFFF}]";
+  var SRC_B_CHAR = "[\\n\\r]";
+  var SRC_C_BYTE_ORDER_MARK = "\\uFEFF";
+  var SRC_S_WHITE = "[ \\t]";
+  var SRC_NB_CHAR = `(?:(?!(?:${SRC_B_CHAR}|${SRC_C_BYTE_ORDER_MARK}))${SRC_C_PRINTABLE})`;
+  var SRC_NS_CHAR = `(?:(?!${SRC_S_WHITE})${SRC_NB_CHAR})`;
+  var SRC_NB_JSON = "[\\x09\\x20-\\uD7FF\\uE000-\\uFFFF\\u{10000}-\\u{10FFFF}]";
+  var SRC_C_INDICATOR = "[-?:,\\[\\]{}#&*!|>'\"%@`]";
+  var SRC_C_FLOW_INDICATOR = "[,\\[\\]{}]";
+  var SRC_NS_PLAIN_SAFE_FLOW_OUT = SRC_NS_CHAR;
+  var SRC_NS_PLAIN_SAFE_FLOW_IN = `(?:(?!${SRC_C_FLOW_INDICATOR})${SRC_NS_CHAR})`;
+  var SRC_NS_PLAIN_FIRST_FLOW_OUT = `(?:(?:(?!${SRC_C_INDICATOR})${SRC_NS_CHAR})|[?:-](?=${SRC_NS_PLAIN_SAFE_FLOW_OUT}))`;
+  var SRC_NS_PLAIN_FIRST_FLOW_IN = `(?:(?:(?!${SRC_C_INDICATOR})${SRC_NS_CHAR})|[?:-](?=${SRC_NS_PLAIN_SAFE_FLOW_IN}))`;
+  var SRC_NS_PLAIN_CHAR_FLOW_OUT = `(?:(?:(?![:#])${SRC_NS_PLAIN_SAFE_FLOW_OUT})|:(?=${SRC_NS_PLAIN_SAFE_FLOW_OUT}))#*`;
+  var SRC_NS_PLAIN_CHAR_FLOW_IN = `(?:(?:(?![:#])${SRC_NS_PLAIN_SAFE_FLOW_IN})|:(?=${SRC_NS_PLAIN_SAFE_FLOW_IN}))#*`;
+  var SRC_NB_NS_PLAIN_IN_LINE_FLOW_OUT = `(?:${SRC_S_WHITE}*${SRC_NS_PLAIN_CHAR_FLOW_OUT})*`;
+  var SRC_NB_NS_PLAIN_IN_LINE_FLOW_IN = `(?:${SRC_S_WHITE}*${SRC_NS_PLAIN_CHAR_FLOW_IN})*`;
+  var SRC_NS_PLAIN_ONE_LINE_FLOW_OUT = `${SRC_NS_PLAIN_FIRST_FLOW_OUT}#*${SRC_NB_NS_PLAIN_IN_LINE_FLOW_OUT}`;
+  var SRC_NS_PLAIN_ONE_LINE_FLOW_IN = `${SRC_NS_PLAIN_FIRST_FLOW_IN}#*${SRC_NB_NS_PLAIN_IN_LINE_FLOW_IN}`;
+  var SRC_NS_PLAIN_ONE_LINE_BLOCK_KEY = SRC_NS_PLAIN_ONE_LINE_FLOW_OUT;
+  var SRC_NS_PLAIN_ONE_LINE_FLOW_KEY = SRC_NS_PLAIN_ONE_LINE_FLOW_IN;
+  var SRC_S_NS_PLAIN_NEXT_LINE_FLOW_OUT = `\\n+${SRC_NS_PLAIN_CHAR_FLOW_OUT}${SRC_NB_NS_PLAIN_IN_LINE_FLOW_OUT}`;
+  var SRC_S_NS_PLAIN_NEXT_LINE_FLOW_IN = `\\n+${SRC_NS_PLAIN_CHAR_FLOW_IN}${SRC_NB_NS_PLAIN_IN_LINE_FLOW_IN}`;
+  var SRC_NS_PLAIN_MULTI_LINE_FLOW_OUT = `${SRC_NS_PLAIN_ONE_LINE_FLOW_OUT}(?:${SRC_S_NS_PLAIN_NEXT_LINE_FLOW_OUT})*`;
+  var SRC_NS_PLAIN_MULTI_LINE_FLOW_IN = `${SRC_NS_PLAIN_ONE_LINE_FLOW_IN}(?:${SRC_S_NS_PLAIN_NEXT_LINE_FLOW_IN})*`;
+  var NS_PLAIN_FLOW_OUT = new RegExp(`^(?:${SRC_NS_PLAIN_MULTI_LINE_FLOW_OUT})$`, "u");
+  var NS_PLAIN_FLOW_IN = new RegExp(`^(?:${SRC_NS_PLAIN_MULTI_LINE_FLOW_IN})$`, "u");
+  var NS_PLAIN_BLOCK_KEY = new RegExp(`^(?:${SRC_NS_PLAIN_ONE_LINE_BLOCK_KEY})$`, "u");
+  var NS_PLAIN_FLOW_KEY = new RegExp(`^(?:${SRC_NS_PLAIN_ONE_LINE_FLOW_KEY})$`, "u");
+  var NB_SINGLE_ONE_LINE = new RegExp(`^(?:${SRC_NB_JSON})*$`, "u");
+  var NB_SINGLE_MULTI_LINE = new RegExp(`^(?:${SRC_NB_JSON}|\\n)*$`, "u");
+  var BLOCK_SCALAR_CONTENT = new RegExp(`^(?:${SRC_NB_CHAR}|\\n)*$`, "u");
+  var DEFAULT_PRESENTER_OPTIONS = {
+    indent: 2,
+    seqNoIndent: false,
+    seqInlineFirst: true,
+    lineWidth: 80,
+    flowBracketPadding: false,
+    flowSkipCommaSpace: false,
+    flowSkipColonSpace: false,
+    quoteFlowKeys: false,
+    quoteStyle: "single",
+    forceQuotes: false,
+    scalarStyleRules: Object.keys(DEFAULT_SCALAR_STYLE_RULES).map((name) => Reflect.get(DEFAULT_SCALAR_STYLE_RULES, name)),
+    tagBeforeAnchor: false
+  };
+  var DEFAULT_DUMP_OPTIONS = {
+    ...DEFAULT_PRESENTER_OPTIONS,
+    schema: DUMP_SCHEMA,
+    skipInvalid: false,
+    noRefs: false,
+    flowLevel: -1,
+    sortKeys: false,
+    transform: () => {
+    }
+  };
+  var EVENT_DOCUMENT = EVENT_ID.DOCUMENT;
+  var EVENT_SEQUENCE = EVENT_ID.SEQUENCE;
+  var EVENT_MAPPING = EVENT_ID.MAPPING;
+  var EVENT_SCALAR = EVENT_ID.SCALAR;
+  var EVENT_ALIAS = EVENT_ID.ALIAS;
+  var EVENT_POP = EVENT_ID.POP;
+  var SCALAR_STYLE_PLAIN = SCALAR_STYLE.PLAIN;
+  var SCALAR_STYLE_SINGLE_QUOTED = SCALAR_STYLE.SINGLE_QUOTED;
+  var SCALAR_STYLE_DOUBLE_QUOTED = SCALAR_STYLE.DOUBLE_QUOTED;
+  var SCALAR_STYLE_LITERAL_BLOCK = SCALAR_STYLE.LITERAL_BLOCK;
+  var SCALAR_STYLE_FOLDED_BLOCK = SCALAR_STYLE.FOLDED_BLOCK;
+  var COLLECTION_STYLE_BLOCK = COLLECTION_STYLE.BLOCK;
+  var COLLECTION_STYLE_FLOW = COLLECTION_STYLE.FLOW;
+  var CHOMPING_CLIP = CHOMPING_MODE.CLIP;
+  var CHOMPING_STRIP = CHOMPING_MODE.STRIP;
+  var CHOMPING_KEEP = CHOMPING_MODE.KEEP;
+
+  // src/parse.ts
+  function parseLRC(src) {
+    let offset = 0;
+    const out = [];
+    const tsRe = /\[(\d+):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+    for (const raw of String(src).split(/\r?\n/)) {
+      const off = raw.match(/^\[offset:\s*([+-]?\d+)\s*\]/i);
+      if (off) {
+        offset = parseInt(off[1], 10) / 1e3;
+        continue;
+      }
+      const stamps = [];
+      let m, last = 0;
+      tsRe.lastIndex = 0;
+      while ((m = tsRe.exec(raw)) && m.index === last) {
+        const frac = m[3] ? parseInt(m[3].padEnd(3, "0"), 10) / 1e3 : 0;
+        stamps.push(parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + frac);
+        last = tsRe.lastIndex;
+      }
+      if (!stamps.length) continue;
+      let body = raw.slice(last);
+      let words2 = null;
+      const wRe = /<(\d+):(\d{1,2})(?:[.:](\d{1,3}))?>([^<]*)/g;
+      if (/<\d+:\d{1,2}/.test(body)) {
+        words2 = [];
+        let wm;
+        while (wm = wRe.exec(body)) {
+          const frac = wm[3] ? parseInt(wm[3].padEnd(3, "0"), 10) / 1e3 : 0;
+          const t = parseInt(wm[1], 10) * 60 + parseInt(wm[2], 10) + frac;
+          if (wm[4] !== "") words2.push({ t, text: wm[4] });
+        }
+        body = words2.map((w) => w.text).join("");
+        if (!words2.length) words2 = null;
+      }
+      for (const t of stamps) out.push({ t: t - offset, text: cleanText(body), words: stamps.length === 1 ? words2 : null });
+    }
+    out.sort((a, b) => a.t - b.t);
+    return out;
+  }
+  var isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  function parseLyricsfile(yamlText) {
+    const doc = load(yamlText, { schema: CORE_SCHEMA });
+    if (!isObj(doc)) return null;
+    const meta = isObj(doc.metadata) ? doc.metadata : {};
+    if (meta.instrumental) return { instrumental: true, lines: [], plain: null };
+    const offset = (Number(meta.offset_ms) || 0) / 1e3;
+    const lines = Array.isArray(doc.lines) ? doc.lines : [];
+    const out = [];
+    for (const ln of lines) {
+      if (!isObj(ln) || typeof ln.start_ms !== "number") continue;
+      const t = ln.start_ms / 1e3 - offset;
+      const end = typeof ln.end_ms === "number" ? ln.end_ms / 1e3 - offset : null;
+      let words2 = null;
+      const lw = Array.isArray(ln.words) ? ln.words.filter((w) => isObj(w) && w.text != null) : [];
+      const timed = lw.filter((w) => typeof w.start_ms === "number").length;
+      if (lw.length && timed >= Math.ceil(lw.length / 2)) {
+        const ws = lw.map((w) => ({
+          t: typeof w.start_ms === "number" ? w.start_ms / 1e3 - offset : null,
+          end: typeof w.end_ms === "number" ? w.end_ms / 1e3 - offset : null,
+          text: String(w.text)
+        }));
+        for (let i = 0; i < ws.length; i++) {
+          if (ws[i].t != null) continue;
+          let j = i;
+          while (j < ws.length && ws[j].t == null) j++;
+          const a = i > 0 ? ws[i - 1].end ?? ws[i - 1].t : t;
+          const b = j < ws.length ? ws[j].t : end ?? a + 0.4 * (j - i + 1);
+          for (let k = i; k < j; k++) ws[k].t = a + (b - a) * (k - i + 1) / (j - i + 1);
+          i = j - 1;
+        }
+        words2 = ws;
+      }
+      const text = words2 ? cleanText(words2.map((w) => w.text).join("")) : cleanText(ln.text);
+      out.push({ t, end, text, words: words2 });
+    }
+    out.sort((a, b) => a.t - b.t);
+    const plain = typeof doc.plain === "string" ? doc.plain : null;
+    return { lines: out, plain };
+  }
+  var PAIR_PAREN = /^\((.+)\)\s*[\/|]\s*\((.+)\)$/;
+  var PAIR_PLAIN = /^(.+?)\s+[\/|]\s+(.+)$/;
+  var PAIR_CARET = /^(.+?)\s*\^\s*(.+)$/;
+  function splitTranslations(lines, timed) {
+    let out = lines.slice();
+    if (timed) {
+      const merged = [];
+      for (let i = 0; i < out.length; i++) {
+        const a = out[i], b = out[i + 1];
+        if (b && a.text && b.text && Math.abs(b.t - a.t) < 0.02 && norm(a.text) !== norm(b.text)) {
+          merged.push({ ...a, tr: b.text });
+          i++;
+        } else merged.push(a);
+      }
+      out = merged;
+    }
+    const text = out.filter((l) => l.text && !l.tr);
+    if (text.length < 4) return out;
+    for (const re of [PAIR_PAREN, PAIR_PLAIN, PAIR_CARET]) {
+      const hits = text.filter((l) => re.test(l.text)).length;
+      if (hits / text.length < 0.6) continue;
+      return out.map((l) => {
+        const m = l.text && !l.tr && l.text.match(re);
+        if (!m) return l;
+        return { ...l, text: cleanText(m[1]), tr: cleanText(m[2]), words: null };
+      });
+    }
+    return out;
+  }
+  function borrowedTr(lines, r) {
+    if (!r || !r.trs || lines.some((l) => l.tr)) return lines;
+    const trs = r.trs;
+    return lines.map((l) => l.text && trs[norm(l.text)] ? { ...l, tr: trs[norm(l.text)] } : l);
+  }
+
+  // src/estimate.ts
+  function syllables(w, lang = "") {
+    const s = w.toLowerCase();
+    const cjk = s.match(/[぀-ヿ㐀-鿿가-힯]/g);
+    if (cjk) return cjk.length;
+    if (lang === "en") return sylEn(s);
+    if (lang === "fr") return sylFr(s);
+    if (lang === "sc") return sylSlavic(s);
+    const v = s.match(/[aeiouyàáâãäåæăèéêëěìíîïòóôõöøœùúûüůýÿąęıőűаеёиоуыэюяіїєαεηιουωάέήίόύώϊϋΐΰ]+/g);
+    if (v) return v.length;
+    const letters = (s.match(new RegExp("\\p{L}", "gu")) || []).length;
+    return Math.max(1, Math.round(letters / 2.5));
+  }
+  function sylEn(s) {
+    let w = s.replace(/[^a-z]/g, "");
+    if (w.length <= 3) return 1;
+    w = w.replace(/(?:[^laeiouy]es|[^laeiouy]ed|[^laeiouy]e)$/, "").replace(/^y/, "");
+    return Math.max(1, (w.match(/[aeiouy]{1,2}/g) || []).length);
+  }
+  function sylFr(s) {
+    const w = s.replace(/[^a-zàâäæçéèêëîïôœùûüÿ]/g, "");
+    if (!w) return 1;
+    const w2 = w.length > 3 ? w.replace(/(?<=[^aeiouyàâäéèêëîïôœùûü])(es|e|ent)$/, "") : w;
+    return Math.max(1, (w2.match(/[aeiouyàâäæéèêëîïôœùûüÿ]+/g) || []).length);
+  }
+  function sylSlavic(s) {
+    const w = s.replace(/[^a-zčćžšđа-яёђјљњћџіїєґ]/g, "");
+    if (!w) return 1;
+    let n = (w.match(/[aeiouаеёиоуыэюяіїє]/g) || []).length;
+    n += (w.match(/(?:(?<=[^aeiouаеёиоуыэюяіїє])|^)[rр](?=[^aeiouаеёиоуыэюяіїєrр])/g) || []).length;
+    return Math.max(1, n);
+  }
+  var LANG_WORDS = {
+    en: "the and you i me my your it to a in of is that i'm don't we all be on this what so can just know oh baby when now like never no with for are it's can't got get go want love yeah up down let's gonna wanna",
+    de: "ich und die der das du nicht ist ein eine mich mir dich dir wir es zu auf mit sich auch wie was so noch nur bin hab kein keine wenn aber sie er im den dem von für alles immer nie mein dein",
+    fr: "je tu il elle le la les et un une des de du que qui pas ne mon ma mes ton ta tes est c'est moi toi nous vous dans pour sur avec plus comme mais j'ai oui suis",
+    es: "el la los las y que de en un una mi tu te me no es por con para lo se yo como más pero quiero si ya muy todo eres estoy del al",
+    nl: "ik je jij de het een en niet is dat van op mijn zijn we wij maar met voor ook als nog wat er dan mij me naar",
+    sc: "je i da ne se mi ti sam si sa na u za od to me te ja moj moja tvoj tvoja sve kad kao ali što šta nije bez samo mene tebe još ovo sad ni bi će"
+  };
+  var LANG_SETS = Object.fromEntries(Object.entries(LANG_WORDS).map(([k, v]) => [k, new Set(v.split(" "))]));
+  var LANG_MARKS = { sc: /[čćžšđ]|[а-яёђјљњћџ]/g, de: /[äöüß]/g, fr: /[éèêàçùûœ]/g, es: /[ñ¿¡áíóú]/g, nl: /\bij|ij\b/g };
+  function lyricsLang(lines) {
+    const text = lines.map((l) => l.text || "").join(" ").toLowerCase().replace(/[’`]/g, "'");
+    const words2 = text.match(/[\p{L}\p{N}_']+/gu) || [];
+    if (!words2.length) return "";
+    const score = {};
+    for (const [k, set] of Object.entries(LANG_SETS)) {
+      let n = 0;
+      for (const x of words2) if (set.has(x)) n++;
+      score[k] = n;
+    }
+    for (const [k, rx] of Object.entries(LANG_MARKS)) score[k] += 3 * (text.match(rx) || []).length;
+    const best = Object.keys(score).reduce((a, b) => score[b] > score[a] ? b : a);
+    return score[best] >= Math.max(3, 0.08 * words2.length) ? best : "";
+  }
+  var PAUSE_AFTER = /[,;:…!?.–—]["'’”)\]]*\s*$/;
+  var EST = {
+    base: 0.25,
+    basePause: 0.1,
+    lastSpan: 0,
+    pauseMin: 0.35,
+    pauseFrac: 1,
+    pauseMax: 0.8,
+    holdLastFrac: 0.45,
+    holdLastMax: 0.7,
+    holdCommaFrac: 0.3,
+    holdCommaMax: 0.25,
+    dense: 3,
+    rateQ: 0.25,
+    rateMul: 0.98,
+    stretch: 0,
+    alpha: 1,
+    fFirst: 0.85,
+    fLast: 1,
+    fShort: 0.8,
+    fLastRoomy: 1.15,
+    pauseTotal: 1.6,
+    fElong: 1.6,
+    fInterj: 1.6,
+    fElongMax: 4,
+    pauseRel: 0.35,
+    gapRatio: 2.5,
+    pauseRelGap: 0.15,
+    localW: 3,
+    localQ: 0.5,
+    localMax: 3,
+    localMin: 1.8
+  };
+  function backgroundFlags(parts) {
+    let depth = 0;
+    const lead = leadingParens(parts);
+    return parts.map((p, i) => {
+      const w = p.trim();
+      if (w.startsWith("(")) depth++;
+      const inBg = depth > 0 && i >= lead;
+      if (/\)[,.!?;:…"'’]*$/.test(w)) depth = Math.max(0, depth - 1);
+      return inBg;
+    });
+  }
+  function leadingParens(parts) {
+    if (!parts.length || !parts[0].trim().startsWith("(")) return 0;
+    let depth = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const w = parts[i].trim();
+      if (w.startsWith("(")) depth++;
+      if (/\)[,.!?;:…"'’]*$/.test(w)) depth = Math.max(0, depth - 1);
+      if (depth === 0) return i + 1;
+    }
+    return parts.length;
+  }
+  function mostlyMain(bg) {
+    const n = bg.filter(Boolean).length;
+    return n > 0 && n < bg.length / 2;
+  }
+  function estimateWords(text, t, end, rate = 0.26, lang = "") {
+    const parts = text.match(/\S+\s*/g);
+    if (!parts || !parts.length) return null;
+    const bg = backgroundFlags(parts);
+    if (!mostlyMain(bg)) return estimateSung(parts, t, end, rate, lang);
+    const main = estimateSung(parts.filter((_, i) => !bg[i]), t, end, rate, lang);
+    if (!main) return null;
+    const mainEnd = main[main.length - 1].end, span = Math.max(0.3, mainEnd - t);
+    const out = [];
+    let k = 0;
+    for (let i = 0; i < parts.length; ) {
+      if (!bg[i]) {
+        out.push(main[k++]);
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j < parts.length && bg[j]) j++;
+      const seg = parts.slice(i, j), syl = seg.map((p) => Math.max(0.5, syllables(p, lang)));
+      const prev = k > 0 ? main[k - 1] : null, last = j >= parts.length;
+      let a, b;
+      if (!prev) {
+        a = t;
+        b = t + Math.min(span, Math.max(0.6, syl.reduce((x, y) => x + y, 0) * rate));
+      } else if (last) {
+        a = Math.min(t + span * 0.5, mainEnd - 0.4);
+        b = mainEnd;
+      } else {
+        a = prev.end;
+        b = Math.min(mainEnd, a + Math.max(0.5, syl.reduce((x, y) => x + y, 0) * rate));
+      }
+      if (b - a < 0.3) b = a + 0.3;
+      const tot = syl.reduce((x, y) => x + y, 0);
+      let at = a;
+      seg.forEach((p, q3) => {
+        const d = (b - a) * syl[q3] / tot;
+        out.push({ t: at, end: at + d, text: p, bg: true });
+        at += d;
+      });
+      i = j;
+    }
+    const over = Math.max(...out.map((w) => w.end));
+    if (over > end && end > t) {
+      const f = (end - t) / (over - t);
+      for (const w of out) {
+        w.t = t + (w.t - t) * f;
+        w.end = t + (w.end - t) * f;
+      }
+    }
+    return out;
+  }
+  var INTERJ = /^\W*(o+h+|o{2,}|a+h+|ye+a+h*|whoa|woah|e+h|ay+|ai+|m{2,}|hm+)\W*$/i;
+  function drawnOut(p) {
+    let f = INTERJ.test(p) ? EST.fInterj : 1;
+    for (const m of p.toLowerCase().matchAll(new RegExp("(\\p{L})\\1{2,}", "gu"))) f *= 1 + EST.fElong * (m[0].length - 2);
+    return Math.min(EST.fElongMax, f);
+  }
+  function estimateSung(parts, t, end, rate, lang) {
+    const breaks = parts.map((p, i) => i < parts.length - 1 && PAUSE_AFTER.test(p));
+    const nb = breaks.filter(Boolean).length;
+    const raw0 = parts.map((p) => syllables(p, lang));
+    const raw = raw0.map((n, i) => n * drawnOut(parts[i]));
+    const rawTotal = raw.reduce((a, b) => a + b, 0);
+    const avail = end - t - 0.15;
+    const dense = rawTotal / Math.max(0.5, avail) >= EST.dense;
+    const roomy = avail > rawTotal * rate + EST.base + 0.6;
+    const wt = raw.map((n, i) => {
+      let x = Math.max(0.5, n) ** EST.alpha;
+      if (raw0[i] === 1 && parts[i].replace(/[^\p{L}\p{N}_]/gu, "").length <= 3 && !INTERJ.test(parts[i])) x *= EST.fShort;
+      if (i === 0) x *= EST.fFirst;
+      if (i === parts.length - 1) x *= EST.fLast * (roomy ? EST.fLastRoomy : 1);
+      else if (breaks[i] && !dense) x *= EST.fLast;
+      return x;
+    });
+    const total = wt.reduce((a, b) => a + b, 0);
+    const speech = Math.max(0.6, rawTotal * rate + EST.base + EST.lastSpan * rate);
+    const need = rawTotal * rate;
+    const spare = Math.min(avail - Math.max(0.6, need + EST.basePause), (avail > EST.gapRatio * need ? EST.pauseRelGap : EST.pauseRel) * need);
+    const pause = nb && !dense && spare > EST.pauseMin ? Math.min(EST.pauseMax, spare * EST.pauseFrac / nb, EST.pauseTotal / nb) : 0;
+    const room = avail - pause * nb;
+    const sing = Math.max(0.3, Math.min(room, speech + EST.stretch * Math.max(0, room - speech)));
+    const left = Math.max(0, room - sing);
+    const holdLast = dense ? 0 : Math.min(EST.holdLastMax, left * EST.holdLastFrac);
+    const leftComma = avail > EST.gapRatio * need ? Math.min(left - holdLast, EST.pauseRelGap * need) : left - holdLast;
+    const holdComma = dense || !nb ? 0 : Math.min(EST.holdCommaMax, leftComma * EST.holdCommaFrac / nb);
+    let at = t;
+    const out = parts.map((p, i) => {
+      let d = sing * wt[i] / total;
+      if (i === parts.length - 1) d += holdLast;
+      else if (breaks[i]) d += holdComma;
+      const w = { t: at, end: at + d, text: p };
+      at += d + (breaks[i] ? pause : 0);
+      return w;
+    });
+    const last = out[out.length - 1].end;
+    if (last > end && end > t) {
+      const f = (end - t) / (last - t);
+      for (const w of out) {
+        w.t = t + (w.t - t) * f;
+        w.end = t + (w.end - t) * f;
+      }
+    }
+    return out;
+  }
+  function songRate(lines, lang = lyricsLang(lines)) {
+    const r = [];
+    for (let i = 0; i + 1 < lines.length; i++) {
+      const l = lines[i], n = lines[i + 1];
+      if (!l.text || !n.text) continue;
+      const syl = (l.text.match(/\S+/g) || []).reduce((a, w) => a + syllables(w, lang), 0);
+      const dt = n.t - l.t;
+      if (syl >= 4 && dt > 0.4 && dt < 12) r.push(dt / syl);
+    }
+    if (r.length < 6) return 0.26;
+    r.sort((a, b) => a - b);
+    return Math.min(0.45, Math.max(0.13, r[Math.floor(r.length * EST.rateQ)] * EST.rateMul));
+  }
+
+  // src/timing.ts
+  var timedCache = /* @__PURE__ */ new WeakMap();
+  function timedLines(r) {
+    const hit = timedCache.get(r);
+    if (hit && hit.moves === r.moves) return hit.lines;
+    let lines = [];
+    try {
+      if (r.lyricsfile) {
+        const lf = parseLyricsfile(r.lyricsfile);
+        if (lf && lf.lines) lines = lf.lines;
+      }
+      if (!lines.length && r.syncedLyrics) lines = parseLRC(r.syncedLyrics);
+    } catch {
+      lines = [];
+    }
+    lines = applyMoves(lines, r.moves).filter((l) => l.text);
+    timedCache.set(r, { moves: r.moves, lines });
+    return lines;
+  }
+  function lineTimes(r) {
+    return timedLines(r).map((l) => l.t);
+  }
+  function applyMoves(lines, moves) {
+    if (!moves || !moves.length) return lines;
+    const out = lines.map((l) => ({ ...l }));
+    for (const [from, to] of moves) {
+      const l = out.find((x) => x.text && Math.abs(x.t - from) < 0.01);
+      if (!l) continue;
+      const d = to - from;
+      l.t += d;
+      if (l.end != null) l.end += d;
+      if (l.words) l.words = l.words.map((w) => ({ ...w, t: w.t + d, end: w.end != null ? w.end + d : w.end }));
+    }
+    return out.sort((a, b) => a.t - b.t);
+  }
+  function lineKey(l) {
+    if (l._k) return l._k;
+    const s = norm(l.text).replace(/ /g, ""), g = /* @__PURE__ */ new Map();
+    for (let i = 0; i < s.length - 1; i++) {
+      const b = s.slice(i, i + 2);
+      g.set(b, (g.get(b) || 0) + 1);
+    }
+    return l._k = { s, g, n: Math.max(0, s.length - 1) };
+  }
+  function sameLine(a, b) {
+    const A = lineKey(a), B = lineKey(b);
+    if (A.s === B.s) return true;
+    if (A.n < 2 || B.n < 2 || Math.abs(A.n - B.n) > 0.25 * Math.max(A.n, B.n)) return false;
+    let c = 0;
+    for (const [k, v] of A.g) {
+      const w = B.g.get(k);
+      if (w) c += Math.min(v, w);
+    }
+    return 2 * c / (A.n + B.n) >= 0.8;
+  }
+  function pairLines(P, O) {
+    const n = P.length, m = O.length, W = m + 1, dp = new Uint16Array((n + 1) * W);
+    const eq = new Uint8Array(n * m);
+    const at = /* @__PURE__ */ new Map();
+    for (let k = 0; k < m; k++) {
+      const key = lineKey(O[k]).s;
+      (at.get(key) || at.set(key, []).get(key)).push(k);
+    }
+    const rowHit = new Uint8Array(n), colHit = new Uint8Array(m);
+    for (let i = 0; i < n; i++) for (const k of at.get(lineKey(P[i]).s) || []) {
+      eq[i * m + k] = 1;
+      rowHit[i] = 1;
+      colHit[k] = 1;
+    }
+    for (let i = 0; i < n; i++) {
+      if (rowHit[i]) continue;
+      const mid = Math.round(i * m / n), lo = Math.max(0, mid - 12), hi = Math.min(m, mid + 13);
+      for (let k = lo; k < hi; k++) if (!colHit[k] && sameLine(P[i], O[k])) eq[i * m + k] = 1;
+    }
+    for (let i = n - 1; i >= 0; i--) for (let k = m - 1; k >= 0; k--) {
+      const c = i * W + k;
+      dp[c] = Math.max(dp[c + W], dp[c + 1], eq[i * m + k] ? dp[c + W + 1] + 1 : 0);
+    }
+    const pairs = [];
+    for (let i = 0, k = 0; i < n && k < m; ) {
+      const c = i * W + k;
+      if (eq[i * m + k] && dp[c] === dp[c + W + 1] + 1) {
+        pairs.push([i, k]);
+        i++;
+        k++;
+      } else if (dp[c + W] >= dp[c + 1]) i++;
+      else k++;
+    }
+    return pairs;
+  }
+  var offsetCache = /* @__PURE__ */ new WeakMap();
+  function textOffset(a, b) {
+    let row = offsetCache.get(a);
+    if (!row) offsetCache.set(a, row = /* @__PURE__ */ new WeakMap());
+    const hit = row.get(b);
+    if (hit && hit.moves === b.moves) return hit.o;
+    const o = textOffsetNow(a, b);
+    row.set(b, { o, moves: b.moves });
+    return o;
+  }
+  function textOffsetNow(a, b) {
+    const P = timedLines(a), O = timedLines(b);
+    if (P.length < 4 || O.length < 4) return null;
+    const pairs = pairLines(P, O);
+    if (pairs.length < Math.max(4, Math.min(P.length, O.length) * 0.5)) return null;
+    const d = pairs.map(([i, k]) => O[k].t - P[i].t).sort((x, y) => x - y);
+    const med = d[d.length >> 1];
+    const dev = d.map((x) => Math.abs(x - med)).sort((x, y) => x - y);
+    return { med, mad: dev[dev.length >> 1], n: pairs.length, bad: dev.filter((x) => x > 1).length / dev.length };
+  }
+  function otherEnds(a, b) {
+    const A = timedLines(a).map((l) => l.text).filter((x) => norm(x)), B = timedLines(b).map((l) => l.text).filter((x) => norm(x));
+    if (A.length < 8 || B.length < 8) return false;
+    const missing = (xs, ys) => xs.filter((x) => ys.some((y) => lineLike(x, y) >= 0.8)).length < 2;
+    return missing(A.slice(-4), B) && missing(B.slice(-4), A) || missing(A.slice(0, 4), B) && missing(B.slice(0, 4), A);
+  }
+  function closeTiming(a, b) {
+    const o = textOffset(a, b);
+    return !!o && Math.abs(o.med) <= 0.6 && o.mad <= 0.35 && o.bad <= 0.1;
+  }
+  function isWordSplit(x) {
+    const L = timedLines(x);
+    if (L.length < 30) return false;
+    const n = L.map((l) => l.text.split(/\s+/).filter(Boolean).length);
+    return n.filter((k) => k === 1).length >= Math.max(15, L.length * 0.3) && n.reduce((a, b) => a + b, 0) / L.length <= 3.5;
+  }
+  var wordKey = (w) => norm(w).replace(/ /g, "");
+  function borrowWordTimes(r, fine, asIs = true) {
+    const P = timedLines(r), F = timedLines(fine);
+    const pw = [], fw = [];
+    P.forEach((l, li) => l.text.split(/\s+/).filter(Boolean).forEach((w, wi) => pw.push({ k: wordKey(w), li, wi })));
+    F.forEach((l) => l.text.split(/\s+/).filter(Boolean).forEach((w, wi) => fw.push({ k: wordKey(w), t: wi === 0 ? l.t : null })));
+    const n = pw.length, m = fw.length;
+    if (n < 20 || m < 20 || n * m > 6e5) return null;
+    const W = m + 1, dp = new Uint16Array((n + 1) * W);
+    for (let i = n - 1; i >= 0; i--) for (let k = m - 1; k >= 0; k--) {
+      const c = i * W + k;
+      dp[c] = pw[i].k && pw[i].k === fw[k].k ? dp[c + W + 1] + 1 : Math.max(dp[c + W], dp[c + 1]);
+    }
+    const out = [], starts = [];
+    let paired = 0;
+    for (let i = 0, k = 0; i < n && k < m; ) {
+      const c = i * W + k;
+      if (pw[i].k && pw[i].k === fw[k].k && dp[c] === dp[c + W + 1] + 1) {
+        paired++;
+        const ft = fw[k].t;
+        if (ft != null) {
+          out.push([pw[i].li, pw[i].wi, Math.round(ft * 100) / 100]);
+          if (pw[i].wi === 0) starts.push(ft - P[pw[i].li].t);
+        }
+        i++;
+        k++;
+      } else if (dp[c + W] >= dp[c + 1]) i++;
+      else k++;
+    }
+    if (paired < n * 0.6 || starts.length < 5) return null;
+    starts.sort((a, b) => a - b);
+    const q3 = (f) => starts[Math.min(starts.length - 1, Math.floor(starts.length * f))];
+    if (Math.abs(q3(0.5)) > 0.6 || q3(0.9) - q3(0.1) > 1.2) return null;
+    const sh = asIs ? 0 : q3(0.5);
+    return out.filter(([, wi]) => asIs || wi > 0).map(([li, wi, t]) => [li, wi, Math.round((t - sh) * 100) / 100]).filter(([li, wi, t]) => (wi > 0 ? t > P[li].t + 0.1 : t >= P[li].t - 0.6) && (li + 1 >= P.length || t < P[li + 1].t - 0.05));
+  }
+  function applyAnchors(lines, anchors, rate = 0.26, lang = lyricsLang(lines)) {
+    if (!anchors || !anchors.length) return lines;
+    const byLine = /* @__PURE__ */ new Map();
+    for (const [li, wi, t] of anchors) {
+      if (!byLine.has(li)) byLine.set(li, /* @__PURE__ */ new Map());
+      byLine.get(li).set(wi, t);
+    }
+    let k = -1;
+    return lines.map((l, i) => {
+      if (!l.text) return l;
+      k++;
+      const A = byLine.get(k);
+      if (!A || l.words) return l;
+      const all = l.text.match(/\S+\s*/g) || [];
+      if (!all.length) return l;
+      const next = lines.slice(i + 1).find((x) => x.t > l.t);
+      const bg = backgroundFlags(all), mixed = mostlyMain(bg);
+      const mi = all.map((_, wi) => wi).filter((wi) => !mixed || !bg[wi]);
+      const parts = mi.map((wi) => all[wi]);
+      const T = mi.map((wi) => A.has(wi) ? A.get(wi) : null);
+      const t0 = T[0] != null && Math.abs(T[0] - l.t) <= 1 ? T[0] : l.t;
+      T[0] = t0;
+      const syl = parts.map((p) => syllables(p, lang));
+      for (let a = 0; a < T.length; ) {
+        let b = a + 1;
+        while (b < T.length && T[b] == null) b++;
+        const ta = T[a];
+        const tb = b < T.length ? T[b] : Math.min(next ? next.t - 0.1 : Infinity, ta + syl.slice(a, b).reduce((x, y) => x + y, 0) * rate + 0.3);
+        const total = syl.slice(a, b).reduce((x, y) => x + y, 0) || 1;
+        const step = tb - ta > total * rate * 1.6 + 0.3 ? rate : (tb - ta) / total;
+        let at = ta;
+        for (let j = a; j < b; j++) {
+          T[j] = at;
+          at += step * syl[j];
+        }
+        a = b;
+      }
+      const TT = T;
+      for (let j = 1; j < TT.length; j++) if (!(TT[j] > TT[j - 1])) TT[j] = TT[j - 1] + 0.05;
+      if (!mixed) return { ...l, t: t0, borrowed: parts.map((p, j) => ({ t: TT[j], text: p })) };
+      const main = mi.map((wi, j) => ({ t: TT[j], text: all[wi] }));
+      const lastEnd = TT[TT.length - 1] + syl[syl.length - 1] * rate + 0.2, lineEnd = next ? next.t - 0.05 : lastEnd + 2;
+      const out = [];
+      let mk = 0;
+      for (let wi = 0; wi < all.length; ) {
+        if (!bg[wi]) {
+          out.push(main[mk++]);
+          wi++;
+          continue;
+        }
+        let wj = wi;
+        while (wj < all.length && bg[wj]) wj++;
+        const seg = all.slice(wi, wj), ss = seg.map((p) => Math.max(0.5, syllables(p, lang)));
+        const prev = mk > 0 ? main[mk - 1] : null, last = wj >= all.length;
+        let a = A.has(wi) ? A.get(wi) : null;
+        const from = a != null;
+        if (a == null) a = !prev ? t0 : last ? Math.min(t0 + (lastEnd - t0) * 0.5, lastEnd - 0.4) : prev.t + syllables(prev.text, lang) * rate;
+        let at = Math.max(t0, a);
+        seg.forEach((p, q3) => {
+          const d = ss[q3] * rate;
+          out.push({ t: at, end: Math.min(lineEnd, at + Math.max(0.15, d)), text: p, bg: true, from });
+          at += d;
+        });
+        wi = wj;
+      }
+      return { ...l, t: t0, borrowed: out };
+    });
+  }
+  var FIT_LINE = 3;
+  function lrcOf(texts, times) {
+    return texts.map((x, i) => {
+      const t = Math.max(0, times[i]), m = Math.floor(t / 60);
+      return "[" + String(m).padStart(2, "0") + ":" + (t - m * 60).toFixed(2).padStart(5, "0") + "]" + x;
+    }).join("\n");
+  }
+  function fitRecord(src, other, texts, base, a, b, cands, D) {
+    return {
+      id: src.id,
+      trackName: src.trackName,
+      artistName: src.artistName,
+      duration: D,
+      instrumental: false,
+      syncedLyrics: lrcOf(texts, base.map((t) => t * a + b)),
+      plainLyrics: null,
+      lyricsfile: null,
+      fit: { from: other.id, a: +a.toFixed(4), b: +b.toFixed(2), cands }
+    };
+  }
+  function fillTimes(n, known) {
+    const T = new Array(n).fill(0);
+    for (const [i, t] of known) T[i] = t;
+    const idx = known.map(([i]) => i);
+    for (let i = idx[0] - 1; i >= 0; i--) T[i] = T[i + 1] - FIT_LINE;
+    for (let i = idx[idx.length - 1] + 1; i < n; i++) T[i] = T[i - 1] + FIT_LINE;
+    for (let q3 = 0; q3 + 1 < idx.length; q3++) {
+      const a = idx[q3], b = idx[q3 + 1];
+      for (let i = a + 1; i < b; i++) T[i] = T[a] + (T[b] - T[a]) * (i - a) / (b - a);
+    }
+    return T;
+  }
+  function fitOtherVersion(textRec, pool, D) {
+    const texts = String(textRec.plainLyrics || "").split(/\r?\n/).map(cleanText).filter((x) => x && !SECTION.test(x));
+    if (texts.length < 4 || !(D > 0)) return null;
+    const P = texts.map((text) => ({ text }));
+    let best = null;
+    for (const other2 of pool) {
+      const O2 = timedLines(other2);
+      if (O2.length < 4) continue;
+      const pairs2 = pairLines(P, O2);
+      if (pairs2.length < texts.length * 0.6) continue;
+      if (best && pairs2.length < best.pairs.length) continue;
+      const T2 = lineTimes(other2), votes = pool.filter((x) => x !== other2 && copyOf(T2, lineTimes(x))).length;
+      if (best && pairs2.length === best.pairs.length && votes <= best.votes) continue;
+      best = { other: other2, O: O2, pairs: pairs2, votes };
+    }
+    if (!best) return null;
+    const { other, O, pairs } = best;
+    const base = fillTimes(texts.length, pairs.map(([i, k2]) => [i, O[k2].t]));
+    const first = base[0], last = base[base.length - 1], tEnd = O[O.length - 1].t;
+    const T = lineTimes(other);
+    const lens = pool.filter((x) => (x.duration || 0) > tEnd + 1 && (x === other || timingsAgree(T, lineTimes(x)))).map((x) => x.duration).sort((a, b) => a - b);
+    const Do = lens.length ? lens[lens.length >> 1] : tEnd + 6;
+    const cands = [];
+    const add = (a, b) => {
+      if (first * a + b < -0.5 || last * a + b > D - 1) return;
+      if (cands.some(([a1, b1]) => Math.abs(a1 - a) < 0.01 && Math.abs(b1 - b) < 0.5)) return;
+      cands.push([+a.toFixed(4), +b.toFixed(2)]);
+    };
+    const oSpan = tEnd - O[0].t, whole = oSpan > 0 && O[pairs[pairs.length - 1][1]].t - O[pairs[0][1]].t >= 0.85 * oSpan;
+    const k = D / Do, pace = whole && k >= 0.6 && k <= 1.6;
+    if (whole && Math.abs(D - Do) <= 25) {
+      add(1, D - Do);
+      add(1, 0);
+      if (pace) add(k, 0);
+    } else if (whole) {
+      if (pace) add(k, 0);
+      add(1, 0);
+      add(1, D - Do);
+    } else {
+      add(1, 0);
+      add(1, O[0].t - first);
+      add(1, D - 6 - last);
+    }
+    if (!cands.length) return null;
+    return fitRecord(textRec, other, texts, base, cands[0][0], cands[0][1], cands, D);
+  }
+  function lineConsensus(r, others) {
+    if (!r || !hasSynced(r) || others.length < 2) return r;
+    const P = timedLines({ ...r, moves: null });
+    if (P.length < 4) return r;
+    const votes = P.map(() => []);
+    for (const o of others) {
+      const O = timedLines(o);
+      if (O.length < 4) continue;
+      const pairs = pairLines(P, O);
+      if (pairs.length < Math.max(4, P.length * 0.5)) continue;
+      const d = pairs.map(([i, k]) => O[k].t - P[i].t).sort((a, b) => a - b);
+      const sh = d[d.length >> 1];
+      for (const [i, k] of pairs) votes[i].push(O[k].t - sh);
+    }
+    const agreed = votes.map((v) => {
+      v.sort((a, b) => a - b);
+      if (v.length < 2 || v[v.length - 1] - v[0] > 1.5) return null;
+      return v.length % 2 ? v[v.length >> 1] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+    });
+    const spread = votes.map((v) => v.length ? v[v.length - 1] - v[0] : 99);
+    const off = (i) => agreed[i] != null && (Math.abs(P[i].t - agreed[i]) >= 3 || Math.abs(P[i].t - agreed[i]) >= 1.2 && spread[i] <= 0.6);
+    const fine = (i) => i < 0 || i >= P.length || agreed[i] != null && Math.abs(P[i].t - agreed[i]) < 1;
+    const moves = [];
+    const T = P.map((l) => l.t);
+    for (let i = 0; i < P.length; i++) {
+      if (!off(i)) continue;
+      let j = i;
+      while (j + 1 < P.length && off(j + 1)) j++;
+      if (j - i < 2 && fine(i - 1) && fine(j + 1)) {
+        for (let k = i; k <= j; k++) {
+          const at = agreed[k];
+          if (at < 0 || k > 0 && at <= T[k - 1] + 0.3 || k + 1 < T.length && at >= T[k + 1] - 0.3) continue;
+          moves.push([P[k].t, Math.round(at * 100) / 100]);
+          T[k] = at;
+        }
+      }
+      i = j;
+    }
+    if (!moves.length || moves.length > Math.max(3, P.length * 0.2)) return r;
+    return { ...r, moves };
+  }
+  function timingEnd(r) {
+    const T = lineTimes(r);
+    return T.length ? T[T.length - 1] + (r.shift || 0) : 0;
+  }
+  function overruns(r, dur) {
+    const d = dur > 0 ? dur : r && r.duration || 0;
+    return !!(r && d > 0 && hasSynced(r) && timingEnd(r) > d + 2);
+  }
+  function copyOf(A, B) {
+    if (A.length < 4 || B.length < 4) return false;
+    for (const s of [0, -0.05, 0.05, -0.1, 0.1]) {
+      let hit = 0;
+      for (const a of A) {
+        const x = a + s, i = lowerBound(B, x);
+        if (Math.min(i < B.length ? B[i] - x : 99, i > 0 ? x - B[i - 1] : 99) < 0.06) hit++;
+      }
+      if (hit > A.length * 0.7) return true;
+    }
+    return false;
+  }
+  function timingsAgree(A, B) {
+    if (A.length < 4 || B.length < 4) return false;
+    const one = (P, Q) => {
+      let best = { med: Infinity, bad: 1 };
+      for (let s = -1.5; s <= 1.5001; s += 0.1) {
+        const miss = P.map((a) => {
+          const x2 = a + s;
+          const i = lowerBound(Q, x2);
+          return Math.min(i < Q.length ? Math.abs(Q[i] - x2) : 99, i > 0 ? Math.abs(Q[i - 1] - x2) : 99);
+        }).sort((p, q3) => p - q3);
+        const med = miss[miss.length >> 1];
+        if (med < best.med) best = { med, bad: miss.filter((m) => m > 1.5).length / miss.length };
+      }
+      return best;
+    };
+    const x = one(A, B), y = one(B, A);
+    return Math.max(x.med, y.med) < 0.4 && Math.max(x.bad, y.bad) < 0.1;
+  }
+  function translationsFrom(x, p) {
+    const X = splitTranslations(timedLines(x), true).filter((l) => l.tr);
+    if (X.length < 4) return null;
+    const P = timedLines(p).filter((l) => norm(l.text));
+    const trs = {};
+    let n = 0;
+    for (const l of P) {
+      const m = X.find((y) => Math.abs(y.t - l.t) <= 2 && lineLike(y.text, l.text) >= 0.8);
+      if (m && m.tr) {
+        trs[norm(l.text)] = m.tr;
+        n++;
+      }
+    }
+    return n >= P.length * 0.6 ? trs : null;
+  }
+
+  // src/match.ts
+  function candidates(title, artist) {
+    const list = [];
+    const add = (t, a) => {
+      t = cleanText(t);
+      a = cleanText(a);
+      if (!t) return;
+      if (!list.some((c) => norm(c.t) === norm(t) && norm(c.a) === norm(a))) list.push({ t, a });
+    };
+    const a0 = cleanText(artist).replace(/\s*-\s*topic$/i, "").replace(/vevo$/i, "").trim();
+    add(title, artist);
+    const t1 = title.replace(NOISE, "").replace(/\s*\|.*$/, "").trim();
+    add(t1, a0);
+    const t2 = t1.replace(FEAT, "").replace(/\s+[-–]\s+.*(remaster|version|edit|mix|live).*$/i, "").trim();
+    add(t2, a0);
+    const firstArtist = a0.split(/\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\band\b)\s*/i)[0];
+    add(t2, firstArtist);
+    const dash = t2.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+    if (dash) {
+      add(dash[2], dash[1]);
+      add(dash[2].replace(FEAT, ""), dash[1].split(/\s*(?:,|&|feat\.?|ft\.?)\s*/i)[0]);
+    }
+    return list;
+  }
+  function scoreResult(r, c, duration) {
+    if (!hasAny(r)) return -Infinity;
+    const tq = core(c.t) || norm(c.t), tr = core(r.trackName) || norm(r.trackName);
+    let s;
+    if (tq === tr || norm(c.t) === norm(r.trackName)) s = 60;
+    else {
+      const j = Math.max(jaccard(tq, tr), jaccardCore(tq, tr));
+      if (j < 0.6) return -Infinity;
+      s = 60 * j - 10;
+    }
+    if (norm(r.trackName) !== norm(c.t) && /\b(version|versi[oó]n|live|remix|mix|edit|acoustic|instrumental|karaoke|cover|translation|traduc|sped|slowed)\b/i.test(r.trackName || "") && !/\b(version|versi[oó]n|live|remix|mix|edit|acoustic|instrumental|karaoke|cover|sped|slowed)\b/i.test(c.t)) s -= 25;
+    if (c.a) {
+      const aq = norm(c.a), ar = norm(r.artistName);
+      if (aq === ar) s += 35;
+      else if (ar.includes(aq) || aq.includes(ar) || jaccard(aq, ar) >= 0.5) s += 20;
+      else return -Infinity;
+    }
+    s += [-12, -4, 0, 8][tagMatch(c.t, r.trackName) + 2];
+    if (hasSynced(r)) s += 30;
+    else if (r.instrumental) s += 5;
+    if (hasWordTiming(r)) s += 10;
+    if (!r.instrumental && tq.length >= 3) {
+      const lt = lyricsText(r);
+      if (lt.includes(tq)) s += 15;
+      else if ([...tokens(tq)].every((w) => w.length < 3 || lt.includes(w))) s += 8;
+      else s -= 10;
+    }
+    if (duration > 0 && r.duration) {
+      const d = Math.abs(r.duration - duration);
+      s += d <= 2 ? 15 : d <= 5 ? 5 : d <= 15 ? -15 : -45;
+    }
+    if (overruns(r, duration)) s -= 60;
+    return s;
+  }
+  function pick2(results, c, duration) {
+    if (!Array.isArray(results)) return null;
+    let best = null, bestScore = -Infinity;
+    for (const r of results) {
+      const s = scoreResult(r, c, duration);
+      if (s > bestScore) {
+        bestScore = s;
+        best = r;
+      }
+    }
+    return bestScore >= 60 ? best : null;
+  }
+
+  // src/lookup.ts
+  var ALT_VERSION = 1;
+  var MISS_TTL = 6 * 3600 * 1e3;
+  var WEEK = 7 * 864e5;
+  var cacheKeyOf = (artist, title) => norm(artist) + "|" + norm(title);
+  function lyricsfileNeeded(r) {
+    if (!r.lyricsfile) return false;
+    if (hasWordTiming(r)) return true;
+    if (!r.syncedLyrics) return /start_ms/.test(r.lyricsfile);
+    const st = [...r.lyricsfile.matchAll(/^\s*-?\s*start_ms:\s*(\d+)/gm)].map((m) => +m[1]);
+    const en = [...r.lyricsfile.matchAll(/^\s*end_ms:\s*(\d+)/gm)].map((m) => +m[1]);
+    if (!en.length) return false;
+    for (let i = 0; i + 1 < st.length && i < en.length; i++) if (st[i + 1] - en[i] > 300) return true;
+    return false;
+  }
+  function slimOf(r) {
+    const s = {
+      id: r.id,
+      trackName: r.trackName,
+      artistName: r.artistName,
+      duration: r.duration,
+      instrumental: !!r.instrumental,
+      lyricsfile: lyricsfileNeeded(r) ? r.lyricsfile : null,
+      syncedLyrics: r.syncedLyrics || null,
+      // Plain text is only needed when there's no timing.
+      plainLyrics: hasSynced(r) ? null : r.plainLyrics || null
+    };
+    if (r.fit) s.fit = r.fit;
+    if (r.shift) s.shift = r.shift;
+    if (r.trs) s.trs = r.trs;
+    if (typeof r.hasWordSync === "boolean") s.hasWordSync = r.hasWordSync;
+    if (r.fam) s.fam = 1;
+    if (r.votes) s.votes = r.votes;
+    if (r.moves && r.moves.length) s.moves = r.moves;
+    if (r.bulk) s.bulk = true;
+    if (r.anchors && r.anchors.length) {
+      s.anchors = r.anchors;
+      s.anchorsFrom = r.anchorsFrom;
+    }
+    if (r.full) s.full = r.full;
+    return s;
+  }
+  var abortError2 = () => new DOMException("Aborted", "AbortError");
+  var Finder = class {
+    api;
+    store;
+    gemini;
+    media;
+    now;
+    durationWaitMs;
+    constructor(d) {
+      this.api = d.lrclib;
+      this.store = d.store;
+      this.gemini = d.gemini || null;
+      this.media = d.media;
+      this.now = d.now || (() => Date.now());
+      this.durationWaitMs = d.durationWaitMs ?? 2500;
+    }
+    save(key, r, alts) {
+      const slim = slimOf(r);
+      if (alts && alts.length) slim.alts = alts.map(slimOf);
+      slim.altv = ALT_VERSION;
+      this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0 });
+      return slim;
+    }
+    // Is this upload's length clearly different from the song playing (when we know it)?
+    lengthOff(d) {
+      return this.media.duration > 0 && (d || 0) > 0 && Math.abs(d - this.media.duration) > 3;
+    }
+    // Resolve once cond() is true, or after ms at the latest. Throws if the lookup was cancelled.
+    waitFor(cond, ms, signal) {
+      return new Promise((resolve, reject) => {
+        const t0 = Date.now();
+        const tick = () => {
+          if (signal.aborted) {
+            reject(abortError2());
+            return;
+          }
+          if (cond() || Date.now() - t0 >= ms) {
+            resolve();
+            return;
+          }
+          setTimeout(tick, 30);
+        };
+        tick();
+      });
+    }
+    /** The best record for this song (or null: nothing on LRCLIB). Throws when LRCLIB can't be asked. */
+    async lookup(meta, signal) {
+      const media = this.media, store = this.store;
+      const cacheKey = cacheKeyOf(meta.artist, meta.title);
+      const useAI = !!(this.gemini && this.gemini.enabled);
+      const cached = store.get(cacheKey);
+      const again = async (onFail) => {
+        store.remove(cacheKey);
+        let r2 = null;
+        try {
+          r2 = await this.lookup(meta, signal);
+        } catch (e) {
+          if (signal.aborted) throw e;
+          return onFail(e);
+        }
+        return r2 || onFail(null);
+      };
+      if (cached && cached.hit && cached.r && hasSynced(cached.r) && cached.r.altv !== ALT_VERSION) {
+        const old = cached.r;
+        return again(() => {
+          store.set(cacheKey, { ...cached, r: { ...old, altv: ALT_VERSION } });
+          return old;
+        });
+      }
+      if (cached && cached.hit && cached.r && !cached.r.instrumental && (!hasSynced(cached.r) || cached.r.fit) && ((cached.r.altv || 0) !== ALT_VERSION || this.now() - (cached.at || 0) > WEEK)) {
+        const old = cached.r;
+        return again(() => {
+          store.set(cacheKey, { ...cached, at: this.now(), r: { ...old, altv: ALT_VERSION } });
+          return old;
+        });
+      }
+      if (cached && cached.hit && cached.r && hasSynced(cached.r) && (this.lengthOff(cached.r.duration) || overruns(cached.r, media.duration)) && !(cached.durFor && Math.abs(cached.durFor - media.duration) <= 2)) {
+        const old = cached.r;
+        store.remove(cacheKey);
+        let r2 = null;
+        try {
+          r2 = await this.lookup(meta, signal);
+        } catch (e) {
+          store.set(cacheKey, cached);
+          throw e;
+        }
+        if (r2) return r2;
+        store.set(cacheKey, { ...cached, durFor: Math.round(media.duration) });
+        return old;
+      }
+      if (cached && cached.hit && this.now() - (cached.at || 0) > WEEK) store.set(cacheKey, { ...cached, at: this.now() });
+      if (cached && (cached.hit || this.now() - cached.at < MISS_TTL && (cached.ai || !useAI))) return cached.hit ? cached.r || null : null;
+      const api = (path, params) => this.api.get(path, params, signal);
+      const pre = candidates(meta.title, meta.artist)[0];
+      let lengths = null;
+      if (pre && pre.a && !(useAI && (MESSY.test(meta.title) || MESSY.test(meta.artist)))) {
+        api("search", { track_name: searchTitle(pre.t), artist_name: pre.a }).catch(() => null).then((list) => {
+          const c = { t: searchTitle(pre.t), a: pre.a };
+          lengths = (Array.isArray(list) ? list : []).filter((x) => x && hasSynced(x) && (x.duration || 0) > 0 && scoreResult(x, c, 0) >= 60 && variantOf(x.trackName) === variantOf(pre.t)).map((x) => x.duration);
+        });
+      }
+      const oneLength = () => !!lengths && lengths.length > 0 && Math.max(...lengths) - Math.min(...lengths) <= 3;
+      if (!(media.duration > 0)) await this.waitFor(() => media.duration > 0 || oneLength(), this.durationWaitMs, signal);
+      const dur = media.duration > 0 ? Math.round(media.duration) : void 0;
+      let fallback = null, otherVersion = null;
+      const seen = /* @__PURE__ */ new Map();
+      const look = (list) => {
+        if (Array.isArray(list)) {
+          for (const x of list) if (x && x.id != null) seen.set(x.id, x);
+        }
+        return list;
+      };
+      const durOk = (r2) => !(media.duration > 0 && r2 && (r2.duration || 0) > 0) || Math.abs(r2.duration - media.duration) <= 3;
+      const accept = (r2) => {
+        if (r2 && hasSynced(r2)) {
+          if (!overruns(r2, media.duration)) return r2;
+          if (!otherVersion) otherVersion = r2;
+          return null;
+        }
+        if (r2 && hasAny(r2) && !fallback) fallback = r2;
+        return null;
+      };
+      const tried = /* @__PURE__ */ new Set();
+      const upgrade = async (r2, c) => {
+        if (!r2 || hasWordTiming(r2)) return r2;
+        let s = null;
+        try {
+          s = await api("search", { track_name: searchTitle(r2.trackName || c.t), artist_name: r2.artistName || c.a });
+        } catch (e) {
+          if (signal.aborted) throw e;
+          return r2;
+        }
+        const ref = media.duration || r2.duration || 0;
+        const better = Array.isArray(s) ? s.filter((x) => hasWordTiming(x) && !(ref && x.duration && Math.abs(x.duration - ref) > 3) && scoreResult(x, c, ref) >= 60 && !otherRecording(r2, x)) : [];
+        return better.length ? pick2(better, c, ref) : r2;
+      };
+      const tryCand = async (c, first, last) => {
+        const k = norm(c.t) + "|" + norm(c.a);
+        if (tried.has(k)) return null;
+        tried.add(k);
+        if (c.a) {
+          const list = look(await api("search", { track_name: searchTitle(c.t), artist_name: c.a }));
+          let p = pick2(list, c, media.duration);
+          const tt = taggedTitle(c.t);
+          if (tagMatch(c.t, p ? p.trackName : "") < 0 && norm(tt) !== norm(searchTitle(c.t))) {
+            const more = look(await api("search", { track_name: tt, artist_name: c.a }).catch((e) => {
+              if (signal.aborted) throw e;
+              return null;
+            }));
+            if (Array.isArray(more)) p = pick2([...Array.isArray(list) ? list : [], ...more], c, media.duration);
+          }
+          if (p && hasSynced(p) && (media.duration > 0 ? Math.abs((p.duration || 0) - media.duration) <= 2 && !overruns(p, media.duration) : oneLength())) return upgrade(p, c);
+          const r2 = await api("get", { track_name: c.t, artist_name: c.a, album_name: first ? meta.album : void 0, duration: dur });
+          if (accept(r2)) return upgrade(r2, c);
+          if (dur) {
+            const r22 = await api("get", { track_name: c.t, artist_name: c.a });
+            if (hasSynced(r22)) {
+              if (durOk(r22) && !overruns(r22, media.duration)) return upgrade(r22, c);
+              if (!otherVersion) otherVersion = r22;
+            } else accept(r22);
+          }
+          if (accept(p)) return p;
+        }
+        if (last || !c.a) {
+          const p = pick2(look(await api("search", { q: (c.a ? c.a + " " : "") + c.t })), c, media.duration);
+          if (accept(p)) return p;
+        }
+        const bare = norm(c.t).split(" ").filter((w) => w && !FILLER.has(w)).join(" ");
+        if (c.a && bare && bare !== norm(c.t) && bare.split(" ").length >= 2) {
+          const p = pick2(look(await api("search", { q: c.a + " " + bare })), c, media.duration);
+          if (accept(p)) return p;
+        }
+        return null;
+      };
+      const run = async (list) => {
+        for (let i = 0; i < list.length; i++) {
+          const r2 = await tryCand(list[i], i === 0 && !list[i].ai, i === list.length - 1);
+          if (r2) return r2;
+        }
+        return null;
+      };
+      const finish = async (r2) => {
+        let alts = [];
+        if (hasSynced(r2) && !r2.fit) {
+          try {
+            const f = await this.findAlternatives(r2, signal);
+            r2 = f.primary;
+            alts = f.alts;
+          } catch (e) {
+            if (signal.aborted) throw e;
+          }
+        }
+        const slim = this.save(cacheKey, r2, alts);
+        if (hasSynced(r2) && !r2.fam && !r2.fit) {
+          const c = store.get(cacheKey);
+          if (c && c.r) {
+            c.r.altv = 0;
+            store.set(cacheKey, c);
+          }
+        }
+        return slim;
+      };
+      const messy = MESSY.test(meta.title) || MESSY.test(meta.artist);
+      let aiDone = false;
+      if (useAI && messy) {
+        const ai = await this.gemini.identify(meta, signal);
+        aiDone = true;
+        const r2 = await run(ai);
+        if (r2) return finish(r2);
+      }
+      let r = await run(candidates(meta.title, meta.artist));
+      if (r) return finish(r);
+      if (useAI && !aiDone) {
+        r = await run(await this.gemini.identify(meta, signal));
+        if (r) return finish(r);
+      }
+      let fitted = null, unsure = false;
+      const fb = fallback;
+      if (fb && fb.trackName && media.duration > 0) {
+        const c = { t: fb.trackName, a: fb.artistName || "" };
+        try {
+          look(await api("search", { track_name: searchTitle(c.t), artist_name: c.a }));
+        } catch (e) {
+          if (signal.aborted) throw e;
+          unsure = true;
+        }
+        const ov = otherVersion;
+        if (ov && !seen.has(ov.id)) seen.set(ov.id, ov);
+        const pool = [...seen.values()].filter((x) => hasSynced(x) && !x.instrumental && scoreResult(x, c, 0) >= 60 && variantOf(x.trackName) === variantOf(c.t) && !isWordSplit(x));
+        fitted = fitOtherVersion(fb, pool, media.duration);
+      }
+      if (fitted) return finish(fitted);
+      if (fb) {
+        const slim = this.save(cacheKey, fb);
+        if (unsure) {
+          const c = store.get(cacheKey);
+          if (c && c.r) {
+            c.r.altv = 0;
+            store.set(cacheKey, c);
+          }
+        }
+        return slim;
+      }
+      if (media.duration > 0) {
+        const ov = otherVersion;
+        if (ov && !seen.has(ov.id)) seen.set(ov.id, ov);
+        const o = otherVersionFrom([...seen.values()], candidates(meta.title, meta.artist)[0], media.duration);
+        if (o) otherVersion = o;
+      }
+      if (otherVersion) return finish(otherVersion);
+      store.set(cacheKey, { hit: false, at: this.now(), ai: useAI });
+      return null;
+    }
+    /* ---------- differently-timed entries of the same song ---------- */
+    async findAlternatives(r, signal) {
+      const media = this.media;
+      const api = (path, params) => this.api.get(path, params, signal);
+      const ref = media.duration || r.duration || 0;
+      const freeText = api("search", { q: (r.artistName ? r.artistName + " " : "") + searchTitle(r.trackName || "") }).catch((e) => {
+        if (signal.aborted) throw e;
+        return null;
+      });
+      const res0 = await api("search", { track_name: searchTitle(r.trackName || ""), artist_name: r.artistName });
+      const more = await freeText;
+      if (!Array.isArray(res0)) return { primary: r, alts: [] };
+      const res = res0;
+      if (Array.isArray(more)) {
+        for (const x of more) if (!res.some((y) => y.id === x.id)) res.push(x);
+      }
+      if (versionTag(r.trackName) && res.filter((x) => x.id !== r.id && tagMatch(r.trackName, x.trackName) > 0).length < 2) {
+        let tagged = null;
+        try {
+          tagged = await api("search", { track_name: taggedTitle(r.trackName), artist_name: r.artistName });
+        } catch (e) {
+          if (signal.aborted) throw e;
+        }
+        if (Array.isArray(tagged)) {
+          for (const x of tagged) if (!res.some((y) => y.id === x.id)) res.push(x);
+        }
+      }
+      const c = { t: r.trackName || "", a: r.artistName || "" };
+      const want = media.title || r.trackName, named = tagMatch(want, r.trackName) > 0;
+      const otherVersion = (x) => {
+        if (!named) return false;
+        const m = tagMatch(want, String(x.trackName || "").replace(/^.+?\s+[-–—]\s+/, ""));
+        return m === -2 || m === -1 && otherEnds(r, x);
+      };
+      const songPart = (x) => {
+        const dm = String(x.trackName || "").match(/^(.+?)\s+[-–—]\s+(.+)$/);
+        return dm && norm(dm[1]) === norm(r.artistName) ? { ...x, trackName: dm[2].replace(NOISE, "").trim() || dm[2] } : x;
+      };
+      const fine = [];
+      const same = res.filter((x) => {
+        if (!hasSynced(x) || r.id && x.id === r.id) return false;
+        if (otherRecording(r, x)) return false;
+        if (otherVersion(x)) return false;
+        if (isWordSplit(x)) {
+          fine.push(x);
+          return false;
+        }
+        if (ref && x.duration && Math.abs(x.duration - ref) > 3) return false;
+        if (overruns(x, ref)) return false;
+        const xs = songPart(x);
+        return scoreResult(xs, c, ref) >= 60 && variantOf(xs.trackName) === variantOf(r.trackName);
+      });
+      const all = [r, ...same];
+      const words2 = all.map((x) => new Set(norm(String(x.syncedLyrics || x.plainLyrics || "").replace(/\[[^\]]*\]/g, " ")).split(" ").filter(Boolean)));
+      const agree = (i, j) => {
+        const A = words2[i], B = words2[j];
+        if (!A.size || !B.size) return false;
+        let n = 0;
+        for (const w of A) if (B.has(w)) n++;
+        return n / (A.size + B.size - n) >= 0.75;
+      };
+      const votes = all.map((_, i) => all.reduce((n, __, j) => n + (i !== j && agree(i, j) ? 1 : 0), 0));
+      let primary = r;
+      let best = 0;
+      for (let i = 1; i < all.length; i++) if (votes[i] > votes[best]) best = i;
+      if (best > 0 && votes[best] >= 2 && votes[0] < votes[best] && !agree(0, best)) {
+        primary = all[best];
+        same.splice(best - 1, 1, r);
+      }
+      const pT = lineTimes(primary);
+      const fams = [];
+      const close = (y) => ref && y.duration ? Math.abs(y.duration - ref) : 9;
+      let own = 0, ownBulk = false;
+      for (const x of same) {
+        if (x === r && primary !== r) continue;
+        if (ref && x.duration && Math.abs(x.duration - ref) > 3) continue;
+        const xs = songPart(x);
+        if (scoreResult(xs, c, ref) < 60) continue;
+        if (variantOf(xs.trackName) !== variantOf(r.trackName) || variantOf(xs.trackName) !== variantOf(media.title || r.trackName)) continue;
+        const T = lineTimes(x);
+        if (T.length < 4) continue;
+        const alike = (A) => copyOf(A, T);
+        if (alike(pT)) {
+          own++;
+          continue;
+        }
+        const fam = fams.find((g) => alike(g.T));
+        if (fam) {
+          fam.n++;
+          if (close(x) < close(fam.x) - 0.5) fam.x = x;
+        } else fams.push({ x, T, n: 1 });
+      }
+      if (ref) {
+        const far = res.filter((x) => hasSynced(x) && x.duration && Math.abs(x.duration - ref) > 10 && variantOf(x.trackName) === variantOf(r.trackName)).map(lineTimes);
+        const bulk = (T) => {
+          let n = 0;
+          for (const F of far) if (copyOf(T, F) && ++n >= 2) return true;
+          return false;
+        };
+        for (const g of fams) if (bulk(g.T)) {
+          g.n = 1;
+          g.bulk = true;
+        }
+        if (bulk(pT)) {
+          own = 0;
+          ownBulk = true;
+        }
+      }
+      fams.sort((a, b) => b.n - a.n);
+      let support = own + 1, primaryBulk = ownBulk;
+      if (fams.length && (overruns(primary, ref) || fams[0].n >= 2 && fams[0].n >= own + 3)) {
+        const top = fams.shift();
+        if (!overruns(primary, ref)) fams.unshift({ x: primary, n: own + 1, bulk: ownBulk });
+        primary = top.x;
+        support = top.n;
+        primaryBulk = !!top.bulk;
+      }
+      const G = [{ x: primary, n: support, bulk: primaryBulk }, ...fams];
+      const root = G.map((_, i) => i);
+      const find = (i) => root[i] === i ? i : root[i] = find(root[i]);
+      for (let i = 0; i < G.length; i++) for (let j = i + 1; j < G.length; j++) {
+        if (find(i) === find(j)) continue;
+        const o = textOffset(G[i].x, G[j].x);
+        if (o && Math.abs(o.med) <= 2 && o.mad <= 1) root[find(j)] = find(i);
+      }
+      const size = (i) => G.filter((_, j) => find(j) === find(i)).length;
+      const allBulk = (i) => G.every((g, j) => find(j) !== find(i) || g.bulk);
+      const switchTo = (k) => {
+        primary = G[k].x;
+        support = G[k].n;
+        primaryBulk = !!G[k].bulk;
+        fams.length = 0;
+        G.forEach((g, i) => {
+          if (i !== k) fams.push(g);
+        });
+        fams.sort((a, b) => b.n - a.n);
+      };
+      let bestI = 0;
+      for (let i = 1; i < G.length; i++) if (size(i) > size(bestI)) bestI = i;
+      if (find(bestI) !== find(0) && (size(bestI) >= size(0) + 2 || allBulk(0) && size(bestI) >= 2 && size(bestI) > size(0))) {
+        const members = G.map((_, i) => i).filter((i) => find(i) === find(bestI)).sort((a, b) => G[b].n - G[a].n || close(G[a].x) - close(G[b].x));
+        switchTo(members[0]);
+      }
+      const weight = (g) => g.bulk ? 1 : g.n;
+      const wordsOf = G.map((g) => timedLines(g.x).reduce((a, l) => a + l.text.split(/\s+/).filter(Boolean).length, 0));
+      const dist = (i, j) => {
+        const o = textOffset(G[i].x, G[j].x);
+        return o ? Math.abs(o.med) + 0.5 * o.mad + 3 * o.bad + 3 * Math.max(0, 1 - wordsOf[i] / (wordsOf[j] || 1)) : 2;
+      };
+      const costIn = (members) => (i) => {
+        let sum = 0, w = 0;
+        for (const j of members) {
+          w += weight(G[j]);
+          if (j !== i) sum += weight(G[j]) * dist(i, j);
+        }
+        return w ? sum / w : 0;
+      };
+      if (primaryBulk) {
+        const p0 = G.findIndex((g) => g.x === primary);
+        const ownI = G.map((_, i) => i).filter((i) => find(i) === find(p0) && !G[i].bulk);
+        const tight = (i, j) => {
+          const o = textOffset(G[i].x, G[j].x);
+          return !!o && Math.abs(o.med) <= 0.3 && o.mad <= 0.25 && o.bad <= 0.05;
+        };
+        const backed = (i) => G[i].n + ownI.filter((j) => j !== i && tight(i, j)).reduce((n, j) => n + G[j].n, 0);
+        const cost = costIn(G.map((_, i) => i).filter((i) => find(i) === find(p0)));
+        const k = ownI.filter((i) => backed(i) >= 2).sort((a, b) => cost(a) - cost(b))[0];
+        if (k !== void 0) switchTo(k);
+      }
+      {
+        const ci = G.findIndex((g) => g.x === primary);
+        const members = G.map((_, i) => i).filter((i) => find(i) === find(ci));
+        if (members.length >= 3) {
+          const cost = costIn(members);
+          const bestM = members.filter((i) => !G[i].bulk).sort((x, y) => cost(x) - cost(y) || G[y].n - G[x].n)[0];
+          if (bestM !== void 0 && bestM !== ci && cost(ci) - cost(bestM) > (G[ci].bulk ? 0 : 0.08)) switchTo(bestM);
+        }
+      }
+      const backing = (g) => {
+        const i = G.indexOf(g);
+        return g.n + (i >= 0 ? size(i) - 1 : 0);
+      };
+      support = backing(G.find((g) => g.x === primary) || { x: primary, n: support });
+      const count = (t) => String(t || "").split(/\r?\n/).filter((l) => l.trim()).length;
+      let full = null, fullN = Math.max(count(primary.plainLyrics), lineTimes(primary).length) + 4;
+      for (const x of res) {
+        if (!x.plainLyrics || x.instrumental || count(x.plainLyrics) < fullN) continue;
+        if (ref && x.duration && Math.abs(x.duration - ref) > 3) continue;
+        if (variantOf(x.trackName) !== variantOf(r.trackName) || scoreResult({ ...x, syncedLyrics: null, lyricsfile: null }, c, ref) < 60) continue;
+        full = x.plainLyrics;
+        fullN = count(full);
+      }
+      primary = { ...primary, fam: 1, votes: support };
+      if (full) primary.full = full;
+      let alts = fams.slice(0, 5).map((g) => ({ ...g.x, votes: backing(g), bulk: !!g.bulk || void 0 }));
+      const reps = [primary, ...fams.map((g) => g.x)];
+      const p1 = primary;
+      primary = lineConsensus(primary, reps.filter((x) => x !== p1));
+      alts = alts.map((a) => lineConsensus(a, reps.filter((x) => x.id !== a.id)));
+      if (!hasWordTiming(primary)) {
+        const pp = primary;
+        const w = alts.find((a) => hasWordTiming(a) && closeTiming(pp, a));
+        if (w) {
+          const o = textOffset(w, primary), sh = ((primary.votes || 1) > (w.votes || 1) || w.bulk) && Math.abs(o.med) >= 0.1 ? Math.round(o.med * 100) / 100 : 0;
+          const old = { ...primary };
+          delete old.fam;
+          delete old.full;
+          alts = [old, ...alts.filter((a) => a !== w)];
+          primary = { ...w, fam: 1, votes: Math.max(primary.votes || 1, w.votes || 1), bulk: void 0 };
+          if (sh) primary.shift = (w.shift || 0) + sh;
+          if (full) primary.full = full;
+        }
+      }
+      const near = (f) => !(ref && f.duration && Math.abs(f.duration - ref) > 3) && variantOf(f.trackName) === variantOf(r.trackName);
+      if (!splitTranslations(timedLines(primary), true).some((l) => l.tr)) {
+        for (const x of res) {
+          if (x === primary || x.id === primary.id || !hasSynced(x) || !near(x) || otherVersion(x)) continue;
+          const trs = translationsFrom(x, primary);
+          if (trs) {
+            primary = { ...primary, trs };
+            break;
+          }
+        }
+      }
+      if (!hasWordTiming(primary) && !isWordSplit(primary)) {
+        for (const f of fine) {
+          if (!near(f)) continue;
+          const anchors = borrowWordTimes(primary, f, true);
+          if (anchors && anchors.length) {
+            primary = { ...primary, anchors, anchorsFrom: f.id };
+            break;
+          }
+        }
+        if (!primary.anchors) {
+          const pn = lineTimes(primary).length, seenT = [lineTimes(primary)], got = /* @__PURE__ */ new Map();
+          const bgLines = timedLines(primary).some((l) => /\S\s*\(/.test(l.text));
+          for (const f of res) {
+            if (!hasSynced(f) || f.id === primary.id || !near(f) || fine.includes(f)) continue;
+            const T = lineTimes(f);
+            if (T.length < pn + (bgLines ? 1 : 3) && T.length < pn * 1.1) continue;
+            if (seenT.some((S) => S.length === T.length && copyOf(T, S))) continue;
+            seenT.push(T);
+            for (const [li, wi, t] of borrowWordTimes(primary, f, false) || []) {
+              const key = li + ":" + wi;
+              if (!got.has(key)) got.set(key, []);
+              got.get(key).push(t);
+            }
+            if (seenT.length > 3) break;
+          }
+          const anchors = [...got].map(([key, ts]) => {
+            const [li, wi] = key.split(":").map(Number);
+            ts.sort((a, b) => a - b);
+            return [li, wi, ts[ts.length >> 1]];
+          }).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+          if (anchors.length) primary = { ...primary, anchors, anchorsFrom: "lines" };
+        }
+      }
+      return { primary, alts };
+    }
+  };
+  function otherVersionFrom(list, c, D) {
+    if (!c || !c.a || !(D > 0)) return null;
+    const pool = list.filter((x) => hasSynced(x) && !x.instrumental && (x.duration || 0) > 0 && scoreResult(x, c, 0) >= 60 && variantOf(x.trackName) === variantOf(c.t) && !isWordSplit(x));
+    let best = null, bv = -1;
+    for (const x of pool) {
+      const T2 = lineTimes(x), v = pool.filter((y) => y !== x && copyOf(T2, lineTimes(y))).length;
+      if (T2.length >= 4 && v > bv) {
+        bv = v;
+        best = x;
+      }
+    }
+    if (!best || timingEnd(best) <= D - 1) return best;
+    const bestR = best;
+    const L = timedLines(bestR), T = L.map((l) => l.t), tEnd = T[T.length - 1];
+    const lens = pool.filter((x) => x.duration > tEnd + 1 && (x === bestR || timingsAgree(T, lineTimes(x)))).map((x) => x.duration).sort((a, b2) => a - b2);
+    if (!lens.length) return bestR;
+    const Do = lens[lens.length >> 1], k = D / Do, b = D - Do;
+    if (Math.abs(b) <= 25 && T[0] + b >= -0.5 && tEnd + b <= D - 1) return { ...bestR, duration: Do, shift: Math.round(b * 10) / 10 };
+    if (k < 0.6 || k > 1.6 || tEnd * k > D - 1) return bestR;
+    return fitRecord(bestR, bestR, L.map((l) => l.text), T, k, 0, [[+k.toFixed(4), 0]], D);
+  }
+
+  // src/lyrics.ts
+  var GAP_MIN = 5;
+  var LABEL_JOIN = /* @__PURE__ */ new Set(["i", "and", "und", "y", "e", "et", "x", "feat", "ft", "featuring", "with", "sa", "all", "both", "svi", "oba", "oboje", "zajedno"]);
+  function singerLabels(lines, r, media) {
+    const names = /* @__PURE__ */ new Set();
+    const feat = String(media.title || "").match(/\b(?:feat\.?|ft\.?|featuring|with)\s+([^\)\]]+)/i);
+    const playerArtist = norm(media.artist || "");
+    const upArtist = r && r.artistName && (!playerArtist || norm(r.artistName).split(" ").some((t) => t.length >= 3 && playerArtist.split(" ").includes(t))) ? r.artistName : "";
+    for (const src of [media.artist, upArtist, feat && feat[1]]) {
+      for (const t of norm(src || "").split(" ")) if (t.length >= 2 && !LABEL_JOIN.has(t)) names.add(t);
+    }
+    if (!names.size) return lines;
+    const isLabel = (txt) => {
+      const t = norm(txt.replace(/^[\[\(]|[\]\)]:?$|:$/g, ""));
+      if (!t) return false;
+      const toks = t.split(" ");
+      if (toks.length > 6 || !toks.some((x) => names.has(x)) || !toks.every((x) => names.has(x) || LABEL_JOIN.has(x))) return false;
+      const named = toks.filter((x) => names.has(x));
+      return new Set(named).size === named.length;
+    };
+    const order = [];
+    const colourOf = (label) => {
+      const who2 = [...new Set(norm(label).split(" ").filter((x) => names.has(x)))];
+      if (who2.length !== 1) return who2.length ? -1 : null;
+      let i = order.indexOf(who2[0]);
+      if (i < 0) {
+        order.push(who2[0]);
+        i = order.length - 1;
+      }
+      return i % 4;
+    };
+    const out = [];
+    let who = "", sc = null;
+    for (const l of lines) {
+      const txt = (l.text || "").trim();
+      if (txt && SECTION.test(txt)) {
+        const named = txt.match(/:\s*([^\]\)]+)[\]\)]?$/);
+        if (named && isLabel(named[1])) {
+          who = named[1].trim();
+          sc = colourOf(who);
+        } else sc = null;
+        continue;
+      }
+      if (txt && isLabel(txt)) {
+        who = txt.replace(/^[\[\(]\s*|\s*[\]\)]:?$|\s*:$/g, "");
+        sc = colourOf(who);
+        continue;
+      }
+      const m = txt.match(/^([^:]{2,40}):\s+(.+)$/);
+      if (m && isLabel(m[1])) {
+        sc = colourOf(m[1]);
+        out.push({ ...l, text: cleanText(m[2]), words: null, who: m[1].trim(), sc });
+        who = "";
+        continue;
+      }
+      if (txt && who) {
+        out.push({ ...l, who, sc });
+        who = "";
+        continue;
+      }
+      out.push(txt && sc != null ? { ...l, sc } : l);
+    }
+    if (new Set(out.filter((l) => l.sc != null && l.sc >= 0).map((l) => l.sc)).size < 2) return out.map((l) => l.sc != null ? { ...l, sc: null } : l);
+    return out;
+  }
+  var sylCount = (text, lang) => (text.match(/\S+/g) || []).reduce((a, w) => a + syllables(w, lang), 0);
+  function buildItems(lines, duration) {
+    const items = [];
+    const lang = lyricsLang(lines);
+    const rate = songRate(lines.filter((l) => l.text !== ""), lang);
+    const src = lines.filter((l, i) => !(l.text === "" && lines[i + 1] && lines[i + 1].t - l.t < 2.5));
+    const lineRate = /* @__PURE__ */ new Map();
+    if (EST.localW > 0) {
+      const tl = src.filter((l) => l.text);
+      const per = tl.map((l, i) => {
+        const n = tl[i + 1];
+        if (!n) return null;
+        const syl = sylCount(l.text, lang), dt = n.t - l.t;
+        return syl >= 4 && dt > 0.4 && dt < 12 ? dt / syl : null;
+      });
+      tl.forEach((l, i) => {
+        const near = per.slice(Math.max(0, i - EST.localW), i + EST.localW + 1).filter((x) => x != null).sort((a, b) => a - b);
+        if (near.length < 3) return;
+        const loc = near[Math.floor((near.length - 1) * EST.localQ)] * EST.rateMul;
+        if (loc > EST.localMin * rate) lineRate.set(l, Math.min(EST.localMax * rate, Math.min(0.6, loc)));
+      });
+    }
+    const spans = /* @__PURE__ */ new Map();
+    src.forEach((l, i) => {
+      if (!l.text || l.end != null || !src[i + 1]) return;
+      const k = norm(l.text);
+      if (k.includes(" ")) (spans.get(k) || spans.set(k, []).get(k)).push(src[i + 1].t - l.t);
+    });
+    const repeatSpan = (l) => {
+      const s = spans.get(norm(l.text));
+      if (!s || s.length < 2) return Infinity;
+      const [a, b] = [...s].sort((x, y) => x - y);
+      return a >= 0.6 * b ? a : b;
+    };
+    for (let i = 0; i < src.length; i++) {
+      const l = src[i];
+      const next = src[i + 1];
+      const nextT = next ? next.t : duration > l.t ? duration : l.t + 6;
+      if (l.text === "") {
+        if (nextT - l.t >= GAP_MIN - 1) items.push({ t: l.t, end: nextT, gap: true });
+        continue;
+      }
+      let end = l.end != null && l.end > l.t ? Math.min(l.end, nextT) : nextT;
+      let openGap = false;
+      if (l.end == null && (!next || next.text !== "")) {
+        const syl = sylCount(l.text, lang);
+        const lastWord = l.words && l.words.length ? l.words[l.words.length - 1].t + 1.5 : 0;
+        const sungEnd = Math.max(l.t + Math.max(2.5, syl * rate * 1.5 + 0.8), lastWord);
+        if (nextT - sungEnd >= GAP_MIN + 1) {
+          end = sungEnd;
+          openGap = true;
+        }
+      }
+      let words2 = null;
+      if (l.words && l.words.length) {
+        const lw = l.words;
+        words2 = lw.map((w, j) => {
+          const nw = lw[j + 1];
+          let we = w.end != null && w.end > w.t ? w.end : nw ? nw.t : end;
+          if (!nw && we - w.t > 2.5) we = w.t + Math.min(2.5, Math.max(0.4, end - w.t));
+          return { t: w.t, end: Math.max(we, w.t + 0.05), text: w.text };
+        });
+        const ws2 = words2;
+        backgroundFlags(ws2.map((w) => w.text)).forEach((b, j) => {
+          if (b) ws2[j].bgTimed = true;
+        });
+      }
+      const span = l.end == null ? repeatSpan(l) : Infinity;
+      const est = words2 || l.fill ? null : l.borrowed && l.borrowed.length === (l.text.match(/\S+\s*/g) || []).length ? l.borrowed.map((w, j, a) => {
+        if (w.bg) return { t: w.t, end: Math.max(w.t + 0.1, Math.min(end, w.end)), text: w.text, bg: true };
+        const nx = a.slice(j + 1).find((x) => !x.bg);
+        return { t: w.t, end: nx ? nx.t : Math.min(end, w.t + Math.max(0.4, syllables(w.text, lang) * rate + 0.3)), text: w.text };
+      }) : estimateWords(l.text, l.t, span < end - l.t - 0.3 ? l.t + span : end, lineRate.get(l) || rate, lang);
+      const ws = words2 || est, lp = ws ? leadingParens(ws.map((w) => w.text)) : 0;
+      if (ws && lp && lp < ws.length) {
+        for (let j = 0; j < lp; j++) if (!ws[j].bg) ws[j].bgTimed = true;
+      }
+      items.push({ t: l.t, end, text: l.text, tr: l.tr || "", who: l.who || "", sc: l.sc ?? null, fill: !!l.fill, words: words2, est });
+      if (l.end != null && next && next.t - l.end >= GAP_MIN && next.text !== "") {
+        items.push({ t: l.end, end: next.t, gap: true });
+      } else if (openGap) {
+        items.push({ t: end, end: nextT, gap: true });
+      }
+    }
+    if (items.length && items[0].t >= 4) items.unshift({ t: 0.6, end: items[0].t, gap: true });
+    return items;
+  }
+  var HOLE_MIN = 12;
+  function fillHoles(lines, full) {
+    if (!full) return lines;
+    const P = String(full).split(/\r?\n/).map(cleanText).filter((x) => x && !SECTION.test(x) && !/^[\[\(].*[\]\)]$/.test(x));
+    const S = lines.map((_, i) => i).filter((i) => lines[i].text);
+    const n = S.length, m = P.length;
+    if (!n || m < n + 3 || n * m > 9e4) return lines;
+    const same = (i, j) => lineLike(lines[S[i]].text, P[j]) >= 0.8;
+    const W = m + 1, dp = new Uint16Array((n + 1) * W);
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+      const k = i * W + j;
+      dp[k] = Math.max(dp[k + W], dp[k + 1], same(i, j) ? dp[k + W + 1] + 1 : 0);
+    }
+    const pairs = [];
+    for (let i = 0, j = 0; i < n && j < m; ) {
+      const k = i * W + j;
+      if (same(i, j) && dp[k] === dp[k + W + 1] + 1) {
+        pairs.push([i, j]);
+        i++;
+        j++;
+      } else if (dp[k + W] >= dp[k + 1]) i++;
+      else j++;
+    }
+    const lang = lyricsLang(lines);
+    const rate = songRate(lines.filter((l) => l.text), lang);
+    const span = (text) => {
+      for (let q3 = 0; q3 + 1 < n; q3++) {
+        const a = lines[S[q3]], b = lines[S[q3 + 1]];
+        if (lineLike(a.text, text) >= 0.8 && b.t - a.t > 0.5 && b.t - a.t < 8) return b.t - a.t;
+      }
+      return Math.max(1.2, sylCount(text, lang) * rate * 1.35 + 0.5);
+    };
+    const out = lines.map((l) => ({ ...l }));
+    const adds = [];
+    for (let q3 = 0; q3 + 1 < pairs.length; q3++) {
+      const [ia, ja] = pairs[q3], [ib, jb] = pairs[q3 + 1];
+      if (ib !== ia + 1 || jb - ja < 3) continue;
+      const missing = P.slice(ja + 1, jb);
+      const A = out[S[ia]], B = out[S[ib]], C = ib + 1 < n ? out[S[ib + 1]] : null;
+      const need = missing.reduce((a, t) => a + span(t), 0);
+      let from, to;
+      if (B.t - A.t >= HOLE_MIN && B.t - A.t >= need * 0.5) {
+        from = A.t + span(A.text);
+        to = B.t;
+      } else if (C && B.t - A.t < 8 && C.t - B.t >= HOLE_MIN + span(B.text)) {
+        from = B.t;
+        B.t = C.t - span(B.text);
+        B.end = null;
+        B.words = null;
+        to = B.t;
+      } else continue;
+      if (to - from < 2) continue;
+      const f = Math.min(1.35, (to - from) / need);
+      let at = from;
+      missing.forEach((text, k) => {
+        adds.push({ t: at, end: null, text, words: null, fill: true, who: k === 0 ? "Not timed on LRCLIB" : "" });
+        at += span(text) * f;
+      });
+    }
+    if (!adds.length) return lines;
+    return out.concat(adds).sort((x, y) => x.t - y.t);
+  }
+  function shiftLines(lines, sh) {
+    if (!sh) return lines;
+    const mv = (ws) => ws ? ws.map((w) => ({ ...w, t: w.t + sh, end: w.end != null ? w.end + sh : w.end })) : ws;
+    return lines.map((l) => ({ ...l, t: l.t + sh, end: l.end != null ? l.end + sh : l.end, words: mv(l.words), borrowed: mv(l.borrowed) })).filter((l) => l.t >= 0);
+  }
+  function withAnchors(lines, r) {
+    if (!r || !r.anchors || !r.anchors.length) return lines;
+    const lang = lyricsLang(lines);
+    return applyAnchors(lines, r.anchors, songRate(lines.filter((l) => l.text), lang), lang);
+  }
+  function emptyModel() {
+    return { kind: "none", items: [], plain: [], hasWords: false, source: "", matchDuration: 0, trackId: 0, shift: 0, timingEnd: 0, fit: false };
+  }
+  function buildLyrics(r, media) {
+    const lyr = emptyModel();
+    lyr.matchDuration = r && r.duration ? r.duration : 0;
+    lyr.trackId = r && r.id ? r.id : 0;
+    lyr.shift = r && r.shift ? r.shift : 0;
+    lyr.timingEnd = r && hasSynced(r) ? timingEnd(r) : 0;
+    lyr.fit = !!(r && r.fit);
+    if (!r) return lyr;
+    if (r.instrumental) {
+      lyr.kind = "instrumental";
+      return lyr;
+    }
+    const dur = media.duration || r.duration || 0;
+    const prep = (lines) => buildItems(fillHoles(borrowedTr(splitTranslations(singerLabels(shiftLines(lines, r.shift || 0), r, media), true), r), r.full), dur);
+    let lfPlain = null;
+    if (r.lyricsfile) {
+      try {
+        const lf = parseLyricsfile(r.lyricsfile);
+        if (lf && lf.instrumental) {
+          lyr.kind = "instrumental";
+          return lyr;
+        }
+        if (lf && !lf.lines.length && lf.plain) lfPlain = lf.plain;
+        if (lf && lf.lines.length) {
+          lyr.items = prep(withAnchors(applyMoves(lf.lines, r.moves), r));
+          lyr.hasWords = lyr.items.some((x) => x.words);
+          lyr.kind = "synced";
+          lyr.source = "lyricsfile";
+          return lyr;
+        }
+      } catch (e) {
+        console.warn("Lyricsfile parse failed, falling back to LRC", e);
+      }
+    }
+    if (r.syncedLyrics) {
+      const lines = withAnchors(applyMoves(parseLRC(r.syncedLyrics), r.moves), r);
+      if (lines.length) {
+        lyr.items = prep(lines);
+        lyr.hasWords = lyr.items.some((x) => x.words);
+        lyr.kind = "synced";
+        lyr.source = "lrc";
+        return lyr;
+      }
+    }
+    const plain = r.plainLyrics || lfPlain;
+    if (plain) {
+      lyr.plain = splitTranslations(String(plain).split(/\r?\n/).map((t) => ({ text: cleanText(t) })), false);
+      lyr.kind = "plain";
+      return lyr;
+    }
+    return lyr;
+  }
+
+  // src/clock.ts
+  var MAX_LEAD = 0.5;
+  var MAX_SLEW = 0.15;
+  var SNAP_ERR = 1.2;
+  var SEEK_JUMP = 2.5;
+  var DRIFT = 2e-3;
+  var EXACT_SPAN = 0.05;
+  var WHOLE_SPAN = 1.08;
+  var PlaybackClock = class {
+    playing = false;
+    has = false;
+    intCount = 0;
+    quantized = false;
+    L = 0;
+    U = 0;
+    refT = 0;
+    // lower / upper bound for the position at refT
+    reanchor = false;
+    // after a pause: the next report starts fresh
+    contra = 0;
+    // reports in a row that contradict the lower bound (a small rewind)
+    c = 0;
+    cT = 0;
+    // displayed clock
+    /** When it returns true, the clock may jump straight to the estimate (nothing visible would jump). */
+    snapOK = () => true;
+    elapsed(fromT, now) {
+      return this.playing ? (now - fromT) / 1e3 : 0;
+    }
+    advance(now) {
+      const el2 = this.elapsed(this.refT, now);
+      if (el2) {
+        this.L += el2 * (1 - DRIFT);
+        this.U += el2 * (1 + DRIFT);
+      }
+      this.refT = now;
+    }
+    target(now) {
+      if (!this.has) return 0;
+      const el2 = this.elapsed(this.refT, now);
+      const L = this.L + el2 * (1 - DRIFT), U = this.U + el2 * (1 + DRIFT);
+      return Math.max(0, L + Math.min(MAX_LEAD, Math.max(0, (U - L) / 2)));
+    }
+    /** A new song: start from its beginning (or the given position). */
+    reset(position = 0, now) {
+      this.has = false;
+      this.intCount = 0;
+      this.quantized = false;
+      this.contra = 0;
+      this.reanchor = false;
+      this.observeAt(position, now);
+      this.intCount = 0;
+      this.c = this.target(now);
+      this.cT = now;
+    }
+    /** Playing / paused. */
+    setPlaying(p, now) {
+      if (p === this.playing) return;
+      this.advance(now);
+      this.position(now);
+      this.playing = p;
+      this.cT = now;
+      if (p) this.reanchor = true;
+    }
+    /** A position report P (seconds) as the player gave it, read `age` seconds before `now`. */
+    observeAt(P, now, age = 0) {
+      if (!Number.isFinite(P)) return;
+      const isInt = Math.abs(P - Math.round(P)) < 1e-6;
+      P = Math.max(0, P + (this.playing ? Math.max(0, age) : 0));
+      this.intCount = isInt ? this.intCount + 1 : 0;
+      if (!isInt) this.quantized = false;
+      else if (this.intCount >= 3) this.quantized = true;
+      this.advance(now);
+      const ub = P + (this.quantized ? WHOLE_SPAN : EXACT_SPAN);
+      const fresh = () => {
+        this.L = P;
+        this.U = ub;
+        this.reanchor = false;
+        this.contra = 0;
+      };
+      if (!this.has) {
+        this.has = true;
+        fresh();
+        return;
+      }
+      if (this.reanchor || Math.abs(P - this.L) > SEEK_JUMP || ub < this.L - 0.3) {
+        fresh();
+        return;
+      }
+      if (ub < this.L + 0.02) {
+        if (++this.contra >= 2) {
+          fresh();
+          return;
+        }
+      } else this.contra = 0;
+      if (P > this.L) this.L = P;
+      if (ub < this.U) this.U = ub;
+      if (this.U < this.L + 0.03) this.U = this.L + 0.03;
+    }
+    /** Song position in seconds, as shown: smooth while playing. */
+    position(now) {
+      const target = this.target(now);
+      if (!this.playing) {
+        this.c = target;
+        this.cT = now;
+        return target;
+      }
+      const dt = Math.max(0, (now - this.cT) / 1e3);
+      this.cT = now;
+      let c = this.c + dt;
+      const err = target - c;
+      if (Math.abs(err) > SNAP_ERR || Math.abs(err) > 0.02 && this.snapOK(c)) c = target;
+      else if (Math.abs(err) > 5e-3) c += Math.max(-MAX_SLEW * dt, Math.min(MAX_SLEW * dt, err * 2.5 * dt));
+      this.c = c;
+      return c;
+    }
+  };
+
+  // src/engine.ts
+  var LINE_LEAD = 0.15;
+  var RETRY_AFTER = [10, 30, 60, 120];
+  var emptyModel2 = (kind) => ({ kind, items: [], plain: [], hasWords: false, source: "", matchDuration: 0, trackId: 0, shift: 0, timingEnd: 0, fit: false });
+  var LyricsEngine = class {
+    store;
+    lrclib;
+    gemini;
+    finder;
+    clock = new PlaybackClock();
+    media = { title: "", artist: "", album: "", duration: 0 };
+    /** Song key ('' when nothing plays). */
+    key = "";
+    model = emptyModel2(null);
+    options = { translateTo: "English", showTranslations: true, offsetMs: 0 };
+    tr = { key: "", on: null, busy: false };
+    trFill = null;
+    ctl = null;
+    timer = 0;
+    recheckKey = "";
+    asked = null;
+    now;
+    perfNow;
+    onChange;
+    onNotice;
+    debounceMs;
+    constructor(o = {}) {
+      this.now = o.now || (() => Date.now());
+      this.perfNow = o.perfNow || (() => performance.now());
+      this.onChange = o.onChange || (() => {
+      });
+      this.onNotice = o.onNotice || (() => {
+      });
+      this.debounceMs = o.debounceMs ?? 150;
+      this.store = new Store(o.storage);
+      this.lrclib = new Lrclib({ fetch: o.fetch, now: this.now, base: o.lrclibBase });
+      this.gemini = new Gemini(this.store, { fetch: o.fetch, now: this.now });
+      this.finder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.media, now: this.now, durationWaitMs: o.durationWaitMs });
+      this.clock.snapOK = (c) => this.snapOK(c);
+      const prune = setTimeout(() => {
+        try {
+          this.store.prune(0);
+        } catch {
+        }
+      }, 2e4);
+      prune.unref?.();
+    }
+    /* ---------- host input ---------- */
+    setTrack(track) {
+      const title = cleanText(track && track.title);
+      const artist = cleanText(track && track.artist);
+      const album = cleanText(track && track.album);
+      const duration = track && Number(track.duration) > 0 ? Number(track.duration) : 0;
+      if (!title) {
+        this.endTrack();
+        return;
+      }
+      const key = (artist + "|" + title).toLowerCase();
+      if (key === this.key) {
+        if (album) this.media.album = album;
+        if (duration > 0 && Math.abs(duration - this.media.duration) > 0.5) {
+          const had = this.media.duration > 0;
+          this.media.duration = duration;
+          if (!had) this.durationKnown();
+          this.onChange("track");
+        }
+        return;
+      }
+      this.key = key;
+      Object.assign(this.media, { title, artist, album, duration });
+      this.clock.reset(0, this.perfNow());
+      this.tr = { key: "", on: null, busy: false };
+      this.asked = { title, artist };
+      this.recheckKey = "";
+      this.model = emptyModel2("loading");
+      this.onChange("track");
+      this.onChange("lyrics");
+      this.abort();
+      const ctl = this.ctl = new AbortController();
+      const known = this.store.get(cacheKeyOf(artist, title));
+      const instant = !!(known && known.hit && known.r && known.r.altv === ALT_VERSION);
+      this.timer = setTimeout(() => this.runLookup({ title, artist, key, ctl, attempt: 0 }), instant ? 0 : this.debounceMs);
+    }
+    setPlayback(p) {
+      if (!p || typeof p !== "object") return;
+      const now = this.perfNow();
+      const playing = !!p.playing;
+      this.clock.setPlaying(playing, now);
+      if (typeof p.position === "number" && Number.isFinite(p.position)) {
+        const age = typeof p.at === "number" && Number.isFinite(p.at) ? Math.min(6e4, Math.max(0, this.now() - p.at)) : 0;
+        this.clock.observeAt(p.position, now, age / 1e3);
+      }
+    }
+    setGeminiKey(key) {
+      this.gemini.setKey(key);
+      this.onChange("translation");
+    }
+    setOptions(o) {
+      if (!o) return;
+      if (typeof o.translateTo === "string" && o.translateTo.trim()) this.options.translateTo = o.translateTo.trim();
+      if (typeof o.showTranslations === "boolean") this.options.showTranslations = o.showTranslations;
+      if (typeof o.offsetMs === "number" && Number.isFinite(o.offsetMs)) this.options.offsetMs = o.offsetMs;
+      this.onChange("translation");
+    }
+    /* ---------- time ---------- */
+    /** Song position (s) as shown. */
+    position(now = this.perfNow()) {
+      return this.clock.position(now);
+    }
+    /** Time used for the lyrics: song position + offset. */
+    lyricTime(now = this.perfNow()) {
+      return this.position(now) + this.options.offsetMs / 1e3;
+    }
+    /** Index of the line shown at lyric time t (lines move in LINE_LEAD early). */
+    indexAt(t) {
+      const it = this.model.items;
+      let lo = 0, hi = it.length - 1, ans = -1;
+      while (lo <= hi) {
+        const mid = lo + hi >> 1;
+        if (it[mid].t <= t) {
+          ans = mid;
+          lo = mid + 1;
+        } else hi = mid - 1;
+      }
+      return ans;
+    }
+    // Can the clock jump straight to the estimate without it being visible?
+    snapOK(c) {
+      const m = this.model;
+      if (m.kind !== "synced" || !m.items.length) return true;
+      const idx = this.indexAt(c + this.options.offsetMs / 1e3 + LINE_LEAD);
+      if (idx < 0) return true;
+      const cur = m.items[idx];
+      return !!(cur && cur.gap && cur.end - c > 1.2);
+    }
+    /* ---------- status ---------- */
+    /** Lyrics timed for a longer version (their lines run past this song's end). */
+    longerVersion() {
+      const m = this.model;
+      return m.kind === "synced" && !m.fit && !m.shift && this.media.duration > 0 && m.timingEnd > this.media.duration + 1;
+    }
+    statusText() {
+      const m = this.model;
+      switch (m.kind) {
+        case "loading":
+          return "Finding lyrics…";
+        case "none":
+          return "No lyrics on LRCLIB" + (this.gemini.problem ? " · " + this.gemini.problem : "");
+        case "instrumental":
+          return "Instrumental";
+        case "plain":
+          return "Unsynced lyrics";
+        case "error":
+          return "Waiting for LRCLIB…";
+        case "synced":
+          return m.fit ? "Timing fitted from another version" : this.longerVersion() ? "Lyrics from a longer version" : this.media.duration > 0 && m.matchDuration > 0 && Math.abs(this.media.duration - m.matchDuration) > 3 ? m.shift ? "Lyrics from another version · moved to fit" : "Lyrics from another version · timing may differ" : "";
+        default:
+          return "";
+      }
+    }
+    /* ---------- lookup ---------- */
+    abort() {
+      if (this.ctl) this.ctl.abort();
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = 0;
+    }
+    endTrack() {
+      this.abort();
+      this.key = "";
+      Object.assign(this.media, { title: "", artist: "", album: "", duration: 0 });
+      this.model = emptyModel2(null);
+      this.clock.setPlaying(false, this.perfNow());
+      this.onChange("track");
+      this.onChange("lyrics");
+    }
+    // The song's length arrived after its lyrics were chosen (found instantly from the cache, or the
+    // host was slow to say). If they're from an upload of a different length, look once more:
+    // with the length known, the right upload is usually there.
+    durationKnown() {
+      const m = this.model;
+      if (!this.key || !this.asked || m.kind !== "synced" || this.recheckKey === this.key) return;
+      if (!(this.media.duration > 0) || !this.finder.lengthOff(m.matchDuration) && !(m.timingEnd > this.media.duration + 2)) return;
+      const c = this.store.get(cacheKeyOf(this.asked.artist, this.asked.title));
+      if (c && c.durFor && Math.abs(c.durFor - this.media.duration) <= 2) return;
+      this.recheckKey = this.key;
+      this.abort();
+      const ctl = this.ctl = new AbortController();
+      void this.runLookup({ ...this.asked, key: this.key, ctl, attempt: 0, recheck: true });
+    }
+    async runLookup(job) {
+      const { title, artist, key, ctl } = job;
+      let failed = false;
+      try {
+        const r = await this.finder.lookup({ title, artist, album: this.media.album }, ctl.signal);
+        if (ctl.signal.aborted || this.key !== key) return;
+        if (job.recheck && (!r || !hasSynced(r) || r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0))) return;
+        this.model = buildLyrics(r, this.media);
+      } catch (err) {
+        if (ctl.signal.aborted || this.key !== key) return;
+        console.warn("Lyrics lookup failed", err);
+        if (job.recheck) return;
+        failed = true;
+        this.model = emptyModel2("error");
+        const wait = Math.max(RETRY_AFTER[Math.min(job.attempt, RETRY_AFTER.length - 1)] * 1e3, this.lrclib.pauseUntil - this.now());
+        job.attempt++;
+        this.timer = setTimeout(() => {
+          if (this.key === key && !ctl.signal.aborted) void this.runLookup(job);
+        }, wait);
+        this.timer.unref?.();
+      }
+      if (failed && job.attempt > 1) return;
+      this.applyCachedTr();
+      this.onChange("lyrics");
+      if (!job.recheck && this.model.kind === "synced") this.durationKnown();
+    }
+    /* ---------- translations ---------- */
+    textItems() {
+      const m = this.model;
+      return m.kind === "plain" ? m.plain : m.items.filter((it) => !it.gap);
+    }
+    hasBuiltinTr() {
+      return this.textItems().some((it) => it.tr);
+    }
+    hasAiTr() {
+      return this.textItems().some((it) => it.aiTr);
+    }
+    /** Are translations shown (when there are any)? */
+    trShown() {
+      if (this.tr.key === this.key && this.tr.on !== null) return this.tr.on;
+      return this.options.showTranslations;
+    }
+    get translating() {
+      return this.tr.busy;
+    }
+    /** Is there something to translate with (a translation in the lyrics, or a Gemini key)? */
+    canTranslate() {
+      const k = this.model.kind;
+      return (k === "synced" || k === "plain") && (this.hasBuiltinTr() || this.gemini.enabled);
+    }
+    /** Is a translation on screen now? */
+    translationVisible() {
+      return this.trShown() && (this.hasBuiltinTr() || this.hasAiTr());
+    }
+    trCacheKey() {
+      return "tr:" + norm(this.options.translateTo || "English") + ":" + this.key;
+    }
+    // Translations fetched earlier for this song come back without asking Gemini again.
+    applyCachedTr() {
+      if (!this.key || this.hasAiTr() || !this.trShown()) return;
+      const map = this.store.get(this.trCacheKey());
+      if (!map || !map.t) return;
+      let missing = 0;
+      for (const it of this.textItems()) {
+        if (!it.text || it.tr) continue;
+        const x = trFor(it.text, map, lineLike);
+        if (x) it.aiTr = x;
+        else missing++;
+      }
+      if (this.tr.key === this.key && this.tr.on && missing > 0 && this.trFill !== this.model) {
+        this.trFill = this.model;
+        const song = this.key;
+        void this.aiTranslate(true).then((ok) => {
+          if (ok && this.key === song) this.onChange("translation");
+        }, () => {
+        });
+      }
+    }
+    async aiTranslate(quiet) {
+      const lang = this.options.translateTo || "English";
+      const song = this.key, ck = this.trCacheKey();
+      const saved = this.store.get(ck);
+      const all = [...new Set(this.textItems().filter((it) => it.text && !it.tr).map((it) => it.text))];
+      const lines = saved && saved.t ? all.filter((l) => !trFor(l, saved, lineLike)) : all;
+      if (!all.length) return false;
+      let map = saved && saved.t && Object.keys(saved.t).length ? saved : null;
+      if (lines.length) {
+        const out = await this.gemini.translate(lines, lang, this.media);
+        if ("problem" in out) {
+          this.onNotice(out.problem);
+          return false;
+        }
+        if (!Object.keys(out.t).length) {
+          const same = norm(out.language).split(" ").includes(norm(lang).split(" ")[0]);
+          if (!quiet) this.onNotice(same ? `Already in ${lang}` : `Gemini couldn’t translate this ${out.language ? out.language + " " : ""}song`);
+          return false;
+        }
+        const merged = { t: { ...saved && saved.t ? saved.t : {}, ...out.t }, at: this.now(), language: out.language };
+        this.store.set(ck, merged);
+        map = merged;
+      }
+      if (!map || this.key !== song) return false;
+      let n = 0;
+      for (const it of this.textItems()) {
+        if (!it.text) continue;
+        const x = trFor(it.text, map, lineLike);
+        if (x) {
+          it.aiTr = x;
+          n++;
+        }
+      }
+      return n > 0;
+    }
+    /** The Translate button: show the translation (asking Gemini when the lyrics include none), or hide it. */
+    async toggleTranslation() {
+      if (this.tr.busy || !this.key) return;
+      const song = this.key;
+      const showing = this.translationVisible();
+      this.tr.key = song;
+      if (showing) {
+        this.tr.on = false;
+        this.onChange("translation");
+        return;
+      }
+      if (!this.hasBuiltinTr() && !this.hasAiTr()) {
+        if (!this.gemini.enabled) return;
+        this.tr.busy = true;
+        this.onChange("status");
+        let ok = false;
+        try {
+          ok = await this.aiTranslate(false);
+        } catch (e) {
+          console.warn("Translation failed", e);
+        }
+        this.tr.busy = false;
+        if (this.key !== song || !ok) {
+          this.onChange("status");
+          return;
+        }
+      }
+      this.tr.on = true;
+      this.onChange("translation");
+    }
+  };
+
+  // src/view.ts
+  var SINGER_COLOURS = ["hsla(40, 95%, 80%, 1)", "hsla(200, 95%, 80%, 1)", "hsla(155, 70%, 78%, 1)", "hsla(325, 85%, 84%, 1)"];
+  var el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  var LyricsView = class {
+    root;
+    stage;
+    track;
+    np;
+    npTitle;
+    npArtist;
+    npStatus;
+    trbtn;
+    toastEl;
+    nodes = [];
+    idx = -2;
+    geoKey = 0;
+    jumping = false;
+    fadeNext = false;
+    toastTimer = 0;
+    frameQueued = false;
+    lastWork = 0;
+    lastKind = null;
+    engine;
+    constructor(root, engine) {
+      this.root = root;
+      this.engine = engine;
+      root.classList.add("lyrics-root");
+      this.np = el("div", "np");
+      this.npTitle = el("div", "np-title");
+      this.npArtist = el("div", "np-artist");
+      this.npStatus = el("div", "np-status");
+      this.np.append(this.npTitle, this.npArtist, this.npStatus);
+      this.stage = el("div", "stage");
+      this.track = el("div", "track");
+      this.stage.appendChild(this.track);
+      this.trbtn = el("button", "trbtn", "Translate");
+      this.trbtn.type = "button";
+      this.trbtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        void engine.toggleTranslation();
+      });
+      this.toastEl = el("div", "toast");
+      root.append(this.stage, this.np, this.trbtn, this.toastEl);
+      window.addEventListener("resize", () => {
+        this.geoKey++;
+        if (engine.model.kind === "synced") this.layoutTo(this.idx);
+      });
+      if (document.fonts && document.fonts.ready) void document.fonts.ready.then(() => {
+        this.geoKey++;
+      });
+    }
+    /** Something in the engine changed. */
+    update(what) {
+      if (what === "lyrics" || what === "translation") {
+        if (what === "lyrics" && this.lastKind === "synced" && this.engine.model.kind === "synced") this.fadeNext = true;
+        this.lastKind = this.engine.model.kind;
+        this.render();
+      }
+      if (what === "track") {
+        this.markLonger();
+        if (this.nodes.length && !this.jumping) this.layoutTo(this.idx);
+      }
+      this.updateChrome();
+    }
+    toast(msg, ms = 2600) {
+      this.toastEl.textContent = msg;
+      this.toastEl.classList.add("on");
+      if (this.toastTimer) clearTimeout(this.toastTimer);
+      this.toastTimer = setTimeout(() => this.toastEl.classList.remove("on"), ms);
+    }
+    updateChrome() {
+      const e = this.engine, m = e.model;
+      const has = !!e.key;
+      this.root.classList.toggle("idle", !has);
+      const showLyrics = m.kind === "synced" || m.kind === "plain";
+      this.root.classList.toggle("has-lyrics", showLyrics);
+      if (this.npTitle.textContent !== e.media.title) this.npTitle.textContent = e.media.title;
+      if (this.npArtist.textContent !== e.media.artist) this.npArtist.textContent = e.media.artist;
+      const st = has ? e.statusText() : "Nothing playing";
+      if (this.npStatus.textContent !== st) this.npStatus.textContent = st;
+      this.stage.classList.toggle("on", showLyrics);
+      const can = has && showLyrics && e.canTranslate();
+      this.trbtn.classList.toggle("on", can);
+      const showing = e.translationVisible();
+      this.trbtn.classList.toggle("active", showing && !e.translating);
+      this.trbtn.classList.toggle("busy", e.translating);
+      const label = e.translating ? "Translating…" : showing ? "Original" : "Translate";
+      if (this.trbtn.textContent !== label) this.trbtn.textContent = label;
+    }
+    /* ---------- lines ---------- */
+    render() {
+      const e = this.engine, m = e.model;
+      this.geoKey++;
+      this.track.textContent = "";
+      this.nodes = [];
+      this.idx = -2;
+      this.track.classList.toggle("plain", m.kind === "plain");
+      const trOn = e.trShown();
+      if (m.kind === "plain") {
+        for (const it of m.plain) {
+          const n = el("div", "line plain-line", it.text || " ");
+          const trText = trOn ? it.tr || it.aiTr || "" : "";
+          if (trText && it.text) n.appendChild(el("span", "tr", trText));
+          this.track.appendChild(n);
+          this.nodes.push(n);
+        }
+        return;
+      }
+      if (m.kind !== "synced") return;
+      for (const it of m.items) {
+        it.show = it.gap ? null : it.words ? it.words : it.est ? it.est : null;
+        const n = el("div");
+        if (it.gap) {
+          n.className = "line gap";
+          for (let i = 0; i < 3; i++) n.appendChild(el("span", "dot"));
+        } else if (it.show) {
+          n.className = "line words";
+          for (const w of it.show) {
+            const mm = w.text.match(/^(\s*)(.*?)(\s*)$/s);
+            if (mm[1]) n.appendChild(document.createTextNode(" "));
+            if (mm[2]) {
+              const s = el("span", w.bg ? "bgv" : w.bgTimed ? "w bgs" : "w", mm[2]);
+              n.appendChild(s);
+              if (!w.bg) w.el = s;
+            }
+            if (mm[3]) n.appendChild(document.createTextNode(" "));
+          }
+        } else {
+          n.className = "line";
+          n.textContent = it.text || "";
+        }
+        if (it.fill) n.classList.add("fill");
+        if (it.sc != null && it.sc >= 0 && !it.gap) {
+          n.style.setProperty("--hi", SINGER_COLOURS[it.sc]);
+          n.style.setProperty("--lo", SINGER_COLOURS[it.sc].replace("1)", ".34)"));
+        }
+        if (it.who && !it.gap) n.insertBefore(el("span", "who", it.who), n.firstChild);
+        const trText = trOn ? it.tr || it.aiTr || "" : "";
+        if (trText && !it.gap) n.appendChild(el("span", "tr", trText));
+        if (!it.gap && (it.text || "").length > 46) n.classList.add("long");
+        this.track.appendChild(n);
+        this.nodes.push(n);
+      }
+      this.markLonger();
+    }
+    // Lyrics timed for a longer version: their lines run past this song's end. The first line that
+    // can't come any more gets a small "Lyrics from a longer version" label, and from there on the
+    // lines are quieter, so the end of the song doesn't look like the lyrics broke off.
+    markLonger() {
+      const e = this.engine, on = e.longerVersion(), D = e.media.duration;
+      if (e.model.kind !== "synced") return;
+      let first = true;
+      e.model.items.forEach((it, i) => {
+        const n = this.nodes[i];
+        if (!n) return;
+        const beyond = on && !it.gap && it.t >= D - 0.5;
+        n.classList.toggle("beyond", beyond);
+        const old = n.querySelector(":scope > .endnote");
+        if (beyond && first) {
+          first = false;
+          if (!old) n.insertBefore(el("span", "who endnote", "Lyrics from a longer version"), n.firstChild);
+        } else if (old) old.remove();
+      });
+    }
+    layoutTo(idx) {
+      this.idx = idx;
+      const focus = Math.max(0, idx);
+      this.nodes.forEach((n2, i) => {
+        const d = i - focus, ad = Math.abs(d);
+        const isActive = idx >= 0 && d === 0;
+        n2.classList.toggle("active", isActive);
+        n2.classList.toggle("far", ad > 5);
+        let op;
+        if (isActive) op = 1;
+        else if (idx < 0 && d === 0) op = 0.55;
+        else op = Math.max(0, (d < 0 ? 0.3 : 0.38) - (ad - 1) * 0.07);
+        if (!isActive && n2.classList.contains("beyond") && !n2.querySelector(":scope > .endnote")) op *= 0.55;
+        n2.style.opacity = String(op);
+        n2.style.filter = ad >= 2 && op >= 0.12 ? `blur(${Math.min(4, (ad - 1) * 1.3)}px)` : "none";
+        if (!isActive && n2.classList.contains("words")) {
+          for (const s of Array.from(n2.children)) {
+            s.classList.remove("sung");
+            s.style.transform = "";
+            s.lwLift = "";
+          }
+        }
+      });
+      const n = this.nodes[focus];
+      if (!n) return;
+      const y = this.stage.clientHeight * 0.47 - (n.offsetTop + n.offsetHeight / 2);
+      this.track.style.transform = `translateY(${y}px)`;
+    }
+    // A big jump: fade the lyrics out, move without the scroll animation, fade back in.
+    jumpTo() {
+      if (this.jumping) return;
+      this.fadeNext = false;
+      this.jumping = true;
+      this.track.classList.add("fade");
+      setTimeout(() => {
+        this.jumping = false;
+        const now = this.engine.model.kind === "synced" ? this.engine.indexAt(this.engine.lyricTime() + LINE_LEAD) : this.idx;
+        this.track.style.transition = "none";
+        this.layoutTo(now);
+        void this.track.offsetHeight;
+        this.track.style.transition = "";
+        this.track.classList.remove("fade");
+      }, 190);
+    }
+    // The fill's soft edge sweeps along the line as one, from word to word: each word filling on its
+    // own, its edge entering it slowly and leaving it slowly, made the highlight seem to stop for a
+    // moment between two words sung straight on. Where the singer does pause (a comma, a gap in real
+    // word timing) the word is finished first and the next one starts fresh. Positions are measured
+    // once per line, along the words as if they stood in one row.
+    fillGeo(cur) {
+      const old = cur.geo;
+      if (old && old.key === this.geoKey) return old.ok ? old : null;
+      const ws = (cur.show || []).filter((w) => w.el);
+      let ok = ws.length > 0;
+      for (let i = 1; i < ws.length && ok; i++) if (ws[i].t < ws[i - 1].t || ws[i].t < ws[i - 1].end - 0.08) ok = false;
+      const geo = { key: this.geoKey, ok };
+      cur.geo = geo;
+      if (!ok) return null;
+      const cs = getComputedStyle(ws[0].el), fs = parseFloat(cs.fontSize) || 40;
+      const pad2 = parseFloat(cs.paddingLeft) || 0, h = 0.4 * fs;
+      const at = /* @__PURE__ */ new Map();
+      let L = 0;
+      ws.forEach((w, i) => {
+        const W = Math.max(1, w.el.offsetWidth), tw = Math.max(1, W - 2 * pad2);
+        const before = i > 0 && w.t - ws[i - 1].end <= 0.06, after = i < ws.length - 1 && ws[i + 1].t - w.end <= 0.06;
+        at.set(w, { L, W, a: L - (before ? 0 : h), b: L + tw + (after ? 0 : h) });
+        w.el.style.setProperty("--h", (100 * h / W).toFixed(1) + "%");
+        L += tw + (after ? 0 : 2 * h);
+      });
+      geo.edge = (t) => {
+        let j = -1;
+        for (let i = 0; i < ws.length; i++) if (ws[i].t <= t) j = i;
+        if (j < 0) return -Infinity;
+        const w = ws[j], g = at.get(w), d = w.end - w.t;
+        return t >= w.end || d <= 0 ? g.b : g.a + (g.b - g.a) * (t - w.t) / d;
+      };
+      geo.x = (w, t) => {
+        const g = at.get(w);
+        if (!g) return -14;
+        if (geo.t !== t) {
+          geo.t = t;
+          geo.e = geo.edge(t);
+        }
+        const hp = 100 * h / g.W;
+        return Math.max(-hp - 1, Math.min(100 + hp + 1, 100 * (geo.e - g.L + pad2) / g.W));
+      };
+      return geo;
+    }
+    /** Draws the lyrics at lyric time t (seconds). */
+    tick(t) {
+      const m = this.engine.model;
+      if (m.kind === "plain") {
+        const dur = this.engine.media.duration || 0;
+        const H = this.stage.clientHeight, h = this.track.scrollHeight;
+        const p = dur > 0 ? Math.min(1, Math.max(0, (t - 8) / Math.max(1, dur - 20))) : 0;
+        const y = H * 0.32 - p * Math.max(0, h - H * 0.36);
+        this.track.style.transform = `translateY(${y}px)`;
+        return;
+      }
+      if (m.kind !== "synced" || !m.items.length) return;
+      const idx = this.engine.indexAt(t + LINE_LEAD);
+      if (idx !== this.idx) {
+        if (this.fadeNext || this.idx >= 0 && Math.abs(idx - this.idx) > 2) this.jumpTo();
+        else if (!this.jumping) this.layoutTo(idx);
+      }
+      const cur = m.items[idx];
+      if (!cur) return;
+      if (cur.gap) {
+        const p = (t - cur.t) / Math.max(0.1, cur.end - cur.t);
+        const dots = this.nodes[idx].children;
+        for (let i = 0; i < 3 && i < dots.length; i++) dots[i].style.opacity = (0.25 + 0.75 * Math.min(1, Math.max(0, p * 3 - i))).toFixed(3);
+      } else if (cur.show) {
+        const geo = this.fillGeo(cur);
+        for (const w of cur.show) {
+          const s = w.el;
+          if (!s) continue;
+          const p = Math.min(1, Math.max(0, (t - w.t) / (w.end - w.t)));
+          const sung = p > 0 && t < cur.end + 0.2;
+          s.style.setProperty("--x", (geo ? geo.x(w, t) : p * 128 - 14).toFixed(1) + "%");
+          s.classList.toggle("sung", sung);
+          const k = sung ? 1 - Math.pow(1 - Math.min(1, (t - w.t) / 0.45), 3) : 0;
+          const lift = k > 0 ? `translateY(${(-0.035 * k).toFixed(4)}em)` : "";
+          if (s.lwLift !== lift) {
+            s.lwLift = lift;
+            s.style.transform = lift;
+          }
+        }
+      }
+    }
+    /* ---------- frame loop ---------- */
+    // 30 updates a second while music plays, 10 otherwise. In between the page sleeps.
+    start() {
+      const frame = (now) => {
+        this.frameQueued = false;
+        const playing = !!this.engine.key && this.engine.clock.playing;
+        const step = 1e3 / (playing ? 30 : 10);
+        if (now - this.lastWork < step - 4) {
+          this.queue(step - (now - this.lastWork) - 3, frame);
+          return;
+        }
+        this.lastWork = now;
+        this.queue(step - 9, frame);
+        try {
+          if (this.engine.key) this.tick(this.engine.lyricTime());
+        } catch (err) {
+          console.error(err);
+        }
+      };
+      this.queue(0, frame);
+    }
+    queue(delay, frame) {
+      if (this.frameQueued) return;
+      this.frameQueued = true;
+      if (delay > 2) setTimeout(() => requestAnimationFrame(frame), delay);
+      else requestAnimationFrame(frame);
+    }
+  };
+
+  // src/app.ts
+  function createLyricsApp(root, opts = {}) {
+    let view = null;
+    const engine = new LyricsEngine({
+      ...opts,
+      onChange: (what) => {
+        if (view) view.update(what);
+      },
+      onNotice: (msg) => {
+        if (view) view.toast(msg);
+      }
+    });
+    view = new LyricsView(root, engine);
+    view.update("lyrics");
+    view.start();
+    return {
+      engine,
+      view,
+      setTrack: (t) => engine.setTrack(t),
+      setPlayback: (p) => engine.setPlayback(p),
+      setGeminiKey: (k) => engine.setGeminiKey(k),
+      setOptions: (o) => engine.setOptions(o),
+      toggleTranslation: () => engine.toggleTranslation()
+    };
+  }
+
+  // demo/songs.ts
+  var pad = (n) => String(n).padStart(2, "0");
+  function lrcTime(t) {
+    const m = Math.floor(t / 60), s = t - m * 60;
+    return `[${pad(m)}:${s.toFixed(2).padStart(5, "0")}]`;
+  }
+  function toLRC(lines) {
+    return lines.map(([t, x]) => lrcTime(t) + x).join("\n");
+  }
+  function toPlain(lines) {
+    return lines.map(([, x]) => x).join("\n");
+  }
+  var q = (s) => JSON.stringify(s);
+  function toLyricsfile(lines, title, artist) {
+    let y = `version: "1.0"
+metadata:
+  title: ${q(title)}
+  artist: ${q(artist)}
+  instrumental: false
+lines:
+`;
+    lines.forEach(([t, text], i) => {
+      const words2 = text.split(" ");
+      const end = lines[i + 1] ? Math.min(lines[i + 1][0] - 0.2, t + 3.4) : t + 3.4;
+      const per = (end - t - 0.2) / words2.length;
+      y += `  - text: ${q(text)}
+    start_ms: ${Math.round(t * 1e3)}
+    end_ms: ${Math.round(end * 1e3)}
+    words:
+`;
+      words2.forEach((w, j) => {
+        y += `      - text: ${q(w + (j < words2.length - 1 ? " " : ""))}
+        start_ms: ${Math.round((t + j * per) * 1e3)}
+        end_ms: ${Math.round((t + (j + 1) * per) * 1e3)}
+`;
+      });
+    });
+    return y;
+  }
+  var PAPER_LANTERNS = [
+    [3, "Paper lanterns on the water"],
+    [6.6, "Drifting slowly past the pier"],
+    [10.2, "Every light a little louder"],
+    [13.8, "Every wish a little clear"],
+    [19.5, "Hold the string and let it wander"],
+    [23.1, "Let the evening carry on"],
+    [26.7, "Paper lanterns on the water"],
+    [30.3, "Shining after we are gone"]
+  ];
+  var NORTHBOUND = [
+    [2, "Northbound static on the radio"],
+    [5.2, "Counting mile markers, one by one"],
+    [8.8, "The road keeps humming (humming low)"],
+    [12.2, "And I keep driving to the sun"],
+    [15.6, "Ohhh, the night is sooo long"],
+    [19.4, "Turn the dial, find a song"],
+    [22.6, "Northbound static, carry me home"],
+    [26, "(Carry me) I was never alone"],
+    [41, "Back again to the open road"],
+    [44.4, "Every sign a story told"],
+    [47.8, "Northbound static, carry me home"],
+    [51.4, "I was never, never alone"]
+  ];
+  var PAPER_SUN = [
+    [2, "Sol de papel sobre la mesa / Paper sun upon the table"],
+    [5.6, "Una ventana sin cristal / A window with no glass"],
+    [9.2, "Canto bajito mientras pasa / I sing softly as it passes"],
+    [12.8, "La tarde lenta del portal / The slow afternoon at the door"],
+    [16.4, "Sol de papel, no te apagues / Paper sun, do not go out"],
+    [20, "Quédate un rato más aquí / Stay a little longer here"]
+  ];
+  var QUIET_HARBOR_FULL = [
+    [14, "Quiet harbor, keep the boats in line"],
+    [18, "Ropes are singing in the evening wind"],
+    [22, "Gulls are counting every hour of mine"],
+    [26, "Waiting for the tide to turn again"],
+    [34, "Lights along the jetty, one, two, three"],
+    [38, "Someone on the water calls for me"],
+    [42, "Quiet harbor, keep the boats in line"],
+    [46, "I will be home before the morning time"]
+  ];
+  var LETTERS_UNSENT = [
+    "Letters I never sent",
+    "Folded in a drawer",
+    "Words that came and went",
+    "Like waves along the shore",
+    "",
+    "Maybe one day I will",
+    "Read them out to you",
+    "Until then they are still",
+    "Waiting to be true"
+  ].join("\n");
+  var DEMO_SONGS = [
+    {
+      id: "lanterns",
+      title: "Paper Lanterns",
+      artist: "The Placeholders",
+      album: "Demo Tapes",
+      duration: 36,
+      note: "Word-by-word timing from a Lyricsfile.",
+      records: [{
+        id: 101,
+        trackName: "Paper Lanterns",
+        artistName: "The Placeholders",
+        albumName: "Demo Tapes",
+        duration: 36,
+        instrumental: false,
+        hasWordSync: true,
+        plainLyrics: toPlain(PAPER_LANTERNS),
+        syncedLyrics: toLRC(PAPER_LANTERNS),
+        lyricsfile: toLyricsfile(PAPER_LANTERNS, "Paper Lanterns", "The Placeholders")
+      }]
+    },
+    {
+      id: "northbound",
+      title: "Northbound Static",
+      artist: "Demo Avenue",
+      album: "Mile Markers",
+      duration: 56,
+      note: "Line timing only: estimated word fill, comma pauses, drawn-out words, background vocals, an instrumental break.",
+      records: [{
+        id: 201,
+        trackName: "Northbound Static",
+        artistName: "Demo Avenue",
+        albumName: "Mile Markers",
+        duration: 56,
+        instrumental: false,
+        plainLyrics: toPlain(NORTHBOUND),
+        syncedLyrics: toLRC(NORTHBOUND),
+        lyricsfile: null
+      }]
+    },
+    {
+      id: "papersun",
+      title: "Sol de Papel",
+      artist: "Demo Avenue",
+      album: "Mile Markers",
+      duration: 25,
+      note: "A translation included in the lyrics, shown small under each line.",
+      records: [{
+        id: 301,
+        trackName: "Sol de Papel",
+        artistName: "Demo Avenue",
+        duration: 25,
+        instrumental: false,
+        plainLyrics: toPlain(PAPER_SUN),
+        syncedLyrics: toLRC(PAPER_SUN),
+        lyricsfile: null
+      }]
+    },
+    {
+      id: "harbor",
+      title: "Quiet Harbor (Radio Size)",
+      artist: "Harbor Lights Demo",
+      album: "",
+      duration: 46,
+      note: "Only unsynced words for this length; the full version’s timing is fitted to them.",
+      records: [
+        {
+          id: 401,
+          trackName: "Quiet Harbor (Radio Size)",
+          artistName: "Harbor Lights Demo",
+          duration: 46,
+          instrumental: false,
+          plainLyrics: toPlain(QUIET_HARBOR_FULL),
+          syncedLyrics: null,
+          lyricsfile: null
+        },
+        {
+          id: 402,
+          trackName: "Quiet Harbor",
+          artistName: "Harbor Lights Demo",
+          duration: 58,
+          instrumental: false,
+          plainLyrics: toPlain(QUIET_HARBOR_FULL),
+          syncedLyrics: toLRC(QUIET_HARBOR_FULL.map(([t, x]) => [t + 10, x])),
+          lyricsfile: null
+        }
+      ]
+    },
+    {
+      id: "letters",
+      title: "Letters Unsent",
+      artist: "The Placeholders",
+      album: "Demo Tapes",
+      duration: 40,
+      note: "Unsynced lyrics only: they scroll slowly through the song.",
+      records: [{ id: 501, trackName: "Letters Unsent", artistName: "The Placeholders", duration: 40, instrumental: false, plainLyrics: LETTERS_UNSENT, syncedLyrics: null, lyricsfile: null }]
+    },
+    {
+      id: "interlude",
+      title: "Interlude for Nobody",
+      artist: "Demo Avenue",
+      album: "",
+      duration: 30,
+      note: "Instrumental.",
+      records: [{ id: 601, trackName: "Interlude for Nobody", artistName: "Demo Avenue", duration: 30, instrumental: true, plainLyrics: null, syncedLyrics: null, lyricsfile: null }]
+    },
+    {
+      id: "missing",
+      title: "A Song Nobody Uploaded",
+      artist: "Nobody Yet",
+      album: "",
+      duration: 30,
+      note: "Nothing on LRCLIB.",
+      records: []
+    }
+  ];
+
+  // demo/fake-lrclib.ts
+  function response(r) {
+    const h = new Map(Object.entries(r.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+    return {
+      status: r.status,
+      ok: r.status >= 200 && r.status < 300,
+      headers: { get: (n) => h.get(n.toLowerCase()) ?? null },
+      json: async () => r.body,
+      text: async () => typeof r.body === "string" ? r.body : JSON.stringify(r.body ?? null)
+    };
+  }
+  var words = (s) => norm(s).split(" ").filter(Boolean);
+  function answerLrclib(records2, url) {
+    const u = new URL(url);
+    const p = u.searchParams;
+    const path = u.pathname.replace(/^.*\/api\//, "");
+    const artistOk = (r, a) => !a || norm(r.artistName) === norm(a) || norm(r.artistName).includes(norm(a));
+    if (path === "get") {
+      const t = p.get("track_name"), a = p.get("artist_name"), d = Number(p.get("duration")) || 0;
+      const hit = records2.find((r) => norm(r.trackName) === norm(t) && norm(r.artistName) === norm(a) && (!d || Math.abs((r.duration || 0) - d) <= 2));
+      return hit ? { status: 200, body: hit } : { status: 404, body: { code: 404, name: "TrackNotFound", message: "Failed to find specified track" } };
+    }
+    if (path === "search") {
+      const qq = p.get("q");
+      let list;
+      if (qq) {
+        const want = words(qq);
+        list = records2.filter((r) => {
+          const have = new Set(words((r.trackName || "") + " " + (r.artistName || "")));
+          return want.every((w) => have.has(w));
+        });
+      } else {
+        const want = words(searchTitle(p.get("track_name") || ""));
+        list = records2.filter((r) => {
+          const have = new Set(words(r.trackName));
+          return want.every((w) => have.has(w)) && artistOk(r, p.get("artist_name"));
+        });
+      }
+      return { status: 200, body: list };
+    }
+    return { status: 404, body: null };
+  }
+  function answerGemini(body) {
+    let lines = [];
+    try {
+      const text = JSON.parse(body || "{}").contents[0].parts[0].text;
+      const m = text.match(/\[[\s\S]*\]\s*$/);
+      lines = m ? JSON.parse(m[0]) : [];
+    } catch {
+    }
+    const out = { language: "Placeholder", translations: lines.map((l) => "(demo translation) " + l.toLowerCase()) };
+    return { status: 200, body: { candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] } }] } };
+  }
+  function fakeFetch(records2, o = {}) {
+    return async (url, init) => {
+      if (o.onRequest) o.onRequest(url, init);
+      if (o.delayMs) await new Promise((r) => setTimeout(r, o.delayMs));
+      if (init && init.signal && init.signal.aborted) throw new DOMException("Aborted", "AbortError");
+      if (url.startsWith("https://generativelanguage.googleapis.com/")) return response(answerGemini(init && init.body));
+      return response(answerLrclib(records2, url));
+    };
+  }
+
+  // demo/demo.ts
+  var q2 = new URLSearchParams(location.search);
+  var live = q2.get("live") === "1";
+  var $ = (id) => document.getElementById(id);
+  var records = DEMO_SONGS.flatMap((s) => s.records);
+  var app = createLyricsApp($("lyrics"), {
+    // A fresh cache each time (the real view keeps its cache in local storage).
+    storage: new MemoryStorage(),
+    fetch: live ? void 0 : fakeFetch(records, { delayMs: 120 })
+  });
+  window.lyrics = app;
+  if (!live) app.setGeminiKey("demo-only-not-a-real-key");
+  var player = {
+    song: null,
+    base: 0,
+    baseAt: 0,
+    playing: false,
+    position(now = performance.now()) {
+      const p = this.base + (this.playing ? (now - this.baseAt) / 1e3 : 0);
+      return this.song && this.song.duration > 0 ? Math.min(p, this.song.duration) : p;
+    },
+    set(pos, playing) {
+      this.base = Math.max(0, pos);
+      this.baseAt = performance.now();
+      this.playing = playing;
+    }
+  };
+  var lastSent = 0;
+  var sends = 0;
+  function report() {
+    const err = Number($("err").value) || 0;
+    const pos = player.position() + (err ? (Math.random() * 2 - 1) * err : 0);
+    app.setPlayback({ position: Math.max(0, pos), playing: player.playing, at: Date.now() });
+    lastSent = performance.now();
+    sends++;
+  }
+  function interval() {
+    return Number($("interval").value) * 1e3;
+  }
+  function play(song, from = 0) {
+    player.song = song;
+    if (!song) {
+      app.setTrack(null);
+      return;
+    }
+    app.setTrack({ title: song.title, artist: song.artist, album: song.album, duration: song.duration });
+    player.set(from, true);
+    report();
+    $("note").textContent = song.note;
+  }
+  var pick3 = $("song");
+  for (const s of DEMO_SONGS) {
+    const o = document.createElement("option");
+    o.value = s.id;
+    o.textContent = `${s.title} — ${s.artist}`;
+    pick3.appendChild(o);
+  }
+  pick3.addEventListener("change", () => play(DEMO_SONGS.find((s) => s.id === pick3.value) || null));
+  $("playpause").addEventListener("click", () => {
+    player.set(player.position(), !player.playing);
+    report();
+  });
+  $("back").addEventListener("click", () => {
+    player.set(player.position() - 10, player.playing);
+    report();
+  });
+  $("fwd").addEventListener("click", () => {
+    player.set(player.position() + 10, player.playing);
+    report();
+  });
+  $("restart").addEventListener("click", () => {
+    player.set(0, true);
+    report();
+  });
+  setInterval(() => {
+    const s = player.song;
+    if (s && player.playing && s.duration > 0 && player.position() >= s.duration - 0.05) {
+      app.setTrack(null);
+      play(s, 0);
+      return;
+    }
+    if (s && player.playing && performance.now() - lastSent >= interval()) report();
+  }, 100);
+  setInterval(() => {
+    const real = player.position(), shown = app.engine.position();
+    $("readout").textContent = `player ${real.toFixed(2)} s · view ${shown.toFixed(2)} s · off ${(shown - real >= 0 ? "+" : "") + (shown - real).toFixed(2)} s · reports sent ${sends} · next in ${Math.max(0, (interval() - (performance.now() - lastSent)) / 1e3).toFixed(0)} s`;
+    $("playpause").textContent = player.playing ? "Pause" : "Play";
+  }, 200);
+  if (live && q2.get("title")) {
+    play({ title: q2.get("title") || "", artist: q2.get("artist") || "", album: q2.get("album") || "", duration: Number(q2.get("duration")) || 0, note: "Live LRCLIB lookup." }, Number(q2.get("t")) || 0);
+  } else {
+    const first = DEMO_SONGS.find((s) => s.id === q2.get("song")) || DEMO_SONGS[0];
+    pick3.value = first.id;
+    play(first, Number(q2.get("t")) || 0);
+  }
+})();
+/*! Bundled license information:
+
+js-yaml/dist/js-yaml.mjs:
+  (*! js-yaml 5.5.0 https://github.com/nodeca/js-yaml @license MIT *)
+*/
