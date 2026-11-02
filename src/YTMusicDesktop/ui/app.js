@@ -191,6 +191,12 @@ function resumeNow() {
   setTimeout(() => { resumeStarted = false; }, 8000);
   const pos = lastSong.dur && lastSong.pos > lastSong.dur - 5 ? 0 : Math.floor(lastSong.pos);
   resumeTo = pos > 3 ? { id: lastSong.id, pos } : null;
+  if (offline) {
+    const local = Downloads.endpointFor(lastSong.id);
+    if (local) send('play', 0, JSON.stringify(local));
+    else { toast('You\'re offline, and this song isn\'t downloaded.'); resumeStarted = false; resumeTo = null; }
+    return;
+  }
   send('play', 0, JSON.stringify({ watchEndpoint: {
     videoId: lastSong.id, ...(lastSong.playlistId ? { playlistId: lastSong.playlistId } : {}), ...(pos ? { startTimeSeconds: pos } : {}),
   } }));
@@ -269,6 +275,7 @@ function applyState(s) {
       r.classList.toggle('current', now);
       Vis.markRow(r, now);
     });
+    Downloads.refreshCurrent();
   }
   state.repeat = s.repeat;
   const repeating = s.repeat === 'ONE' || s.repeat === 'ALL';
@@ -487,7 +494,7 @@ function switchView(name) {
   all('.view').forEach((v) => v.classList.toggle('off', v.id !== 'view-' + name));
   all('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
   // The menu button lights up for the screens only the menu leads to.
-  $('navButton').classList.toggle('on', name === 'stats' || name === 'settings');
+  $('navButton').classList.toggle('on', name === 'stats' || name === 'settings' || name === 'downloads');
   all('.raillist').forEach((b) => b.classList.toggle('on', name === 'detail' && !!detailItem && browseIdOf(detailItem) === b.dataset.id));
   // The box stays on screen everywhere, and coming back to the window shouldn't reopen Search.
   if (name !== 'search' && document.activeElement === $('q')) $('q').blur();
@@ -496,6 +503,7 @@ function switchView(name) {
   if (name === 'library' && !libraryLoaded) loadLibrary();
   if (name === 'settings') showHiddenStatus();
   if (name === 'stats') Stats.render();
+  if (name === 'downloads') Downloads.render();
   if (name === 'search' && !$('searchBody').children.length) showSearchStart();
   Vis.refresh();
 }
@@ -507,20 +515,44 @@ const pending = new Map();
 
 function load(query, target, after, options = {}) {
   const reqId = nextRequest++;
+  const path = query.kind === 'search' ? '/search' : '/browse';
   target.dataset.req = reqId;
+  const key = Lists.keyOf(query), kept = key && Lists.get(key);
+  if (kept) {
+    // Kept ready: it shows at once, then it's checked, and only redrawn if something changed.
+    pending.set(reqId, { target, after, options, path });
+    applyData({ ...kept, reqId, ok: true });
+    Lists.refresh(key, query, {
+      first: true,
+      listener: (fresh, changed) => {
+        if (!changed || target.dataset.req !== String(reqId)) return;
+        const view = target.closest('.view'), inside = target.scrollTop;
+        pending.set(reqId, { target, after, options: { ...options, scrollTo: view ? view.scrollTop : 0 }, path });
+        applyData({ ...fresh, reqId, ok: true });
+        target.scrollTop = inside;
+      },
+    });
+    return;
+  }
   target.replaceChildren(make('p', 'note', 'Loading…'));
-  pending.set(reqId, { target, after, options, path: query.kind === 'search' ? '/search' : '/browse' });
+  pending.set(reqId, { target, after, options, path });
   send('fetch', 0, JSON.stringify({ ...query, reqId }));
+  if (key) Lists.refresh(key, query);
 }
 
 function applyData(m) {
+  if (m.offline) setOffline(true);
+  else if (m.ok && m.at === undefined) setOffline(false);
   const req = pending.get(m.reqId);
   if (!req) return;
   pending.delete(m.reqId);
   if (req.onAnswer) { req.onAnswer(m); return; }
   // Going back quickly can leave an older answer arriving after the screen moved on.
   if (req.target.dataset.req !== String(m.reqId)) return;
-  if (!m.ok) { req.target.replaceChildren(make('p', 'note', 'Could not load this. Try again in a moment.')); return; }
+  if (!m.ok) {
+    req.target.replaceChildren(make('p', 'note', m.offline ? 'You\'re offline. Your downloads still play.' : 'Could not load this. Try again in a moment.'));
+    return;
+  }
   req.options.editable = !!m.editable;
   if (m.header && !req.options.art) req.options.art = m.header.art;
   if (req.options.limit) {
@@ -531,7 +563,7 @@ function applyData(m) {
   else if (req.options.search) req.target.replaceChildren(renderSearch(m.shelves, req.path));
   else if (req.options.home) renderHome(m.shelves, req);
   else req.target.replaceChildren(...m.shelves.map((s) => renderShelf(s, req.options, req.path)));
-  if (req.after) req.after(m.shelves, !!m.editable, m.header);
+  if (req.after) req.after(m.shelves, !!m.editable, m.header, m.listDownload);
   if (req.options.scrollTo) req.target.closest('.view').scrollTop = req.options.scrollTo;
 }
 
@@ -568,14 +600,50 @@ function openItem(item) {
 
 function playItem(item) {
   const e = item.play || item.endpoint;
-  if (e && !e.browseEndpoint) send('play', 0, JSON.stringify(e));
+  if (!e || e.browseEndpoint) return;
+  // Without internet, a song only plays if it's downloaded, and only when asked for from its list.
+  if (offline && item.id) {
+    const local = Downloads.endpointFor(item.id);
+    if (local) send('play', 0, JSON.stringify(local));
+    else toast('You\'re offline, and this song isn\'t downloaded.');
+    return;
+  }
+  send('play', 0, JSON.stringify(e));
 }
+
+// ---------- no internet ----------
+const OFFLINE_CHECK_MS = 30000;
+let offline = false, offlineTimer = 0, offlineShown = false;
+
+// Home has nothing to show without internet, so downloads open instead, once.
+function showDownloadsIfOffline() {
+  if (!offline || offlineShown || current !== 'home' || !Downloads.hasAny()) return;
+  offlineShown = true;
+  showView('downloads');
+}
+
+function setOffline(on) {
+  if (on === offline) return;
+  offline = on;
+  offlineShown = false;
+  $('offlinePill').hidden = !on;
+  clearInterval(offlineTimer);
+  if (on) {
+    showDownloadsIfOffline();
+    offlineTimer = setInterval(async () => {
+      const m = await Lists.ask({ kind: 'home' });
+      if (m.ok) { setOffline(false); loadHome(); }
+    }, OFFLINE_CHECK_MS);
+  }
+}
+$('offlinePill').addEventListener('click', () => showView('downloads'));
 
 function songRow(item, onClick, menuOptions) {
   const row = make('button', 'row');
   row.type = 'button';
   row.addEventListener('click', onClick);
   attachMenu(row, item, menuOptions);
+  if (item.id) { row.dataset.dl = item.id; Downloads.markRow(row); }
   const img = make('img', 'thumb');
   img.alt = '';
   img.loading = 'lazy';
@@ -612,6 +680,7 @@ function trackRow(item, number, fallbackArt, options) {
   const row = make('button', 'track');
   row.type = 'button';
   row.dataset.id = item.id || '';
+  if (item.id) { row.dataset.dl = item.id; Downloads.markRow(row); }
   if (item.id && item.id === state.id) row.classList.add('current');
   row.addEventListener('click', () => openItem(item));
   const img = make('img', 'thumb small');
@@ -683,7 +752,10 @@ const pendingActs = new Map();
 function act(query) {
   return new Promise((resolve) => {
     const reqId = nextAct++;
-    pendingActs.set(reqId, resolve);
+    pendingActs.set(reqId, (m) => {
+      if (m.ok) Lists.changed(query);
+      resolve(m);
+    });
     send('act', 0, JSON.stringify({ ...query, reqId }));
   });
 }
@@ -813,17 +885,26 @@ function libraryCard(item) {
 }
 
 // Your playlists on the bar, as covers: the same list and the same hiding as the Library.
+const PRELOAD_AFTER_MS = 3000;
 let railItems = [];
 function loadRailLists() {
-  const reqId = nextRequest++;
-  pending.set(reqId, {
-    onAnswer: (m) => {
-      if (!m.ok) return;
-      railItems = m.shelves.flatMap((s) => s.items).filter((i) => browseIdOf(i));
-      showRailLists();
-    },
+  const take = (entry) => {
+    railItems = entry.shelves.flatMap((s) => s.items).filter((i) => browseIdOf(i));
+    showRailLists();
+  };
+  Lists.ready.then(() => {
+    const kept = Lists.get('playlists');
+    if (kept) take(kept);
+    Lists.refresh('playlists', { kind: 'playlists' }, {
+      maxAge: 0,
+      first: true,
+      listener: (fresh, changed) => {
+        if (changed) take(fresh);
+        // Once Home has had its turn, the rest gets ready in the background.
+        setTimeout(() => Lists.preload(railItems.filter((i) => !isHidden(i))), PRELOAD_AFTER_MS);
+      },
+    });
   });
-  send('fetch', 0, JSON.stringify({ kind: 'playlists', reqId }));
 }
 
 function showRailLists() {
@@ -882,6 +963,20 @@ function showSearchStart() {
   body.replaceChildren(...parts);
 }
 
+// A very long list appears at once and fills in behind the scenes, so opening it never freezes.
+const ROWS_AT_ONCE = 120, ROWS_PER_STEP = 200, ROW_HEIGHT = 56;
+function addInSteps(list, items, add, scrollTo) {
+  let at = Math.max(ROWS_AT_ONCE, Math.ceil(scrollTo / ROW_HEIGHT) + ROWS_AT_ONCE);
+  add(items.slice(0, at));
+  const more = () => {
+    if (at >= items.length || !list.isConnected) return;
+    add(items.slice(at, at + ROWS_PER_STEP));
+    at += ROWS_PER_STEP;
+    setTimeout(more, 16);
+  };
+  setTimeout(more, 60);
+}
+
 // Songs of an album or playlist are one long list; other shelves of albums and playlists scroll
 // sideways (or wrap into a grid in the library), and other songs fill the width.
 function renderShelf(shelf, options, path) {
@@ -913,7 +1008,8 @@ function renderShelf(shelf, options, path) {
     list = make('div', 'rows');
     addItems = (items) => list.append(...songsFirst(items).map((i) => songRow(i, () => openItem(i))));
   }
-  addItems(shelf.items);
+  if (options.tracks) addInSteps(list, shelf.items, addItems, options.scrollTo || 0);
+  else addItems(shelf.items);
   wrap.append(list);
   addLoadMore(list, shelf.more, path, addItems);
   return wrap;
@@ -944,7 +1040,9 @@ function fillDetail(item, scrollTo = 0) {
   const isPlaylist = browseId.startsWith('VL');
   const playlistKey = browseId.replace(/^VL/, '');
   $('detailDelete').hidden = true;
-  load({ kind: 'browse', browseId, params: item.endpoint.browseEndpoint.params }, $('detailBody'), (shelves, editable, header) => {
+  Downloads.showList('');
+  load({ kind: 'browse', browseId, params: item.endpoint.browseEndpoint.params }, $('detailBody'), (shelves, editable, header, listDownload) => {
+    Downloads.showList(listDownload || '', item.title, Math.max(shelves.reduce((sum, s) => sum + s.items.length, 0), Downloads.songsIn(item.subtitle)));
     // Opened from a link, the page itself says what it looks like.
     if (header) {
       if (!item.art && header.art && !Covers.has(id)) {
@@ -1152,6 +1250,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   }
   else if (m.type === 'resumeNow' && resuming) resumeNow();
   else if (m.type === 'audioOff') Vis.unavailable();
+  else if (m.type === 'downloads') Downloads.apply(m);
 });
 
 // ---------- controls ----------
@@ -1160,7 +1259,7 @@ all('[data-cmd]').forEach((b) => b.addEventListener('click', () => {
   if (resuming && (b.dataset.cmd === 'next' || b.dataset.cmd === 'prev')) resumeNow();
   else send(b.dataset.cmd);
 }));
-$('like').addEventListener('click', () => send('like'));
+$('like').addEventListener('click', () => { send('like'); Lists.likedChanged(); });
 all('[data-mini]').forEach((b) => b.addEventListener('click', () => send('openMini')));
 
 // The mini player shows the current line, using the lyrics already found here. Sent when the line
@@ -1352,7 +1451,7 @@ function openSearch() {
 const SHORTCUTS = [
   ['Space', 'Play or pause'], ['N', 'Next song'], ['P', 'Previous song'],
   ['Left, Right', 'Back or ahead 5 seconds'], ['Shift + Left, Right', 'Back or ahead 30 seconds'],
-  ['Ctrl + Up, Down', 'Volume'], ['M', 'Mute'], ['L', 'Like'], ['S', 'Shuffle queue'], ['R', 'Repeat'],
+  ['Ctrl + Up, Down', 'Volume'], ['M', 'Mute'], ['L', 'Like'], ['D', 'Download the current song'], ['S', 'Shuffle queue'], ['R', 'Repeat'],
   ['F', 'Full screen, for lyrics or the visualizer'], ['Ctrl + F or /', 'Search'], ['Esc or mouse back button', 'Go back'],
 ];
 $('keyList').replaceChildren(...SHORTCUTS.flatMap(([key, what]) => [make('dt', '', key), make('dd', 't2', what)]));
@@ -1396,7 +1495,8 @@ function onKey(e) {
   }
   const key = e.key.toLowerCase();
   if (key === 'n' || key === 'p') { if (resuming) resumeNow(); else send(key === 'n' ? 'next' : 'prev'); }
-  else if (key === 'l') send('like');
+  else if (key === 'l') { send('like'); Lists.likedChanged(); }
+  else if (key === 'd') { if (state.id) Downloads.pressSong(currentItem()); }
   else if (key === 's') document.querySelector('[data-shuffle]').click();
   else if (key === 'r') send('repeat');
   else if (key === 'f' || e.key === 'F11') { e.preventDefault(); setBigLyrics(!bigLyrics); }

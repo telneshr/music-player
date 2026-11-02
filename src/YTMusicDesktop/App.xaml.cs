@@ -16,10 +16,15 @@ public partial class App : Application
     {
         base.OnStartup(e);
         SetCurrentProcessExplicitAppUserModelID(AppId);
-        var show = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName + ".Show");
+        var name = InstanceName;
+#if DEBUG
+        // A test copy runs beside the real one, so checking something needn't close the music.
+        if (e.Args.Contains("--probe")) name += ".Probe";
+#endif
+        var show = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".Show");
 
         // Only one copy at a time: a second start just brings the first one back.
-        instance = new Mutex(true, InstanceName, out var first);
+        instance = new Mutex(true, name, out var first);
         if (!first)
         {
             show.Set();

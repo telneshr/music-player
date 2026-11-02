@@ -332,6 +332,22 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::
 .biglyrics .visstyles { bottom: 112px; }
 .biglyrics.bigidle .visstyles { opacity: 0; pointer-events: none; }
 
+/* ---------- downloads ---------- */
+.offlinepill { flex: none; height: 36px; padding: 0 16px; font-size: 13px; background: var(--accent); color: #111; }
+.dlsongs { display: flex; flex-direction: column; gap: 2px; }
+.dlfoot { max-width: 74ch; margin-top: 26px; }
+.dlfoot .textbtn { margin-top: 8px; }
+/* A small tick (or arrow, while it downloads) in front of the artist, on songs that are downloaded. */
+[data-dlstate] .txt .t2::before { content: ''; display: inline-block; width: 13px; height: 13px; margin-right: 5px; vertical-align: -2px; background: var(--accent); -webkit-mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13l4 4L19 7'/%3E%3C/svg%3E"); }
+[data-dlstate=busy] .txt .t2::before, [data-dlstate=paused] .txt .t2::before { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11M7 11l5 5 5-5M5 20h14'/%3E%3C/svg%3E"); }
+[data-dlstate=failed] .txt .t2::before { background: #ff9a9a; -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v9M12 19h.01'/%3E%3C/svg%3E"); }
+.ib.dlbusy { color: var(--accent); }
+.ib.dlbusy .ic { animation: dlpulse 1.4s ease-in-out infinite; }
+@keyframes dlpulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* Long lists: rows off screen aren't drawn until they're near, so scrolling thousands stays smooth. */
+.tracks > * { content-visibility: auto; contain-intrinsic-size: auto 56px; }
+
 /* ---------- right-click menu and short messages ---------- */
 .menu { position: fixed; z-index: 20; min-width: 210px; max-width: 320px; padding: 6px; border-radius: 12px; background: var(--raise); box-shadow: 0 16px 48px rgba(0, 0, 0, .55); }
 .menuitem { display: block; width: 100%; padding: 9px 12px; border-radius: 8px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -417,7 +433,10 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::
 .keys dt { font-size: 13px; font-weight: 700; white-space: nowrap; }
 .keys dd { margin: 0; white-space: normal; }
 
-@media (prefers-reduced-motion: reduce) { .ambient, .ambientveil, .toast, .bigbar { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .ambient, .ambientveil, .toast, .bigbar { transition: none; }
+  .ib.dlbusy .ic { animation: none; }
+}
 
 @media (max-width: 1180px) {
   .homehead { grid-template-columns: minmax(0, 1fr); }

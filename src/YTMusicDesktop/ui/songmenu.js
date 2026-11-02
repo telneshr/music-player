@@ -78,6 +78,7 @@ function songEntries(item, options = {}) {
     ...top,
     { label: 'Start radio', run: () => send('play', 0, JSON.stringify({ watchEndpoint: { videoId: item.id, playlistId: 'RDAMVM' + item.id, params: 'wAEB' } })) },
     { label: 'Add to playlist', run: () => openAddDialog(item.id, item.title) },
+    Downloads.songEntry(item),
     ...(links.length ? ['-', ...links] : []),
     ...(end.length ? ['-', ...end] : []),
   ];
@@ -96,6 +97,7 @@ function listEntries(item) {
       { label: 'Shuffle', run: () => send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId: listId, params: 'wAEB8gECKAE%3D' } })) },
       { label: 'Play next', run: () => addToQueue({ playlistId: listId }, true, item.title) },
       { label: 'Add to queue', run: () => addToQueue({ playlistId: listId }, false, item.title) },
+      Downloads.listEntry(listId, item.title, Downloads.songsIn(item.subtitle)),
     );
   }
   const links = goToEntries(item);

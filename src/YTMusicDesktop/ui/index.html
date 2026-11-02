@@ -20,6 +20,7 @@
       <label class="sr" for="q">Song, artist or album</label>
       <input id="q" class="search" type="search" autocomplete="off" placeholder="Song, artist or album">
     </form>
+    <button class="chip offlinepill" id="offlinePill" type="button" hidden>You're offline: open downloads</button>
     <img class="wordmark" src="logo.png" alt="telnes">
   </header>
 
@@ -40,6 +41,9 @@
       </button>
       <button class="menuitem navitem" data-view="stats" role="menuitem" type="button">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-11"/></svg>Stats
+      </button>
+      <button class="menuitem navitem" data-view="downloads" role="menuitem" type="button">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Downloads
       </button>
       <button class="menuitem navitem" data-view="settings" role="menuitem" type="button">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings
@@ -126,6 +130,9 @@
             <button class="btn" id="detailShuffle" type="button">
               <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l10 10h4"/><path d="M3 17h4l3-3"/><path d="M14 10l3-3h4"/><path d="M18 4l3 3-3 3"/><path d="M18 14l3 3-3 3"/></svg>Shuffle
             </button>
+            <button class="ib round" id="detailDownload" type="button" aria-label="Download" title="Download" hidden>
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
+            </button>
             <button class="ib round" id="detailCover" type="button" aria-label="Edit cover" title="Edit cover" hidden>
               <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg>
             </button>
@@ -177,6 +184,25 @@
         </div>
       </div>
       <div id="statsBody"></div>
+    </section>
+
+    <section class="view scroll off" id="view-downloads" aria-label="Downloads">
+      <div class="statshead">
+        <h1 class="pageh">Downloads</h1>
+        <div class="headbtns" id="dlActions" hidden>
+          <button class="btn primary" id="dlPlay" type="button">
+            <svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Play
+          </button>
+          <button class="btn" id="dlShuffle" type="button">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l10 10h4"/><path d="M3 17h4l3-3"/><path d="M14 10l3-3h4"/><path d="M18 4l3 3-3 3"/><path d="M18 14l3 3-3 3"/></svg>Shuffle
+          </button>
+        </div>
+      </div>
+      <div id="dlBody"></div>
+      <div class="dlfoot">
+        <p class="t2 wrap">These are YouTube Music's own downloads. They stay inside telnes and play even without internet, as long as this PC goes online at least once every 30 days. <span id="dlUsed"></span></p>
+        <button class="textbtn" id="dlClear" type="button" hidden>Clear all downloads</button>
+      </div>
     </section>
 
     <section class="view scroll off" id="view-settings" aria-label="Settings">
@@ -263,6 +289,7 @@
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.500-9-9a5 5 0 019-3 5 5 0 019 3c-2 4.500-9 9-9 9z"/></svg>
           </button>
           <button class="ib" data-add type="button" aria-label="Add to playlist" title="Add to playlist"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h12M4 12h12M4 18h7M18 14v7M14.500 17.500h7"/></svg></button>
+          <button class="ib" id="npDownload" type="button" aria-label="Download" title="Download" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
           <button class="ib" data-mini type="button" aria-label="Mini player"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="6" height="4"/></svg></button>
         </div>
         <div class="flags">
@@ -431,6 +458,8 @@
 <script src="songmenu.js"></script>
 <script src="themes.js"></script>
 <script src="stats.js"></script>
+<script src="lists.js"></script>
+<script src="downloads.js"></script>
 <script src="blob.js"></script>
 <script src="vis.js"></script>
 <script src="start.js"></script>

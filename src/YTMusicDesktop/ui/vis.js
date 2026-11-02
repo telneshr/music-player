@@ -169,7 +169,6 @@ const Vis = (() => {
     for (let i = 0; i < GROUPS.length; i++) shownBars[i] = bars.value[ORDER[i]];
     drawSmall();
     drawTab();
-    VisBlob.feed(bars.value);
   }
 
   function data(b) {
@@ -186,6 +185,8 @@ const Vis = (() => {
       follow(bars, g, sum / (to - from + 1), dt);
     });
     draw();
+    // The blob gets the readings as they are: smoothing them first would put it behind the beat.
+    if (style === 'blob' && tabShowing()) VisBlob.hear(b, shownBars.reduce((sum, v) => sum + v, 0) / shownBars.length);
     const api = lyricsApi();
     if (api) api.view.setLevels(shownBars);
   }

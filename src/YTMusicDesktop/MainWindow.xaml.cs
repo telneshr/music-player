@@ -64,6 +64,8 @@ public partial class MainWindow : Window
         if (probeDir != null)
         {
             ShowActivated = false;
+            ShowInTaskbar = false;
+            tray.Visible = false;
             WindowStartupLocation = WindowStartupLocation.Manual;
             WindowState = WindowState.Normal;
             Left = SystemParameters.VirtualScreenLeft - 3000;
@@ -80,9 +82,13 @@ public partial class MainWindow : Window
     {
         // The page starts songs because of clicks made in the interface, which it cannot see.
         // The app reports to Windows' media controls itself (see StartMediaControls), not the page.
-        var options = new CoreWebView2EnvironmentOptions(
-            "--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling"
-            + " --disable-background-timer-throttling --disable-renderer-backgrounding");
+        var browserArgs = "--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling"
+            + " --disable-background-timer-throttling --disable-renderer-backgrounding";
+#if DEBUG
+        // Cuts the test copy off from the internet, to see how it behaves without any.
+        if (Environment.GetCommandLineArgs().Contains("--offline")) browserArgs += " --proxy-server=http://127.0.0.1:9";
+#endif
+        var options = new CoreWebView2EnvironmentOptions(browserArgs);
         var env = environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"), options);
         await Player.EnsureCoreWebView2Async(env);
         await Ui.EnsureCoreWebView2Async(env);
@@ -369,6 +375,10 @@ public partial class MainWindow : Window
         {
             var shelves = root.GetProperty("shelves");
             Log($"data ok={root.GetProperty("ok").GetBoolean()} shelves={shelves.GetArrayLength()} items={shelves.EnumerateArray().Sum(x => x.GetProperty("items").GetArrayLength())}");
+        }
+        else if (type == "downloads")
+        {
+            Log($"downloads songs={root.GetProperty("songs").GetArrayLength()} lists={root.GetProperty("lists").GetArrayLength()}");
         }
         else if (type == "actResult")
         {

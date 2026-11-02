@@ -223,7 +223,8 @@
     if (q.kind === 'home') return ['/browse', { browseId: 'FEmusic_home' }];
     if (q.kind === 'playlists') return ['/browse', { browseId: 'FEmusic_liked_playlists' }];
     if (q.kind === 'albums') return ['/browse', { browseId: 'FEmusic_liked_albums' }];
-    if (q.kind === 'liked') return ['/browse', { browseId: 'FEmusic_liked_videos' }];
+    // The whole Liked Music playlist: the Library's own "liked" list only ever has the first few.
+    if (q.kind === 'liked') return ['/browse', { browseId: 'VLLM' }];
     if (q.kind === 'history') return ['/browse', { browseId: 'FEmusic_history' }];
     if (q.kind === 'search' && typeof q.query === 'string' && q.query.trim()) {
       const body = { query: q.query.trim().slice(0, 200) };
@@ -252,10 +253,20 @@
       if (!req) throw new Error('bad request');
       const net = await waitForNetwork();
       const res = await net.fetch(req[0], req[1]);
-      post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves: toShelves(res), header: headerOf(res) });
+      post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves: toShelves(res), header: headerOf(res), listDownload: listDownloadOf(res) });
     } catch (err) {
-      post({ ...reply, ok: false, shelves: [], error: err.name });
+      post({ ...reply, ok: false, shelves: [], error: err && err.name, offline: await cantReachYouTube() });
     }
+  };
+
+  const cantReachYouTube = () => fetch('https://music.youtube.com/generate_204', { mode: 'no-cors', cache: 'no-store' }).then(() => false, () => true);
+
+  // The playlist YouTube offers as a whole download on this page, if it does.
+  const listDownloadOf = (res) => {
+    const button = findKey(res, 'downloadButtonRenderer');
+    const c = button && button.command && button.command.offlinePlaylistEndpoint;
+    const able = c && c.offlineability && c.offlineability.offlineabilityRenderer;
+    return c && isId(c.playlistId) && (!able || able.offlineable !== false) ? c.playlistId : '';
   };
 
   const hasKey = (root, key) => findKey(root, key) !== undefined;
@@ -290,13 +301,89 @@
     };
   };
 
-  // ---------- the queue, on this PC only: nothing here touches the account ----------
+  // ---------- downloads: Premium's own feature, run by the page's own download control ----------
+  // The page keeps them in its protected storage. No file is written, and the sound isn't touched here.
+  const DOWNLOAD_PARAMS = 'CAI%3D';
+  let downloadControl = null;
+
+  const runPageCommand = async (endpoint) => {
+    if (!downloadControl) {
+      downloadControl = document.createElement('ytmusic-menu-service-item-download-renderer');
+      downloadControl.style.display = 'none';
+      $('ytmusic-app').appendChild(downloadControl);
+    }
+    downloadControl.data = { serviceEndpoint: endpoint };
+    await new Promise((r) => setTimeout(r, 100));
+    (downloadControl.polymerController || downloadControl.inst).sendOfflineAction();
+  };
+
+  const pageSignal = (signal, targetId) => ({
+    signalServiceEndpoint: { signal: 'CLIENT_SIGNAL', actions: [{ signalAction: { signal, ...(targetId ? { targetId } : {}) } }] },
+  });
+  const songCommand = (videoId, action) => ({
+    offlineVideoEndpoint: { videoId, action, onAddCommand: { getDownloadActionCommand: { videoId, params: DOWNLOAD_PARAMS } } },
+  });
+  const listCommand = (playlistId, action) => ({
+    offlinePlaylistEndpoint: {
+      playlistId, action, offlineability: { offlineabilityRenderer: { offlineable: true } },
+      onAddCommand: { getDownloadActionCommand: { playlistId, params: DOWNLOAD_PARAMS } },
+    },
+  });
+  const DOWNLOADS = {
+    addSong: (q) => isId(q.videoId) && songCommand(q.videoId, 'ACTION_ADD'),
+    retrySong: (q) => isId(q.videoId) && songCommand(q.videoId, 'ACTION_RETRY'),
+    removeSong: (q) => isId(q.videoId) && pageSignal('DELETE_DOWNLOAD', q.videoId),
+    addList: (q) => isId(q.playlistId) && listCommand(q.playlistId, 'ACTION_ADD'),
+    retryList: (q) => isId(q.playlistId) && listCommand(q.playlistId, 'ACTION_RETRY'),
+    removeList: (q) => isId(q.playlistId) && listCommand(q.playlistId, 'ACTION_REMOVE'),
+    clear: () => pageSignal('DELETE_ALL_DOWNLOADS'),
+  };
+
+  const downloadStateOf = (s) => (/COMPLETE/.test(s) ? 'done' : /FAILED|ERROR/.test(s) ? 'failed' : /PAUSED/.test(s) ? 'paused' : 'busy');
+
+  // What's downloaded and how far along it is, from the page's own records, whenever that changes.
+  let lastDownloads = '';
+  const sendDownloads = async () => {
+    const store = queueStore();
+    if (!store) return;
+    const e = store.getState().entities || {};
+    const tracks = e.musicTrack || {}, details = e.musicTrackDownloadMetadataEntity || {};
+    const songOf = (key) => {
+      const t = tracks[key];
+      if (!t || !t.videoId) return null;
+      const detail = details[t.downloadMetadata];
+      const status = detail && detail.downloadStatusEntity && detail.downloadStatusEntity.downloadState;
+      return { id: t.videoId, title: t.title || '', artist: t.artistNames || '', art: lastThumb(t.thumbnailDetails), ms: Number(t.lengthMs) || 0, state: downloadStateOf(status || '') };
+    };
+    const library = Object.values(e.musicDownloadsLibraryEntity || {})[0];
+    const songs = ((library && library.downloadedTracks) || []).map(songOf).filter(Boolean);
+    const lists = Object.values(e.musicPlaylist || {}).map((l) => ({
+      id: l.playlistId, title: l.title || '', art: lastThumb(l.thumbnailDetails), songs: (l.tracks || []).map(songOf).filter(Boolean),
+    }));
+    const now = JSON.stringify([songs, lists]);
+    if (now === lastDownloads) return;
+    lastDownloads = now;
+    let usedMb = 0;
+    try { usedMb = Math.round((await navigator.storage.estimate()).usage / 1048576); } catch { /* not known */ }
+    post({ type: 'downloads', songs, lists, usedMb });
+  };
+
+  // ---------- on this PC only: nothing here changes the account ----------
   const atIndex = (q) => {
     const r = renderer(queueItems()[q.index]);
     return Number.isInteger(q.index) && r && r.videoId === q.videoId;
   };
 
-  const QUEUE_ACTIONS = {
+  const LOCAL_ACTIONS = {
+    download: async (q) => {
+      const make = DOWNLOADS[q.what], endpoint = make && make(q);
+      if (!endpoint) return false;
+      // Asks the browser not to clear them when the disk runs low. It may say no; they work either way.
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      await runPageCommand(endpoint);
+      setTimeout(sendDownloads, 500);
+      return true;
+    },
     queueAdd: async (q) => {
       if (!isId(q.videoId) && !isId(q.playlistId)) return false;
       const store = queueStore(), items = queueItems();
@@ -364,8 +451,8 @@
   const runAction = async (q) => {
     const reply = { type: 'actResult', reqId: q.reqId };
     try {
-      if (QUEUE_ACTIONS[q.kind]) {
-        post({ ...reply, ok: await QUEUE_ACTIONS[q.kind](q) });
+      if (LOCAL_ACTIONS[q.kind]) {
+        post({ ...reply, ok: await LOCAL_ACTIONS[q.kind](q) });
         sendQueue();
         return;
       }
@@ -491,4 +578,5 @@
 
   setInterval(sendState, 500);
   setInterval(sendQueue, 1500);
+  setInterval(sendDownloads, 1500);
 })();
