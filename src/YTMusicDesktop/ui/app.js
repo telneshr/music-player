@@ -116,10 +116,12 @@ function applyState(s) {
   }
   state.repeat = s.repeat;
   const repeating = s.repeat === 'ONE' || s.repeat === 'ALL';
-  $('repeat').classList.toggle('active', repeating);
-  $('repeat').setAttribute('aria-pressed', String(repeating));
-  $('repeat').setAttribute('aria-label', s.repeat === 'ONE' ? 'Repeat: this song' : s.repeat === 'ALL' ? 'Repeat: this queue' : 'Repeat: off');
-  $('repeatOne').hidden = s.repeat !== 'ONE';
+  all('[data-repeat]').forEach((b) => {
+    b.classList.toggle('active', repeating);
+    b.setAttribute('aria-pressed', String(repeating));
+    b.setAttribute('aria-label', s.repeat === 'ONE' ? 'Repeat: this song' : s.repeat === 'ALL' ? 'Repeat: this queue' : 'Repeat: off');
+  });
+  all('[data-repeat-one]').forEach((e) => { e.hidden = s.repeat !== 'ONE'; });
   $('repeatFlag').hidden = s.repeat !== 'ONE';
   showQueueNote();
 
@@ -171,12 +173,12 @@ function showQueueNote() {
 }
 
 // Shuffle mixes the queue once rather than staying on, so it lights up briefly to confirm.
-$('shuffle').addEventListener('click', () => {
+all('[data-shuffle]').forEach((b) => b.addEventListener('click', () => {
   shuffledUntil = performance.now() + 2500;
-  $('shuffle').classList.add('active');
+  all('[data-shuffle]').forEach((x) => x.classList.add('active'));
   showQueueNote();
-  setTimeout(() => { $('shuffle').classList.remove('active'); showQueueNote(); }, 2500);
-});
+  setTimeout(() => { all('[data-shuffle]').forEach((x) => x.classList.remove('active')); showQueueNote(); }, 2500);
+}));
 
 function applyQueue(items) {
   // Up next starts at the current song: what already played is left out.
@@ -338,7 +340,7 @@ function trackRow(item, number, fallbackArt, options) {
 }
 
 const ADD_ICON = 'M4 6h12M4 12h12M4 18h7M18 14v7M14.5 17.5h7';
-const REMOVE_ICON = 'M6 6l12 12M18 6L6 18';
+const REMOVE_ICON = 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3';
 
 function rowAction(label, icon, onClick) {
   const b = make('button', 'ib');
@@ -530,7 +532,7 @@ function openDetail(item) {
     // Liked songs is a built-in list, so it can't be deleted.
     if (isPlaylist && playlistKey !== 'LM') {
       $('detailDelete').hidden = false;
-      $('detailDelete').textContent = editable ? 'Delete playlist' : 'Remove from library';
+      $('detailDeleteText').textContent = editable ? 'Delete playlist' : 'Remove from library';
       $('detailDelete').onclick = () => askConfirm(editable ? {
         title: 'Delete this playlist?', text: `"${item.title}" will be permanently deleted from your YouTube account, on every device. This can't be undone.`, yes: 'Delete playlist',
         run: () => act({ kind: 'deletePlaylist', playlistId: playlistKey }), done: afterPlaylistGone,

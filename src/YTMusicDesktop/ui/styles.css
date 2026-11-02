@@ -223,7 +223,7 @@ select.text { cursor: pointer; }
   .npinfo, .seek, .flags { width: 100%; }
   .npr { padding: 0 16px 16px; min-height: 380px; }
   .bar { grid-column: 1; grid-template-columns: minmax(0, 1fr) auto; height: 68px; padding: 0 8px; gap: 4px; }
-  .bar .ctrl .ib:first-child, .barside { display: none; }
+  .bar .ctrl .wideonly, .barside { display: none; }
   .rows { grid-template-columns: minmax(0, 1fr); }
   .track { grid-template-columns: 26px 44px minmax(0, 1fr) 46px; }
   .rowacts { opacity: 1; right: 50px; }
