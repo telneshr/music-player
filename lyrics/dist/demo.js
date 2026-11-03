@@ -3807,7 +3807,7 @@ ${exception.mark.snippet}`;
   }
 
   // src/lookup.ts
-  var ALT_VERSION = 1;
+  var ALT_VERSION = 2;
   var MISS_TTL = 6 * 3600 * 1e3;
   var WEEK = 7 * 864e5;
   var cacheKeyOf = (artist, title) => norm(artist) + "|" + norm(title);
@@ -3974,16 +3974,18 @@ ${exception.mark.snippet}`;
       const tried = /* @__PURE__ */ new Set();
       const upgrade = async (r2, c) => {
         if (!r2 || hasWordTiming(r2)) return r2;
-        let s = null;
+        const ref = media.duration || r2.duration || 0;
+        const fits = (x) => hasWordTiming(x) && !(ref && x.duration && Math.abs(x.duration - ref) > 3) && scoreResult(x, c, ref) >= 60 && !otherRecording(r2, x);
         try {
-          s = await api("search", { track_name: searchTitle(r2.trackName || c.t), artist_name: r2.artistName || c.a });
+          const s = await api("search", { track_name: searchTitle(r2.trackName || c.t), artist_name: r2.artistName || c.a });
+          const better = Array.isArray(s) ? s.filter(fits) : [];
+          if (better.length) return pick2(better, c, ref);
+          const exact = await api("get", { track_name: r2.trackName || c.t, artist_name: r2.artistName || c.a, duration: dur });
+          if (exact && fits(exact)) return exact;
         } catch (e) {
           if (signal.aborted) throw e;
-          return r2;
         }
-        const ref = media.duration || r2.duration || 0;
-        const better = Array.isArray(s) ? s.filter((x) => hasWordTiming(x) && !(ref && x.duration && Math.abs(x.duration - ref) > 3) && scoreResult(x, c, ref) >= 60 && !otherRecording(r2, x)) : [];
-        return better.length ? pick2(better, c, ref) : r2;
+        return r2;
       };
       const tryCand = async (c, first, last) => {
         const k = norm(c.t) + "|" + norm(c.a);

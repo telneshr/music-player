@@ -63,20 +63,36 @@
     return { mode: String(mode).toUpperCase(), label };
   };
 
+  // Time within the song, from the player: YouTube can join songs into one stream, and the <video>'s
+  // own clock and length then run on from the song before.
+  const songTime = (p, v) => (p && p.getCurrentTime ? p.getCurrentTime() || 0 : v ? v.currentTime : 0);
+
+  // Around a change of song the player's length is only what has loaded so far, so the queue's says
+  // when it's clearly off.
+  const songLength = (p, v, id) => {
+    const own = p && p.getDuration ? p.getDuration() || 0 : v && isFinite(v.duration) ? v.duration : 0;
+    const selected = queueItems().find((it) => { const r = renderer(it); return r && r.selected; });
+    const r = renderer(selected);
+    const clock = r && r.videoId === id ? text(r.lengthText).match(/^(?:(\d+):)?(\d+):(\d\d)$/) : null;
+    const listed = clock ? (Number(clock[1] || 0) * 60 + Number(clock[2])) * 60 + Number(clock[3]) : 0;
+    return listed && Math.abs(own - listed) > 2 ? listed : own;
+  };
+
   const sendState = () => {
     const p = player(), v = video(), m = navigator.mediaSession.metadata;
     const art = (m && m.artwork) || [];
     const like = $('ytmusic-player-bar ytmusic-like-button-renderer');
     const repeat = repeatInfo();
+    const id = p && p.getVideoData ? p.getVideoData().video_id || '' : '';
     post({
       type: 'state',
-      id: p && p.getVideoData ? p.getVideoData().video_id || '' : '',
+      id,
       playlistId: p && p.getPlaylistId ? p.getPlaylistId() || '' : '',
       repeat: repeat.mode, repeatLabel: repeat.label,
       signedIn: !signedOut(),
       title: m ? m.title : '', artist: m ? m.artist : '', album: m ? m.album : '',
       art: art.length ? art[art.length - 1].src : '',
-      pos: v ? v.currentTime : 0, dur: v && isFinite(v.duration) ? v.duration : 0,
+      pos: songTime(p, v), dur: songLength(p, v, id),
       playing: !!(v && !v.paused),
       playerState: p && p.getPlayerState ? p.getPlayerState() : null,
       mediaReady: v ? v.readyState : null,
@@ -130,7 +146,19 @@
     return c && c.musicPlayButtonRenderer && c.musicPlayButtonRenderer.playNavigationEndpoint;
   };
 
-  const toItem = (o) => {
+  // What Home's menus offer for seeing less of something, known by icon as the labels are translated.
+  const lessOfThis = (r) => {
+    const out = {};
+    ((r.menu && r.menu.menuRenderer && r.menu.menuRenderer.items) || []).forEach((e) => {
+      const m = e.menuServiceItemRenderer, f = m && m.serviceEndpoint && m.serviceEndpoint.feedbackEndpoint;
+      const icon = m && m.icon && m.icon.iconType;
+      if (f && icon === 'NOT_INTERESTED') out.notInterested = f.feedbackToken;
+      if (f && icon === 'REMOVE_CIRCLE') out.noArtist = f.feedbackToken;
+    });
+    return out;
+  };
+
+  const toItem = (o, withLess) => {
     const two = o.musicTwoRowItemRenderer, row = o.musicResponsiveListItemRenderer;
     let item = null;
     if (two) {
@@ -162,6 +190,7 @@
     const config = song && song.watchEndpointMusicSupportedConfigs && song.watchEndpointMusicSupportedConfigs.watchEndpointMusicConfig;
     const type = config && config.musicVideoType;
     item.isVideo = !!type && type !== 'MUSIC_VIDEO_TYPE_ATV';
+    if (withLess) Object.assign(item, lessOfThis(two || row));
     return item;
   };
 
@@ -198,14 +227,14 @@
   };
 
   // YouTube arranges pages differently from screen to screen, so any list holding music items counts.
-  const toShelves = (root) => {
+  const toShelves = (root, withLess) => {
     const shelves = [], seen = new Set();
     const walk = (o, parent) => {
       if (!o || typeof o !== 'object' || seen.has(o)) return;
       seen.add(o);
       if (Array.isArray(o)) {
         if (o.some(isItem)) {
-          const items = o.map(toItem).filter(Boolean);
+          const items = o.map((x) => toItem(x, withLess)).filter(Boolean);
           if (items.length) shelves.push({ title: titleOf(parent), items, more: moreToken(parent, o), seeAll: seeAllOf(parent) });
           return;
         }
@@ -246,6 +275,16 @@
     throw new Error('site not ready');
   };
 
+  // When a search of everything puts a video first, the first song for that search: it may be that
+  // video's song, which YouTube ranks below its remixes here.
+  const bestSongFor = async (q, shelves, net) => {
+    const first = shelves[0] && shelves[0].items[0];
+    if (q.kind !== 'search' || q.filter !== 'all' || !first || !first.isVideo) return null;
+    const req = requestFor({ ...q, filter: 'songs' });
+    const res = await net.fetch(req[0], req[1]).catch(() => null);
+    return toShelves(res).flatMap((s) => s.items).find((i) => !i.isVideo) || null;
+  };
+
   const fetchData = async (q) => {
     const reply = { type: 'data', reqId: q.reqId };
     try {
@@ -253,7 +292,8 @@
       if (!req) throw new Error('bad request');
       const net = await waitForNetwork();
       const res = await net.fetch(req[0], req[1]);
-      post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves: toShelves(res), header: headerOf(res), listDownload: listDownloadOf(res) });
+      const shelves = toShelves(res, q.kind === 'home');
+      post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves, header: headerOf(res), listDownload: listDownloadOf(res), bestSong: await bestSongFor(q, shelves, net) });
     } catch (err) {
       post({ ...reply, ok: false, shelves: [], error: err && err.name, offline: await cantReachYouTube() });
     }
@@ -446,6 +486,7 @@
       && ['/playlist/create', { title: q.title.trim().slice(0, 150), privacyStatus: 'PRIVATE', videoIds: [q.videoId] }],
     deletePlaylist: (q) => isId(q.playlistId) && ['/playlist/delete', { playlistId: q.playlistId }],
     removeFromLibrary: (q) => isId(q.playlistId) && ['/like/removelike', { target: { playlistId: q.playlistId } }],
+    feedback: (q) => typeof q.token === 'string' && /^[\w%=-]+$/.test(q.token) && ['/feedback', { feedbackTokens: [q.token] }],
   };
 
   const runAction = async (q) => {
@@ -460,7 +501,9 @@
       if (!req) throw new Error('bad request');
       const net = await waitForNetwork();
       const res = await net.fetch(req[0], req[1]);
-      const failed = res && res.status && res.status !== 'STATUS_SUCCEEDED';
+      const failed = q.kind === 'feedback'
+        ? !(res && res.feedbackResponses && res.feedbackResponses.every((r) => r.isProcessed))
+        : res && res.status && res.status !== 'STATUS_SUCCEEDED';
       post({ ...reply, ok: !failed, playlists: q.kind === 'options' ? addOptions(res) : undefined });
     } catch (err) {
       post({ ...reply, ok: false });
@@ -542,7 +585,7 @@
     }
     if (vis.fps) sendVisLevels();
     if (!audio.on) return;
-    audio.ts.push(Math.round(v.currentTime * 1000) / 1000);
+    audio.ts.push(Math.round(songTime(player(), v) * 1000) / 1000);
     audio.es.push(Math.round(e * 100000) / 100000);
     if (audio.ts.length < 25) return;
     post({ type: 'audio', t: audio.ts, e: audio.es });

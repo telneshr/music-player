@@ -104,7 +104,11 @@ function listEntries(item) {
   return links.length ? [...entries, '-', ...links] : entries;
 }
 
-const entriesFor = (item, options) => (item.id ? songEntries(item, options) : isArtistItem(item) ? [] : listEntries(item));
+const entriesFor = (item, options) => {
+  const own = item.id ? songEntries(item, options) : isArtistItem(item) ? [] : listEntries(item);
+  const less = homeEntries(item);
+  return own.length && less.length ? [...own, '-', ...less] : [...own, ...less];
+};
 
 function attachMenu(el, item, options) {
   el.addEventListener('contextmenu', (e) => {

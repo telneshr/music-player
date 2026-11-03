@@ -16,7 +16,7 @@ import type { LrcRecord, Media } from './types.ts';
 
 // Bumped when the search for differently-timed entries changes: saved results from before are
 // looked up again.
-export const ALT_VERSION = 1;
+export const ALT_VERSION = 2;
 const MISS_TTL = 6 * 3600 * 1000;
 const WEEK = 7 * 86400000;
 
@@ -183,12 +183,19 @@ export class Finder {
     // check whether another entry for the same song has word-by-word timing.
     const upgrade = async (r: LrcRecord | null, c: Cand): Promise<LrcRecord | null> => {
       if (!r || hasWordTiming(r)) return r;
-      // Only a nicety: if LRCLIB is too busy to answer this, show what we have.
-      let s: unknown = null;
-      try { s = await api('search', { track_name: searchTitle(r.trackName || c.t), artist_name: r.artistName || c.a }); } catch (e) { if (signal.aborted) throw e; return r; }
       const ref = media.duration || r.duration || 0;
-      const better = Array.isArray(s) ? (s as LrcRecord[]).filter((x) => hasWordTiming(x) && !(ref && x.duration && Math.abs(x.duration - ref) > 3) && scoreResult(x, c, ref) >= 60 && !otherRecording(r, x)) : [];
-      return better.length ? pick(better, c, ref) : r;
+      const fits = (x: LrcRecord) => hasWordTiming(x) && !(ref && x.duration && Math.abs(x.duration - ref) > 3) && scoreResult(x, c, ref) >= 60 && !otherRecording(r, x);
+      // Only a nicety: if LRCLIB is too busy to answer this, show what we have.
+      try {
+        const s = await api('search', { track_name: searchTitle(r.trackName || c.t), artist_name: r.artistName || c.a });
+        const better = Array.isArray(s) ? (s as LrcRecord[]).filter(fits) : [];
+        if (better.length) return pick(better, c, ref);
+        // A search brings 20 uploads at most, and on a popular song its copies can crowd out the one
+        // timed word by word. LRCLIB's exact match can still have it.
+        const exact = await api('get', { track_name: r.trackName || c.t, artist_name: r.artistName || c.a, duration: dur }) as LrcRecord | null;
+        if (exact && fits(exact)) return exact;
+      } catch (e) { if (signal.aborted) throw e; }
+      return r;
     };
 
     const tryCand = async (c: Cand, first: boolean, last: boolean): Promise<LrcRecord | null> => {

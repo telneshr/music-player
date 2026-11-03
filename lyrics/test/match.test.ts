@@ -125,6 +125,27 @@ test('real word timing wins over line timing within about half a second', async 
   assert.ok(model.hasWords && model.source === 'lyricsfile');
 });
 
+test('word timing the search leaves out is still found through the exact match', async () => {
+  const words = placeholderLines(16);
+  const T = times(16, 10);
+  const lineOnly = synced('Lantern Song', ARTIST, 200, words, T);
+  const wordTimed = synced('Lantern Song', ARTIST, 200, words, T.map((t) => t + 0.1), {
+    hasWordSync: true, lyricsfile: toLyricsfile(words.map((x, i): [number, string] => [T[i] + 0.1, x]), 'Lantern Song', ARTIST),
+  });
+  const clock = virtualClock();
+  const lrclib = new Lrclib({
+    now: clock.now, sleep: clock.sleep,
+    fetch: (url, init) => {
+      const search = url.includes('/api/search');
+      return fakeFetch(search ? [lineOnly] : [wordTimed, lineOnly])(url, init); // a search crowded with copies, as on popular songs
+    },
+  });
+  const media: Media = { title: 'Lantern Song', artist: ARTIST, album: '', duration: 200 };
+  const r = await new Finder({ lrclib, store: new Store(new MemoryStorage()), media, durationWaitMs: 0 }).lookup({ title: media.title, artist: media.artist, album: '' }, new AbortController().signal);
+  assert.equal(r!.id, wordTimed.id);
+  assert.ok(hasWordTiming(r!));
+});
+
 test('timing fitted from another version: only unsynced words for this length', async () => {
   const words = placeholderLines(12);
   const shortText = unsynced('Lantern Song (Radio Size)', ARTIST, 90, words);

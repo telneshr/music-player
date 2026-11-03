@@ -560,7 +560,7 @@ function applyData(m) {
     m.shelves = items.length ? [{ title: '', items, more: '' }] : [];
   }
   if (!m.shelves.length) { req.target.replaceChildren(make('p', 'note', 'Nothing here.')); }
-  else if (req.options.search) req.target.replaceChildren(renderSearch(m.shelves, req.path));
+  else if (req.options.search) req.target.replaceChildren(renderSearch(m.shelves, req.path, m.bestSong));
   else if (req.options.home) renderHome(m.shelves, req);
   else req.target.replaceChildren(...m.shelves.map((s) => renderShelf(s, req.options, req.path)));
   if (req.after) req.after(m.shelves, !!m.editable, m.header, m.listDownload);
@@ -825,9 +825,19 @@ const plainWords = (s) => String(s).toLowerCase().replace(/đ/g, 'd').normalize(
 // Songs come before videos, keeping YouTube's order otherwise.
 const songsFirst = (items) => [...items.filter((i) => !i.isVideo), ...items.filter((i) => i.isVideo)];
 
+// Is this the song that video is of? Its name and artist are all in the video's own text.
+function isSongOf(song, video) {
+  const words = plainWords(video.title + ' ' + (video.subtitle || ''));
+  const found = (text) => plainWords(text).every((w) => words.includes(w));
+  return found(song.title) && (song.artists || []).slice(0, 1).every((a) => found(a.name));
+}
+
 // Search: the best match large on the left, everything else one under another beside it.
-function renderSearch(shelves, path) {
-  const items = songsFirst(shelves.flatMap((s) => s.items));
+function renderSearch(shelves, path, bestSong) {
+  const found = shelves.flatMap((s) => s.items);
+  // YouTube's best match can be a song's video: the song itself goes first, not the songs after it.
+  const lead = bestSong && found[0] && isSongOf(bestSong, found[0]) ? [bestSong] : [];
+  const items = songsFirst([...lead, ...found.filter((i) => !lead.some((l) => l.id === i.id))]);
   const [top, ...rest] = items;
   const words = plainWords(lastQuery);
   const isRelated = (i) => {
@@ -926,12 +936,46 @@ function showRailLists() {
 }
 
 // Home: the first shelf's best eight beside the current song, everything else below.
-let homeShelves = [];
+let homeShelves = [], homeRequest = null;
 function loadHome() { load({ kind: 'home' }, $('homeBody'), null, { home: true }); }
 
+// What you asked YouTube to stop showing stays off Home here, even if YouTube offers it again.
+const MAX_HOME_HIDDEN = 500;
+let homeHidden = stored('homeHidden', []);
+const hiddenFromHome = (i) => homeHidden.includes(i.id || browseIdOf(i)) || (i.artists || []).some((a) => homeHidden.includes(a.browseId));
+
+function hideFromHome(key, message) {
+  homeHidden = [key, ...homeHidden].slice(0, MAX_HOME_HIDDEN);
+  store('homeHidden', homeHidden);
+  if (homeRequest) renderHome(homeShelves, homeRequest);
+  toast(message);
+}
+
+// YouTube's own "less of this", on what Home recommends.
+function homeEntries(item) {
+  const artist = (item.artists || [])[0];
+  const entries = [];
+  if (item.notInterested) {
+    entries.push({ label: 'Not interested', run: async () => {
+      const r = await act({ kind: 'feedback', token: item.notInterested });
+      if (r.ok) hideFromHome(item.id || browseIdOf(item), `Removed from Home: ${item.title}`);
+      else toast('YouTube didn\'t accept this, so nothing changed. Try again in a moment.');
+    } });
+  }
+  if (item.noArtist && artist) {
+    entries.push({ label: 'Don\'t recommend artist', run: () => askConfirm({
+      title: `Stop recommending ${artist.name}?`, text: `YouTube will stop recommending ${artist.name} on your account, and they'll leave Home here.`, yes: 'Don\'t recommend',
+      run: () => act({ kind: 'feedback', token: item.noArtist }), done: () => hideFromHome(artist.browseId, `Removed from Home: ${artist.name}`),
+    }) });
+  }
+  return entries;
+}
+
 function renderHome(shelves, req) {
-  homeShelves = shelves;
-  const [first, ...others] = shelves;
+  homeRequest = req;
+  homeShelves = shelves.map((s) => ({ ...s, items: s.items.filter((i) => !hiddenFromHome(i)) })).filter((s) => s.items.length);
+  const [first, ...others] = homeShelves;
+  if (!first) return;
   const items = songsFirst(first.items);
   const tiles = make('div', 'tilegrid');
   tiles.append(...items.slice(0, 9).map((i) => songRow(i, () => openItem(i))));
