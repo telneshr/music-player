@@ -86,6 +86,11 @@
     return t ? lastThumb(t.thumbnailDetails) : '';
   };
 
+  const shuffleOn = () => {
+    const s = queueStore(), st = s && s.getState();
+    return !!(st && st.queue && st.queue.shuffleEnabled);
+  };
+
   const sendState = () => {
     const p = player(), v = video(), m = navigator.mediaSession.metadata;
     const art = (m && m.artwork) || [];
@@ -97,6 +102,7 @@
       id,
       playlistId: p && p.getPlaylistId ? p.getPlaylistId() || '' : '',
       repeat: repeat.mode, repeatLabel: repeat.label,
+      shuffle: shuffleOn(),
       signedIn: !signedOut(),
       title: m ? m.title : '', artist: m ? m.artist : '', album: m ? m.album : '',
       art: downloadedArt(id) || (art.length ? art[art.length - 1].src : ''),

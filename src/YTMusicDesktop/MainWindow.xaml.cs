@@ -42,6 +42,7 @@ public partial class MainWindow : Window
     CoreWebView2Environment? environment;
     MiniWindow? mini;
     string lastState = "", lastLine = "", repeatMode = "NONE";
+    bool shuffled;
     DiscordPresence? discord;
     record DiscordSettings(bool Enabled, string AppId);
     DiscordSettings discordSettings = new(false, "");
@@ -362,6 +363,7 @@ public partial class MainWindow : Window
             lastState = waiting ? shown.GetRawText() : json;
             mini?.Post(lastState);
             repeatMode = root.TryGetProperty("repeat", out var rm) ? rm.GetString() ?? "NONE" : "NONE";
+            shuffled = root.TryGetProperty("shuffle", out var sh) && sh.ValueKind == JsonValueKind.True;
             discord?.SetSong(new DiscordPresence.Song(
                 root.GetProperty("title").GetString() ?? "", root.GetProperty("artist").GetString() ?? "",
                 root.GetProperty("album").GetString() ?? "", root.GetProperty("art").GetString() ?? "",
@@ -774,11 +776,16 @@ public partial class MainWindow : Window
         menu.Items.Add("Open", null, (_, _) => ShowFromTray());
         menu.Items.Add("Mini player", null, (_, _) => OpenMini());
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Shuffle queue", null, (_, _) => SendToPlayer("shuffle"));
+        var shuffle = new Forms.ToolStripMenuItem("Shuffle: off", null, (_, _) => SendToPlayer("shuffle"));
+        menu.Items.Add(shuffle);
         var repeat = new Forms.ToolStripMenuItem("Repeat: off", null, (_, _) => SendToPlayer("repeat"));
         menu.Items.Add(repeat);
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Opening += (_, _) => repeat.Text = repeatMode switch { "ONE" => "Repeat: this song", "ALL" => "Repeat: this queue", _ => "Repeat: off" };
+        menu.Opening += (_, _) =>
+        {
+            shuffle.Text = shuffled ? "Shuffle: on" : "Shuffle: off";
+            repeat.Text = repeatMode switch { "ONE" => "Repeat: this song", "ALL" => "Repeat: this queue", _ => "Repeat: off" };
+        };
         menu.Items.Add("Quit", null, (_, _) => Quit());
         using var source = new System.Drawing.Bitmap(Path.Combine(AppContext.BaseDirectory, "ui", "icon.png"));
         using var small = new System.Drawing.Bitmap(source, 32, 32);

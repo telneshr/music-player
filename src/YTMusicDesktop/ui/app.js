@@ -286,7 +286,8 @@ function applyState(s) {
   });
   all('[data-repeat-one]').forEach((e) => { e.hidden = s.repeat !== 'ONE'; });
   $('repeatFlag').hidden = s.repeat !== 'ONE';
-  showQueueNote();
+  state.shuffle = s.shuffle;
+  showShuffle();
 
   // Real word-by-word timing is rare, so it gets the colours of LRCLIB's "Word Synced" label.
   const api = lyricsApi();
@@ -356,28 +357,28 @@ function refreshAmbient() {
   ambient.classList.toggle('on', !!src);
 }
 
-let shuffledUntil = 0, shuffledTimer = 0;
+let shuffleAsked = 0;
 
-// Sits beside the tabs, so it never moves the queue. A repeating song shows under the song instead.
-function showQueueNote() {
-  $('tabNote').textContent = performance.now() < shuffledUntil ? 'Queue shuffled'
-    : state.repeat === 'ALL' ? 'Repeating queue' : '';
+// Shuffle is a real on and off in YouTube's queue, and the button follows it however it was turned on.
+// The note sits beside the tabs, so it never moves the queue. A repeating song shows under the song instead.
+function showShuffle() {
+  if (state.shuffle) shuffleAsked = 0;
+  const on = state.shuffle || performance.now() < shuffleAsked;
+  all('[data-shuffle]').forEach((b) => {
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+    b.setAttribute('aria-label', on ? 'Shuffle: on' : 'Shuffle: off');
+  });
+  const looping = state.repeat === 'ALL';
+  $('tabNote').textContent = on && looping ? 'Shuffled, repeating queue' : on ? 'Shuffled' : looping ? 'Repeating queue' : '';
 }
 
-// Shuffle mixes the queue once rather than staying on, so it lights up briefly to confirm.
-function showShuffled() {
-  shuffledUntil = performance.now() + 2500;
-  all('[data-shuffle]').forEach((x) => x.classList.add('active'));
-  showQueueNote();
-  clearTimeout(shuffledTimer);
-  shuffledTimer = setTimeout(() => { all('[data-shuffle]').forEach((x) => x.classList.remove('active')); showQueueNote(); }, 2500);
-}
-all('[data-shuffle]').forEach((b) => b.addEventListener('click', showShuffled));
-
-// YouTube's own "shuffle this playlist" request.
+// YouTube's own "shuffle this playlist" request. A slow line can take a while to answer, so the button
+// lights at once and goes out again if the answer never comes.
 function shufflePlaylist(playlistId) {
   send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId, params: 'wAEB8gECKAE%3D' } }));
-  showShuffled();
+  shuffleAsked = performance.now() + 8000;
+  showShuffle();
 }
 
 let queueDragging = null, queueWaiting = null, queueShownId = '';
