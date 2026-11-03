@@ -94,7 +94,7 @@ function listEntries(item) {
   if (listId) {
     entries.push(
       { label: 'Play', run: () => send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId: listId } })) },
-      { label: 'Shuffle', run: () => send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId: listId, params: 'wAEB8gECKAE%3D' } })) },
+      { label: 'Shuffle', run: () => shufflePlaylist(listId) },
       { label: 'Play next', run: () => addToQueue({ playlistId: listId }, true, item.title) },
       { label: 'Add to queue', run: () => addToQueue({ playlistId: listId }, false, item.title) },
       Downloads.listEntry(listId, item.title, Downloads.songsIn(item.subtitle)),

@@ -355,7 +355,7 @@ function refreshAmbient() {
   ambient.classList.toggle('on', !!src);
 }
 
-let shuffledUntil = 0;
+let shuffledUntil = 0, shuffledTimer = 0;
 
 // Sits beside the tabs, so it never moves the queue. A repeating song shows under the song instead.
 function showQueueNote() {
@@ -364,12 +364,20 @@ function showQueueNote() {
 }
 
 // Shuffle mixes the queue once rather than staying on, so it lights up briefly to confirm.
-all('[data-shuffle]').forEach((b) => b.addEventListener('click', () => {
+function showShuffled() {
   shuffledUntil = performance.now() + 2500;
   all('[data-shuffle]').forEach((x) => x.classList.add('active'));
   showQueueNote();
-  setTimeout(() => { all('[data-shuffle]').forEach((x) => x.classList.remove('active')); showQueueNote(); }, 2500);
-}));
+  clearTimeout(shuffledTimer);
+  shuffledTimer = setTimeout(() => { all('[data-shuffle]').forEach((x) => x.classList.remove('active')); showQueueNote(); }, 2500);
+}
+all('[data-shuffle]').forEach((b) => b.addEventListener('click', showShuffled));
+
+// YouTube's own "shuffle this playlist" request.
+function shufflePlaylist(playlistId) {
+  send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId, params: 'wAEB8gECKAE%3D' } }));
+  showShuffled();
+}
 
 let queueDragging = null, queueWaiting = null, queueShownId = '';
 
@@ -1119,8 +1127,7 @@ function fillDetail(item, scrollTo = 0) {
     $('detailPlay').onclick = () => playItem(first);
     const withList = songs.find((s) => s.playlistId);
     const playlistId = withList ? withList.playlistId : browseId.replace(/^VL/, '');
-    // YouTube's own "shuffle this playlist" request.
-    $('detailShuffle').onclick = () => send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId, params: 'wAEB8gECKAE%3D' } }));
+    $('detailShuffle').onclick = () => shufflePlaylist(playlistId);
   }, { tracks: true, art: item.art, playlistId: playlistKey, scrollTo });
 }
 

@@ -162,7 +162,7 @@ const Downloads = (() => {
   }
 
   $('dlPlay').addEventListener('click', () => send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId: DOWNLOADED_SONGS } })));
-  $('dlShuffle').addEventListener('click', () => send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId: DOWNLOADED_SONGS, params: 'wAEB8gECKAE%3D' } })));
+  $('dlShuffle').addEventListener('click', () => shufflePlaylist(DOWNLOADED_SONGS));
   $('dlClear').addEventListener('click', () => askConfirm({
     title: 'Clear all downloads?', text: 'Every download will be deleted from this PC. Your songs and playlists stay in your library.', yes: 'Clear downloads',
     run: () => act({ kind: 'download', what: 'clear' }), done: () => toast('Downloads cleared'),
