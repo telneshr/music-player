@@ -78,6 +78,14 @@
     return listed && Math.abs(own - listed) > 2 ? listed : own;
   };
 
+  // Without internet the page gives a song no cover, or leaves the last one's up. A downloaded song's
+  // own record always has the right one.
+  const downloadedArt = (id) => {
+    const s = queueStore();
+    const t = s && id && Object.values((s.getState().entities || {}).musicTrack || {}).find((x) => x.videoId === id);
+    return t ? lastThumb(t.thumbnailDetails) : '';
+  };
+
   const sendState = () => {
     const p = player(), v = video(), m = navigator.mediaSession.metadata;
     const art = (m && m.artwork) || [];
@@ -91,7 +99,7 @@
       repeat: repeat.mode, repeatLabel: repeat.label,
       signedIn: !signedOut(),
       title: m ? m.title : '', artist: m ? m.artist : '', album: m ? m.album : '',
-      art: art.length ? art[art.length - 1].src : '',
+      art: downloadedArt(id) || (art.length ? art[art.length - 1].src : ''),
       pos: songTime(p, v), dur: songLength(p, v, id),
       playing: !!(v && !v.paused),
       playerState: p && p.getPlayerState ? p.getPlayerState() : null,
@@ -343,7 +351,7 @@
 
   // ---------- downloads: Premium's own feature, run by the page's own download control ----------
   // The page keeps them in its protected storage. No file is written, and the sound isn't touched here.
-  const DOWNLOAD_PARAMS = 'CAI%3D';
+  const DOWNLOAD_PARAMS = 'CAI%3D', GIVEN_UP_MS = 2 * 60 * 1000;
   let downloadControl = null;
 
   const runPageCommand = async (endpoint) => {
@@ -388,12 +396,20 @@
     if (!store) return;
     const e = store.getState().entities || {};
     const tracks = e.musicTrack || {}, details = e.musicTrackDownloadMetadataEntity || {};
+    const moving = Object.values(e.transfer || {}).some((x) => !/COMPLETE|FAILED/.test(x.transferState));
     const songOf = (key) => {
       const t = tracks[key];
       if (!t || !t.videoId) return null;
       const detail = details[t.downloadMetadata];
       const status = detail && detail.downloadStatusEntity && detail.downloadStatusEntity.downloadState;
-      return { id: t.videoId, title: t.title || '', artist: t.artistNames || '', art: lastThumb(t.thumbnailDetails), ms: Number(t.lengthMs) || 0, state: downloadStateOf(status || '') };
+      // This label can stay on "pending" long after the song has arrived. The transfer says how it really went.
+      const playback = detail && (e.playbackData || {})[detail.playbackData];
+      const transfer = playback && (e.transfer || {})[playback.transfer];
+      const real = /PENDING/.test(status || '') && transfer ? transfer.transferState : status;
+      // Some songs in a list can't be downloaded. Long after YouTube stopped working, one it never
+      // started on isn't coming, and shouldn't leave the list "downloading" for good.
+      if (/PENDING/.test(status || '') && !transfer && !moving && performance.now() > GIVEN_UP_MS && Date.now() - Number(detail.addedTimestampMillis) > GIVEN_UP_MS) return null;
+      return { id: t.videoId, title: t.title || '', artist: t.artistNames || '', art: lastThumb(t.thumbnailDetails), ms: Number(t.lengthMs) || 0, state: downloadStateOf(real || '') };
     };
     const library = Object.values(e.musicDownloadsLibraryEntity || {})[0];
     const songs = ((library && library.downloadedTracks) || []).map(songOf).filter(Boolean);

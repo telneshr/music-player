@@ -72,7 +72,11 @@ const Theme = (() => {
           resolve(g.getImageData(0, 0, 48, 48).data);
         } catch { resolve(null); }
       };
-      img.onerror = () => resolve(null);
+      // Without internet, a downloaded song's colours come from its saved cover.
+      img.onerror = async () => {
+        const saved = img.src.startsWith('data:') ? '' : await SavedCovers.find(src);
+        if (saved) img.src = saved; else resolve(null);
+      };
       img.src = src.replace(/=w\d+-h\d+[^/]*$/, '=w96-h96').replace(/=s\d+[^/]*$/, '=s96');
     });
   }

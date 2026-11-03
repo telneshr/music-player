@@ -165,7 +165,7 @@ const Downloads = (() => {
   $('dlShuffle').addEventListener('click', () => shufflePlaylist(DOWNLOADED_SONGS));
   $('dlClear').addEventListener('click', () => askConfirm({
     title: 'Clear all downloads?', text: 'Every download will be deleted from this PC. Your songs and playlists stay in your library.', yes: 'Clear downloads',
-    run: () => act({ kind: 'download', what: 'clear' }), done: () => toast('Downloads cleared'),
+    run: () => act({ kind: 'download', what: 'clear' }), done: () => { SavedCovers.clear(); toast('Downloads cleared'); },
   }));
 
   function apply(m) {
@@ -175,6 +175,7 @@ const Downloads = (() => {
     known.clear();
     lists.forEach((l) => l.songs.forEach((s) => known.set(s.id, { state: s.state, listId: l.id })));
     library.forEach((s) => known.set(s.id, { state: s.state, listId: DOWNLOADED_SONGS }));
+    SavedCovers.keep([...lists.map((l) => l.art), ...[...library, ...lists.flatMap((l) => l.songs)].filter((s) => s.state === 'done').map((s) => s.art)]);
     all('[data-dl]').forEach(markRow);
     if (shownList) showList(shownList.id, shownList.title, shownList.count);
     refreshCurrent();

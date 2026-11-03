@@ -351,7 +351,8 @@ function refreshAmbient() {
     : current === 'artist' && !$('artistArt').hidden ? $('artistArt').src : '';
   const src = settings.room === 'off' ? '' : own || (current === 'playing' || settings.room === 'all' ? state.art : '');
   const ambient = $('ambient');
-  if (src && ambient.getAttribute('src') !== src) ambient.src = src;
+  // Remembers what was asked for, as a saved cover may be what's showing.
+  if (src && ambient.asked !== src) { ambient.asked = src; ambient.src = src; }
   ambient.classList.toggle('on', !!src);
 }
 
