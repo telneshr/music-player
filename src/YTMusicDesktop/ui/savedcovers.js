@@ -111,5 +111,7 @@ const SavedCovers = (() => {
     if (saved && img.src === asked) img.src = saved;
   }, true);
 
-  return { keep, find, clear };
+  const sameCover = (a, b) => !!a && !!b && keyOf(a) === keyOf(b);
+
+  return { keep, find, clear, sameCover };
 })();

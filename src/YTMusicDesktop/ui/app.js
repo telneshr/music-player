@@ -28,6 +28,61 @@ function setCover(img, url, size, videoId) {
   img.src = big;
 }
 
+// The playing song's cover. A picture only replaces the one before it once it has fully arrived, which
+// on a slow line leaves the last song's cover up for seconds. So the next song's is fetched ahead of
+// time, and one that isn't here yet shows its saved copy or the queue row's small one in the meantime.
+const NOW_COVER_SIZE = 544, QUEUE_ROW_SIZE = 180, NOW_COVERS_KEPT = 6;
+const nowCovers = new Map();
+let nowCoverTurn = 0;
+
+const isVideoStill = (url) => /(^|\.)ytimg\.com$/.test(new URL(url).hostname);
+const nowCoverUrl = (url, size = NOW_COVER_SIZE) => (isVideoStill(url) ? url : url.replace(/=w\d+-h\d+/, `=w${size}-h${size}`).replace(/=s\d+/, `=s${size}`));
+
+function fetchNowCover(url) {
+  const known = nowCovers.get(url);
+  if (known) return known;
+  const img = new Image();
+  img.src = url;
+  const cover = { img, ready: false };
+  cover.loaded = img.decode().then(() => { cover.ready = true; return true; }, () => { nowCovers.delete(url); return false; });
+  nowCovers.set(url, cover);
+  if (nowCovers.size > NOW_COVERS_KEPT) nowCovers.delete(nowCovers.keys().next().value);
+  return cover;
+}
+
+async function showNowCover(art) {
+  const turn = ++nowCoverTurn;
+  all('[data-art]').forEach((e) => { e.hidden = !art; });
+  all('[data-noart]').forEach((e) => { e.hidden = !!art; });
+  if (!art) return;
+  const paint = (src) => all('[data-art]').forEach((e) => { e.src = src; });
+  const big = nowCoverUrl(art), cover = fetchNowCover(big);
+  cover.loaded.then(prepareNextCover);
+  if (!cover.ready) {
+    const saved = await SavedCovers.find(art);
+    if (turn !== nowCoverTurn) return;
+    const listed = queueNow.find((t) => SavedCovers.sameCover(t.art, art));
+    const quick = saved || (listed && safeArt(listed.art) && nowCoverUrl(safeArt(listed.art), QUEUE_ROW_SIZE));
+    if (quick && quick !== big && !cover.ready) {
+      paint(quick);
+      // If the big one can't be had, what's showing stays.
+      if (!await cover.loaded || turn !== nowCoverTurn) return;
+    }
+  }
+  paint(big);
+}
+
+// One picture, and only once the current song's has arrived, so it never competes with it. A song
+// with a saved copy shows that instantly anyway, and video stills' big addresses can't be worked out.
+async function prepareNextCover() {
+  const now = state.art && nowCovers.get(nowCoverUrl(state.art));
+  if (!now || !now.ready || offline) return;
+  const next = queueNow[queueNow.findIndex((t) => t.selected) + 1];
+  const art = next && safeArt(next.art);
+  if (!art || isVideoStill(art) || nowCovers.has(nowCoverUrl(art)) || await SavedCovers.find(art)) return;
+  fetchNowCover(nowCoverUrl(art));
+}
+
 // A cover made in the app wins over YouTube's. When it's removed, the original comes back.
 const browseIdOf = (item) => (item.endpoint && item.endpoint.browseEndpoint && item.endpoint.browseEndpoint.browseId) || '';
 // Home sometimes offers a playlist as "play this" instead of "open this", with the id elsewhere.
@@ -317,8 +372,7 @@ function applyState(s) {
   const art = safeArt(s.art);
   if (art !== state.art) {
     state.art = art;
-    all('[data-art]').forEach((e) => { e.hidden = !art; if (art) e.src = art; });
-    all('[data-noart]').forEach((e) => { e.hidden = !!art; });
+    showNowCover(art);
     refreshAmbient();
     Theme.sample(art);
     Vis.setCover(art);
@@ -394,6 +448,7 @@ function applyQueue(items) {
   // Only a new song returns to the top, so editing the list keeps your place in it.
   const nowId = items[at] ? items[at].id : '';
   if (nowId !== queueShownId) { queueShownId = nowId; $('queue').scrollTop = 0; }
+  prepareNextCover();
 }
 
 async function queueAct(query, failure) {
