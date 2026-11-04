@@ -18,6 +18,7 @@ export const LINE_LEAD = 0.15; // lines move into place this much early; the wor
 // the song shows "Waiting for LRCLIB…" and the lookup quietly tries again (10 s, 30 s, 1 min,
 // then every 2 min) for as long as the song plays; the lyrics appear as soon as it answers.
 const RETRY_AFTER = [10, 30, 60, 120];
+const TR_VERSION = 2;
 
 export type ChangeKind = 'lyrics' | 'status' | 'translation' | 'track';
 
@@ -305,12 +306,17 @@ export class LyricsEngine implements LyricsHost {
   translationVisible(): boolean { return this.trShown() && (this.hasBuiltinTr() || this.hasAiTr()); }
 
   private trCacheKey() { return 'tr:' + norm(this.options.translateTo || 'English') + ':' + this.key; }
+  // Translations saved before lines were numbered can sit on the wrong lines, so they're asked for again.
+  private savedTr() {
+    const map = this.store.get<{ t: Record<string, string>; v?: number }>(this.trCacheKey());
+    return map && map.v === TR_VERSION && map.t ? map : null;
+  }
 
   // Translations fetched earlier for this song come back without asking Gemini again.
   private applyCachedTr() {
     if (!this.key || this.hasAiTr() || !this.trShown()) return;
-    const map = this.store.get<{ t: Record<string, string> }>(this.trCacheKey());
-    if (!map || !map.t) return;
+    const map = this.savedTr();
+    if (!map) return;
     let missing = 0;
     for (const it of this.textItems()) {
       if (!it.text || it.tr) continue;
@@ -329,13 +335,13 @@ export class LyricsEngine implements LyricsHost {
   private async aiTranslate(quiet: boolean): Promise<boolean> {
     const lang = this.options.translateTo || 'English';
     const song = this.key, ck = this.trCacheKey();
-    const saved = this.store.get<{ t: Record<string, string> }>(ck);
+    const saved = this.savedTr();
     const all = [...new Set(this.textItems().filter((it) => it.text && !it.tr).map((it) => it.text as string))];
-    const lines = saved && saved.t ? all.filter((l) => !trFor(l, saved, lineLike)) : all;
+    const lines = saved ? all.filter((l) => !trFor(l, saved, lineLike)) : all;
     if (!all.length) return false;
-    let map: { t: Record<string, string> } | null = saved && saved.t && Object.keys(saved.t).length ? saved : null;
+    let map: { t: Record<string, string> } | null = saved && Object.keys(saved.t).length ? saved : null;
     if (lines.length) { // lines without a translation yet: ask for just those
-      const out = await this.gemini.translate(lines, lang, this.media);
+      const out = await this.gemini.translate(lines, lang, this.media, all);
       if ('problem' in out) { this.onNotice(out.problem); return false; }
       // Even a single line in another language is translated (the rest stays as it is).
       if (!Object.keys(out.t).length) {
@@ -343,7 +349,7 @@ export class LyricsEngine implements LyricsHost {
         if (!quiet) this.onNotice(same ? `Already in ${lang}` : `Gemini couldn’t translate this ${out.language ? out.language + ' ' : ''}song`);
         return false;
       }
-      const merged = { t: { ...(saved && saved.t ? saved.t : {}), ...out.t }, at: this.now(), language: out.language };
+      const merged = { t: { ...(saved ? saved.t : {}), ...out.t }, at: this.now(), language: out.language, v: TR_VERSION };
       this.store.set(ck, merged); // only real translations are kept (never the key)
       map = merged;
     }

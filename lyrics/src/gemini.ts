@@ -7,6 +7,8 @@ import { cleanText, norm } from './text.ts';
 
 export const AI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
 export const AI_BIG_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-pro-latest'];
+// Lyrics need the meaning understood, and are asked for once per song, so the fuller models go first.
+export const TR_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
 
 export interface Candidate { t: string; a: string; ai?: boolean }
@@ -35,9 +37,10 @@ export class Gemini {
   }
   get enabled(): boolean { return !!this.key; }
 
-  private async call(body: unknown, models: string[], signal?: AbortSignal): Promise<{ data?: any; problem?: string }> {
+  private async call(body: unknown, models: string[], signal?: AbortSignal): Promise<{ data?: any; model?: string; problem?: string }> {
     if (!this.key) return { problem: 'No Gemini key' };
     if (this.now() < this.cooldownUntil) return { problem: this.problem || 'Gemini is resting' };
+    let limited = false;
     for (const m of models) {
       let res;
       try {
@@ -45,7 +48,7 @@ export class Gemini {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.key }, body: JSON.stringify(body), signal,
         });
       } catch (e) { if (signal && signal.aborted) throw e; return { problem: (this.problem = 'Gemini unreachable') }; }
-      if (res.status === 429) { this.cooldownUntil = this.now() + 60000; return { problem: (this.problem = 'Gemini rate limit, try again in a minute') }; }
+      if (res.status === 429) { limited = true; continue; } // each model has its own allowance
       if (res.status === 401 || res.status === 403) { this.cooldownUntil = this.now() + 600000; return { problem: (this.problem = 'Gemini key rejected') }; }
       if (!res.ok) {
         const txt = await res.text().catch(() => '');
@@ -55,10 +58,11 @@ export class Gemini {
       try {
         const j = await res.json();
         const text = ((j.candidates?.[0]?.content?.parts || []) as { text?: string }[]).map((p) => p.text || '').join('');
-        this.model = m; this.problem = '';
-        return { data: JSON.parse(text) };
+        this.problem = '';
+        return { data: JSON.parse(text), model: m };
       } catch { return { problem: 'Gemini answer unreadable' }; }
     }
+    if (limited) { this.cooldownUntil = this.now() + 60000; return { problem: (this.problem = 'Gemini rate limit, try again in a minute') }; }
     return { problem: (this.problem = 'No Gemini model available') };
   }
 
@@ -83,6 +87,7 @@ export class Gemini {
         responseSchema: { type: 'ARRAY', items: { type: 'OBJECT', properties: { title: { type: 'STRING' }, artist: { type: 'STRING' } }, required: ['title', 'artist'] } },
       },
     }, this.model ? [this.model] : AI_MODELS, signal);
+    if (out.model) this.model = out.model;
     if (!Array.isArray(out.data)) return [];
     const list = (out.data as unknown[])
       .filter((x): x is { title: string; artist?: string } => !!x && typeof (x as any).title === 'string' && (x as any).title.trim())
@@ -92,44 +97,61 @@ export class Gemini {
     return list;
   }
 
-  /** Translates the lines that aren't in `lang` already. Returns { line: translation } (only real
-      translations), the language Gemini says the lines are in, or a problem. */
-  async translate(lines: string[], lang: string, song: { title: string; artist: string }): Promise<{ t: Record<string, string>; language: string } | { problem: string }> {
-    const ask = (models: string[]) => this.call({
+  /** Translates the lines that aren't in `lang` already, with the whole song (`whole`) for context.
+      Returns { line: translation } (only real translations), the language Gemini says the lines are
+      in, or a problem. Lines are numbered so that a skipped one can't shift the rest onto wrong lines. */
+  async translate(lines: string[], lang: string, song: { title: string; artist: string }, whole: string[] = lines): Promise<{ t: Record<string, string>; language: string } | { problem: string }> {
+    const ask = (list: string[], models: string[], again = false) => this.call({
       contents: [{ role: 'user', parts: [{ text:
-        `These are the lyrics of the song "${song.title}" by ${song.artist || 'unknown artist'}, one line per array item. ` +
+        `Translate the lyrics of the song "${song.title}" by ${song.artist || 'unknown artist'} into ${lang}, the way a careful ` +
+        `human translator would for someone following along.\n` +
+        `Read the whole song first, to understand its story, who is speaking and any wordplay, and use that for every ` +
+        `line: a line's meaning often depends on its neighbours, and a sentence can run across several lines. Translate ` +
+        `what a line means rather than word for word, so slang, idioms and wordplay become what they really mean in ${lang}. ` +
+        `Stay faithful: don't add, soften or censor anything, and don't shorten a line if that loses meaning. ` +
         `Lines can be in different languages (a verse in one, a chorus or a single line in another).\n` +
-        `First name the language or languages they are in. Then go through every line on its own: if it is in any ` +
-        `language other than ${lang}, translate it into ${lang}, natural and short; if it is already in ${lang}, or is ` +
-        `only names or sounds like "oh oh", return an empty string for it. Return exactly ${lines.length} items, ` +
-        `one per line, same order.\n\n` + JSON.stringify(lines) }] }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: 'application/json',
-        responseSchema: { type: 'OBJECT', properties: { language: { type: 'STRING' }, translations: { type: 'ARRAY', items: { type: 'STRING' } } }, required: ['language', 'translations'] } },
+        `First name the language or languages they are in. Then answer with one entry for every number n, with its ` +
+        `translation. If a line is already in ${lang}, or is only names or sounds like "oh oh", its translation is an empty ` +
+        `string. Don't skip, merge or move lines.\n` +
+        (again ? `These lines came back without a translation before. Translate each one unless it really is already in ${lang}.\n` : '') +
+        (list.length < whole.length ? `\nThe whole song, for context:\n${JSON.stringify(whole)}\n\nThe lines to translate:` : '') +
+        `\n` + JSON.stringify(list.map((text, i) => ({ n: i + 1, text }))) }] }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 32768, responseMimeType: 'application/json',
+        responseSchema: { type: 'OBJECT', properties: { language: { type: 'STRING' }, lines: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, translation: { type: 'STRING' } }, required: ['n', 'translation'] } } }, required: ['language', 'lines'] } },
     }, models);
-    const build = (data: any) => {
+    const build = (list: string[], data: any) => {
       const m = { t: {} as Record<string, string>, language: String((data && data.language) || '') };
-      const tl = data && Array.isArray(data.translations) ? data.translations : [];
-      lines.forEach((l, i) => { const x = cleanText(tl[i] || ''); if (x && norm(x) !== norm(l)) m.t[l] = x; });
+      for (const e of data && Array.isArray(data.lines) ? data.lines : []) {
+        const l = e && list[Number(e.n) - 1], x = l ? cleanText(e.translation || '') : '';
+        if (x && norm(x) !== norm(l)) m.t[l] = x;
+      }
       return m;
     };
     const sameLang = (m: { language: string }) => norm(m.language).split(' ').includes(norm(lang).split(' ')[0]);
-    const out = await ask(this.model ? [this.model] : AI_MODELS);
+    const out = await ask(lines, TR_MODELS);
     if (!out.data) return { problem: out.problem || 'Translation failed' };
-    let map = build(out.data);
-    // A small model may not know the language and hand the lines back unchanged: try a bigger one once.
+    let map = build(lines, out.data);
+    // A model may not know the language and hand the lines back unchanged: try a bigger one once.
     if (!sameLang(map) && Object.keys(map.t).length < lines.length * 0.3) {
-      const out2 = await ask(AI_BIG_MODELS);
-      if (out2.data) { const m2 = build(out2.data); if (Object.keys(m2.t).length > Object.keys(map.t).length) map = m2; }
+      const out2 = await ask(lines, AI_BIG_MODELS);
+      if (out2.data) { const m2 = build(lines, out2.data); if (Object.keys(m2.t).length > Object.keys(map.t).length) map = m2; }
+    }
+    // Lines left out of an otherwise translated song get one more try. Some really are in `lang` already.
+    const left = lines.filter((l) => !map.t[l] && /\p{L}/u.test(l));
+    if (left.length && Object.keys(map.t).length) {
+      const out3 = await ask(left, TR_MODELS, true);
+      if (out3.data) Object.assign(map.t, build(left, out3.data).t);
     }
     return map;
   }
 }
 
-// The translation saved for a line (or for a line spelt almost the same).
+// The translation saved for a line, or for a line spelt almost the same. Only almost: a line that
+// differs by a word or two means something else, and must not borrow its neighbour's translation.
 export function trFor(text: string, map: { t?: Record<string, string> } | null, like: (a: string, b: string) => number): string {
   if (!map || !map.t) return '';
   if (map.t[text]) return map.t[text];
-  let best = '', bs = 0.7;
+  let best = '', bs = 0.9;
   for (const k in map.t) { const sc = like(k, text); if (sc > bs) { bs = sc; best = map.t[k]; } }
   return best;
 }

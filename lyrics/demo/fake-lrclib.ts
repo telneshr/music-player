@@ -46,13 +46,12 @@ export function answerLrclib(records: LrcRecord[], url: string): FakeResponse {
 
 /** A pretend Gemini translation: each line marked as translated. */
 function answerGemini(body: string | undefined): FakeResponse {
-  let lines: string[] = [];
+  let lines: { n: number; text: string }[] = [];
   try {
     const text = JSON.parse(body || '{}').contents[0].parts[0].text as string;
-    const m = text.match(/\[[\s\S]*\]\s*$/);
-    lines = m ? JSON.parse(m[0]) : [];
+    lines = JSON.parse(text.slice(text.lastIndexOf('\n') + 1));
   } catch { /* not a translation request */ }
-  const out = { language: 'Placeholder', translations: lines.map((l) => '(demo translation) ' + l.toLowerCase()) };
+  const out = { language: 'Placeholder', lines: lines.map((l) => ({ n: l.n, translation: '(demo translation) ' + l.text.toLowerCase() })) };
   return { status: 200, body: { candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] } }] } };
 }
 
