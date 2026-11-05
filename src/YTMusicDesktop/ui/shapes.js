@@ -40,7 +40,7 @@ const VisShapes = (() => {
   }
   const PART_SPRING = { reach: 15, damp: 0.5 }, KICK_SPRING = { reach: 17, damp: 0.42 };
   const KICK_AT = 0.6, KICK_REST_MS = 220, HIGH_AT = 0.55, HIGH_REST_MS = 120;
-  const ECHO_S = 1.1, RIPPLE_S = 1.3, RIPPLE_SPEED = 0.85;
+  const ECHO_S = 1.1, RIPPLE_S = 1.4, RIPPLE_SPEED = 0.6;
 
   const logOf = (b, from, to) => {
     let sum = 0;
@@ -132,7 +132,7 @@ const VisShapes = (() => {
       }
       energy = ease(energy, hearing ? heard : 0, 0.8);
       // The line's waves travel outward faster when the music is busier; with no sound, nothing moves.
-      phase += dt * (hearing ? 1.5 + 7 * energy : 0) * CALM;
+      phase += dt * (hearing ? 0.5 + 1.6 * energy : 0) * CALM;
       turn += dt * (hearing ? 0.02 + 0.12 * energy : 0) * CALM;
       fade = ease(fade, 1, 0.3);
       colours.forEach((c, i) => c.forEach((v, k) => { c[k] = ease(v, coloursTo[i][k], 0.8); }));
@@ -141,6 +141,7 @@ const VisShapes = (() => {
       while (echoes.length && echoes[0].age > ECHO_S) echoes.shift();
       for (const r of ripples) r.age += dt;
       while (ripples.length && ripples[0].age > RIPPLE_S) ripples.shift();
+      if (style === 'line') settleLine(dt);
       const drag = Math.exp(-dt * 1.3);
       for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= drag; s.vy *= drag; s.age += dt; }
       for (let i = sparks.length - 1; i >= 0; i--) if (sparks[i].age > sparks[i].life) sparks.splice(i, 1);
@@ -151,6 +152,7 @@ const VisShapes = (() => {
       if (fade < 0.995 || echoes.length || ripples.length || sparks.length) return false;
       if (Math.abs(kick.y) > 0.002 || Math.abs(kick.v) > 0.01 || parts.some((p) => Math.abs(p.s.y) > 0.002 || Math.abs(p.s.v) > 0.01)) return false;
       if (barShown.some((v) => v > 0.004)) return false;
+      if (style === 'line' && !lineResting()) return false;
       return colours.every((c, i) => c.every((v, k) => Math.abs(v - coloursTo[i][k]) < 0.5));
     }
 
@@ -211,23 +213,37 @@ const VisShapes = (() => {
       g.beginPath(); g.arc(cx, cy, R0, 0, Math.PI * 2); g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = Math.max(1, m * 0.002); g.stroke();
     }
 
+    // The line: a gentle wave, bass in the middle and treble toward the ends, whose height follows the
+    // music. It eases toward where the music puts it rather than jumping there, and two fainter copies
+    // trail a little behind it. A kick sends one soft swell outward from the middle.
+    const lineNow = new Float32Array(N + 1), lineSoon = new Float32Array(N + 1), lineLater = new Float32Array(N + 1);
+    const LINE_EASE_S = 0.09, LINE_TRAIL_S = 0.14;
+    function lineTarget(u, k) {
+      // Rounded at the very middle, so the two halves meet in a curve rather than a point.
+      const r = Math.sqrt(u * u + 0.0016) - 0.04;
+      const taper = Math.pow(1 - u * u, 1.2) * (0.55 + 0.45 * (1 - u));
+      let d = Math.pow(at(u), 1.2) * taper * (1 + 0.15 * k) * Math.cos(Math.PI * 2 * 1.6 * r - phase);
+      for (const rp of ripples) {
+        const t = rp.age / RIPPLE_S, x = (r - rp.age * RIPPLE_SPEED) / 0.14;
+        d += 0.22 * rp.power * Math.pow(1 - t, 2) * Math.exp(-x * x) * (1 - u);
+      }
+      return d;
+    }
+    function settleLine(dt) {
+      const k = Math.max(0, kick.y) * CALM, now = 1 - Math.exp(-dt / LINE_EASE_S), trail = 1 - Math.exp(-dt / LINE_TRAIL_S);
+      for (let j = 0; j <= N; j++) {
+        lineNow[j] += (lineTarget(Math.abs(j / N - 0.5) * 2, k) - lineNow[j]) * now;
+        lineSoon[j] += (lineNow[j] - lineSoon[j]) * trail;
+        lineLater[j] += (lineSoon[j] - lineLater[j]) * trail;
+      }
+    }
+    const lineResting = () => [lineNow, lineSoon, lineLater].every((l) => l.every((v) => Math.abs(v) < 0.002));
+
     function drawLine(W, H) {
       const [A, B, C] = colours, mid = H / 2, m = Math.min(W, H), k = Math.max(0, kick.y) * CALM;
-      const left = W * 0.04, right = W - left, amp = H * (compact ? 0.3 : 0.34) * CALM;
-      glow(W, H, A, 0.12 + 0.12 * k, 0);
-      // Bass in the middle, treble toward the ends; waves travel outward, and a kick sends a ripple after them.
-      const shape = (lag, scale) => {
-        for (let j = 0; j <= N; j++) {
-          const u = Math.abs(j / N - 0.5) * 2;
-          const env = Math.pow(at(u), 1.3) * Math.pow(1 - u, 1.4) * (0.35 + 0.65 * (1 - u)) * (1 + 0.3 * k);
-          let d = env * Math.cos(Math.PI * 2 * 2.5 * u - (phase - lag));
-          for (const r of ripples) {
-            const p = r.age * RIPPLE_SPEED, t = r.age / RIPPLE_S, x = (u - p) / 0.08;
-            d += 0.45 * r.power * Math.pow(1 - t, 1.5) * Math.exp(-x * x) * Math.cos(x * 2.2) * Math.pow(1 - u, 0.8);
-          }
-          xs[j] = left + (right - left) * (j / N); ys[j] = mid - amp * scale * d;
-        }
-      };
+      const left = W * 0.05, right = W - left, amp = H * (compact ? 0.2 : 0.17) * CALM;
+      glow(W, H, A, 0.08 + 0.06 * k, 0);
+      const place = (line) => { for (let j = 0; j <= N; j++) { xs[j] = left + (right - left) * (j / N); ys[j] = mid - amp * line[j]; } };
       const shade = (alpha) => {
         const l = g.createLinearGradient(left, 0, right, 0);
         l.addColorStop(0, rgba(C, alpha * 0.6)); l.addColorStop(0.3, rgba(B, alpha)); l.addColorStop(0.5, rgba(A, alpha));
@@ -235,13 +251,13 @@ const VisShapes = (() => {
         return l;
       };
       g.lineCap = 'round'; g.lineJoin = 'round';
-      [[1.0, 0.85, 0.13], [0.5, 0.92, 0.26]].forEach(([lag, scale, a]) => {
-        shape(lag, scale);
-        g.beginPath(); smooth(g, xs, ys, N + 1, false); g.strokeStyle = shade(a); g.lineWidth = m * 0.0035; g.stroke();
+      [[lineLater, 0.12], [lineSoon, 0.24]].forEach(([line, a]) => {
+        place(line);
+        g.beginPath(); smooth(g, xs, ys, N + 1, false); g.strokeStyle = shade(a); g.lineWidth = m * 0.003; g.stroke();
       });
-      shape(0, 1);
+      place(lineNow);
       g.beginPath(); smooth(g, xs, ys, N + 1, false);
-      [[0.024, 0.06], [0.012, 0.13], [0.0055, 1]].forEach(([w, a]) => { g.strokeStyle = shade(a); g.lineWidth = m * w; g.stroke(); });
+      [[0.02, 0.05], [0.01, 0.12], [0.0045, 1]].forEach(([w, a]) => { g.strokeStyle = shade(a); g.lineWidth = m * w; g.stroke(); });
     }
 
     // Soft dots, drawn once per colour and stamped.
