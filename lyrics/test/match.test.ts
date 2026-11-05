@@ -230,6 +230,26 @@ test('"not found" saved before matching got better is looked up again; a new one
   assert.equal(kept.urls.length, 0, 'a fresh miss is remembered for a while');
 });
 
+test('a song with many one-word lines keeps its other timings; saved before, it is looked up again', async () => {
+  // Every other line a single shouted word, a line every 2.5 s: lots of short lines, but sung lines.
+  const texts = placeholderLines(20).flatMap((l) => [l.split(' ')[0], l]);
+  const early = synced('Lantern Song', ARTIST, 200, texts, times(texts.length, 10, 2.5));
+  const late = synced('Lantern Song', ARTIST, 200, texts, times(texts.length, 11, 2.5));
+  const lateCopy = synced('Lantern Song', ARTIST, 201, texts, times(texts.length, 11, 2.5));
+  const store = new Store(new MemoryStorage());
+  const { r } = await find([early, late, lateCopy], { title: 'Lantern Song', duration: 200 }, store);
+  assert.ok(r && (r.alts || []).length >= 1, 'the other timing is kept for the version picker');
+
+  // Saved by the old check, which set every other upload aside: asked again, once.
+  const old = new Store(new MemoryStorage());
+  old.set(cacheKeyOf(ARTIST, 'Lantern Song'), { hit: true, at: Date.now(), durFor: 200, r: { ...early, altv: 2, fam: 1 } });
+  const again = await find([early, late, lateCopy], { title: 'Lantern Song', duration: 200 }, old);
+  assert.ok(again.urls.length > 0);
+  assert.ok(again.r && (again.r.alts || []).length >= 1);
+  const third = await find([early, late, lateCopy], { title: 'Lantern Song', duration: 200 }, old);
+  assert.equal(third.urls.length, 0, 'then kept');
+});
+
 test('the cache: a second lookup asks LRCLIB nothing; misses are remembered for a while', async () => {
   const words = placeholderLines(12);
   const rec = synced('Lantern Song', ARTIST, 200, words, times(12));

@@ -9,7 +9,7 @@ import { hasAny, hasSynced, hasWordTiming, otherRecording } from './record.ts';
 import { FILLER, MESSY, NOISE, norm, searchTitle, tagMatch, taggedTitle, variantOf, versionTag } from './text.ts';
 import { splitTranslations } from './parse.ts';
 import {
-  borrowWordTimes, closeTiming, copyOf, fitOtherVersion, fitRecord, isWordSplit, lineConsensus, lineTimes, otherEnds,
+  borrowWordTimes, closeTiming, copyOf, fitOtherVersion, fitRecord, isWordSplit, lineConsensus, lineTimes, manyShortLines, otherEnds,
   overruns, textOffset, timedLines, timingEnd, timingsAgree, translationsFrom,
 } from './timing.ts';
 import type { LrcRecord, Media } from './types.ts';
@@ -20,9 +20,12 @@ export const ALT_VERSION = 2;
 const MISS_TTL = 6 * 3600 * 1000;
 // Raised when matching gets better, so songs it now finds aren't kept as "not found" from before.
 const MISS_VERSION = 2;
+// Raised when telling word-by-word uploads from songs with many one-word lines changes: such songs
+// saved before had every other upload set aside, so no other timing to compare, and are looked up again.
+export const SPLIT_VERSION = 1;
 const WEEK = 7 * 86400000;
 
-export interface CacheEntry { hit: boolean; at: number; r?: LrcRecord; durFor?: number; ai?: boolean; mv?: number }
+export interface CacheEntry { hit: boolean; at: number; r?: LrcRecord; durFor?: number; ai?: boolean; mv?: number; ws?: number }
 
 export interface FinderDeps {
   lrclib: Lrclib;
@@ -90,7 +93,7 @@ export class Finder {
     const slim = slimOf(r);
     if (alts && alts.length) slim.alts = alts.map(slimOf);
     slim.altv = ALT_VERSION;
-    this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0 } satisfies CacheEntry);
+    this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0, ws: SPLIT_VERSION } satisfies CacheEntry);
     return slim;
   }
   // Is this upload's length clearly different from the song playing (when we know it)?
@@ -126,6 +129,11 @@ export class Finder {
       // from scratch. If that fails, keep what we had.
       const old = cached.r;
       return again(() => { store.set(cacheKey, { ...cached, r: { ...old, altv: ALT_VERSION } }); return old; });
+    }
+    if (cached && cached.hit && cached.r && hasSynced(cached.r) && !cached.r.fit && !(cached.r.alts && cached.r.alts.length) &&
+        cached.ws !== SPLIT_VERSION && manyShortLines(cached.r)) {
+      const old = cached.r;
+      return again(() => { store.set(cacheKey, { ...cached, ws: SPLIT_VERSION }); return old; });
     }
     // Only unsynced words were found (or another version's timing, fitted): look again after an update
     // and otherwise once a week, as timed uploads keep being added to LRCLIB. If that fails, keep these.

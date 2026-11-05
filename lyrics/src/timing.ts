@@ -119,7 +119,16 @@ export function closeTiming(a: LrcRecord, b: LrcRecord): boolean {
 }
 // Uploads timed word by word but saved one or two words per line (karaoke-style exports): they can't
 // be shown as they are, but their word times can fill in the line-timed upload that is shown.
+// Told apart from songs that simply have many short lines ("Freedom!" over and over) by their pace:
+// a word-split upload's lines follow each other within a second or so, sung lines take longer.
 export function isWordSplit(x: LrcRecord): boolean {
+  if (!manyShortLines(x)) return false;
+  const L = timedLines(x);
+  const gaps = L.slice(1).map((l, i) => l.t - L[i].t).filter((g) => g > 0).sort((a, b) => a - b);
+  return gaps.length > 0 && gaps[gaps.length >> 1] <= 1.2;
+}
+// Lots of one-word lines, whatever their pace (on its own, what counted as word-split before).
+export function manyShortLines(x: LrcRecord): boolean {
   const L = timedLines(x);
   if (L.length < 30) return false;
   const n = L.map((l) => l.text.split(/\s+/).filter(Boolean).length);

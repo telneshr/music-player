@@ -3526,6 +3526,12 @@ ${exception.mark.snippet}`;
     return !!o && Math.abs(o.med) <= 0.6 && o.mad <= 0.35 && o.bad <= 0.1;
   }
   function isWordSplit(x) {
+    if (!manyShortLines(x)) return false;
+    const L = timedLines(x);
+    const gaps = L.slice(1).map((l, i) => l.t - L[i].t).filter((g) => g > 0).sort((a, b) => a - b);
+    return gaps.length > 0 && gaps[gaps.length >> 1] <= 1.2;
+  }
+  function manyShortLines(x) {
     const L = timedLines(x);
     if (L.length < 30) return false;
     const n = L.map((l) => l.text.split(/\s+/).filter(Boolean).length);
@@ -3891,6 +3897,7 @@ ${exception.mark.snippet}`;
   var ALT_VERSION = 2;
   var MISS_TTL = 6 * 3600 * 1e3;
   var MISS_VERSION = 2;
+  var SPLIT_VERSION = 1;
   var WEEK = 7 * 864e5;
   var cacheKeyOf = (artist, title) => norm(artist) + "|" + norm(title);
   function lyricsfileNeeded(r) {
@@ -3951,7 +3958,7 @@ ${exception.mark.snippet}`;
       const slim = slimOf(r);
       if (alts && alts.length) slim.alts = alts.map(slimOf);
       slim.altv = ALT_VERSION;
-      this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0 });
+      this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0, ws: SPLIT_VERSION });
       return slim;
     }
     // Is this upload's length clearly different from the song playing (when we know it)?
@@ -3997,6 +4004,13 @@ ${exception.mark.snippet}`;
         const old = cached.r;
         return again(() => {
           store.set(cacheKey, { ...cached, r: { ...old, altv: ALT_VERSION } });
+          return old;
+        });
+      }
+      if (cached && cached.hit && cached.r && hasSynced(cached.r) && !cached.r.fit && !(cached.r.alts && cached.r.alts.length) && cached.ws !== SPLIT_VERSION && manyShortLines(cached.r)) {
+        const old = cached.r;
+        return again(() => {
+          store.set(cacheKey, { ...cached, ws: SPLIT_VERSION });
           return old;
         });
       }
@@ -5044,7 +5058,7 @@ ${exception.mark.snippet}`;
       saved.picked = true;
       saved.altv = ALT_VERSION;
       const D = this.d.media.duration;
-      this.d.store.set(this.key, { hit: true, at: this.d.now(), r: saved, durFor: D > 0 ? Math.round(D) : 0 });
+      this.d.store.set(this.key, { hit: true, at: this.d.now(), r: saved, durFor: D > 0 ? Math.round(D) : 0, ws: SPLIT_VERSION });
       this.list = null;
     }
   };
