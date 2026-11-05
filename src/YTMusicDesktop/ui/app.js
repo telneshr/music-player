@@ -140,6 +140,7 @@ lyricsFrame.addEventListener('load', () => {
   // See-through, so the colour behind the Playing screen shows through the lyrics too.
   style.setProperty('--bg', 'transparent');
   style.setProperty('--fill', getComputedStyle(document.documentElement).getPropertyValue('--accent'));
+  style.setProperty('--raise', getComputedStyle(document.documentElement).getPropertyValue('--raise'));
   if (bigLyrics) style.setProperty('--scale', BIG_SCALE);
   style.setProperty('--font', 'Manrope, "Segoe UI", sans-serif');
   const fonts = doc.createElement('link');
@@ -162,8 +163,25 @@ lyricsFrame.addEventListener('load', () => {
       applyQueue(queueNow);
     };
     if (settings.latinLetters) applyQueue(queueNow);
+    tellUpcomingSong();
   }
 });
+
+// The song after this one, so its lyrics can be ready when it starts. A song on repeat has none.
+function tellUpcomingSong() {
+  const api = lyricsApi();
+  if (!api) return;
+  const at = queueNow.findIndex((t) => t.selected);
+  // At a song change the queue and the player can disagree for a moment, and "the song after this
+  // one" would be a song too far. This waits until they agree (feedLyrics asks again).
+  if (at >= 0 && queueNow[at].title !== state.title) return;
+  const next = at >= 0 && state.repeat !== 'ONE' ? queueNow[at + 1] : null;
+  const clock = next && String(next.time || '').match(/^(?:(\d+):)?(\d+):(\d\d)$/);
+  api.engine.setUpcoming(next ? {
+    title: next.title, artist: next.artist, album: next.album ? next.album.name : '',
+    duration: clock ? (Number(clock[1] || 0) * 60 + Number(clock[2])) * 60 + Number(clock[3]) : 0,
+  } : null);
+}
 
 // The song that's playing can be shown in Latin letters. Only what's shown changes: lyrics are
 // looked up, and Windows and Discord are told, with the original names.
@@ -184,6 +202,7 @@ function feedLyrics(s) {
   if (key !== lyricsTrack) {
     lyricsTrack = key;
     api.setTrack(s.title ? { title: s.title, artist: s.artist, album: s.album, duration: s.dur } : null);
+    tellUpcomingSong();
   }
   if (s.title) api.setPlayback({ position: s.pos, playing: s.playing, at: Date.now() });
 }
@@ -449,6 +468,7 @@ function applyQueue(items) {
   const nowId = items[at] ? items[at].id : '';
   if (nowId !== queueShownId) { queueShownId = nowId; $('queue').scrollTop = 0; }
   prepareNextCover();
+  tellUpcomingSong();
 }
 
 async function queueAct(query, failure, success) {

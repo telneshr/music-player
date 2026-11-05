@@ -14,6 +14,9 @@ interface Geo {
   x?: (w: Word, t: number) => number;
 }
 
+// Scrolling away from the song: how long after the last scroll the lyrics go back to following it.
+const RETURN_AFTER_MS = 6000;
+
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -41,6 +44,25 @@ export class LyricsView {
   private frameQueued = false;
   private lastWork = 0;
   private lastKind: string | null = null;
+  // Where the lyrics are when following the song, and where they are when they aren't.
+  private followY = 0;
+  private freeY = 0;
+  private free = false;
+  private returnTimer: ReturnType<typeof setTimeout> | 0 = 0;
+  // The small menu on a line, choosing more lines, and the explanation.
+  private readonly menu: HTMLElement;
+  private menuLine = -1;
+  private readonly picker: HTMLElement;
+  private readonly pickerCount: HTMLElement;
+  private readonly pickerGo: HTMLButtonElement;
+  private choosing = false;
+  private readonly chosen = new Set<number>();
+  private readonly expl: HTMLElement;
+  private readonly explLines: HTMLElement;
+  private readonly explText: HTMLElement;
+  private explTurn = 0;
+  private explSong = '';
+  private swallowClick = false;
 
   /** Set by the host: called with a line's start time (seconds) when the line is clicked. */
   onSeek: ((seconds: number) => void) | null = null;
@@ -77,7 +99,41 @@ export class LyricsView {
     const buttons = el('div', 'lbtns');
     buttons.append(this.latbtn, this.trbtn);
     this.toastEl = el('div', 'toast');
-    root.append(this.stage, this.np, buttons, this.toastEl);
+    this.menu = el('div', 'lmenu');
+    this.menu.setAttribute('role', 'menu');
+    this.menu.hidden = true;
+    this.picker = el('div', 'lpicker');
+    this.picker.hidden = true;
+    this.pickerCount = el('span', 'lpicker-count');
+    this.pickerGo = this.button('lpicker-go', 'Explain', () => this.explainChosen());
+    this.picker.append(this.pickerCount, this.pickerGo, this.button('lpicker-no', 'Cancel', () => this.stopChoosing()));
+    this.expl = el('div', 'expl');
+    this.expl.hidden = true;
+    const head = el('div', 'expl-head');
+    const close = this.button('expl-close', '', () => this.closeExplanation());
+    close.setAttribute('aria-label', 'Close');
+    head.append(el('span', 'expl-title', 'Explanation'), close);
+    this.explLines = el('div', 'expl-lines');
+    this.explText = el('div', 'expl-text');
+    this.expl.append(head, this.explLines, this.explText, el('div', 'expl-note', 'From Gemini, which can be wrong.'));
+    root.append(this.stage, this.np, buttons, this.toastEl, this.picker, this.expl, this.menu);
+    root.addEventListener('wheel', (ev) => this.onWheel(ev), { passive: false });
+    root.addEventListener('mousemove', () => { if (this.free && this.returnTimer) this.armReturn(); });
+    this.track.addEventListener('contextmenu', (ev) => this.onLineMenu(ev));
+    // While choosing, a click picks the line instead of moving the song to it.
+    this.track.addEventListener('click', (ev) => {
+      if (!this.choosing) return;
+      ev.stopPropagation();
+      const i = this.lineAt(ev.target);
+      if (i >= 0) this.toggleChosen(i);
+    }, true);
+    window.addEventListener('mousedown', (ev) => this.onAnyMouseDown(ev), true);
+    window.addEventListener('click', (ev) => {
+      if (this.swallowClick) { this.swallowClick = false; ev.stopPropagation(); ev.preventDefault(); }
+    }, true);
+    window.addEventListener('blur', () => this.closeMenu());
+    // Ahead of the app's own keys, so Esc closes these instead of leaving the screen.
+    window.addEventListener('keydown', (ev) => this.onKey(ev), true);
     window.addEventListener('resize', () => { this.geoKey++; if (engine.model.kind === 'synced') this.layoutTo(this.idx); });
     if (document.fonts && document.fonts.ready) void document.fonts.ready.then(() => { this.geoKey++; }); // word widths change with the font
   }
@@ -92,6 +148,13 @@ export class LyricsView {
     }
     if (what === 'track') { this.markLonger(); if (this.nodes.length && !this.jumping) this.layoutTo(this.idx); }
     this.updateChrome();
+  }
+
+  private button(cls: string, text: string, run: () => void): HTMLButtonElement {
+    const b = el('button', cls, text);
+    b.type = 'button';
+    b.addEventListener('click', (ev) => { ev.stopPropagation(); run(); });
+    return b;
   }
 
   toast(msg: string, ms = 2600): void {
@@ -130,6 +193,10 @@ export class LyricsView {
   render(): void {
     const e = this.engine, m = e.model;
     this.geoKey++; // word positions are measured again (see fillGeo)
+    this.closeMenu();
+    this.stopChoosing();
+    this.stopFree();
+    if (this.explSong !== e.key) this.closeExplanation();
     this.track.textContent = '';
     this.nodes = [];
     this.idx = -2;
@@ -177,7 +244,7 @@ export class LyricsView {
       if (!it.gap && e.shown(it.text).length > 46) n.classList.add('long');
       if (!it.gap) {
         n.classList.add('seekable');
-        n.addEventListener('click', () => { if (this.onSeek) this.onSeek(it.t); });
+        n.addEventListener('click', () => { this.stopFree(); if (this.onSeek) this.onSeek(it.t); });
       }
       this.track.appendChild(n);
       this.nodes.push(n);
@@ -227,8 +294,185 @@ export class LyricsView {
     });
     const n = this.nodes[focus];
     if (!n) return;
-    const y = this.stage.clientHeight * 0.47 - (n.offsetTop + n.offsetHeight / 2);
-    this.track.style.transform = `translateY(${y}px)`;
+    this.followY = this.stage.clientHeight * 0.47 - (n.offsetTop + n.offsetHeight / 2);
+    if (!this.free) this.track.style.transform = `translateY(${this.followY}px)`;
+  }
+
+  /* ---------- scrolling through the lyrics ---------- */
+
+  private startFree(browsing: boolean) {
+    if (!this.free) { this.free = true; this.freeY = this.followY; }
+    if (browsing) this.root.classList.add('browsing');
+    if (this.returnTimer) clearTimeout(this.returnTimer);
+    this.returnTimer = 0;
+  }
+
+  private stopFree() {
+    if (this.returnTimer) clearTimeout(this.returnTimer);
+    this.returnTimer = 0;
+    if (!this.free) return;
+    this.free = false;
+    this.root.classList.remove('browsing');
+    this.track.classList.remove('scrolling');
+    this.track.style.transform = `translateY(${this.followY}px)`;
+  }
+
+  private armReturn() {
+    if (this.returnTimer) clearTimeout(this.returnTimer);
+    this.returnTimer = 0;
+    if (this.choosing || !this.menu.hidden) return;
+    this.returnTimer = setTimeout(() => this.stopFree(), RETURN_AFTER_MS);
+  }
+
+  private onWheel(ev: WheelEvent) {
+    if (!this.nodes.length || this.expl.contains(ev.target as Node)) return;
+    ev.preventDefault();
+    this.closeMenu();
+    this.startFree(true);
+    this.track.classList.add('scrolling');
+    const middle = this.stage.clientHeight * 0.47;
+    const first = this.nodes[0], last = this.nodes[this.nodes.length - 1];
+    const top = middle - (first.offsetTop + first.offsetHeight / 2), bottom = middle - (last.offsetTop + last.offsetHeight / 2);
+    const moved = ev.deltaMode === 1 ? ev.deltaY * 40 : ev.deltaY;
+    this.freeY = Math.min(top, Math.max(bottom, this.freeY - moved));
+    this.track.style.transform = `translateY(${this.freeY}px)`;
+    this.armReturn();
+  }
+
+  /* ---------- explaining lines ---------- */
+
+  private lineAt(target: EventTarget | null): number {
+    const n = (target as HTMLElement | null)?.closest?.('.line') as HTMLElement | null | undefined;
+    if (!n || n.classList.contains('gap')) return -1;
+    return this.nodes.indexOf(n);
+  }
+
+  // The words of a line as Gemini should read them: the original, never the Latin letters.
+  private lineText(i: number): string {
+    const m = this.engine.model;
+    return String((m.kind === 'plain' ? m.plain[i]?.text : m.items[i]?.text) || '');
+  }
+
+  private onLineMenu(ev: MouseEvent) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (this.choosing) return;
+    const i = this.lineAt(ev.target);
+    if (i < 0 || !this.lineText(i).trim()) return;
+    this.closeMenu();
+    this.menuLine = i;
+    this.startFree(false);
+    this.nodes[i].classList.add('picked');
+    this.menu.replaceChildren(
+      this.menuEntry('Explain line', () => this.explainLines([i])),
+      this.menuEntry('Choose more lines', () => this.startChoosing(i)),
+      this.menuEntry('Cancel', () => {}),
+    );
+    this.menu.hidden = false;
+    const r = this.menu.getBoundingClientRect();
+    this.menu.style.left = Math.max(8, Math.min(ev.clientX, innerWidth - r.width - 8)) + 'px';
+    this.menu.style.top = Math.max(8, Math.min(ev.clientY, innerHeight - r.height - 8)) + 'px';
+    (this.menu.firstElementChild as HTMLElement).focus({ preventScroll: true });
+  }
+
+  private menuEntry(label: string, run: () => void): HTMLButtonElement {
+    const b = this.button('lmenu-item', label, () => { this.closeMenu(); run(); });
+    b.setAttribute('role', 'menuitem');
+    return b;
+  }
+
+  private closeMenu() {
+    if (this.menu.hidden) return;
+    this.menu.hidden = true;
+    if (this.nodes[this.menuLine]) this.nodes[this.menuLine].classList.remove('picked');
+    this.menuLine = -1;
+    if (!this.choosing) { if (this.root.classList.contains('browsing')) this.armReturn(); else this.stopFree(); }
+  }
+
+  private startChoosing(first: number) {
+    this.choosing = true;
+    this.chosen.clear();
+    this.startFree(true);
+    this.root.classList.add('choosing');
+    this.picker.hidden = false;
+    this.toggleChosen(first);
+  }
+
+  private toggleChosen(i: number) {
+    if (!this.lineText(i).trim()) return;
+    if (this.chosen.has(i)) this.chosen.delete(i); else this.chosen.add(i);
+    this.nodes[i].classList.toggle('chosen', this.chosen.has(i));
+    const n = this.chosen.size;
+    this.pickerCount.textContent = n === 1 ? '1 line chosen' : `${n} lines chosen`;
+    this.pickerGo.disabled = !n;
+  }
+
+  private stopChoosing() {
+    if (!this.choosing) return;
+    this.choosing = false;
+    this.chosen.forEach((i) => { if (this.nodes[i]) this.nodes[i].classList.remove('chosen'); });
+    this.chosen.clear();
+    this.root.classList.remove('choosing');
+    this.picker.hidden = true;
+    this.stopFree();
+  }
+
+  private explainChosen() {
+    const order = [...this.chosen].sort((a, b) => a - b);
+    this.stopChoosing();
+    this.explainLines(order);
+  }
+
+  private explainLines(indexes: number[]) {
+    const lines = indexes.map((i) => this.lineText(i)).filter((l) => l.trim());
+    if (!lines.length) return;
+    if (!this.engine.gemini.enabled) { this.toast('Add a Gemini key in Settings to explain lyrics.'); return; }
+    const turn = ++this.explTurn, song = this.explSong = this.engine.key;
+    this.explLines.replaceChildren(...lines.map((l) => el('div', '', this.engine.shown(l))));
+    this.explText.textContent = 'Asking Gemini…';
+    this.expl.classList.add('busy');
+    this.expl.hidden = false;
+    void this.engine.explain(lines).then((out) => {
+      if (turn !== this.explTurn || song !== this.engine.key) return;
+      this.expl.classList.remove('busy');
+      this.explText.textContent = 'text' in out ? out.text : out.problem;
+    });
+  }
+
+  private closeExplanation() {
+    this.explTurn++;
+    this.expl.hidden = true;
+  }
+
+  // A click that only closes something shouldn't also move the song to the line under it.
+  private onAnyMouseDown(ev: MouseEvent) {
+    this.swallowClick = false;
+    const target = ev.target as Node;
+    if (!this.menu.hidden && !this.menu.contains(target)) {
+      this.closeMenu();
+      this.swallowClick = ev.button === 0;
+    } else if (!this.expl.hidden && !this.expl.contains(target) && !this.choosing) {
+      this.closeExplanation();
+      this.swallowClick = ev.button === 0;
+    }
+  }
+
+  private onKey(ev: KeyboardEvent) {
+    const stop = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+    if (!this.menu.hidden) {
+      ev.stopImmediatePropagation();
+      if (ev.key === 'Escape') { stop(); this.closeMenu(); return; }
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        stop();
+        const items = Array.from(this.menu.querySelectorAll('button'));
+        const at = items.indexOf(document.activeElement as HTMLButtonElement);
+        items[(at + (ev.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+      }
+      return;
+    }
+    if (ev.key !== 'Escape') return;
+    if (this.choosing) { stop(); this.stopChoosing(); }
+    else if (!this.expl.hidden) { stop(); this.closeExplanation(); }
   }
 
   // A big jump: fade the lyrics out, move without the scroll animation, fade back in.
@@ -299,8 +543,8 @@ export class LyricsView {
       const dur = this.engine.media.duration || 0;
       const H = this.stage.clientHeight, h = this.track.scrollHeight;
       const p = dur > 0 ? Math.min(1, Math.max(0, (t - 8) / Math.max(1, dur - 20))) : 0;
-      const y = H * 0.32 - p * Math.max(0, h - H * 0.36);
-      this.track.style.transform = `translateY(${y}px)`;
+      this.followY = H * 0.32 - p * Math.max(0, h - H * 0.36);
+      if (!this.free) this.track.style.transform = `translateY(${this.followY}px)`;
       return;
     }
     if (m.kind !== 'synced' || !m.items.length) return;

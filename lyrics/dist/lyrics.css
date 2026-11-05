@@ -152,6 +152,68 @@ html.big .lbtns { bottom: 112px; right: 34px; }
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
+/* ---------- scrolling through the lyrics ---------- */
+.track.scrolling { transition: transform .14s ease-out, opacity .25s ease; }
+.track.plain.scrolling { transition: transform .14s ease-out; }
+.browsing .line { visibility: visible; opacity: .62 !important; filter: none !important; }
+.browsing .line.active { opacity: 1 !important; }
+
+/* ---------- explaining lines ---------- */
+[hidden] { display: none !important; }
+.line.picked { opacity: 1 !important; filter: none !important; }
+.choosing .line:not(.gap) { cursor: pointer; }
+.line.chosen { opacity: 1 !important; border-radius: .28em; background: rgba(255, 255, 255, .1); }
+.lmenu {
+  position: fixed; z-index: 6; min-width: 190px; padding: 6px; border-radius: 12px;
+  background: var(--raise, #222226); box-shadow: 0 16px 48px rgba(0, 0, 0, .55);
+}
+.lmenu-item {
+  display: block; width: 100%; padding: 9px 12px; border: 0; border-radius: 8px; background: none;
+  color: #fff; font: 600 14px var(--font); text-align: left; cursor: pointer;
+}
+.lmenu-item:hover, .lmenu-item:focus-visible { background: rgba(255, 255, 255, .1); outline: 0; }
+.lpicker {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 4;
+  display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 999px;
+  background: var(--raise, #222226); box-shadow: 0 10px 34px rgba(0, 0, 0, .5);
+  font: 600 13px var(--font); white-space: nowrap;
+}
+.lpicker-count { margin-right: 6px; opacity: .8; }
+.lpicker button {
+  padding: 7px 14px; border: 0; border-radius: 999px; font: 600 13px var(--font); color: #fff;
+  background: rgba(255, 255, 255, .1); cursor: pointer;
+}
+.lpicker button:hover { background: rgba(255, 255, 255, .18); }
+.lpicker .lpicker-go { background: var(--fill, #fff); color: #121212; }
+.lpicker .lpicker-go:hover { background: var(--fill, #fff); filter: brightness(1.1); }
+.lpicker .lpicker-go:disabled { opacity: .4; cursor: default; filter: none; }
+.choosing .lbtns { display: none; }
+.expl {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5;
+  display: flex; flex-direction: column; gap: 10px;
+  width: min(620px, calc(100% - 28px)); max-height: min(70%, 520px); padding: 14px 16px 12px; border-radius: 14px;
+  background: var(--raise, #222226); box-shadow: 0 18px 54px rgba(0, 0, 0, .6);
+}
+.expl-head { display: flex; align-items: center; justify-content: space-between; }
+.expl-title { font: 700 14px var(--font); }
+.expl-close {
+  position: relative; width: 28px; height: 28px; margin: -4px -6px -4px 0; border: 0; border-radius: 50%;
+  background: none; cursor: pointer;
+}
+.expl-close:hover { background: rgba(255, 255, 255, .1); }
+.expl-close::before, .expl-close::after {
+  content: ''; position: absolute; left: 8px; right: 8px; top: 13px; height: 2px; border-radius: 1px; background: #fff;
+}
+.expl-close::before { transform: rotate(45deg); }
+.expl-close::after { transform: rotate(-45deg); }
+.expl-lines {
+  max-height: 96px; overflow-y: auto; padding-left: 10px; border-left: 2px solid var(--fill, #fff);
+  font: 500 13px/1.4 var(--font); opacity: .7; flex: none;
+}
+.expl-text { overflow-y: auto; font: 500 15px/1.5 var(--font); user-select: text; cursor: text; }
+.expl.busy .expl-text { opacity: .6; }
+.expl-note { font: 500 11px var(--font); opacity: .45; }
+
 @media (prefers-reduced-motion: reduce) {
   .track, .line, .np { transition-duration: .01s !important; }
   .gap.active { animation: none; }

@@ -311,6 +311,10 @@
   var AI_BIG_MODELS = ["gemini-flash-latest", "gemini-3.5-flash", "gemini-pro-latest"];
   var TR_MODELS = ["gemini-flash-latest", "gemini-3.5-flash", "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
   var ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/";
+  var NAME_LIMIT_MS = 15e3;
+  var TRANSLATE_LIMIT_MS = 45e3;
+  var EXPLAIN_LIMIT_MS = 2e4;
+  var BUSY_REST_MS = 5 * 60 * 1e3;
   var Gemini = class {
     key = "";
     model = null;
@@ -319,8 +323,11 @@
     fetchFn;
     now;
     store;
+    busyUntil = /* @__PURE__ */ new Map();
+    modelLimitMs;
     constructor(store, opts = {}) {
       this.store = store;
+      this.modelLimitMs = opts.modelLimitMs;
       this.fetchFn = opts.fetch || ((url, init) => globalThis.fetch(url, init));
       this.now = opts.now || (() => Date.now());
     }
@@ -336,53 +343,80 @@
     get enabled() {
       return !!this.key;
     }
-    async call(body, models, signal) {
+    // An overloaded model can take over a minute just to say so, so each gets a time limit, and one
+    // that was just overloaded goes to the back of the line for a while.
+    async call(body, models, limitMs, signal) {
       if (!this.key) return { problem: "No Gemini key" };
       if (this.now() < this.cooldownUntil) return { problem: this.problem || "Gemini is resting" };
-      let limited = false;
-      for (const m of models) {
-        let res;
+      let limited = false, busy = false;
+      const resting = (m) => (this.busyUntil.get(m) || 0) > this.now();
+      for (const m of [...models.filter((x) => !resting(x)), ...models.filter(resting)]) {
+        const ctl = new AbortController();
+        let tooSlow = false;
+        const timer = setTimeout(() => {
+          tooSlow = true;
+          ctl.abort();
+        }, this.modelLimitMs ?? limitMs);
+        const passOn = () => ctl.abort();
+        signal?.addEventListener("abort", passOn);
         try {
-          res = await this.fetchFn(ENDPOINT + encodeURIComponent(m) + ":generateContent", {
+          const res = await this.fetchFn(ENDPOINT + encodeURIComponent(m) + ":generateContent", {
             method: "POST",
             headers: { "Content-Type": "application/json", "x-goog-api-key": this.key },
             body: JSON.stringify(body),
-            signal
+            signal: ctl.signal
           });
-        } catch (e) {
-          if (signal && signal.aborted) throw e;
-          return { problem: this.problem = "Gemini unreachable" };
-        }
-        if (res.status === 429) {
-          limited = true;
-          continue;
-        }
-        if (res.status === 401 || res.status === 403) {
-          this.cooldownUntil = this.now() + 6e5;
-          return { problem: this.problem = "Gemini key rejected" };
-        }
-        if (!res.ok) {
-          const txt = await res.text().catch(() => "");
-          if (/API[_ ]?KEY/i.test(txt)) {
+          if (res.status === 429) {
+            limited = true;
+            continue;
+          }
+          if (res.status === 401 || res.status === 403) {
             this.cooldownUntil = this.now() + 6e5;
             return { problem: this.problem = "Gemini key rejected" };
           }
-          continue;
-        }
-        try {
-          const j = await res.json();
-          const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
-          this.problem = "";
-          return { data: JSON.parse(text), model: m };
-        } catch {
-          return { problem: "Gemini answer unreadable" };
+          if (res.status === 503) {
+            busy = true;
+            this.busyUntil.set(m, this.now() + BUSY_REST_MS);
+            continue;
+          }
+          if (!res.ok) {
+            const txt = await res.text().catch(() => "");
+            if (/API[_ ]?KEY/i.test(txt)) {
+              this.cooldownUntil = this.now() + 6e5;
+              return { problem: this.problem = "Gemini key rejected" };
+            }
+            continue;
+          }
+          let j;
+          try {
+            j = await res.json();
+          } catch (e) {
+            if (tooSlow || signal && signal.aborted) throw e;
+            return { problem: "Gemini answer unreadable" };
+          }
+          try {
+            const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+            const data = JSON.parse(text);
+            this.problem = "";
+            return { data, model: m };
+          } catch {
+            return { problem: "Gemini answer unreadable" };
+          }
+        } catch (e) {
+          if (signal && signal.aborted) throw e;
+          if (!tooSlow) return { problem: this.problem = "Gemini unreachable" };
+          busy = true;
+          this.busyUntil.set(m, this.now() + BUSY_REST_MS);
+        } finally {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", passOn);
         }
       }
       if (limited) {
         this.cooldownUntil = this.now() + 6e4;
         return { problem: this.problem = "Gemini rate limit, try again in a minute" };
       }
-      return { problem: this.problem = "No Gemini model available" };
+      return { problem: this.problem = busy ? "Gemini is overloaded, try again in a moment" : "No Gemini model available" };
     }
     /** Titles like "Artist - Song (Official Video)": up to 3 likely songs, best first. */
     async identify(meta, signal) {
@@ -404,7 +438,7 @@ Identify the song. Return up to 3 likely matches, best first, as the official so
           responseMimeType: "application/json",
           responseSchema: { type: "ARRAY", items: { type: "OBJECT", properties: { title: { type: "STRING" }, artist: { type: "STRING" } }, required: ["title", "artist"] } }
         }
-      }, this.model ? [this.model] : AI_MODELS, signal);
+      }, this.model ? [this.model] : AI_MODELS, NAME_LIMIT_MS, signal);
       if (out.model) this.model = out.model;
       if (!Array.isArray(out.data)) return [];
       const list = out.data.filter((x) => !!x && typeof x.title === "string" && x.title.trim()).slice(0, 3).map((x) => ({ t: cleanText(x.title), a: cleanText(x.artist || ""), ai: true }));
@@ -432,7 +466,7 @@ The lines to translate:` : "") + `
           responseMimeType: "application/json",
           responseSchema: { type: "OBJECT", properties: { language: { type: "STRING" }, lines: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, translation: { type: "STRING" } }, required: ["n", "translation"] } } }, required: ["language", "lines"] }
         }
-      }, models);
+      }, models, TRANSLATE_LIMIT_MS);
       const build = (list, data) => {
         const m = { t: {}, language: String(data && data.language || "") };
         for (const e of data && Array.isArray(data.lines) ? data.lines : []) {
@@ -458,6 +492,28 @@ The lines to translate:` : "") + `
         if (out3.data) Object.assign(map.t, build(left, out3.data).t);
       }
       return map;
+    }
+    /** What these lines mean, for someone following along, with the whole song for context. */
+    async explain(lines, whole, lang, song) {
+      const out = await this.call({
+        contents: [{ role: "user", parts: [{ text: `Explain to someone following along what ${lines.length > 1 ? "these lines" : "this line"} from the song "${song.title}" by ${song.artist || "unknown artist"} mean${lines.length > 1 ? "" : "s"}. Cover what actually needs explaining: slang, idioms, wordplay, cultural references, who is speaking and to whom, and how it fits the rest of the song. Don't just repeat a translation.
+Write in ${lang}, in plain sentences with no lists or formatting: a short paragraph, longer only if there's really more to say. Be honest and direct about the subject, whatever it is. If you aren't sure about something, say so instead of inventing an answer.
+
+The whole song, for context:
+${JSON.stringify(whole)}
+
+Explain:
+${JSON.stringify(lines)}` }] }],
+        generationConfig: {
+          temperature: 0.3,
+          maxOutputTokens: 8192,
+          responseMimeType: "application/json",
+          responseSchema: { type: "OBJECT", properties: { explanation: { type: "STRING" } }, required: ["explanation"] }
+        }
+      }, TR_MODELS, EXPLAIN_LIMIT_MS);
+      if (!out.data) return { problem: out.problem || "Could not get an explanation" };
+      const text = String(out.data.explanation || "").trim();
+      return text ? { text } : { problem: "Gemini had no explanation for this" };
     }
   };
   function trFor(text, map, like) {
@@ -5119,6 +5175,16 @@ ${exception.mark.snippet}`;
   var LINE_LEAD = 0.15;
   var RETRY_AFTER = [10, 30, 60, 120];
   var TR_VERSION = 2;
+  var PREPARE_AFTER_S = 15;
+  var TRANSLATE_AHEAD_S = 60;
+  var EXPLAIN_LIMIT_MS2 = 9e4;
+  var textItemsOf = (m) => m.kind === "plain" ? m.plain : m.items.filter((it) => !it.gap);
+  var trackKey = (artist, title) => (artist + "|" + title).toLowerCase();
+  var shortHash = (text) => {
+    let h = 5381;
+    for (let i = 0; i < text.length; i++) h = h * 33 + text.charCodeAt(i) >>> 0;
+    return h.toString(36);
+  };
   var emptyModel2 = (kind) => ({ kind, items: [], plain: [], hasWords: false, source: "", matchDuration: 0, trackId: 0, shift: 0, timingEnd: 0, fit: false });
   var LyricsEngine = class {
     store;
@@ -5138,6 +5204,15 @@ ${exception.mark.snippet}`;
     timer = 0;
     recheckKey = "";
     asked = null;
+    // Stays on from song to song once Translate is pressed, until Original is.
+    trFollow = false;
+    upcoming = null;
+    upcomingMedia = { title: "", artist: "", album: "", duration: 0 };
+    upcomingFinder;
+    prep = null;
+    preparedKey = "";
+    trAhead = null;
+    trAheadAsked = "";
     now;
     perfNow;
     onChange;
@@ -5155,6 +5230,7 @@ ${exception.mark.snippet}`;
       this.lrclib = new Lrclib({ fetch: o.fetch, now: this.now, base: o.lrclibBase });
       this.gemini = new Gemini(this.store, { fetch: o.fetch, now: this.now });
       this.finder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.media, now: this.now, durationWaitMs: o.durationWaitMs });
+      this.upcomingFinder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.upcomingMedia, now: this.now, durationWaitMs: o.durationWaitMs });
       this.picker = new VersionPicker({
         store: this.store,
         media: this.media,
@@ -5185,7 +5261,7 @@ ${exception.mark.snippet}`;
         this.endTrack();
         return;
       }
-      const key = (artist + "|" + title).toLowerCase();
+      const key = trackKey(artist, title);
       if (key === this.key) {
         if (album) this.media.album = album;
         if (duration > 0 && Math.abs(duration - this.media.duration) > 0.5) {
@@ -5208,6 +5284,15 @@ ${exception.mark.snippet}`;
       this.onChange("lyrics");
       this.abort();
       const ctl = this.ctl = new AbortController();
+      if (this.upcoming && this.upcoming.key === key) this.upcoming = null;
+      if (this.prep && this.prep.key === key) {
+        const lookup = () => {
+          if (this.key === key && !ctl.signal.aborted) void this.runLookup({ title, artist, key, ctl, attempt: 0 });
+        };
+        void this.prep.done.then(lookup, lookup);
+        return;
+      }
+      this.cancelPrep();
       const known = this.store.get(cacheKeyOf(artist, title));
       const instant = !!(known && known.hit && known.r && known.r.altv === ALT_VERSION);
       this.timer = setTimeout(() => this.runLookup({ title, artist, key, ctl, attempt: 0 }), instant ? 0 : this.debounceMs);
@@ -5221,6 +5306,52 @@ ${exception.mark.snippet}`;
         const age = typeof p.at === "number" && Number.isFinite(p.at) ? Math.min(6e4, Math.max(0, this.now() - p.at)) : 0;
         this.clock.observeAt(p.position, now, age / 1e3);
       }
+      this.prepareUpcoming();
+    }
+    /** The song after this one, as far as the queue says, or null. */
+    setUpcoming(track) {
+      const title = cleanText(track && track.title);
+      const artist = cleanText(track && track.artist);
+      const key = title ? trackKey(artist, title) : "";
+      if (key === (this.upcoming ? this.upcoming.key : "")) return;
+      if (this.prep && this.prep.key !== this.key) this.cancelPrep();
+      this.upcoming = key && key !== this.key ? { key, title, artist, album: cleanText(track && track.album), duration: track && Number(track.duration) > 0 ? Number(track.duration) : 0 } : null;
+      this.prepareUpcoming();
+    }
+    cancelPrep() {
+      if (this.prep) this.prep.ctl.abort();
+      this.prep = null;
+    }
+    prepareUpcoming() {
+      const next = this.upcoming;
+      if (!next || !this.key || !this.clock.playing) return;
+      if (this.model.kind === "loading" || this.model.kind === "error") return;
+      if (this.preparedKey === next.key) {
+        this.translateUpcoming(next);
+        return;
+      }
+      if (this.prep || this.position() < PREPARE_AFTER_S) return;
+      const ctl = new AbortController();
+      Object.assign(this.upcomingMedia, { title: next.title, artist: next.artist, album: next.album, duration: next.duration });
+      const job = { key: next.key, ctl, done: Promise.resolve() };
+      const finished = () => {
+        if (this.prep === job) this.prep = null;
+        if (!ctl.signal.aborted) this.preparedKey = next.key;
+      };
+      this.prep = job;
+      job.done = this.upcomingFinder.lookup({ title: next.title, artist: next.artist, album: next.album }, ctl.signal).then(finished, finished);
+    }
+    translateUpcoming(next) {
+      if (!this.trFollow || !this.gemini.enabled || this.trAheadAsked === next.key) return;
+      if (!(this.media.duration > 0) || this.media.duration - this.position() > TRANSLATE_AHEAD_S) return;
+      this.trAheadAsked = next.key;
+      const found = this.store.get(cacheKeyOf(next.artist, next.title));
+      if (!found || !found.hit || !found.r) return;
+      const items = textItemsOf(buildLyrics(found.r, this.upcomingMedia));
+      const done = this.askTr(next.key, items, next, true).then(() => {
+      }, () => {
+      });
+      this.trAhead = { key: next.key, done };
     }
     /** Vocal-range loudness readings at song positions (seconds), for the version picker. */
     pushAudio(times, levels) {
@@ -5316,6 +5447,7 @@ ${exception.mark.snippet}`;
     }
     endTrack() {
       this.abort();
+      this.cancelPrep();
       this.picker.stop();
       this.key = "";
       Object.assign(this.media, { title: "", artist: "", album: "", duration: 0 });
@@ -5364,12 +5496,12 @@ ${exception.mark.snippet}`;
       if (failed && job.attempt > 1) return;
       this.applyCachedTr();
       this.onChange("lyrics");
+      this.followTranslation();
       if (!job.recheck && this.model.kind === "synced") this.durationKnown();
     }
     /* ---------- translations ---------- */
     textItems() {
-      const m = this.model;
-      return m.kind === "plain" ? m.plain : m.items.filter((it) => !it.gap);
+      return textItemsOf(this.model);
     }
     hasBuiltinTr() {
       return this.textItems().some((it) => it.tr);
@@ -5380,7 +5512,7 @@ ${exception.mark.snippet}`;
     /** Are translations shown (when there are any)? */
     trShown() {
       if (this.tr.key === this.key && this.tr.on !== null) return this.tr.on;
-      return this.options.showTranslations;
+      return this.trFollow || this.options.showTranslations;
     }
     get translating() {
       return this.tr.busy;
@@ -5394,12 +5526,12 @@ ${exception.mark.snippet}`;
     translationVisible() {
       return this.trShown() && (this.hasBuiltinTr() || this.hasAiTr());
     }
-    trCacheKey() {
-      return "tr:" + norm(this.options.translateTo || "English") + ":" + this.key;
+    trCacheKey(key = this.key) {
+      return "tr:" + norm(this.options.translateTo || "English") + ":" + key;
     }
     // Translations saved before lines were numbered can sit on the wrong lines, so they're asked for again.
-    savedTr() {
-      const map = this.store.get(this.trCacheKey());
+    savedTr(key = this.key) {
+      const map = this.store.get(this.trCacheKey(key));
       return map && map.v === TR_VERSION && map.t ? map : null;
     }
     // Translations fetched earlier for this song come back without asking Gemini again.
@@ -5423,29 +5555,37 @@ ${exception.mark.snippet}`;
         });
       }
     }
-    async aiTranslate(quiet) {
+    // Asks Gemini for the lines with no translation yet and saves the answer. `ahead`: for a song that
+    // isn't playing yet, so nothing is said about it.
+    async askTr(key, items, song, quiet, ahead = true) {
       const lang = this.options.translateTo || "English";
-      const song = this.key, ck = this.trCacheKey();
-      const saved = this.savedTr();
-      const all = [...new Set(this.textItems().filter((it) => it.text && !it.tr).map((it) => it.text))];
-      const lines = saved ? all.filter((l) => !trFor(l, saved, lineLike)) : all;
-      if (!all.length) return false;
-      let map = saved && Object.keys(saved.t).length ? saved : null;
-      if (lines.length) {
-        const out = await this.gemini.translate(lines, lang, this.media, all);
-        if ("problem" in out) {
-          this.onNotice(out.problem);
-          return false;
-        }
-        if (!Object.keys(out.t).length) {
-          const same = norm(out.language).split(" ").includes(norm(lang).split(" ")[0]);
-          if (!quiet) this.onNotice(same ? `Already in ${lang}` : `Gemini couldn’t translate this ${out.language ? out.language + " " : ""}song`);
-          return false;
-        }
-        const merged = { t: { ...saved ? saved.t : {}, ...out.t }, at: this.now(), language: out.language, v: TR_VERSION };
-        this.store.set(ck, merged);
-        map = merged;
+      const ck = this.trCacheKey(key), saved = this.savedTr(key);
+      const all = [...new Set(items.filter((it) => it.text && !it.tr).map((it) => it.text))];
+      if (!all.length) return null;
+      if (saved && saved.same) {
+        if (!quiet) this.onNotice(`Already in ${lang}`);
+        return null;
       }
+      const lines = saved ? all.filter((l) => !trFor(l, saved, lineLike)) : all;
+      if (!lines.length) return saved;
+      const out = await this.gemini.translate(lines, lang, song, all);
+      if ("problem" in out) {
+        if (!ahead) this.onNotice(out.problem);
+        return null;
+      }
+      if (!Object.keys(out.t).length) {
+        const same = norm(out.language).split(" ").includes(norm(lang).split(" ")[0]);
+        if (same && !saved) this.store.set(ck, { t: {}, at: this.now(), language: out.language, v: TR_VERSION, same: true });
+        if (!quiet) this.onNotice(same ? `Already in ${lang}` : `Gemini couldn’t translate this ${out.language ? out.language + " " : ""}song`);
+        return null;
+      }
+      const merged = { t: { ...saved ? saved.t : {}, ...out.t }, at: this.now(), language: out.language, v: TR_VERSION };
+      this.store.set(ck, merged);
+      return merged;
+    }
+    async aiTranslate(quiet) {
+      const song = this.key;
+      const map = await this.askTr(song, this.textItems(), this.media, quiet, false);
       if (!map || this.key !== song) return false;
       let n = 0;
       for (const it of this.textItems()) {
@@ -5458,6 +5598,21 @@ ${exception.mark.snippet}`;
       }
       return n > 0;
     }
+    // Translate stays on: a song with no translation yet gets one when its lyrics arrive. If it was
+    // already being fetched ahead of time, that's waited for rather than asked twice.
+    followTranslation() {
+      if (!this.trFollow || !this.gemini.enabled || this.tr.busy || !this.key) return;
+      if (this.hasBuiltinTr() || this.hasAiTr() || !this.textItems().length) return;
+      const song = this.key;
+      this.tr = { key: song, on: true, busy: true };
+      this.onChange("status");
+      const ahead = this.trAhead && this.trAhead.key === song ? this.trAhead.done : Promise.resolve();
+      void ahead.then(() => this.aiTranslate(true)).catch(() => false).then((ok) => {
+        if (this.key !== song) return;
+        this.tr.busy = false;
+        this.onChange(ok ? "translation" : "status");
+      });
+    }
     /** The Translate button: show the translation (asking Gemini when the lyrics include none), or hide it. */
     async toggleTranslation() {
       if (this.tr.busy || !this.key) return;
@@ -5466,11 +5621,13 @@ ${exception.mark.snippet}`;
       this.tr.key = song;
       if (showing) {
         this.tr.on = false;
+        this.trFollow = false;
         this.onChange("translation");
         return;
       }
       if (!this.hasBuiltinTr() && !this.hasAiTr()) {
         if (!this.gemini.enabled) return;
+        this.trFollow = true;
         this.tr.busy = true;
         this.onChange("status");
         let ok = false;
@@ -5486,12 +5643,31 @@ ${exception.mark.snippet}`;
         }
       }
       this.tr.on = true;
+      this.trFollow = true;
       this.onChange("translation");
+    }
+    /* ---------- explanations ---------- */
+    /** Gemini on what these lines mean, in the language translations go into. Saved, so asking again is free. */
+    async explain(lines) {
+      const lang = this.options.translateTo || "English";
+      const ck = "ex:" + norm(lang) + ":" + this.key + ":" + shortHash(lines.join("\n"));
+      const saved = this.store.get(ck);
+      if (saved && saved.text) return { text: saved.text };
+      const whole = [...new Set(this.textItems().map((it) => it.text).filter(Boolean))];
+      let timer = 0;
+      const late = new Promise((resolve) => {
+        timer = setTimeout(() => resolve({ problem: "Gemini didn’t answer. Try again in a moment." }), EXPLAIN_LIMIT_MS2);
+      });
+      const out = await Promise.race([this.gemini.explain(lines, whole, lang, this.media), late]);
+      if (timer) clearTimeout(timer);
+      if ("text" in out) this.store.set(ck, { text: out.text, at: this.now() });
+      return out;
     }
   };
 
   // src/view.ts
   var SINGER_COLOURS = ["hsla(40, 95%, 80%, 1)", "hsla(200, 95%, 80%, 1)", "hsla(155, 70%, 78%, 1)", "hsla(325, 85%, 84%, 1)"];
+  var RETURN_AFTER_MS = 6e3;
   var el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -5518,6 +5694,25 @@ ${exception.mark.snippet}`;
     frameQueued = false;
     lastWork = 0;
     lastKind = null;
+    // Where the lyrics are when following the song, and where they are when they aren't.
+    followY = 0;
+    freeY = 0;
+    free = false;
+    returnTimer = 0;
+    // The small menu on a line, choosing more lines, and the explanation.
+    menu;
+    menuLine = -1;
+    picker;
+    pickerCount;
+    pickerGo;
+    choosing = false;
+    chosen = /* @__PURE__ */ new Set();
+    expl;
+    explLines;
+    explText;
+    explTurn = 0;
+    explSong = "";
+    swallowClick = false;
     /** Set by the host: called with a line's start time (seconds) when the line is clicked. */
     onSeek = null;
     /** Set by the host: called when the Latin letters button is pressed, so the choice can be remembered. */
@@ -5556,7 +5751,45 @@ ${exception.mark.snippet}`;
       const buttons = el("div", "lbtns");
       buttons.append(this.latbtn, this.trbtn);
       this.toastEl = el("div", "toast");
-      root2.append(this.stage, this.np, buttons, this.toastEl);
+      this.menu = el("div", "lmenu");
+      this.menu.setAttribute("role", "menu");
+      this.menu.hidden = true;
+      this.picker = el("div", "lpicker");
+      this.picker.hidden = true;
+      this.pickerCount = el("span", "lpicker-count");
+      this.pickerGo = this.button("lpicker-go", "Explain", () => this.explainChosen());
+      this.picker.append(this.pickerCount, this.pickerGo, this.button("lpicker-no", "Cancel", () => this.stopChoosing()));
+      this.expl = el("div", "expl");
+      this.expl.hidden = true;
+      const head = el("div", "expl-head");
+      const close = this.button("expl-close", "", () => this.closeExplanation());
+      close.setAttribute("aria-label", "Close");
+      head.append(el("span", "expl-title", "Explanation"), close);
+      this.explLines = el("div", "expl-lines");
+      this.explText = el("div", "expl-text");
+      this.expl.append(head, this.explLines, this.explText, el("div", "expl-note", "From Gemini, which can be wrong."));
+      root2.append(this.stage, this.np, buttons, this.toastEl, this.picker, this.expl, this.menu);
+      root2.addEventListener("wheel", (ev) => this.onWheel(ev), { passive: false });
+      root2.addEventListener("mousemove", () => {
+        if (this.free && this.returnTimer) this.armReturn();
+      });
+      this.track.addEventListener("contextmenu", (ev) => this.onLineMenu(ev));
+      this.track.addEventListener("click", (ev) => {
+        if (!this.choosing) return;
+        ev.stopPropagation();
+        const i = this.lineAt(ev.target);
+        if (i >= 0) this.toggleChosen(i);
+      }, true);
+      window.addEventListener("mousedown", (ev) => this.onAnyMouseDown(ev), true);
+      window.addEventListener("click", (ev) => {
+        if (this.swallowClick) {
+          this.swallowClick = false;
+          ev.stopPropagation();
+          ev.preventDefault();
+        }
+      }, true);
+      window.addEventListener("blur", () => this.closeMenu());
+      window.addEventListener("keydown", (ev) => this.onKey(ev), true);
       window.addEventListener("resize", () => {
         this.geoKey++;
         if (engine.model.kind === "synced") this.layoutTo(this.idx);
@@ -5577,6 +5810,15 @@ ${exception.mark.snippet}`;
         if (this.nodes.length && !this.jumping) this.layoutTo(this.idx);
       }
       this.updateChrome();
+    }
+    button(cls, text, run) {
+      const b = el("button", cls, text);
+      b.type = "button";
+      b.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        run();
+      });
+      return b;
     }
     toast(msg, ms = 2600) {
       this.toastEl.textContent = msg;
@@ -5611,6 +5853,10 @@ ${exception.mark.snippet}`;
     render() {
       const e = this.engine, m = e.model;
       this.geoKey++;
+      this.closeMenu();
+      this.stopChoosing();
+      this.stopFree();
+      if (this.explSong !== e.key) this.closeExplanation();
       this.track.textContent = "";
       this.nodes = [];
       this.idx = -2;
@@ -5663,6 +5909,7 @@ ${exception.mark.snippet}`;
         if (!it.gap) {
           n.classList.add("seekable");
           n.addEventListener("click", () => {
+            this.stopFree();
             if (this.onSeek) this.onSeek(it.t);
           });
         }
@@ -5715,8 +5962,194 @@ ${exception.mark.snippet}`;
       });
       const n = this.nodes[focus];
       if (!n) return;
-      const y = this.stage.clientHeight * 0.47 - (n.offsetTop + n.offsetHeight / 2);
-      this.track.style.transform = `translateY(${y}px)`;
+      this.followY = this.stage.clientHeight * 0.47 - (n.offsetTop + n.offsetHeight / 2);
+      if (!this.free) this.track.style.transform = `translateY(${this.followY}px)`;
+    }
+    /* ---------- scrolling through the lyrics ---------- */
+    startFree(browsing) {
+      if (!this.free) {
+        this.free = true;
+        this.freeY = this.followY;
+      }
+      if (browsing) this.root.classList.add("browsing");
+      if (this.returnTimer) clearTimeout(this.returnTimer);
+      this.returnTimer = 0;
+    }
+    stopFree() {
+      if (this.returnTimer) clearTimeout(this.returnTimer);
+      this.returnTimer = 0;
+      if (!this.free) return;
+      this.free = false;
+      this.root.classList.remove("browsing");
+      this.track.classList.remove("scrolling");
+      this.track.style.transform = `translateY(${this.followY}px)`;
+    }
+    armReturn() {
+      if (this.returnTimer) clearTimeout(this.returnTimer);
+      this.returnTimer = 0;
+      if (this.choosing || !this.menu.hidden) return;
+      this.returnTimer = setTimeout(() => this.stopFree(), RETURN_AFTER_MS);
+    }
+    onWheel(ev) {
+      if (!this.nodes.length || this.expl.contains(ev.target)) return;
+      ev.preventDefault();
+      this.closeMenu();
+      this.startFree(true);
+      this.track.classList.add("scrolling");
+      const middle = this.stage.clientHeight * 0.47;
+      const first = this.nodes[0], last = this.nodes[this.nodes.length - 1];
+      const top = middle - (first.offsetTop + first.offsetHeight / 2), bottom = middle - (last.offsetTop + last.offsetHeight / 2);
+      const moved = ev.deltaMode === 1 ? ev.deltaY * 40 : ev.deltaY;
+      this.freeY = Math.min(top, Math.max(bottom, this.freeY - moved));
+      this.track.style.transform = `translateY(${this.freeY}px)`;
+      this.armReturn();
+    }
+    /* ---------- explaining lines ---------- */
+    lineAt(target) {
+      const n = target?.closest?.(".line");
+      if (!n || n.classList.contains("gap")) return -1;
+      return this.nodes.indexOf(n);
+    }
+    // The words of a line as Gemini should read them: the original, never the Latin letters.
+    lineText(i) {
+      const m = this.engine.model;
+      return String((m.kind === "plain" ? m.plain[i]?.text : m.items[i]?.text) || "");
+    }
+    onLineMenu(ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (this.choosing) return;
+      const i = this.lineAt(ev.target);
+      if (i < 0 || !this.lineText(i).trim()) return;
+      this.closeMenu();
+      this.menuLine = i;
+      this.startFree(false);
+      this.nodes[i].classList.add("picked");
+      this.menu.replaceChildren(
+        this.menuEntry("Explain line", () => this.explainLines([i])),
+        this.menuEntry("Choose more lines", () => this.startChoosing(i)),
+        this.menuEntry("Cancel", () => {
+        })
+      );
+      this.menu.hidden = false;
+      const r = this.menu.getBoundingClientRect();
+      this.menu.style.left = Math.max(8, Math.min(ev.clientX, innerWidth - r.width - 8)) + "px";
+      this.menu.style.top = Math.max(8, Math.min(ev.clientY, innerHeight - r.height - 8)) + "px";
+      this.menu.firstElementChild.focus({ preventScroll: true });
+    }
+    menuEntry(label, run) {
+      const b = this.button("lmenu-item", label, () => {
+        this.closeMenu();
+        run();
+      });
+      b.setAttribute("role", "menuitem");
+      return b;
+    }
+    closeMenu() {
+      if (this.menu.hidden) return;
+      this.menu.hidden = true;
+      if (this.nodes[this.menuLine]) this.nodes[this.menuLine].classList.remove("picked");
+      this.menuLine = -1;
+      if (!this.choosing) {
+        if (this.root.classList.contains("browsing")) this.armReturn();
+        else this.stopFree();
+      }
+    }
+    startChoosing(first) {
+      this.choosing = true;
+      this.chosen.clear();
+      this.startFree(true);
+      this.root.classList.add("choosing");
+      this.picker.hidden = false;
+      this.toggleChosen(first);
+    }
+    toggleChosen(i) {
+      if (!this.lineText(i).trim()) return;
+      if (this.chosen.has(i)) this.chosen.delete(i);
+      else this.chosen.add(i);
+      this.nodes[i].classList.toggle("chosen", this.chosen.has(i));
+      const n = this.chosen.size;
+      this.pickerCount.textContent = n === 1 ? "1 line chosen" : `${n} lines chosen`;
+      this.pickerGo.disabled = !n;
+    }
+    stopChoosing() {
+      if (!this.choosing) return;
+      this.choosing = false;
+      this.chosen.forEach((i) => {
+        if (this.nodes[i]) this.nodes[i].classList.remove("chosen");
+      });
+      this.chosen.clear();
+      this.root.classList.remove("choosing");
+      this.picker.hidden = true;
+      this.stopFree();
+    }
+    explainChosen() {
+      const order = [...this.chosen].sort((a, b) => a - b);
+      this.stopChoosing();
+      this.explainLines(order);
+    }
+    explainLines(indexes) {
+      const lines = indexes.map((i) => this.lineText(i)).filter((l) => l.trim());
+      if (!lines.length) return;
+      if (!this.engine.gemini.enabled) {
+        this.toast("Add a Gemini key in Settings to explain lyrics.");
+        return;
+      }
+      const turn = ++this.explTurn, song = this.explSong = this.engine.key;
+      this.explLines.replaceChildren(...lines.map((l) => el("div", "", this.engine.shown(l))));
+      this.explText.textContent = "Asking Gemini…";
+      this.expl.classList.add("busy");
+      this.expl.hidden = false;
+      void this.engine.explain(lines).then((out) => {
+        if (turn !== this.explTurn || song !== this.engine.key) return;
+        this.expl.classList.remove("busy");
+        this.explText.textContent = "text" in out ? out.text : out.problem;
+      });
+    }
+    closeExplanation() {
+      this.explTurn++;
+      this.expl.hidden = true;
+    }
+    // A click that only closes something shouldn't also move the song to the line under it.
+    onAnyMouseDown(ev) {
+      this.swallowClick = false;
+      const target = ev.target;
+      if (!this.menu.hidden && !this.menu.contains(target)) {
+        this.closeMenu();
+        this.swallowClick = ev.button === 0;
+      } else if (!this.expl.hidden && !this.expl.contains(target) && !this.choosing) {
+        this.closeExplanation();
+        this.swallowClick = ev.button === 0;
+      }
+    }
+    onKey(ev) {
+      const stop = () => {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+      };
+      if (!this.menu.hidden) {
+        ev.stopImmediatePropagation();
+        if (ev.key === "Escape") {
+          stop();
+          this.closeMenu();
+          return;
+        }
+        if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+          stop();
+          const items = Array.from(this.menu.querySelectorAll("button"));
+          const at = items.indexOf(document.activeElement);
+          items[(at + (ev.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+        }
+        return;
+      }
+      if (ev.key !== "Escape") return;
+      if (this.choosing) {
+        stop();
+        this.stopChoosing();
+      } else if (!this.expl.hidden) {
+        stop();
+        this.closeExplanation();
+      }
     }
     // A big jump: fade the lyrics out, move without the scroll animation, fade back in.
     jumpTo() {
@@ -5785,8 +6218,8 @@ ${exception.mark.snippet}`;
         const dur = this.engine.media.duration || 0;
         const H = this.stage.clientHeight, h = this.track.scrollHeight;
         const p = dur > 0 ? Math.min(1, Math.max(0, (t - 8) / Math.max(1, dur - 20))) : 0;
-        const y = H * 0.32 - p * Math.max(0, h - H * 0.36);
-        this.track.style.transform = `translateY(${y}px)`;
+        this.followY = H * 0.32 - p * Math.max(0, h - H * 0.36);
+        if (!this.free) this.track.style.transform = `translateY(${this.followY}px)`;
         return;
       }
       if (m.kind !== "synced" || !m.items.length) return;

@@ -19,6 +19,16 @@ export const LINE_LEAD = 0.15; // lines move into place this much early; the wor
 // then every 2 min) for as long as the song plays; the lyrics appear as soon as it answers.
 const RETRY_AFTER = [10, 30, 60, 120];
 const TR_VERSION = 2;
+// The next song's lyrics are looked up once this one has played this long, so a quick skip costs
+// nothing, and its translation this close to the end, as that's a Gemini request per song.
+const PREPARE_AFTER_S = 15;
+const TRANSLATE_AHEAD_S = 60;
+const EXPLAIN_LIMIT_MS = 90000;
+
+type TextItem = { text?: string; tr?: string; aiTr?: string };
+const textItemsOf = (m: LyricsModel): TextItem[] => (m.kind === 'plain' ? m.plain : m.items.filter((it) => !it.gap));
+const trackKey = (artist: string, title: string) => (artist + '|' + title).toLowerCase();
+const shortHash = (text: string) => { let h = 5381; for (let i = 0; i < text.length; i++) h = (h * 33 + text.charCodeAt(i)) >>> 0; return h.toString(36); };
 
 export type ChangeKind = 'lyrics' | 'status' | 'translation' | 'track';
 
@@ -61,6 +71,15 @@ export class LyricsEngine implements LyricsHost {
   private timer: ReturnType<typeof setTimeout> | 0 = 0;
   private recheckKey = '';
   private asked: { title: string; artist: string } | null = null;
+  // Stays on from song to song once Translate is pressed, until Original is.
+  private trFollow = false;
+  private upcoming: { key: string; title: string; artist: string; album: string; duration: number } | null = null;
+  private readonly upcomingMedia: Media = { title: '', artist: '', album: '', duration: 0 };
+  private readonly upcomingFinder: Finder;
+  private prep: { key: string; ctl: AbortController; done: Promise<void> } | null = null;
+  private preparedKey = '';
+  private trAhead: { key: string; done: Promise<void> } | null = null;
+  private trAheadAsked = '';
   private readonly now: () => number;
   private readonly perfNow: () => number;
   private readonly onChange: (what: ChangeKind) => void;
@@ -77,6 +96,8 @@ export class LyricsEngine implements LyricsHost {
     this.lrclib = new Lrclib({ fetch: o.fetch, now: this.now, base: o.lrclibBase });
     this.gemini = new Gemini(this.store, { fetch: o.fetch, now: this.now });
     this.finder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.media, now: this.now, durationWaitMs: o.durationWaitMs });
+    // Its own idea of "the song", sharing LRCLIB's one-at-a-time queue and the saved results.
+    this.upcomingFinder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.upcomingMedia, now: this.now, durationWaitMs: o.durationWaitMs });
     this.picker = new VersionPicker({
       store: this.store, media: this.media, perfNow: this.perfNow, now: this.now,
       apply: (r) => { this.model = buildLyrics(r, this.media); this.applyCachedTr(); this.onChange('lyrics'); },
@@ -94,7 +115,7 @@ export class LyricsEngine implements LyricsHost {
     const album = cleanText(track && track.album);
     const duration = track && Number(track.duration) > 0 ? Number(track.duration) : 0;
     if (!title) { this.endTrack(); return; }
-    const key = (artist + '|' + title).toLowerCase();
+    const key = trackKey(artist, title);
     if (key === this.key) {
       // The same song: perhaps its album or length arrived.
       if (album) this.media.album = album;
@@ -118,6 +139,14 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('lyrics');
     this.abort();
     const ctl = this.ctl = new AbortController();
+    if (this.upcoming && this.upcoming.key === key) this.upcoming = null;
+    // The song was already being looked up ahead of time: that finishes, and its answer is used.
+    if (this.prep && this.prep.key === key) {
+      const lookup = () => { if (this.key === key && !ctl.signal.aborted) void this.runLookup({ title, artist, key, ctl, attempt: 0 }); };
+      void this.prep.done.then(lookup, lookup);
+      return;
+    }
+    this.cancelPrep();
     // Songs looked up before load straight away; new ones after a moment, so a quick skip doesn't
     // start a lookup. The song's length is waited for inside the lookup, while the first searches run.
     const known = this.store.get<CacheEntry>(cacheKeyOf(artist, title));
@@ -135,6 +164,55 @@ export class LyricsEngine implements LyricsHost {
       const age = typeof p.at === 'number' && Number.isFinite(p.at) ? Math.min(60000, Math.max(0, this.now() - p.at)) : 0;
       this.clock.observeAt(p.position, now, age / 1000);
     }
+    this.prepareUpcoming();
+  }
+
+  /** The song after this one, as far as the queue says, or null. */
+  setUpcoming(track: TrackInfo | null): void {
+    const title = cleanText(track && track.title);
+    const artist = cleanText(track && track.artist);
+    const key = title ? trackKey(artist, title) : '';
+    if (key === (this.upcoming ? this.upcoming.key : '')) return;
+    if (this.prep && this.prep.key !== this.key) this.cancelPrep();
+    this.upcoming = key && key !== this.key
+      ? { key, title, artist, album: cleanText(track && track.album), duration: track && Number(track.duration) > 0 ? Number(track.duration) : 0 }
+      : null;
+    this.prepareUpcoming();
+  }
+
+  private cancelPrep() {
+    if (this.prep) this.prep.ctl.abort();
+    this.prep = null;
+  }
+
+  private prepareUpcoming() {
+    const next = this.upcoming;
+    if (!next || !this.key || !this.clock.playing) return;
+    // This song's own lyrics go first, and there's no asking while LRCLIB can't be reached.
+    if (this.model.kind === 'loading' || this.model.kind === 'error') return;
+    if (this.preparedKey === next.key) { this.translateUpcoming(next); return; }
+    if (this.prep || this.position() < PREPARE_AFTER_S) return;
+    const ctl = new AbortController();
+    Object.assign(this.upcomingMedia, { title: next.title, artist: next.artist, album: next.album, duration: next.duration });
+    const job = { key: next.key, ctl, done: Promise.resolve() };
+    // Tried once per song either way: if it fails, the song looks for itself when it starts.
+    const finished = () => {
+      if (this.prep === job) this.prep = null;
+      if (!ctl.signal.aborted) this.preparedKey = next.key;
+    };
+    this.prep = job;
+    job.done = this.upcomingFinder.lookup({ title: next.title, artist: next.artist, album: next.album }, ctl.signal).then(finished, finished);
+  }
+
+  private translateUpcoming(next: { key: string; title: string; artist: string }) {
+    if (!this.trFollow || !this.gemini.enabled || this.trAheadAsked === next.key) return;
+    if (!(this.media.duration > 0) || this.media.duration - this.position() > TRANSLATE_AHEAD_S) return;
+    this.trAheadAsked = next.key;
+    const found = this.store.get<CacheEntry>(cacheKeyOf(next.artist, next.title));
+    if (!found || !found.hit || !found.r) return;
+    const items = textItemsOf(buildLyrics(found.r, this.upcomingMedia));
+    const done = this.askTr(next.key, items, next, true).then(() => {}, () => {});
+    this.trAhead = { key: next.key, done };
   }
 
   /** Vocal-range loudness readings at song positions (seconds), for the version picker. */
@@ -231,6 +309,7 @@ export class LyricsEngine implements LyricsHost {
 
   private endTrack() {
     this.abort();
+    this.cancelPrep();
     this.picker.stop();
     this.key = '';
     Object.assign(this.media, { title: '', artist: '', album: '', duration: 0 });
@@ -280,21 +359,19 @@ export class LyricsEngine implements LyricsHost {
     if (failed && job.attempt > 1) return; // still waiting: nothing new to draw
     this.applyCachedTr();
     this.onChange('lyrics');
+    this.followTranslation();
     if (!job.recheck && this.model.kind === 'synced') this.durationKnown(); // the length may have arrived meanwhile
   }
 
   /* ---------- translations ---------- */
 
-  private textItems(): { text?: string; tr?: string; aiTr?: string }[] {
-    const m = this.model;
-    return m.kind === 'plain' ? m.plain : m.items.filter((it) => !it.gap);
-  }
+  private textItems(): TextItem[] { return textItemsOf(this.model); }
   hasBuiltinTr(): boolean { return this.textItems().some((it) => it.tr); }
   hasAiTr(): boolean { return this.textItems().some((it) => it.aiTr); }
   /** Are translations shown (when there are any)? */
   trShown(): boolean {
     if (this.tr.key === this.key && this.tr.on !== null) return this.tr.on;
-    return this.options.showTranslations;
+    return this.trFollow || this.options.showTranslations;
   }
   get translating(): boolean { return this.tr.busy; }
   /** Is there something to translate with (a translation in the lyrics, or a Gemini key)? */
@@ -305,10 +382,10 @@ export class LyricsEngine implements LyricsHost {
   /** Is a translation on screen now? */
   translationVisible(): boolean { return this.trShown() && (this.hasBuiltinTr() || this.hasAiTr()); }
 
-  private trCacheKey() { return 'tr:' + norm(this.options.translateTo || 'English') + ':' + this.key; }
+  private trCacheKey(key = this.key) { return 'tr:' + norm(this.options.translateTo || 'English') + ':' + key; }
   // Translations saved before lines were numbered can sit on the wrong lines, so they're asked for again.
-  private savedTr() {
-    const map = this.store.get<{ t: Record<string, string>; v?: number }>(this.trCacheKey());
+  private savedTr(key = this.key) {
+    const map = this.store.get<{ t: Record<string, string>; v?: number; same?: boolean }>(this.trCacheKey(key));
     return map && map.v === TR_VERSION && map.t ? map : null;
   }
 
@@ -332,31 +409,54 @@ export class LyricsEngine implements LyricsHost {
     }
   }
 
-  private async aiTranslate(quiet: boolean): Promise<boolean> {
+  // Asks Gemini for the lines with no translation yet and saves the answer. `ahead`: for a song that
+  // isn't playing yet, so nothing is said about it.
+  private async askTr(key: string, items: TextItem[], song: { title: string; artist: string }, quiet: boolean, ahead = true): Promise<{ t: Record<string, string> } | null> {
     const lang = this.options.translateTo || 'English';
-    const song = this.key, ck = this.trCacheKey();
-    const saved = this.savedTr();
-    const all = [...new Set(this.textItems().filter((it) => it.text && !it.tr).map((it) => it.text as string))];
+    const ck = this.trCacheKey(key), saved = this.savedTr(key);
+    const all = [...new Set(items.filter((it) => it.text && !it.tr).map((it) => it.text as string))];
+    if (!all.length) return null;
+    // Gemini already said this song needs none, so it isn't asked again.
+    if (saved && saved.same) { if (!quiet) this.onNotice(`Already in ${lang}`); return null; }
     const lines = saved ? all.filter((l) => !trFor(l, saved, lineLike)) : all;
-    if (!all.length) return false;
-    let map: { t: Record<string, string> } | null = saved && Object.keys(saved.t).length ? saved : null;
-    if (lines.length) { // lines without a translation yet: ask for just those
-      const out = await this.gemini.translate(lines, lang, this.media, all);
-      if ('problem' in out) { this.onNotice(out.problem); return false; }
-      // Even a single line in another language is translated (the rest stays as it is).
-      if (!Object.keys(out.t).length) {
-        const same = norm(out.language).split(' ').includes(norm(lang).split(' ')[0]);
-        if (!quiet) this.onNotice(same ? `Already in ${lang}` : `Gemini couldn’t translate this ${out.language ? out.language + ' ' : ''}song`);
-        return false;
-      }
-      const merged = { t: { ...(saved ? saved.t : {}), ...out.t }, at: this.now(), language: out.language, v: TR_VERSION };
-      this.store.set(ck, merged); // only real translations are kept (never the key)
-      map = merged;
+    if (!lines.length) return saved;
+    const out = await this.gemini.translate(lines, lang, song, all);
+    if ('problem' in out) { if (!ahead) this.onNotice(out.problem); return null; }
+    // Even a single line in another language is translated (the rest stays as it is).
+    if (!Object.keys(out.t).length) {
+      const same = norm(out.language).split(' ').includes(norm(lang).split(' ')[0]);
+      if (same && !saved) this.store.set(ck, { t: {}, at: this.now(), language: out.language, v: TR_VERSION, same: true });
+      if (!quiet) this.onNotice(same ? `Already in ${lang}` : `Gemini couldn’t translate this ${out.language ? out.language + ' ' : ''}song`);
+      return null;
     }
+    const merged = { t: { ...(saved ? saved.t : {}), ...out.t }, at: this.now(), language: out.language, v: TR_VERSION };
+    this.store.set(ck, merged); // only real translations are kept (never the key)
+    return merged;
+  }
+
+  private async aiTranslate(quiet: boolean): Promise<boolean> {
+    const song = this.key;
+    const map = await this.askTr(song, this.textItems(), this.media, quiet, false);
     if (!map || this.key !== song) return false;
     let n = 0;
     for (const it of this.textItems()) { if (!it.text) continue; const x = trFor(it.text, map, lineLike); if (x) { it.aiTr = x; n++; } }
     return n > 0;
+  }
+
+  // Translate stays on: a song with no translation yet gets one when its lyrics arrive. If it was
+  // already being fetched ahead of time, that's waited for rather than asked twice.
+  private followTranslation() {
+    if (!this.trFollow || !this.gemini.enabled || this.tr.busy || !this.key) return;
+    if (this.hasBuiltinTr() || this.hasAiTr() || !this.textItems().length) return;
+    const song = this.key;
+    this.tr = { key: song, on: true, busy: true };
+    this.onChange('status');
+    const ahead = this.trAhead && this.trAhead.key === song ? this.trAhead.done : Promise.resolve();
+    void ahead.then(() => this.aiTranslate(true)).catch(() => false).then((ok) => {
+      if (this.key !== song) return;
+      this.tr.busy = false;
+      this.onChange(ok ? 'translation' : 'status');
+    });
   }
 
   /** The Translate button: show the translation (asking Gemini when the lyrics include none), or hide it. */
@@ -365,9 +465,10 @@ export class LyricsEngine implements LyricsHost {
     const song = this.key;
     const showing = this.translationVisible();
     this.tr.key = song;
-    if (showing) { this.tr.on = false; this.onChange('translation'); return; }
+    if (showing) { this.tr.on = false; this.trFollow = false; this.onChange('translation'); return; }
     if (!this.hasBuiltinTr() && !this.hasAiTr()) {
       if (!this.gemini.enabled) return;
+      this.trFollow = true;
       this.tr.busy = true; this.onChange('status');
       let ok = false;
       try { ok = await this.aiTranslate(false); } catch (e) { console.warn('Translation failed', e); }
@@ -375,6 +476,24 @@ export class LyricsEngine implements LyricsHost {
       if (this.key !== song || !ok) { this.onChange('status'); return; }
     }
     this.tr.on = true;
+    this.trFollow = true;
     this.onChange('translation');
+  }
+
+  /* ---------- explanations ---------- */
+
+  /** Gemini on what these lines mean, in the language translations go into. Saved, so asking again is free. */
+  async explain(lines: string[]): Promise<{ text: string } | { problem: string }> {
+    const lang = this.options.translateTo || 'English';
+    const ck = 'ex:' + norm(lang) + ':' + this.key + ':' + shortHash(lines.join('\n'));
+    const saved = this.store.get<{ text: string }>(ck);
+    if (saved && saved.text) return { text: saved.text };
+    const whole = [...new Set(this.textItems().map((it) => it.text).filter(Boolean) as string[])];
+    let timer: ReturnType<typeof setTimeout> | 0 = 0;
+    const late = new Promise<{ problem: string }>((resolve) => { timer = setTimeout(() => resolve({ problem: 'Gemini didn’t answer. Try again in a moment.' }), EXPLAIN_LIMIT_MS); });
+    const out = await Promise.race([this.gemini.explain(lines, whole, lang, this.media), late]);
+    if (timer) clearTimeout(timer);
+    if ('text' in out) this.store.set(ck, { text: out.text, at: this.now() });
+    return out;
   }
 }

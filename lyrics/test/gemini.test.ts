@@ -74,6 +74,41 @@ test('a model at its limit hands over to the next, and only all of them at their
   assert.match(none.problem, /rate limit/);
 });
 
+test('explaining sends the lines with the whole song, and says when there is nothing to show', async () => {
+  const { g, prompts } = gemini(() => answer({ explanation: '  It means something.  ' }));
+  const out = await g.explain(['deux'], ['un', 'deux'], 'English', SONG);
+  assert.deepEqual(out, { text: 'It means something.' });
+  assert.match(prompts[0], /whole song, for context:\n\["un","deux"\]/);
+  assert.match(prompts[0], /Explain:\n\["deux"\]$/);
+  const empty = gemini(() => answer({ explanation: '' }));
+  assert.ok('problem' in await empty.g.explain(['deux'], ['deux'], 'English', SONG));
+});
+
+test('a model that takes too long or is overloaded hands over, and goes to the back of the line', async () => {
+  const models: string[] = [];
+  const fetch = (async (url: string, init?: { signal?: AbortSignal }) => {
+    const model = decodeURIComponent(url.split('/models/')[1].split(':')[0]);
+    models.push(model);
+    if (model === 'gemini-flash-latest') return new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+    if (model === 'gemini-3.5-flash') return refused(503);
+    return answer({ explanation: 'It means something.' });
+  }) as unknown as FetchLike;
+  const g = new Gemini(new Store(new MemoryStorage()), { fetch, modelLimitMs: 20 });
+  g.setKey('test-key');
+  assert.deepEqual(await g.explain(['deux'], ['deux'], 'English', SONG), { text: 'It means something.' });
+  assert.deepEqual(models, ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-flash-lite-latest']);
+  models.length = 0;
+  assert.deepEqual(await g.explain(['deux'], ['deux'], 'English', SONG), { text: 'It means something.' });
+  assert.deepEqual(models, ['gemini-flash-lite-latest'], 'the two that failed wait their turn');
+});
+
+test('every model overloaded says so, instead of saying no model is available', async () => {
+  const { g } = gemini(() => refused(503));
+  const out = await g.explain(['deux'], ['deux'], 'English', SONG);
+  assert.ok('problem' in out);
+  assert.match(out.problem, /overloaded/);
+});
+
 test('a line only borrows the translation of one spelt almost the same', () => {
   const map = { t: { 'je reviens demain matin': 'I come back tomorrow morning' } };
   assert.equal(trFor('Je reviens, demain matin!', map, lineLike), 'I come back tomorrow morning');

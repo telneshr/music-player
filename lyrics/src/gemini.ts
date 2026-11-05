@@ -10,6 +10,9 @@ export const AI_BIG_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini
 // Lyrics need the meaning understood, and are asked for once per song, so the fuller models go first.
 export const TR_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
+// How long one model may take. A whole song's translation is long; the others are short answers.
+const NAME_LIMIT_MS = 15000, TRANSLATE_LIMIT_MS = 45000, EXPLAIN_LIMIT_MS = 20000;
+const BUSY_REST_MS = 5 * 60 * 1000;
 
 export interface Candidate { t: string; a: string; ai?: boolean }
 
@@ -22,9 +25,12 @@ export class Gemini {
   private readonly now: () => number;
 
   private readonly store: Store;
+  private readonly busyUntil = new Map<string, number>();
+  private readonly modelLimitMs?: number;
 
-  constructor(store: Store, opts: { fetch?: FetchLike; now?: () => number } = {}) {
+  constructor(store: Store, opts: { fetch?: FetchLike; now?: () => number; modelLimitMs?: number } = {}) {
     this.store = store;
+    this.modelLimitMs = opts.modelLimitMs;
     this.fetchFn = opts.fetch || ((url, init) => globalThis.fetch(url, init as RequestInit) as any);
     this.now = opts.now || (() => Date.now());
   }
@@ -37,33 +43,51 @@ export class Gemini {
   }
   get enabled(): boolean { return !!this.key; }
 
-  private async call(body: unknown, models: string[], signal?: AbortSignal): Promise<{ data?: any; model?: string; problem?: string }> {
+  // An overloaded model can take over a minute just to say so, so each gets a time limit, and one
+  // that was just overloaded goes to the back of the line for a while.
+  private async call(body: unknown, models: string[], limitMs: number, signal?: AbortSignal): Promise<{ data?: any; model?: string; problem?: string }> {
     if (!this.key) return { problem: 'No Gemini key' };
     if (this.now() < this.cooldownUntil) return { problem: this.problem || 'Gemini is resting' };
-    let limited = false;
-    for (const m of models) {
-      let res;
+    let limited = false, busy = false;
+    const resting = (m: string) => (this.busyUntil.get(m) || 0) > this.now();
+    for (const m of [...models.filter((x) => !resting(x)), ...models.filter(resting)]) {
+      const ctl = new AbortController();
+      let tooSlow = false;
+      const timer = setTimeout(() => { tooSlow = true; ctl.abort(); }, this.modelLimitMs ?? limitMs);
+      const passOn = () => ctl.abort();
+      signal?.addEventListener('abort', passOn);
       try {
-        res = await this.fetchFn(ENDPOINT + encodeURIComponent(m) + ':generateContent', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.key }, body: JSON.stringify(body), signal,
+        const res = await this.fetchFn(ENDPOINT + encodeURIComponent(m) + ':generateContent', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.key }, body: JSON.stringify(body), signal: ctl.signal,
         });
-      } catch (e) { if (signal && signal.aborted) throw e; return { problem: (this.problem = 'Gemini unreachable') }; }
-      if (res.status === 429) { limited = true; continue; } // each model has its own allowance
-      if (res.status === 401 || res.status === 403) { this.cooldownUntil = this.now() + 600000; return { problem: (this.problem = 'Gemini key rejected') }; }
-      if (!res.ok) {
-        const txt = await res.text().catch(() => '');
-        if (/API[_ ]?KEY/i.test(txt)) { this.cooldownUntil = this.now() + 600000; return { problem: (this.problem = 'Gemini key rejected') }; }
-        continue; // model not available for this key: try the next one
+        if (res.status === 429) { limited = true; continue; } // each model has its own allowance
+        if (res.status === 401 || res.status === 403) { this.cooldownUntil = this.now() + 600000; return { problem: (this.problem = 'Gemini key rejected') }; }
+        if (res.status === 503) { busy = true; this.busyUntil.set(m, this.now() + BUSY_REST_MS); continue; }
+        if (!res.ok) {
+          const txt = await res.text().catch(() => '');
+          if (/API[_ ]?KEY/i.test(txt)) { this.cooldownUntil = this.now() + 600000; return { problem: (this.problem = 'Gemini key rejected') }; }
+          continue; // model not available for this key: try the next one
+        }
+        let j;
+        try { j = await res.json(); } catch (e) { if (tooSlow || (signal && signal.aborted)) throw e; return { problem: 'Gemini answer unreadable' }; }
+        try {
+          const text = ((j.candidates?.[0]?.content?.parts || []) as { text?: string }[]).map((p) => p.text || '').join('');
+          const data = JSON.parse(text);
+          this.problem = '';
+          return { data, model: m };
+        } catch { return { problem: 'Gemini answer unreadable' }; }
+      } catch (e) {
+        if (signal && signal.aborted) throw e;
+        if (!tooSlow) return { problem: (this.problem = 'Gemini unreachable') };
+        busy = true;
+        this.busyUntil.set(m, this.now() + BUSY_REST_MS);
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', passOn);
       }
-      try {
-        const j = await res.json();
-        const text = ((j.candidates?.[0]?.content?.parts || []) as { text?: string }[]).map((p) => p.text || '').join('');
-        this.problem = '';
-        return { data: JSON.parse(text), model: m };
-      } catch { return { problem: 'Gemini answer unreadable' }; }
     }
     if (limited) { this.cooldownUntil = this.now() + 60000; return { problem: (this.problem = 'Gemini rate limit, try again in a minute') }; }
-    return { problem: (this.problem = 'No Gemini model available') };
+    return { problem: (this.problem = busy ? 'Gemini is overloaded, try again in a moment' : 'No Gemini model available') };
   }
 
   /** Titles like "Artist - Song (Official Video)": up to 3 likely songs, best first. */
@@ -86,7 +110,7 @@ export class Gemini {
         temperature: 0, maxOutputTokens: 256, responseMimeType: 'application/json',
         responseSchema: { type: 'ARRAY', items: { type: 'OBJECT', properties: { title: { type: 'STRING' }, artist: { type: 'STRING' } }, required: ['title', 'artist'] } },
       },
-    }, this.model ? [this.model] : AI_MODELS, signal);
+    }, this.model ? [this.model] : AI_MODELS, NAME_LIMIT_MS, signal);
     if (out.model) this.model = out.model;
     if (!Array.isArray(out.data)) return [];
     const list = (out.data as unknown[])
@@ -118,7 +142,7 @@ export class Gemini {
         `\n` + JSON.stringify(list.map((text, i) => ({ n: i + 1, text }))) }] }],
       generationConfig: { temperature: 0.2, maxOutputTokens: 32768, responseMimeType: 'application/json',
         responseSchema: { type: 'OBJECT', properties: { language: { type: 'STRING' }, lines: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, translation: { type: 'STRING' } }, required: ['n', 'translation'] } } }, required: ['language', 'lines'] } },
-    }, models);
+    }, models, TRANSLATE_LIMIT_MS);
     const build = (list: string[], data: any) => {
       const m = { t: {} as Record<string, string>, language: String((data && data.language) || '') };
       for (const e of data && Array.isArray(data.lines) ? data.lines : []) {
@@ -143,6 +167,24 @@ export class Gemini {
       if (out3.data) Object.assign(map.t, build(left, out3.data).t);
     }
     return map;
+  }
+
+  /** What these lines mean, for someone following along, with the whole song for context. */
+  async explain(lines: string[], whole: string[], lang: string, song: { title: string; artist: string }): Promise<{ text: string } | { problem: string }> {
+    const out = await this.call({
+      contents: [{ role: 'user', parts: [{ text:
+        `Explain to someone following along what ${lines.length > 1 ? 'these lines' : 'this line'} from the song "${song.title}" by ` +
+        `${song.artist || 'unknown artist'} mean${lines.length > 1 ? '' : 's'}. Cover what actually needs explaining: slang, idioms, ` +
+        `wordplay, cultural references, who is speaking and to whom, and how it fits the rest of the song. Don't just repeat a translation.\n` +
+        `Write in ${lang}, in plain sentences with no lists or formatting: a short paragraph, longer only if there's really more to say. ` +
+        `Be honest and direct about the subject, whatever it is. If you aren't sure about something, say so instead of inventing an answer.\n\n` +
+        `The whole song, for context:\n${JSON.stringify(whole)}\n\nExplain:\n${JSON.stringify(lines)}` }] }],
+      generationConfig: { temperature: 0.3, maxOutputTokens: 8192, responseMimeType: 'application/json',
+        responseSchema: { type: 'OBJECT', properties: { explanation: { type: 'STRING' } }, required: ['explanation'] } },
+    }, TR_MODELS, EXPLAIN_LIMIT_MS);
+    if (!out.data) return { problem: out.problem || 'Could not get an explanation' };
+    const text = String(out.data.explanation || '').trim();
+    return text ? { text } : { problem: 'Gemini had no explanation for this' };
   }
 }
 

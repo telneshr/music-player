@@ -97,9 +97,9 @@ test('Gemini translation: asked with the key the host gave, and the key is never
     assert.ok(!k.includes(KEY) && !(storage.getItem(k) || '').includes(KEY), 'key found in storage under ' + k);
   }
   // The translation itself is kept, so the next time needs no Gemini request.
+  play(e, 'lanterns'); await until(() => e.model.kind === 'synced' && !e.translating);
   const before = seen.length;
-  play(e, 'lanterns'); await until(() => e.model.kind === 'synced');
-  play(e, 'northbound'); await until(() => e.model.kind === 'synced');
+  play(e, 'northbound'); await until(() => e.model.kind === 'synced' && e.hasAiTr());
   const n = seen.slice(before).filter((s) => s.url.includes('generativelanguage')).length;
   assert.equal(n, 0);
   e.setGeminiKey(null);
