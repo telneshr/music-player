@@ -34,7 +34,8 @@ export function answerLrclib(records: LrcRecord[], url: string): FakeResponse {
     let list: LrcRecord[];
     if (qq) {
       const want = words(qq);
-      list = records.filter((r) => { const have = new Set(words((r.trackName || '') + ' ' + (r.artistName || ''))); return want.every((w) => have.has(w)); });
+      // Like LRCLIB's, the free search looks at album names too.
+      list = records.filter((r) => { const have = new Set(words([r.trackName, r.artistName, r.albumName].filter(Boolean).join(' '))); return want.every((w) => have.has(w)); });
     } else {
       const want = words(searchTitle(p.get('track_name') || ''));
       list = records.filter((r) => { const have = new Set(words(r.trackName)); return want.every((w) => have.has(w)) && artistOk(r, p.get('artist_name')); });

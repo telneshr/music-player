@@ -18,9 +18,11 @@ import type { LrcRecord, Media } from './types.ts';
 // looked up again.
 export const ALT_VERSION = 2;
 const MISS_TTL = 6 * 3600 * 1000;
+// Raised when matching gets better, so songs it now finds aren't kept as "not found" from before.
+const MISS_VERSION = 2;
 const WEEK = 7 * 86400000;
 
-export interface CacheEntry { hit: boolean; at: number; r?: LrcRecord; durFor?: number; ai?: boolean }
+export interface CacheEntry { hit: boolean; at: number; r?: LrcRecord; durFor?: number; ai?: boolean; mv?: number }
 
 export interface FinderDeps {
   lrclib: Lrclib;
@@ -145,7 +147,7 @@ export class Finder {
       return old;
     }
     if (cached && cached.hit && this.now() - (cached.at || 0) > WEEK) store.set(cacheKey, { ...cached, at: this.now() }); // recently played: keep (see prune)
-    if (cached && (cached.hit || (this.now() - cached.at < MISS_TTL && (cached.ai || !useAI)))) return cached.hit ? cached.r || null : null;
+    if (cached && (cached.hit || (this.now() - cached.at < MISS_TTL && cached.mv === MISS_VERSION && (cached.ai || !useAI)))) return cached.hit ? cached.r || null : null;
 
     const api = (path: 'get' | 'search', params: Record<string, string | number | undefined>) => this.api.get(path, params, signal);
 
@@ -305,7 +307,7 @@ export class Finder {
       if (o) otherVersion = o;
     }
     if (otherVersion) return finish(otherVersion);
-    store.set(cacheKey, { hit: false, at: this.now(), ai: useAI } satisfies CacheEntry);
+    store.set(cacheKey, { hit: false, at: this.now(), ai: useAI, mv: MISS_VERSION } satisfies CacheEntry);
     return null;
   }
 

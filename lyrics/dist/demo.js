@@ -308,13 +308,13 @@
 
   // src/gemini.ts
   var AI_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"];
-  var AI_BIG_MODELS = ["gemini-flash-latest", "gemini-3.5-flash", "gemini-pro-latest"];
-  var TR_MODELS = ["gemini-flash-latest", "gemini-3.5-flash", "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+  var AI_BIG_MODELS = ["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-pro-latest"];
+  var TR_MODELS = ["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
   var ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/";
   var NAME_LIMIT_MS = 15e3;
   var TRANSLATE_LIMIT_MS = 45e3;
   var EXPLAIN_LIMIT_MS = 2e4;
-  var BUSY_REST_MS = 5 * 60 * 1e3;
+  var BUSY_REST_MS = 30 * 60 * 1e3;
   var Gemini = class {
     key = "";
     model = null;
@@ -3835,8 +3835,10 @@ ${exception.mark.snippet}`;
   function scoreResult(r, c, duration) {
     if (!hasAny(r)) return -Infinity;
     const tq = core(c.t) || norm(c.t), tr = core(r.trackName) || norm(r.trackName);
+    const named = !!c.a && inBrackets(c.t, r.trackName);
     let s;
     if (tq === tr || norm(c.t) === norm(r.trackName)) s = 60;
+    else if (named) s = 54;
     else {
       const j = Math.max(jaccard(tq, tr), jaccardCore(tq, tr));
       if (j < 0.6) return -Infinity;
@@ -3849,14 +3851,15 @@ ${exception.mark.snippet}`;
       else if (ar.includes(aq) || aq.includes(ar) || jaccard(aq, ar) >= 0.5) s += 20;
       else return -Infinity;
     }
-    s += [-12, -4, 0, 8][tagMatch(c.t, r.trackName) + 2];
+    if (!named) s += [-12, -4, 0, 8][tagMatch(c.t, r.trackName) + 2];
     if (hasSynced(r)) s += 30;
     else if (r.instrumental) s += 5;
     if (hasWordTiming(r)) s += 10;
-    if (!r.instrumental && tq.length >= 3) {
+    const sung = named ? norm(r.trackName) : tq;
+    if (!r.instrumental && sung.length >= 3) {
       const lt = lyricsText(r);
-      if (lt.includes(tq)) s += 15;
-      else if ([...tokens(tq)].every((w) => w.length < 3 || lt.includes(w))) s += 8;
+      if (lt.includes(sung)) s += 15;
+      else if ([...tokens(sung)].every((w) => w.length < 3 || lt.includes(w))) s += 8;
       else s -= 10;
     }
     if (duration > 0 && r.duration) {
@@ -3865,6 +3868,11 @@ ${exception.mark.snippet}`;
     }
     if (overruns(r, duration)) s -= 60;
     return s;
+  }
+  function inBrackets(asked, trackName) {
+    const want = norm(trackName);
+    if (want.length < 2) return false;
+    return [...String(asked || "").matchAll(/[\(\[]([^\(\)\[\]]+)[\)\]]/g)].some((m) => norm(m[1]) === want && !variantOf(`x (${m[1]})`) && !m[0].match(NOISE) && !m[0].match(FEAT));
   }
   function pick2(results, c, duration) {
     if (!Array.isArray(results)) return null;
@@ -3882,6 +3890,7 @@ ${exception.mark.snippet}`;
   // src/lookup.ts
   var ALT_VERSION = 2;
   var MISS_TTL = 6 * 3600 * 1e3;
+  var MISS_VERSION = 2;
   var WEEK = 7 * 864e5;
   var cacheKeyOf = (artist, title) => norm(artist) + "|" + norm(title);
   function lyricsfileNeeded(r) {
@@ -4013,7 +4022,7 @@ ${exception.mark.snippet}`;
         return old;
       }
       if (cached && cached.hit && this.now() - (cached.at || 0) > WEEK) store.set(cacheKey, { ...cached, at: this.now() });
-      if (cached && (cached.hit || this.now() - cached.at < MISS_TTL && (cached.ai || !useAI))) return cached.hit ? cached.r || null : null;
+      if (cached && (cached.hit || this.now() - cached.at < MISS_TTL && cached.mv === MISS_VERSION && (cached.ai || !useAI))) return cached.hit ? cached.r || null : null;
       const api = (path, params) => this.api.get(path, params, signal);
       const pre = candidates(meta.title, meta.artist)[0];
       let lengths = null;
@@ -4174,7 +4183,7 @@ ${exception.mark.snippet}`;
         if (o) otherVersion = o;
       }
       if (otherVersion) return finish(otherVersion);
-      store.set(cacheKey, { hit: false, at: this.now(), ai: useAI });
+      store.set(cacheKey, { hit: false, at: this.now(), ai: useAI, mv: MISS_VERSION });
       return null;
     }
     /* ---------- differently-timed entries of the same song ---------- */
@@ -5213,6 +5222,10 @@ ${exception.mark.snippet}`;
     preparedKey = "";
     trAhead = null;
     trAheadAsked = "";
+    // Lyrics reported as wrong are hidden for the rest of that play.
+    reportedKey = "";
+    /** Set by the host: sends a report about an LRCLIB upload, and says whether LRCLIB took it. */
+    reporter = null;
     now;
     perfNow;
     onChange;
@@ -5273,6 +5286,7 @@ ${exception.mark.snippet}`;
         return;
       }
       this.key = key;
+      this.reportedKey = "";
       this.picker.stop();
       Object.assign(this.media, { title, artist, album, duration });
       this.clock.reset(0, this.perfNow());
@@ -5426,7 +5440,7 @@ ${exception.mark.snippet}`;
         case "loading":
           return "Finding lyrics…";
         case "none":
-          return "No lyrics on LRCLIB" + (this.gemini.problem ? " · " + this.gemini.problem : "");
+          return this.reportedKey && this.reportedKey === this.key ? "Lyrics reported · hidden for this play" : "No lyrics on LRCLIB" + (this.gemini.problem ? " · " + this.gemini.problem : "");
         case "instrumental":
           return "Instrumental";
         case "plain":
@@ -5438,6 +5452,38 @@ ${exception.mark.snippet}`;
         default:
           return "";
       }
+    }
+    /* ---------- wrong lyrics ---------- */
+    /** Can these lyrics be reported to LRCLIB (or, when their timing was fitted here, be shown without it)? */
+    canReport() {
+      const m = this.model;
+      return !!this.key && (m.kind === "synced" || m.kind === "plain") && Number(m.trackId) > 0 && (!!this.reporter || m.fit);
+    }
+    /** Reports the lyrics as wrong to LRCLIB and hides them for the rest of this play. The saved copy
+        goes too, so the next play looks the song up again, and shows the upload if it has been fixed. */
+    async report() {
+      const m = this.model, id = Number(m.trackId), asked = this.asked, song = this.key;
+      if (!song || !asked || !(id > 0) || m.kind !== "synced" && m.kind !== "plain") return;
+      this.abort();
+      this.picker.stop();
+      this.store.remove(cacheKeyOf(asked.artist, asked.title));
+      this.reportedKey = song;
+      this.model = emptyModel2("none");
+      this.onChange("lyrics");
+      if (!this.reporter) return;
+      this.onNotice("Reporting to LRCLIB…");
+      const ok = await this.reporter(id).catch(() => false);
+      if (this.key === song) this.onNotice(ok ? "Reported to LRCLIB. Thanks!" : "Couldn’t reach LRCLIB, so nothing was reported. The lyrics stay hidden for this play.");
+    }
+    /** Lyrics whose timing was fitted here from another version: shown as unsynced lines for this play instead. */
+    unsync() {
+      const m = this.model;
+      if (m.kind !== "synced") return;
+      const plain = m.items.filter((it) => !it.gap && it.text).map((it) => ({ text: it.text, tr: it.tr, aiTr: it.aiTr }));
+      if (!plain.length) return;
+      this.picker.stop();
+      this.model = { ...emptyModel2("plain"), plain, source: m.source, trackId: m.trackId, matchDuration: m.matchDuration };
+      this.onChange("lyrics");
     }
     /* ---------- lookup ---------- */
     abort() {
@@ -5668,6 +5714,7 @@ ${exception.mark.snippet}`;
   // src/view.ts
   var SINGER_COLOURS = ["hsla(40, 95%, 80%, 1)", "hsla(200, 95%, 80%, 1)", "hsla(155, 70%, 78%, 1)", "hsla(325, 85%, 84%, 1)"];
   var RETURN_AFTER_MS = 6e3;
+  var GAP_BARS = 6;
   var el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -5684,6 +5731,7 @@ ${exception.mark.snippet}`;
     npStatus;
     trbtn;
     latbtn;
+    rpbtn;
     toastEl;
     nodes = [];
     idx = -2;
@@ -5717,7 +5765,7 @@ ${exception.mark.snippet}`;
     onSeek = null;
     /** Set by the host: called when the Latin letters button is pressed, so the choice can be remembered. */
     onLatinChange = null;
-    // Five levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
+    // Six levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
     levels = null;
     setLevels(levels) {
       this.levels = levels;
@@ -5748,8 +5796,18 @@ ${exception.mark.snippet}`;
         engine.toggleLatin();
         if (this.onLatinChange) this.onLatinChange(engine.options.latinLetters);
       });
+      this.rpbtn = this.button("trbtn rpbtn", "", () => this.openReport());
+      this.rpbtn.setAttribute("aria-label", "Report wrong lyrics");
+      this.rpbtn.title = "Report wrong lyrics";
+      const flag = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      flag.setAttribute("viewBox", "0 -960 960 960");
+      flag.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", "M280-400v240q0 17-11.5 28.5T240-120q-17 0-28.5-11.5T200-160v-600q0-17 11.5-28.5T240-800h287q14 0 25 9t14 23l10 48h184q17 0 28.5 11.5T800-680v320q0 17-11.5 28.5T760-320H553q-14 0-25-9t-14-23l-10-48H280Z");
+      flag.appendChild(path);
+      this.rpbtn.appendChild(flag);
       const buttons = el("div", "lbtns");
-      buttons.append(this.latbtn, this.trbtn);
+      buttons.append(this.rpbtn, this.latbtn, this.trbtn);
       this.toastEl = el("div", "toast");
       this.menu = el("div", "lmenu");
       this.menu.setAttribute("role", "menu");
@@ -5845,6 +5903,7 @@ ${exception.mark.snippet}`;
       this.trbtn.classList.toggle("busy", e.translating);
       const label = e.translating ? "Translating…" : showing ? "Original" : "Translate";
       if (this.trbtn.textContent !== label) this.trbtn.textContent = label;
+      this.rpbtn.classList.toggle("on", has && showLyrics && e.canReport());
       this.latbtn.classList.toggle("on", has && e.canLatinize());
       this.latbtn.classList.toggle("active", e.options.latinLetters);
       this.latbtn.setAttribute("aria-pressed", String(e.options.latinLetters));
@@ -5879,7 +5938,7 @@ ${exception.mark.snippet}`;
         if (it.gap) {
           n.className = "line gap";
           for (let i = 0; i < 3; i++) n.appendChild(el("span", "dot"));
-          for (let i = 0; i < 5; i++) n.appendChild(el("span", "gb"));
+          for (let i = 0; i < GAP_BARS; i++) n.appendChild(el("span", "gb"));
         } else if (it.show) {
           n.className = "line words";
           for (const w of it.show) {
@@ -6036,6 +6095,24 @@ ${exception.mark.snippet}`;
       this.menu.style.left = Math.max(8, Math.min(ev.clientX, innerWidth - r.width - 8)) + "px";
       this.menu.style.top = Math.max(8, Math.min(ev.clientY, innerHeight - r.height - 8)) + "px";
       this.menu.firstElementChild.focus({ preventScroll: true });
+    }
+    // Asks first, in the same small menu, above the flag. A timing fitted here from another version
+    // isn't LRCLIB's mistake, so that's offered without its timing instead of reported.
+    openReport() {
+      const e = this.engine, m = e.model;
+      this.closeMenu();
+      const fitted = m.kind === "synced" && m.fit;
+      this.menu.replaceChildren(
+        el("div", "lmenu-note", fitted ? "This timing was fitted here from another version of the song, so LRCLIB’s lyrics aren’t wrong." : "Report these lyrics as wrong to LRCLIB? They’re hidden for the rest of this play."),
+        fitted ? this.menuEntry("Show without timing", () => e.unsync()) : this.menuEntry("Report", () => void e.report()),
+        this.menuEntry("Cancel", () => {
+        })
+      );
+      this.menu.hidden = false;
+      const r = this.menu.getBoundingClientRect(), b = this.rpbtn.getBoundingClientRect();
+      this.menu.style.left = Math.max(8, Math.min(b.right - r.width, innerWidth - r.width - 8)) + "px";
+      this.menu.style.top = Math.max(8, b.top - r.height - 8) + "px";
+      this.menu.querySelector("button").focus({ preventScroll: true });
     }
     menuEntry(label, run) {
       const b = this.button("lmenu-item", label, () => {
@@ -6234,7 +6311,7 @@ ${exception.mark.snippet}`;
         const p = (t - cur.t) / Math.max(0.1, cur.end - cur.t);
         const parts = this.nodes[idx].children;
         this.nodes[idx].classList.toggle("bars", !!this.levels);
-        if (this.levels) for (let i = 0; i < 5; i++) parts[3 + i].style.transform = `scaleY(${(0.22 + 0.78 * this.levels[i]).toFixed(3)})`;
+        if (this.levels) for (let i = 0; i < GAP_BARS; i++) parts[3 + i].style.transform = `scaleY(${(0.2 + 0.8 * (this.levels[i] || 0)).toFixed(3)})`;
         else for (let i = 0; i < 3; i++) parts[i].style.opacity = (0.25 + 0.75 * Math.min(1, Math.max(0, p * 3 - i))).toFixed(3);
       } else if (cur.show) {
         const geo = this.fillGeo(cur);
@@ -6546,7 +6623,7 @@ lines:
       if (qq) {
         const want = words(qq);
         list = records2.filter((r) => {
-          const have = new Set(words((r.trackName || "") + " " + (r.artistName || "")));
+          const have = new Set(words([r.trackName, r.artistName, r.albumName].filter(Boolean).join(" ")));
           return want.every((w) => have.has(w));
         });
       } else {

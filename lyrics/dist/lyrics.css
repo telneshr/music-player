@@ -126,9 +126,10 @@ html.big .lbtns { bottom: 112px; right: 34px; }
   transition: opacity .3s ease;
 }
 .gap .gb { display: none; }
-.gap.bars { align-items: flex-end; height: 1.5em; gap: .15em; padding: .3em 0; }
+/* Bars growing both ways from a middle line, with round ends. */
+.gap.bars { align-items: center; height: 1.5em; gap: .14em; padding: .3em 0; }
 .gap.bars .dot { display: none; }
-.gap.bars .gb { display: block; width: .17em; height: .9em; border-radius: .09em; background: var(--fill, var(--accent)); transform-origin: 50% 100%; transform: scaleY(.22); }
+.gap.bars .gb { display: block; width: .17em; height: 1em; border-radius: 999px; background: var(--fill, var(--accent)); transform-origin: 50% 50%; transform: scaleY(.2); }
 .gap.active:not(.bars) { animation: breathe 2.4s ease-in-out infinite; }
 @keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.14); } }
 
@@ -172,6 +173,10 @@ html.big .lbtns { bottom: 112px; right: 34px; }
   color: #fff; font: 600 14px var(--font); text-align: left; cursor: pointer;
 }
 .lmenu-item:hover, .lmenu-item:focus-visible { background: rgba(255, 255, 255, .1); outline: 0; }
+.lmenu-note { max-width: 250px; padding: 8px 12px 8px; font: 500 13px/1.4 var(--font); color: #fff; opacity: .78; }
+.rpbtn { padding: 6px 10px; }
+.rpbtn svg { display: block; width: 15px; height: 15px; fill: currentColor; }
+.rpbtn.on:hover { background: rgba(255, 92, 92, .24); }
 .lpicker {
   position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 4;
   display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 999px;

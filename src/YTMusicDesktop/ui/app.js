@@ -157,6 +157,7 @@ lyricsFrame.addEventListener('load', () => {
       api.setPlayback({ position: seconds, playing: state.playing, at: Date.now() });
       seekTo(seconds);
     };
+    api.engine.reporter = reportToLrclib;
     api.view.onLatinChange = (on) => {
       settings.latinLetters = on;
       store('latinLetters', on);
@@ -166,6 +167,20 @@ lyricsFrame.addEventListener('load', () => {
     tellUpcomingSong();
   }
 });
+
+// Wrong lyrics are reported by the app itself, as LRCLIB doesn't take reports from web pages. Only
+// ever from the lyrics' Report button, after the person confirmed.
+const REPORT_ANSWER_MS = 90000;
+const pendingReports = new Map();
+let nextReport = 1;
+function reportToLrclib(trackId) {
+  return new Promise((resolve) => {
+    const reqId = 'r' + nextReport++;
+    const timer = setTimeout(() => { pendingReports.delete(reqId); resolve(false); }, REPORT_ANSWER_MS);
+    pendingReports.set(reqId, (ok) => { clearTimeout(timer); resolve(ok); });
+    send('lrclibFlag', Number(trackId), reqId);
+  });
+}
 
 // The song after this one, so its lyrics can be ready when it starts. A song on repeat has none.
 function tellUpcomingSong() {
@@ -805,7 +820,7 @@ function trackRow(item, number, fallbackArt, options) {
   const menuOptions = removable ? { end: [{ label: 'Remove from this playlist', danger: true, run: askRemove }] } : {};
   attachMenu(row, item, menuOptions);
   const actions = make('div', 'rowacts');
-  actions.append(rowAction('Add to playlist', ADD_ICON, () => openAddDialog(item.id, item.title)));
+  actions.append(rowAction('Add to playlist', ADD_ICON, () => openAddDialog(item.id, item.title, (item.artists || []).map((a) => a.name).join(' ') || item.subtitle)));
   if (removable) actions.append(rowAction('Remove from this playlist', REMOVE_ICON, askRemove));
   actions.append(menuButton(item, menuOptions));
   wrap.append(row, actions);
@@ -862,7 +877,29 @@ function askConfirm({ title, text, yes, run, done }) {
   $('confirmDialog').showModal();
 }
 
-async function openAddDialog(videoId, title) {
+// Is the song in that kept list? The same video, or the same song by the same artist in another version.
+function inKeptList(entry, videoId, title, artist) {
+  const name = plainWords(title || '').join(' '), by = plainWords(artist || '');
+  const sameArtist = (i) => {
+    const first = (i.artists && i.artists[0] && i.artists[0].name) || '';
+    const words = plainWords(first);
+    return words.length > 0 && words.every((w) => by.includes(w));
+  };
+  return entry.shelves.some((s) => s.items.some((i) => i.id === videoId
+    || (name && by.length && plainWords(i.title).join(' ') === name && sameArtist(i))));
+}
+
+// The playlists telnes keeps on this PC answer at once; one that isn't kept yet is fetched, quietly, once.
+const LIST_CHECK_AGE = 60 * 60000;
+function checkList(playlistId, show) {
+  const key = 'browse:VL' + playlistId;
+  const kept = Lists.get(key);
+  if (kept) show(kept);
+  const asked = Lists.refresh(key, { kind: 'browse', browseId: 'VL' + playlistId }, { maxAge: LIST_CHECK_AGE, listener: (fresh) => show(fresh) });
+  if (!kept) show(asked ? 'checking' : null);
+}
+
+async function openAddDialog(videoId, title, artist) {
   $('addSong').textContent = title || '';
   $('addStatus').textContent = '';
   $('addNewName').value = '';
@@ -879,29 +916,44 @@ async function openAddDialog(videoId, title) {
   $('addDialog').showModal();
   const result = await act({ kind: 'options', videoId });
   if (!result.ok) { $('addList').replaceChildren(make('p', 'note', 'Could not load your playlists. Try again in a moment.')); return; }
-  $('addList').replaceChildren(...result.playlists.map((p) => {
+  await Lists.ready;
+  // Playlists hidden from the Library (mostly ones full of videos) stay out of the way here too.
+  const lists = result.playlists.filter((p) => !hiddenPlaylists.includes('VL' + p.id));
+  $('addList').replaceChildren(...lists.map((p) => {
     const b = make('button', 'addrow');
     b.type = 'button';
-    const added = make('span', 't2');
-    b.append(make('span', 't1', p.title), added);
-    const mark = () => { b.disabled = true; added.textContent = 'Added'; };
-    if (p.has) mark();
+    const note = make('span', 't2');
+    b.append(make('span', 't1', p.title), note);
+    let already = false, askedTwice = false, added = false;
+    const show = (found) => {
+      if (added || askedTwice) return;
+      already = found !== 'checking' && found !== null && (found === true || inKeptList(found, videoId, title, artist));
+      note.textContent = found === 'checking' ? 'Checking…' : already ? 'Already in it' : '';
+      b.classList.toggle('already', already);
+    };
+    if (p.has) show(true); else checkList(p.id, show);
     b.addEventListener('click', async () => {
+      if (already && !askedTwice) {
+        askedTwice = true;
+        note.textContent = 'Add again?';
+        $('addStatus').textContent = `This song is already in "${p.title}". Press it again to add a second copy.`;
+        return;
+      }
       b.disabled = true;
       $('addStatus').textContent = 'Adding…';
       const r = await act({ kind: 'add', playlistId: p.id, videoId });
-      if (r.ok) mark(); else b.disabled = false;
+      if (r.ok) { added = true; note.textContent = 'Added'; b.classList.remove('already'); } else b.disabled = false;
       $('addStatus').textContent = r.ok ? `Added to "${p.title}".` : 'YouTube didn\'t accept this, so nothing changed.';
     });
     return b;
   }));
-  if (!result.playlists.length) $('addList').replaceChildren(make('p', 'note', 'No playlists yet. Create one below.'));
+  if (!lists.length) $('addList').replaceChildren(make('p', 'note', result.playlists.length ? 'All your playlists are hidden. Show them again in Settings, or create one below.' : 'No playlists yet. Create one below.'));
 }
 
 $('addClose').addEventListener('click', () => $('addDialog').close());
 $('confirmNo').addEventListener('click', () => $('confirmDialog').close());
 all('[data-add]').forEach((b) => b.addEventListener('click', () => {
-  if (state.id) openAddDialog(state.id, document.querySelector('[data-title]').textContent);
+  if (state.id) openAddDialog(state.id, state.title || document.querySelector('[data-title]').textContent, state.artist);
 }));
 
 // Letters without accents, so "Ceca" finds "Čeča"; words of one letter don't count.
@@ -1377,6 +1429,11 @@ window.chrome.webview.addEventListener('message', (e) => {
     if (api) api.setGeminiKey(geminiKey);
     showKeyStatus();
   }
+  else if (m.type === 'flagResult') {
+    const done = pendingReports.get(m.reqId);
+    pendingReports.delete(m.reqId);
+    if (done) done(!!m.ok);
+  }
   else if (m.type === 'resumeNow' && resuming) resumeNow();
   else if (m.type === 'audioOff') Vis.unavailable();
   else if (m.type === 'downloads') Downloads.apply(m);
@@ -1509,14 +1566,42 @@ Object.entries(TABS).forEach(([key, [tab]]) => $(tab).addEventListener('click', 
 
 // ---------- full-screen lyrics ----------
 const BIG_SCALE = '1.7', BIG_BAR_HIDES_AFTER = 3000;
-let bigLyrics = false, bigBarTimer = 0;
+let bigLyrics = false, bigBarTimer = 0, tabBeforeBig = 'lyrics';
+// Full screen shows the lyrics, the visualizer, or both: the visualizer dimmed behind the lyrics.
+// "Both" is remembered; otherwise it shows whichever tab was open.
+let bigBoth = stored('bigBoth', false);
+const bigMode = () => (bigBoth ? 'both' : visTab === 'vis' ? 'vis' : 'lyrics');
+
+function setBigMode(mode) {
+  bigBoth = mode === 'both';
+  store('bigBoth', bigBoth);
+  showTab(mode === 'vis' ? 'vis' : 'lyrics');
+  showBigMode();
+  wakeBigBar();
+}
+
+function showBigMode() {
+  document.body.classList.toggle('bigboth', bigLyrics && bigBoth);
+  all('[data-big-mode]').forEach((b) => {
+    const on = b.dataset.bigMode === bigMode();
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  Vis.refresh();
+}
+all('[data-big-mode]').forEach((b) => b.addEventListener('click', () => setBigMode(b.dataset.bigMode)));
 
 function setBigLyrics(on) {
   if (on === bigLyrics) return;
   bigLyrics = on;
-  // Lyrics or the visualizer can fill the screen, whichever is open. The queue can't.
-  if (on) { showView('playing'); if (visTab === 'queue') showTab('lyrics'); }
+  // The queue can't fill the screen; with "both" the lyrics are open, and the tab comes back after.
+  if (on) {
+    tabBeforeBig = visTab;
+    showView('playing');
+    if (visTab === 'queue' || bigBoth) showTab('lyrics');
+  } else if (bigBoth && tabBeforeBig === 'vis') showTab('vis');
   document.body.classList.toggle('biglyrics', on);
+  showBigMode();
   send('fullscreen', on ? 1 : 0);
   const win = lyricsFrame.contentWindow, doc = lyricsFrame.contentDocument;
   if (doc && doc.documentElement) {

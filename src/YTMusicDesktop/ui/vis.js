@@ -1,12 +1,14 @@
 'use strict';
 
-// Visualizers: the small five bars around the app and the Visualizer tab. The page reports how loud
-// each frequency band is; that's drawn and forgotten, and nothing is sent while nothing shows it.
+// Visualizers: the six small bars around the app, the Visualizer tab (which can also fill the screen,
+// or sit behind the lyrics there), and the cover's spot for songs that only have a video. The page
+// reports how loud each frequency band is; that's drawn and forgotten, and nothing is sent while
+// nothing shows it.
 const Vis = (() => {
   const BANDS = 32, TAB_FPS = 30, SMALL_FPS = 15;
-  // Five bars from the bands, bass to treble, shown with the bass in the middle.
-  const GROUPS = [[0, 3], [4, 9], [10, 16], [17, 23], [24, 31]];
-  const ORDER = [3, 1, 0, 2, 4];
+  // Six bars from the bands, bass to treble, shown with the bass in the middle.
+  const GROUPS = [[0, 2], [3, 6], [7, 11], [12, 17], [18, 24], [25, 31]];
+  const ORDER = [4, 2, 0, 1, 3, 5];
   // The page's readings jump from one instant to the next, far more than the levels Wallpaper Engine
   // hands the wallpaper, so they're averaged first: each frame keeps this much of what came before.
   const SETTLE = 0.8;
@@ -30,67 +32,65 @@ const Vis = (() => {
     t.value[i] = Math.pow(Math.min(1, Math.max(0, 1 - (top - e) / range)), LEVEL.gamma);
   }
 
-  // ---------- the Visualizer tab ----------
-  const barsCanvas = $('visCanvas'), paint = barsCanvas.getContext('2d');
-
-  // Bars from a line through the middle, with the bass at the centre.
-  function drawBars(g, w, h, levels, colour) {
-    const count = levels.length * 2, step = w / count, width = Math.max(2, step * 0.62), middle = h / 2, tall = h * 0.36;
-    g.fillStyle = colour;
-    for (let i = 0; i < count; i++) {
-      const fromCentre = i < count / 2 ? count / 2 - 1 - i : i - count / 2;
-      // Softened with its neighbours, or it looks grainy.
-      const v = (levels[Math.max(0, fromCentre - 1)] + 2 * levels[fromCentre] + levels[Math.min(levels.length - 1, fromCentre + 1)]) / 4;
-      // Every band fills its own range, so without this they'd all stand equally tall, like a wall:
-      // tallest at the centre and tapering out, with the dips deepened a little.
-      const taper = 1 - 0.62 * Math.pow(fromCentre / (levels.length - 1), 1.2);
-      const half = Math.max(width / 2, Math.pow(v, 1.4) * taper * tall);
-      g.beginPath();
-      g.roundRect(i * step + (step - width) / 2, middle - half, width, half * 2, width / 2);
-      g.fill();
-    }
-  }
-
-  // The styles to choose from in the tab. A new one needs a canvas of its own and an entry here.
-  const STYLES = {
-    blob: { label: 'Blob', canvas: $('blobCanvas'), usable: VisBlob.available },
-    bars: { label: 'Bars', canvas: barsCanvas, usable: true },
+  // ---------- the styles, and the two places they're drawn ----------
+  const STYLES = { blob: 'Blob', ring: 'Ring', line: 'Line', particles: 'Particles', bars: 'Bars' };
+  const SAYS = {
+    blob: 'A soft shape moving with the music', ring: 'A ring around the cover moving with the music',
+    line: 'A line rippling with the music', particles: 'Points of light thrown out by the music', bars: 'Bars moving with the music',
   };
-  let style = stored('visStyle', 'blob');
-  if (!STYLES[style] || !STYLES[style].usable) style = 'bars';
 
-  const tabShowing = () => current === 'playing' && visTab === 'vis';
-
-  function drawTab() {
-    if (!tabShowing() || style !== 'bars') return;
-    paint.clearRect(0, 0, barsCanvas.width, barsCanvas.height);
-    drawBars(paint, barsCanvas.width, barsCanvas.height, bands.value, getComputedStyle(document.documentElement).getPropertyValue('--accent'));
+  // Each place has a canvas for the blob (WebGL) and one for the rest. The cover's spot is only made
+  // once a song needs it.
+  function place(blobId, shapesId, compact) {
+    const p = { blobCanvas: $(blobId), shapesCanvas: $(shapesId), blob: null, shapes: null, on: false };
+    p.ready = () => {
+      if (!p.shapes) {
+        p.blob = VisBlob.create(p.blobCanvas);
+        p.shapes = VisShapes.create(p.shapesCanvas, { compact });
+        if (colours) { p.blob.setColours(colours); p.shapes.setColours(colours); }
+      }
+      return p;
+    };
+    return p;
   }
+  let colours = null;
+  const tab = place('blobCanvas', 'visCanvas', false).ready();
+  const spot = place('coverBlob', 'coverShapes', true);
+  const blobUsable = tab.blob.available;
+  const coverImg = document.querySelector('.npl img.npart');
 
-  new ResizeObserver(() => {
-    const scale = devicePixelRatio || 1;
-    barsCanvas.width = Math.round(barsCanvas.clientWidth * scale);
-    barsCanvas.height = Math.round(barsCanvas.clientHeight * scale);
-    drawTab();
-  }).observe(barsCanvas);
+  let style = stored('visStyle', 'blob');
+  if (!STYLES[style] || (style === 'blob' && !blobUsable)) style = blobUsable ? 'blob' : 'ring';
+  let videoOn = stored('videoVis', false);
+
+  const isStill = () => !!state.art && isVideoStill(state.art);
+  const tabShowing = () => current === 'playing' && (visTab === 'vis' || document.body.classList.contains('bigboth'));
+  const spotShowing = () => videoOn && isStill() && current === 'playing' && !document.body.classList.contains('biglyrics');
+
+  function choose(p) {
+    const useBlob = style === 'blob' && p.blob.available;
+    const visible = p.on && document.visibilityState === 'visible';
+    p.blobCanvas.hidden = !useBlob;
+    p.shapesCanvas.hidden = useBlob;
+    // A place where the blob can't be drawn shows the ring instead.
+    const drawn = style === 'blob' ? 'ring' : style;
+    p.shapes.setStyle(drawn);
+    p.shapesCanvas.setAttribute('aria-label', SAYS[drawn]);
+    p.blob.setPlaying(!!state.playing);
+    p.shapes.setPlaying(!!state.playing);
+    p.blob.show(useBlob && visible);
+    p.shapes.show(!useBlob && visible);
+  }
 
   function chooseStyle(name) {
+    if (!STYLES[name] || (name === 'blob' && !blobUsable)) return;
     style = name;
     store('visStyle', name);
-    Object.entries(STYLES).forEach(([key, s]) => { s.canvas.hidden = key !== name; });
-    all('.chip[data-vis-style]').forEach((c) => c.classList.toggle('on', c.dataset.visStyle === name));
+    $('visStyle').value = name;
     refresh();
   }
 
-  $('visStyles').replaceChildren(...Object.entries(STYLES).filter(([, s]) => s.usable).map(([key, s]) => {
-    const c = make('button', 'chip', s.label);
-    c.type = 'button';
-    c.dataset.visStyle = key;
-    c.addEventListener('click', () => chooseStyle(key));
-    return c;
-  }));
-
-  // ---------- the blob's colours: the strongest of the cover, or the accent if it has none ----------
+  // ---------- the colours: the strongest of the cover, or the accent if it has none ----------
   const colourReader = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
 
   function hslToRgb(h, s, l) {
@@ -111,12 +111,14 @@ const Vis = (() => {
     return h * 60;
   }
 
-  let coverAsked = '', coverHasColours = false;
+  let coverAsked = '', coverHasColours = false, coverBusy = false;
 
   async function setCover(url) {
     coverAsked = url;
+    coverBusy = true;
     const pixels = url ? await Theme.coverPixels(url) : null;
     if (coverAsked !== url) return;
+    coverBusy = false;
     const found = pixels ? Theme.coverHues(pixels) : [];
     coverHasColours = found.length > 0;
     const far = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b)) >= 30;
@@ -130,12 +132,21 @@ const Vis = (() => {
     const yellow = first.hue >= 30 && first.hue <= 100;
     const hues = [first.hue, picked[1] ? picked[1].hue : first.hue + (yellow ? -16 : 26), picked[2] ? picked[2].hue : first.hue - (yellow ? 34 : 30)].map((h) => (h + 360) % 360);
     const sat = (c) => Math.max(0.62, Math.min(0.9, (c ? c.sat : first.sat) / 100));
-    VisBlob.setColours([
+    colours = [
       hslToRgb(hues[0], sat(picked[0]), 0.6),
       hslToRgb(hues[1], sat(picked[1]), 0.66),
       hslToRgb(hues[2], sat(picked[2]), 0.52),
-    ]);
+    ];
+    for (const p of [tab, spot]) if (p.shapes) { p.blob.setColours(colours); p.shapes.setColours(colours); }
+    showCover();
   }
+
+  // The ring has the cover in its middle, unless the song's picture is a video's and that's switched off.
+  function showCover() {
+    tab.shapes.setCover(videoOn && isStill() ? null : coverImg);
+    if (spot.shapes) spot.shapes.setCover(null);
+  }
+  if (coverImg) coverImg.addEventListener('load', showCover);
 
   // ---------- the small bars ----------
   const small = document.getElementsByClassName('minibars');
@@ -149,7 +160,7 @@ const Vis = (() => {
 
   function drawSmall() {
     for (const box of small) {
-      for (let i = 0; i < GROUPS.length; i++) box.children[i].style.transform = `scaleY(${(0.18 + 0.82 * shownBars[i]).toFixed(3)})`;
+      for (let i = 0; i < GROUPS.length; i++) box.children[i].style.transform = `scaleY(${(0.2 + 0.8 * shownBars[i]).toFixed(3)})`;
     }
   }
 
@@ -168,7 +179,6 @@ const Vis = (() => {
   function draw() {
     for (let i = 0; i < GROUPS.length; i++) shownBars[i] = bars.value[ORDER[i]];
     drawSmall();
-    drawTab();
   }
 
   function data(b) {
@@ -185,8 +195,13 @@ const Vis = (() => {
       follow(bars, g, sum / (to - from + 1), dt);
     });
     draw();
-    // The blob gets the readings as they are: smoothing them first would put it behind the beat.
-    if (style === 'blob' && tabShowing()) VisBlob.hear(b, shownBars.reduce((sum, v) => sum + v, 0) / shownBars.length);
+    // The big ones get the readings as they are: smoothing them first would put them behind the beat.
+    const loudness = shownBars.reduce((sum, v) => sum + v, 0) / shownBars.length;
+    for (const p of [tab, spot]) {
+      if (!p.on || !p.shapes) continue;
+      if (style === 'blob' && p.blob.available) p.blob.hear(b, loudness);
+      else p.shapes.hear(b, bands.value);
+    }
     const api = lyricsApi();
     if (api) api.view.setLevels(shownBars);
   }
@@ -206,7 +221,7 @@ const Vis = (() => {
 
   function wantedFps() {
     if (!available || document.visibilityState !== 'visible' || !state.playing) return 0;
-    if (tabShowing()) return TAB_FPS;
+    if (tabShowing() || spotShowing()) return TAB_FPS;
     return smallOn ? SMALL_FPS : 0;
   }
 
@@ -219,10 +234,19 @@ const Vis = (() => {
     }
     if (fps && sinking) { clearInterval(sinking); sinking = 0; }
     if (!fps) sink();
-    VisBlob.setPlaying(!!state.playing);
-    VisBlob.show(style === 'blob' && tabShowing() && document.visibilityState === 'visible');
-    if (tabShowing() && !coverHasColours) setCover(state.art);
-    drawTab();
+    document.body.classList.toggle('videovis', videoOn && isStill());
+    tab.on = tabShowing();
+    choose(tab);
+    spot.on = spotShowing();
+    if (spot.on || spot.shapes) choose(spot.ready());
+    if ((tab.on || spot.on) && !coverHasColours && !coverBusy) setCover(state.art);
+    showCover();
+  }
+
+  // A new song's picture: new colours, and maybe the cover's spot changes.
+  function coverChanged(url) {
+    setCover(url);
+    refresh();
   }
 
   function unavailable() {
@@ -240,7 +264,19 @@ const Vis = (() => {
     document.body.classList.toggle('nosmallvis', !smallOn);
     refresh();
   });
+  $('visStyle').replaceChildren(...Object.entries(STYLES).filter(([key]) => key !== 'blob' || blobUsable).map(([key, label]) => {
+    const o = make('option', '', label);
+    o.value = key;
+    return o;
+  }));
+  $('visStyle').addEventListener('change', () => chooseStyle($('visStyle').value));
+  $('videoVis').checked = videoOn;
+  $('videoVis').addEventListener('change', () => {
+    videoOn = $('videoVis').checked;
+    store('videoVis', videoOn);
+    refresh();
+  });
   chooseStyle(style);
 
-  return { data, refresh, markRow, unavailable, setCover };
+  return { data, refresh, markRow, unavailable, setCover: coverChanged };
 })();

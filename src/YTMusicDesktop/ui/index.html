@@ -221,7 +221,12 @@
             <option value="off">Off</option>
           </select>
         </div>
+        <div class="field">
+          <label class="lab" for="visStyle">Visualizer</label>
+          <select id="visStyle" class="text"></select>
+        </div>
         <label class="check"><input id="smallVis" type="checkbox"> Show small visualizers</label>
+        <label class="check"><input id="videoVis" type="checkbox"> Show the visualizer instead of the picture when a song only has a video</label>
         <p class="t2 wrap">Visualizers read how loud the music is while they're on screen. Nothing is recorded or saved.</p>
         </div>
         <div class="setgroup">
@@ -283,6 +288,10 @@
       <div class="npl">
         <img class="npart" data-art alt="" hidden>
         <div class="npart empty" data-noart></div>
+        <div class="npart npvis" id="coverVis">
+          <canvas class="viscanvas" id="coverBlob" role="img" aria-label="A soft shape moving with the music"></canvas>
+          <canvas class="viscanvas" id="coverShapes" role="img" aria-label="A ring moving with the music"></canvas>
+        </div>
         <div class="npinfo">
           <div class="txt"><span class="t1" data-title>Nothing playing</span><span class="t2" data-artist>Pick a song to start</span></div>
           <button class="ib" id="like" type="button" aria-label="Like">
@@ -335,8 +344,7 @@
           <div class="pane scroll off" id="queue"></div>
           <div class="pane off" id="visPane">
             <canvas class="viscanvas" id="blobCanvas" role="img" aria-label="A soft shape moving with the music"></canvas>
-            <canvas class="viscanvas" id="visCanvas" role="img" aria-label="Bars moving with the music"></canvas>
-            <div class="chips visstyles" id="visStyles" role="group" aria-label="Visualizer style"></div>
+            <canvas class="viscanvas" id="visCanvas" role="img" aria-label="A ring moving with the music"></canvas>
             <p class="note visnote" id="visNote" hidden>The visualizer can't read this song's levels on this PC.</p>
           </div>
         </div>
@@ -358,6 +366,11 @@
           <span class="bartime" data-pos>0:00</span>
           <input data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek">
           <span class="bartime" data-dur>0:00</span>
+        </div>
+        <div class="bigmodes" role="group" aria-label="Full screen shows">
+          <button class="chip" type="button" data-big-mode="lyrics">Lyrics</button>
+          <button class="chip" type="button" data-big-mode="vis">Visualizer</button>
+          <button class="chip" type="button" data-big-mode="both">Both</button>
         </div>
         <button class="ib" id="bigClose" type="button" aria-label="Leave full screen" title="Leave full screen (Esc)">
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
@@ -462,6 +475,7 @@
 <script src="lists.js"></script>
 <script src="downloads.js"></script>
 <script src="blob.js"></script>
+<script src="shapes.js"></script>
 <script src="vis.js"></script>
 <script src="start.js"></script>
 </body>

@@ -6,13 +6,16 @@ import type { Store } from './cache.ts';
 import { cleanText, norm } from './text.ts';
 
 export const AI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
-export const AI_BIG_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-pro-latest'];
+export const AI_BIG_MODELS = ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-pro-latest'];
 // Lyrics need the meaning understood, and are asked for once per song, so the fuller models go first.
-export const TR_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+// "latest" is the newest model, which is often the busiest, so the one before it comes next.
+// (Gemini 4 Argon has no free allowance: on 2026-11-05 Google answered "limit: 0" for it.)
+export const TR_MODELS = ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
 // How long one model may take. A whole song's translation is long; the others are short answers.
 const NAME_LIMIT_MS = 15000, TRANSLATE_LIMIT_MS = 45000, EXPLAIN_LIMIT_MS = 20000;
-const BUSY_REST_MS = 5 * 60 * 1000;
+// An overloaded model usually stays that way for a good while.
+const BUSY_REST_MS = 30 * 60 * 1000;
 
 export interface Candidate { t: string; a: string; ai?: boolean }
 

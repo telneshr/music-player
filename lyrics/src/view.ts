@@ -16,6 +16,8 @@ interface Geo {
 
 // Scrolling away from the song: how long after the last scroll the lyrics go back to following it.
 const RETURN_AFTER_MS = 6000;
+// Bars shown in an instrumental break while the visualizer has levels (as many as the app's small bars).
+const GAP_BARS = 6;
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
   const e = document.createElement(tag);
@@ -34,6 +36,7 @@ export class LyricsView {
   private readonly npStatus: HTMLElement;
   private readonly trbtn: HTMLButtonElement;
   private readonly latbtn: HTMLButtonElement;
+  private readonly rpbtn: HTMLButtonElement;
   private readonly toastEl: HTMLElement;
   private nodes: HTMLElement[] = [];
   private idx = -2;
@@ -68,7 +71,7 @@ export class LyricsView {
   onSeek: ((seconds: number) => void) | null = null;
   /** Set by the host: called when the Latin letters button is pressed, so the choice can be remembered. */
   onLatinChange: ((on: boolean) => void) | null = null;
-  // Five levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
+  // Six levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
   private levels: number[] | null = null;
   setLevels(levels: number[] | null): void { this.levels = levels; }
 
@@ -96,8 +99,19 @@ export class LyricsView {
       engine.toggleLatin();
       if (this.onLatinChange) this.onLatinChange(engine.options.latinLetters);
     });
+    // Wrong lyrics: a flag, which asks before anything is sent.
+    this.rpbtn = this.button('trbtn rpbtn', '', () => this.openReport());
+    this.rpbtn.setAttribute('aria-label', 'Report wrong lyrics');
+    this.rpbtn.title = 'Report wrong lyrics';
+    const flag = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    flag.setAttribute('viewBox', '0 -960 960 960');
+    flag.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M280-400v240q0 17-11.5 28.5T240-120q-17 0-28.5-11.5T200-160v-600q0-17 11.5-28.5T240-800h287q14 0 25 9t14 23l10 48h184q17 0 28.5 11.5T800-680v320q0 17-11.5 28.5T760-320H553q-14 0-25-9t-14-23l-10-48H280Z');
+    flag.appendChild(path);
+    this.rpbtn.appendChild(flag);
     const buttons = el('div', 'lbtns');
-    buttons.append(this.latbtn, this.trbtn);
+    buttons.append(this.rpbtn, this.latbtn, this.trbtn);
     this.toastEl = el('div', 'toast');
     this.menu = el('div', 'lmenu');
     this.menu.setAttribute('role', 'menu');
@@ -183,6 +197,7 @@ export class LyricsView {
     this.trbtn.classList.toggle('busy', e.translating);
     const label = e.translating ? 'Translating…' : showing ? 'Original' : 'Translate';
     if (this.trbtn.textContent !== label) this.trbtn.textContent = label;
+    this.rpbtn.classList.toggle('on', has && showLyrics && e.canReport());
     this.latbtn.classList.toggle('on', has && e.canLatinize());
     this.latbtn.classList.toggle('active', e.options.latinLetters);
     this.latbtn.setAttribute('aria-pressed', String(e.options.latinLetters));
@@ -218,7 +233,7 @@ export class LyricsView {
       if (it.gap) {
         n.className = 'line gap';
         for (let i = 0; i < 3; i++) n.appendChild(el('span', 'dot'));
-        for (let i = 0; i < 5; i++) n.appendChild(el('span', 'gb'));
+        for (let i = 0; i < GAP_BARS; i++) n.appendChild(el('span', 'gb'));
       } else if (it.show) {
         n.className = 'line words';
         for (const w of it.show) {
@@ -373,6 +388,26 @@ export class LyricsView {
     this.menu.style.left = Math.max(8, Math.min(ev.clientX, innerWidth - r.width - 8)) + 'px';
     this.menu.style.top = Math.max(8, Math.min(ev.clientY, innerHeight - r.height - 8)) + 'px';
     (this.menu.firstElementChild as HTMLElement).focus({ preventScroll: true });
+  }
+
+  // Asks first, in the same small menu, above the flag. A timing fitted here from another version
+  // isn't LRCLIB's mistake, so that's offered without its timing instead of reported.
+  private openReport() {
+    const e = this.engine, m = e.model;
+    this.closeMenu();
+    const fitted = m.kind === 'synced' && m.fit;
+    this.menu.replaceChildren(
+      el('div', 'lmenu-note', fitted
+        ? 'This timing was fitted here from another version of the song, so LRCLIB’s lyrics aren’t wrong.'
+        : 'Report these lyrics as wrong to LRCLIB? They’re hidden for the rest of this play.'),
+      fitted ? this.menuEntry('Show without timing', () => e.unsync()) : this.menuEntry('Report', () => void e.report()),
+      this.menuEntry('Cancel', () => {}),
+    );
+    this.menu.hidden = false;
+    const r = this.menu.getBoundingClientRect(), b = this.rpbtn.getBoundingClientRect();
+    this.menu.style.left = Math.max(8, Math.min(b.right - r.width, innerWidth - r.width - 8)) + 'px';
+    this.menu.style.top = Math.max(8, b.top - r.height - 8) + 'px';
+    (this.menu.querySelector('button') as HTMLElement).focus({ preventScroll: true });
   }
 
   private menuEntry(label: string, run: () => void): HTMLButtonElement {
@@ -561,7 +596,7 @@ export class LyricsView {
       const p = (t - cur.t) / Math.max(0.1, cur.end - cur.t);
       const parts = this.nodes[idx].children as HTMLCollectionOf<HTMLElement>;
       this.nodes[idx].classList.toggle('bars', !!this.levels);
-      if (this.levels) for (let i = 0; i < 5; i++) parts[3 + i].style.transform = `scaleY(${(0.22 + 0.78 * this.levels[i]).toFixed(3)})`;
+      if (this.levels) for (let i = 0; i < GAP_BARS; i++) parts[3 + i].style.transform = `scaleY(${(0.2 + 0.8 * (this.levels[i] || 0)).toFixed(3)})`;
       else for (let i = 0; i < 3; i++) parts[i].style.opacity = (0.25 + 0.75 * Math.min(1, Math.max(0, p * 3 - i))).toFixed(3);
     } else if (cur.show) {
       const geo = this.fillGeo(cur);

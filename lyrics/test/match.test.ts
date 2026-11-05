@@ -2,7 +2,7 @@
    from another version, the song's length. All against a fake LRCLIB with made-up uploads. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Finder } from '../src/lookup.ts';
+import { Finder, cacheKeyOf } from '../src/lookup.ts';
 import { Lrclib } from '../src/lrclib.ts';
 import { MemoryStorage, Store } from '../src/cache.ts';
 import { candidates, scoreResult, pick } from '../src/match.ts';
@@ -198,6 +198,36 @@ test('scoring: titles and artists that clearly differ are never picked', () => {
   const live = synced('Lantern Song (Live)', ARTIST, 200, words, times(8));
   const studio = synced('Lantern Song', ARTIST, 200, words, times(8));
   assert.equal(pick([live, studio], c, 200)!.id, studio.id);
+});
+
+test('a song named after what it was made for, with its own name in brackets, finds that name', async () => {
+  const words = placeholderLines(10);
+  const song = { ...synced('Lantern Song', ARTIST, 200, words, times(10)), albumName: 'Harbour Game Theme (Lantern Song)' };
+  const c = { t: 'Harbour Game Theme (Lantern Song)', a: ARTIST };
+  assert.equal(pick([song], c, 200)!.id, song.id);
+  // Only the whole bracket, only with the artist, and never a version or the upload's description.
+  assert.equal(pick([song], { t: 'Harbour Game Theme (Lantern Song)', a: '' }, 200), null);
+  assert.equal(pick([synced('Live', ARTIST, 200, words, times(10))], { t: 'Lantern Song (Live)', a: ARTIST }, 200), null);
+  assert.equal(pick([synced('Official Video', ARTIST, 200, words, times(10))], { t: 'Lantern Song (Official Video)', a: ARTIST }, 200), null);
+  assert.equal(pick([synced('Lantern', ARTIST, 200, words, times(10))], { t: 'Harbour Game Theme (Lantern Song)', a: ARTIST }, 200), null);
+  // And through a whole lookup: LRCLIB's field search can't find it, its free search can.
+  const { r } = await find([song], { title: 'Harbour Game Theme (Lantern Song)', album: 'Harbour Game Theme (Lantern Song)', duration: 200 });
+  assert.equal(r && r.id, song.id);
+});
+
+test('"not found" saved before matching got better is looked up again; a new one is kept', async () => {
+  const title = 'Harbour Game Theme (Lantern Song)';
+  const song = { ...synced('Lantern Song', ARTIST, 200, placeholderLines(10), times(10)), albumName: title };
+  const store = new Store(new MemoryStorage());
+  store.set(cacheKeyOf(ARTIST, title), { hit: false, at: Date.now() });
+  const again = await find([song], { title, duration: 200 }, store);
+  assert.equal(again.r && again.r.id, song.id);
+
+  const other = new Store(new MemoryStorage());
+  await find([], { title, duration: 200 }, other);
+  const kept = await find([song], { title, duration: 200 }, other);
+  assert.equal(kept.r, null);
+  assert.equal(kept.urls.length, 0, 'a fresh miss is remembered for a while');
 });
 
 test('the cache: a second lookup asks LRCLIB nothing; misses are remembered for a while', async () => {

@@ -80,6 +80,10 @@ export class LyricsEngine implements LyricsHost {
   private preparedKey = '';
   private trAhead: { key: string; done: Promise<void> } | null = null;
   private trAheadAsked = '';
+  // Lyrics reported as wrong are hidden for the rest of that play.
+  private reportedKey = '';
+  /** Set by the host: sends a report about an LRCLIB upload, and says whether LRCLIB took it. */
+  reporter: ((trackId: number) => Promise<boolean>) | null = null;
   private readonly now: () => number;
   private readonly perfNow: () => number;
   private readonly onChange: (what: ChangeKind) => void;
@@ -128,6 +132,7 @@ export class LyricsEngine implements LyricsHost {
       return;
     }
     this.key = key;
+    this.reportedKey = '';
     this.picker.stop();
     Object.assign(this.media, { title, artist, album, duration });
     this.clock.reset(0, this.perfNow());
@@ -287,7 +292,8 @@ export class LyricsEngine implements LyricsHost {
     const m = this.model;
     switch (m.kind) {
       case 'loading': return 'Finding lyrics…';
-      case 'none': return 'No lyrics on LRCLIB' + (this.gemini.problem ? ' · ' + this.gemini.problem : '');
+      case 'none': return this.reportedKey && this.reportedKey === this.key ? 'Lyrics reported · hidden for this play'
+        : 'No lyrics on LRCLIB' + (this.gemini.problem ? ' · ' + this.gemini.problem : '');
       case 'instrumental': return 'Instrumental';
       case 'plain': return 'Unsynced lyrics';
       case 'error': return 'Waiting for LRCLIB…';
@@ -297,6 +303,42 @@ export class LyricsEngine implements LyricsHost {
         ? (m.shift ? 'Lyrics from another version · moved to fit' : 'Lyrics from another version · timing may differ') : '';
       default: return '';
     }
+  }
+
+  /* ---------- wrong lyrics ---------- */
+
+  /** Can these lyrics be reported to LRCLIB (or, when their timing was fitted here, be shown without it)? */
+  canReport(): boolean {
+    const m = this.model;
+    return !!this.key && (m.kind === 'synced' || m.kind === 'plain') && Number(m.trackId) > 0 && (!!this.reporter || m.fit);
+  }
+
+  /** Reports the lyrics as wrong to LRCLIB and hides them for the rest of this play. The saved copy
+      goes too, so the next play looks the song up again, and shows the upload if it has been fixed. */
+  async report(): Promise<void> {
+    const m = this.model, id = Number(m.trackId), asked = this.asked, song = this.key;
+    if (!song || !asked || !(id > 0) || (m.kind !== 'synced' && m.kind !== 'plain')) return;
+    this.abort();
+    this.picker.stop();
+    this.store.remove(cacheKeyOf(asked.artist, asked.title));
+    this.reportedKey = song;
+    this.model = emptyModel('none');
+    this.onChange('lyrics');
+    if (!this.reporter) return;
+    this.onNotice('Reporting to LRCLIB…');
+    const ok = await this.reporter(id).catch(() => false);
+    if (this.key === song) this.onNotice(ok ? 'Reported to LRCLIB. Thanks!' : 'Couldn’t reach LRCLIB, so nothing was reported. The lyrics stay hidden for this play.');
+  }
+
+  /** Lyrics whose timing was fitted here from another version: shown as unsynced lines for this play instead. */
+  unsync(): void {
+    const m = this.model;
+    if (m.kind !== 'synced') return;
+    const plain = m.items.filter((it) => !it.gap && it.text).map((it) => ({ text: it.text as string, tr: it.tr, aiTr: it.aiTr }));
+    if (!plain.length) return;
+    this.picker.stop();
+    this.model = { ...emptyModel('plain'), plain, source: m.source, trackId: m.trackId, matchDuration: m.matchDuration };
+    this.onChange('lyrics');
   }
 
   /* ---------- lookup ---------- */

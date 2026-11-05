@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -460,12 +461,87 @@ public partial class MainWindow : Window
             case "log":
                 Log(id ?? "");
                 return;
+            case "lrclibFlag":
+                // Only from the lyrics' Report button, after the person confirmed it.
+                if (value >= 1 && value < 1e12 && value == Math.Floor(value) && id is { Length: > 1 and < 20 } && id[0] == 'r' && id.Skip(1).All(char.IsAsciiDigit))
+                    _ = ReportLyrics((long)value, id);
+                return;
             case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat" or "audio" or "vis" or "act":
                 Log("cmd " + cmd);
                 // Only these fields ever reach the page.
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
                 return;
         }
+    }
+
+    // ---------- reporting wrong lyrics to LRCLIB ----------
+    // LRCLIB takes reports from apps, not from web pages, and first asks for a small proof of work: a
+    // number that, after its prefix, hashes below its target. Sent only after the person confirmed.
+    const string LrclibClient = "telnes-ytmusic-desktop";
+    const string ReportText = "The lyrics don't match the song (reported from telnes, a music player).";
+    static readonly HttpClient lrclibHttp = CreateLrclibHttp();
+
+    static HttpClient CreateLrclibHttp()
+    {
+        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("telnes/1.0");
+        http.DefaultRequestHeaders.Add("Lrclib-Client", LrclibClient);
+        return http;
+    }
+
+    async Task ReportLyrics(long trackId, string reqId)
+    {
+        var ok = false;
+        try
+        {
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+            ok = await Task.Run(() => SendLyricsReport(trackId, stop.Token), stop.Token);
+        }
+        catch (Exception ex) { Log("lrclib report failed: " + ex.GetType().Name); }
+        Log("lrclib report ok=" + ok);
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "flagResult", reqId, ok }));
+    }
+
+    static async Task<bool> SendLyricsReport(long trackId, CancellationToken stop)
+    {
+        using var challenge = await lrclibHttp.PostAsync("https://lrclib.net/api/request-challenge", null, stop);
+        if (!challenge.IsSuccessStatusCode) return false;
+        using var doc = JsonDocument.Parse(await challenge.Content.ReadAsStringAsync(stop));
+        var prefix = doc.RootElement.GetProperty("prefix").GetString() ?? "";
+        var target = Convert.FromHexString(doc.RootElement.GetProperty("target").GetString() ?? "");
+        if (prefix.Length == 0 || target.Length != 32) return false;
+        var nonce = SolveChallenge(prefix, target, stop);
+        using var flag = new HttpRequestMessage(HttpMethod.Post, "https://lrclib.net/api/flag")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new { trackId, content = ReportText }), Encoding.UTF8, "application/json"),
+        };
+        flag.Headers.Add("X-Publish-Token", prefix + ":" + nonce);
+        using var sent = await lrclibHttp.SendAsync(flag, stop);
+        return sent.IsSuccessStatusCode;
+    }
+
+    // Tries numbers on half the processor's cores until one hashes at or below the target.
+    static string SolveChallenge(string prefix, byte[] target, CancellationToken stop)
+    {
+        var pre = Encoding.ASCII.GetBytes(prefix);
+        var threads = Math.Max(1, Environment.ProcessorCount / 2);
+        long found = -1;
+        Parallel.For(0, threads, (worker, state) =>
+        {
+            Span<byte> message = stackalloc byte[pre.Length + 20];
+            Span<byte> hash = stackalloc byte[32];
+            pre.CopyTo(message);
+            long tries = 0;
+            for (long n = worker; Interlocked.Read(ref found) < 0; n += threads)
+            {
+                if (++tries % 65536 == 0 && stop.IsCancellationRequested) { state.Stop(); return; }
+                n.TryFormat(message[pre.Length..], out var digits, default, System.Globalization.CultureInfo.InvariantCulture);
+                SHA256.HashData(message[..(pre.Length + digits)], hash);
+                if (hash.SequenceCompareTo(target) <= 0) { Interlocked.CompareExchange(ref found, n, -1); state.Stop(); return; }
+            }
+        });
+        stop.ThrowIfCancellationRequested();
+        return found.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     // ---------- mini player ----------

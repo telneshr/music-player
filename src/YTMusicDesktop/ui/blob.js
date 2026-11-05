@@ -4,7 +4,6 @@
 // comes from what's heard: kicks swell it from inside, and every other sound pushes out its own part
 // of the outline, which then wobbles back like jelly. With no sound it rests, almost still.
 const VisBlob = (() => {
-  const canvas = $('blobCanvas');
   const FRAME_MS = 1000 / 60 - 2; // no faster than this, whatever the monitor's rate
   const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.4 : 1;
 
@@ -35,10 +34,6 @@ const VisBlob = (() => {
     s.v += (reach * reach * (to - s.y) - 2 * damp * reach * s.v) * h;
     s.y += s.v * h;
   }
-
-  const bassEar = ear(), swell = spring();
-  const parts = PARTS.map((bands) => ({ bands, ear: ear(), spring: spring() }));
-  const shape = new Float32Array(6);
 
   const VERTEX = 'attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }';
   const FRAGMENT = `
@@ -109,173 +104,182 @@ const VisBlob = (() => {
       gl_FragColor = vec4(rgb, alpha) * uFade;
     }`;
 
-  const gl = canvas.getContext('webgl', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, powerPreference: 'low-power' });
-  let uniforms = null;
+  // One blob on one canvas. The app has two places for it: the Visualizer tab and the cover's spot.
+  function create(canvas) {
+    const bassEar = ear(), swell = spring();
+    const parts = PARTS.map((bands) => ({ bands, ear: ear(), spring: spring() }));
+    const shape = new Float32Array(6);
 
-  function setup() {
-    if (!gl) return false;
-    const compile = (type, source) => {
-      const s = gl.createShader(type);
-      gl.shaderSource(s, source);
-      gl.compileShader(s);
-      return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
-    };
-    const vs = compile(gl.VERTEX_SHADER, VERTEX), fs = compile(gl.FRAGMENT_SHADER, FRAGMENT);
-    if (!vs || !fs) return false;
-    const program = gl.createProgram();
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
-    gl.useProgram(program);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const at = gl.getAttribLocation(program, 'p');
-    gl.enableVertexAttribArray(at);
-    gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-    gl.clearColor(0, 0, 0, 0);
-    uniforms = {};
-    ['uRes', 'uRing', 'uT', 'uSize', 'uGlow', 'uLight', 'uRim', 'uFade', 'uA', 'uB', 'uC', 'uS2', 'uS3', 'uS4'].forEach((n) => { uniforms[n] = gl.getUniformLocation(program, n); });
-    return true;
-  }
-  const available = setup();
+    const gl = canvas.getContext('webgl', { alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, powerPreference: 'low-power' });
+    let uniforms = null;
 
-  // ---------- each frame ----------
-  let active = false, playing = false, raf = 0, last = 0, lastHeard = 0;
-  let clock = Math.random() * 100, turn = Math.random() * 6, energy = 0, heardEnergy = 0, fade = 0, high = 0;
-  let ringAge = RING_SECONDS, ringPower = 0, lastRing = 0, bassWas = 0;
-  const colours = [[1, 0.82, 0.25], [1, 0.7, 0.3], [0.95, 0.55, 0.3]];
-  const coloursTo = colours.map((c) => [...c]);
-
-  function step(dt, now) {
-    const ease = (v, to, tau) => v + (to - v) * (1 - Math.exp(-dt / tau));
-    const hearing = playing && now - lastHeard < SILENCE_MS;
-    const steps = Math.max(1, Math.ceil(dt / 0.006)), h = dt / steps;
-    for (let i = 0; i < steps; i++) {
-      pull(swell, hearing ? bassEar.value : 0, SWELL_SPRING, h);
-      parts.forEach((part) => pull(part.spring, hearing ? part.ear.value : 0, PART_SPRING, h));
+    function setup() {
+      if (!gl) return false;
+      const compile = (type, source) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, source);
+        gl.compileShader(s);
+        return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
+      };
+      const vs = compile(gl.VERTEX_SHADER, VERTEX), fs = compile(gl.FRAGMENT_SHADER, FRAGMENT);
+      if (!vs || !fs) return false;
+      const program = gl.createProgram();
+      gl.attachShader(program, vs);
+      gl.attachShader(program, fs);
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
+      gl.useProgram(program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const at = gl.getAttribLocation(program, 'p');
+      gl.enableVertexAttribArray(at);
+      gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+      gl.clearColor(0, 0, 0, 0);
+      uniforms = {};
+      ['uRes', 'uRing', 'uT', 'uSize', 'uGlow', 'uLight', 'uRim', 'uFade', 'uA', 'uB', 'uC', 'uS2', 'uS3', 'uS4'].forEach((n) => { uniforms[n] = gl.getUniformLocation(program, n); });
+      return true;
     }
-    energy = ease(energy, hearing ? heardEnergy : 0, 1.2);
-    high = ease(high, hearing ? (parts[3].ear.value + parts[8].ear.value + parts[9].ear.value) / 3 : 0, 0.18);
-    // Its own drift is slow and small: nearly all the movement you see is the music's.
-    clock += dt * (playing ? 0.14 + 0.5 * energy : 0) * CALM;
-    turn += dt * (playing ? 0.03 + 0.08 * energy : 0) * CALM;
-    ringAge += dt;
-    fade = ease(fade, 1, 0.3);
-    colours.forEach((c, i) => c.forEach((v, k) => { c[k] = ease(v, coloursTo[i][k], 0.8); }));
+    const available = setup();
 
-    shape.fill(0);
-    let spread = 0;
-    parts.forEach((part, i) => {
-      const push = part.spring.y * PART_PUSH * CALM, a = turn + (i / parts.length) * Math.PI * 2;
-      spread += push;
-      for (let k = 2; k <= 4; k++) {
-        shape[(k - 2) * 2] += push * Math.cos(k * a);
-        shape[(k - 2) * 2 + 1] += push * Math.sin(k * a);
+    // ---------- each frame ----------
+    let active = false, playing = false, raf = 0, last = 0, lastHeard = 0;
+    let clock = Math.random() * 100, turn = Math.random() * 6, energy = 0, heardEnergy = 0, fade = 0, high = 0;
+    let ringAge = RING_SECONDS, ringPower = 0, lastRing = 0, bassWas = 0;
+    const colours = [[1, 0.82, 0.25], [1, 0.7, 0.3], [0.95, 0.55, 0.3]];
+    const coloursTo = colours.map((c) => [...c]);
+
+    function step(dt, now) {
+      const ease = (v, to, tau) => v + (to - v) * (1 - Math.exp(-dt / tau));
+      const hearing = playing && now - lastHeard < SILENCE_MS;
+      const steps = Math.max(1, Math.ceil(dt / 0.006)), h = dt / steps;
+      for (let i = 0; i < steps; i++) {
+        pull(swell, hearing ? bassEar.value : 0, SWELL_SPRING, h);
+        parts.forEach((part) => pull(part.spring, hearing ? part.ear.value : 0, PART_SPRING, h));
       }
-    });
-    for (let i = 0; i < 6; i++) shape[i] *= 2 / parts.length;
-    // Enough drift of its own to look alive in a quiet moment.
-    shape[0] += LIVING * Math.sin(clock * 0.7);
-    shape[1] += LIVING * Math.cos(clock * 0.53);
-    shape[2] += LIVING * 0.7 * Math.sin(clock * 0.41 + 1);
-    shape[3] += LIVING * 0.7 * Math.cos(clock * 0.61 + 2);
-    return spread / parts.length;
-  }
+      energy = ease(energy, hearing ? heardEnergy : 0, 1.2);
+      high = ease(high, hearing ? (parts[3].ear.value + parts[8].ear.value + parts[9].ear.value) / 3 : 0, 0.18);
+      // Its own drift is slow and small: nearly all the movement you see is the music's.
+      clock += dt * (playing ? 0.14 + 0.5 * energy : 0) * CALM;
+      turn += dt * (playing ? 0.03 + 0.08 * energy : 0) * CALM;
+      ringAge += dt;
+      fade = ease(fade, 1, 0.3);
+      colours.forEach((c, i) => c.forEach((v, k) => { c[k] = ease(v, coloursTo[i][k], 0.8); }));
 
-  // Paused, it comes to rest and then nothing runs at all.
-  function settled() {
-    if (playing || Math.abs(swell.y) > 0.002 || Math.abs(swell.v) > 0.01 || fade < 0.995 || ringAge < RING_SECONDS) return false;
-    if (parts.some((p) => Math.abs(p.spring.y) > 0.002 || Math.abs(p.spring.v) > 0.01)) return false;
-    return colours.every((c, i) => c.every((v, k) => Math.abs(v - coloursTo[i][k]) < 0.002));
-  }
-
-  function paint(spread) {
-    const kick = Math.max(0, swell.y);
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.uniform2f(uniforms.uRes, canvas.width, canvas.height);
-    gl.uniform1f(uniforms.uT, clock);
-    gl.uniform1f(uniforms.uSize, 0.54 * (1 + SWELL * CALM * swell.y + 0.45 * spread));
-    gl.uniform2f(uniforms.uS2, shape[0], shape[1]);
-    gl.uniform2f(uniforms.uS3, shape[2], shape[3]);
-    gl.uniform2f(uniforms.uS4, shape[4], shape[5]);
-    gl.uniform1f(uniforms.uGlow, 0.24 + 0.3 * kick * CALM + 0.1 * energy);
-    gl.uniform1f(uniforms.uLight, 1 + (0.15 * kick + 0.06 * energy) * CALM);
-    gl.uniform1f(uniforms.uRim, 0.26 + 0.42 * high * CALM);
-    const ring = Math.max(0, 1 - ringAge / RING_SECONDS);
-    gl.uniform2f(uniforms.uRing, (ringAge / RING_SECONDS) * 1.25, ring * ring * ringPower * 0.3 * CALM);
-    gl.uniform1f(uniforms.uFade, fade);
-    gl.uniform3fv(uniforms.uA, colours[0]);
-    gl.uniform3fv(uniforms.uB, colours[1]);
-    gl.uniform3fv(uniforms.uC, colours[2]);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
-
-  function frame(now) {
-    raf = 0;
-    if (!active || !uniforms) return;
-    const passed = now - last;
-    if (passed >= FRAME_MS) {
-      last = now;
-      const spread = step(Math.min(0.05, passed / 1000), now);
-      paint(spread);
-      if (settled()) return;
+      shape.fill(0);
+      let spread = 0;
+      parts.forEach((part, i) => {
+        const push = part.spring.y * PART_PUSH * CALM, a = turn + (i / parts.length) * Math.PI * 2;
+        spread += push;
+        for (let k = 2; k <= 4; k++) {
+          shape[(k - 2) * 2] += push * Math.cos(k * a);
+          shape[(k - 2) * 2 + 1] += push * Math.sin(k * a);
+        }
+      });
+      for (let i = 0; i < 6; i++) shape[i] *= 2 / parts.length;
+      // Enough drift of its own to look alive in a quiet moment.
+      shape[0] += LIVING * Math.sin(clock * 0.7);
+      shape[1] += LIVING * Math.cos(clock * 0.53);
+      shape[2] += LIVING * 0.7 * Math.sin(clock * 0.41 + 1);
+      shape[3] += LIVING * 0.7 * Math.cos(clock * 0.61 + 2);
+      return spread / parts.length;
     }
-    raf = requestAnimationFrame(frame);
-  }
 
-  function run() {
-    if (raf || !active || !uniforms) return;
-    last = performance.now() - FRAME_MS;
-    raf = requestAnimationFrame(frame);
-  }
+    // Paused, it comes to rest and then nothing runs at all.
+    function settled() {
+      if (playing || Math.abs(swell.y) > 0.002 || Math.abs(swell.v) > 0.01 || fade < 0.995 || ringAge < RING_SECONDS) return false;
+      if (parts.some((p) => Math.abs(p.spring.y) > 0.002 || Math.abs(p.spring.v) > 0.01)) return false;
+      return colours.every((c, i) => c.every((v, k) => Math.abs(v - coloursTo[i][k]) < 0.002));
+    }
 
-  function show(on) {
-    if (on === active) return;
-    active = on;
-    if (on) run();
-    else if (raf) { cancelAnimationFrame(raf); raf = 0; }
-  }
+    function paint(spread) {
+      const kick = Math.max(0, swell.y);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform2f(uniforms.uRes, canvas.width, canvas.height);
+      gl.uniform1f(uniforms.uT, clock);
+      gl.uniform1f(uniforms.uSize, 0.54 * (1 + SWELL * CALM * swell.y + 0.45 * spread));
+      gl.uniform2f(uniforms.uS2, shape[0], shape[1]);
+      gl.uniform2f(uniforms.uS3, shape[2], shape[3]);
+      gl.uniform2f(uniforms.uS4, shape[4], shape[5]);
+      gl.uniform1f(uniforms.uGlow, 0.24 + 0.3 * kick * CALM + 0.1 * energy);
+      gl.uniform1f(uniforms.uLight, 1 + (0.15 * kick + 0.06 * energy) * CALM);
+      gl.uniform1f(uniforms.uRim, 0.26 + 0.42 * high * CALM);
+      const ring = Math.max(0, 1 - ringAge / RING_SECONDS);
+      gl.uniform2f(uniforms.uRing, (ringAge / RING_SECONDS) * 1.25, ring * ring * ringPower * 0.3 * CALM);
+      gl.uniform1f(uniforms.uFade, fade);
+      gl.uniform3fv(uniforms.uA, colours[0]);
+      gl.uniform3fv(uniforms.uB, colours[1]);
+      gl.uniform3fv(uniforms.uC, colours[2]);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
 
-  // The levels the page reports (32 bands, bass first), and the overall loudness from 0 to 1.
-  function hear(b, loudness) {
-    const now = performance.now(), dt = Math.min(0.2, Math.max(0.01, (now - (lastHeard || now - 33)) / 1000));
-    lastHeard = now;
-    const level = ([from, to]) => {
-      let sum = 0;
-      for (let i = from; i <= to; i++) sum += b[i];
-      return Math.log(1e-5 + sum / (to - from + 1) / 100000);
+    function frame(now) {
+      raf = 0;
+      if (!active || !uniforms) return;
+      const passed = now - last;
+      if (passed >= FRAME_MS) {
+        last = now;
+        const spread = step(Math.min(0.05, passed / 1000), now);
+        paint(spread);
+        if (settled()) return;
+      }
+      raf = requestAnimationFrame(frame);
+    }
+
+    function run() {
+      if (raf || !active || !uniforms) return;
+      last = performance.now() - FRAME_MS;
+      raf = requestAnimationFrame(frame);
+    }
+
+    function show(on) {
+      if (on === active) return;
+      active = on;
+      if (on) run();
+      else if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    }
+
+    // The levels the page reports (32 bands, bass first), and the overall loudness from 0 to 1.
+    function hear(b, loudness) {
+      const now = performance.now(), dt = Math.min(0.2, Math.max(0.01, (now - (lastHeard || now - 33)) / 1000));
+      lastHeard = now;
+      const level = ([from, to]) => {
+        let sum = 0;
+        for (let i = from; i <= to; i++) sum += b[i];
+        return Math.log(1e-5 + sum / (to - from + 1) / 100000);
+      };
+      listen(bassEar, level(BASS), dt);
+      parts.forEach((part) => listen(part.ear, level(part.bands), dt));
+      heardEnergy = loudness;
+      if (bassEar.value > 0.6 && bassWas <= 0.6 && now - lastRing > RING_REST_MS) {
+        ringAge = 0;
+        ringPower = bassEar.value;
+        lastRing = now;
+      }
+      bassWas = bassEar.value;
+      run();
+    }
+
+    new ResizeObserver(() => {
+      const scale = Math.min(devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.round(canvas.clientWidth * scale));
+      canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
+      if (active && uniforms) paint(0);
+      run();
+    }).observe(canvas);
+
+    // A graphics driver can reset: the drawing comes back by itself when it does.
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); uniforms = null; });
+    canvas.addEventListener('webglcontextrestored', () => { if (setup()) run(); });
+
+    return {
+      available,
+      show,
+      hear,
+      setPlaying(on) { if (on !== playing) { playing = on; run(); } },
+      setColours(list) { list.forEach((c, i) => { coloursTo[i] = c; }); run(); },
     };
-    listen(bassEar, level(BASS), dt);
-    parts.forEach((part) => listen(part.ear, level(part.bands), dt));
-    heardEnergy = loudness;
-    if (bassEar.value > 0.6 && bassWas <= 0.6 && now - lastRing > RING_REST_MS) {
-      ringAge = 0;
-      ringPower = bassEar.value;
-      lastRing = now;
-    }
-    bassWas = bassEar.value;
-    run();
   }
 
-  new ResizeObserver(() => {
-    const scale = Math.min(devicePixelRatio || 1, 2);
-    canvas.width = Math.max(1, Math.round(canvas.clientWidth * scale));
-    canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
-    if (active && uniforms) paint(0);
-    run();
-  }).observe(canvas);
-
-  // A graphics driver can reset: the drawing comes back by itself when it does.
-  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); uniforms = null; });
-  canvas.addEventListener('webglcontextrestored', () => { if (setup()) run(); });
-
-  return {
-    available,
-    show,
-    hear,
-    setPlaying(on) { if (on !== playing) { playing = on; run(); } },
-    setColours(list) { list.forEach((c, i) => { coloursTo[i] = c; }); run(); },
-  };
+  return { create };
 })();

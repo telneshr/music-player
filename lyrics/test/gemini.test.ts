@@ -66,7 +66,7 @@ test('a model at its limit hands over to the next, and only all of them at their
   const out = await one.g.translate(['un'], 'English', SONG);
   assert.ok('t' in out);
   assert.deepEqual(out.t, { un: 'first' });
-  assert.deepEqual(one.models, ['gemini-flash-latest', 'gemini-3.5-flash']);
+  assert.deepEqual(one.models, ['gemini-flash-latest', 'gemini-3.6-flash']);
 
   const all = gemini(() => refused(429));
   const none = await all.g.translate(['un'], 'English', SONG);
@@ -90,16 +90,16 @@ test('a model that takes too long or is overloaded hands over, and goes to the b
     const model = decodeURIComponent(url.split('/models/')[1].split(':')[0]);
     models.push(model);
     if (model === 'gemini-flash-latest') return new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
-    if (model === 'gemini-3.5-flash') return refused(503);
+    if (model === 'gemini-3.6-flash') return refused(503);
     return answer({ explanation: 'It means something.' });
   }) as unknown as FetchLike;
   const g = new Gemini(new Store(new MemoryStorage()), { fetch, modelLimitMs: 20 });
   g.setKey('test-key');
   assert.deepEqual(await g.explain(['deux'], ['deux'], 'English', SONG), { text: 'It means something.' });
-  assert.deepEqual(models, ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-flash-lite-latest']);
+  assert.deepEqual(models, ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash']);
   models.length = 0;
   assert.deepEqual(await g.explain(['deux'], ['deux'], 'English', SONG), { text: 'It means something.' });
-  assert.deepEqual(models, ['gemini-flash-lite-latest'], 'the two that failed wait their turn');
+  assert.deepEqual(models, ['gemini-3.5-flash'], 'the two that failed wait their turn');
 });
 
 test('every model overloaded says so, instead of saying no model is available', async () => {

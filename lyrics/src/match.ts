@@ -1,5 +1,5 @@
 /* Candidate titles, and scoring LRCLIB results against what is playing. */
-import { cleanText, core, FEAT, jaccard, jaccardCore, NOISE, norm, tagMatch, tokens } from './text.ts';
+import { cleanText, core, FEAT, jaccard, jaccardCore, NOISE, norm, tagMatch, tokens, variantOf } from './text.ts';
 import { hasAny, hasSynced, hasWordTiming, lyricsText } from './record.ts';
 import { overruns } from './timing.ts';
 import type { LrcRecord } from './types.ts';
@@ -35,9 +35,11 @@ export function candidates(title: string, artist: string): Cand[] {
 export function scoreResult(r: LrcRecord, c: Cand, duration: number): number {
   if (!hasAny(r)) return -Infinity;
   const tq = core(c.t) || norm(c.t), tr = core(r.trackName) || norm(r.trackName);
+  const named = !!c.a && inBrackets(c.t, r.trackName);
   let s: number;
   // ("Song - TV Size", as Gemini may name it, is LRCLIB's "Song (TV Size)".)
   if (tq === tr || norm(c.t) === norm(r.trackName)) s = 60;
+  else if (named) s = 54;
   else { const j = Math.max(jaccard(tq, tr), jaccardCore(tq, tr)); if (j < 0.6) return -Infinity; s = 60 * j - 10; }
   // Penalise extra words in the result's full title, e.g. "(Spanish Version)", "(Live)".
   if (norm(r.trackName) !== norm(c.t) && /\b(version|versi[oó]n|live|remix|mix|edit|acoustic|instrumental|karaoke|cover|translation|traduc|sped|slowed)\b/i.test(r.trackName || '') &&
@@ -48,18 +50,29 @@ export function scoreResult(r: LrcRecord, c: Cand, duration: number): number {
     else if (ar.includes(aq) || aq.includes(ar) || jaccard(aq, ar) >= 0.5) s += 20;
     else return -Infinity;
   }
-  // The version name in brackets: the same one, none, or another.
-  s += [-12, -4, 0, 8][tagMatch(c.t, r.trackName) + 2];
+  // The version name in brackets: the same one, none, or another. (Not when the brackets are the title.)
+  if (!named) s += [-12, -4, 0, 8][tagMatch(c.t, r.trackName) + 2];
   if (hasSynced(r)) s += 30; else if (r.instrumental) s += 5;
   if (hasWordTiming(r)) s += 10;
   // Songs almost always contain their own title; translations usually don't.
-  if (!r.instrumental && tq.length >= 3) {
+  const sung = named ? norm(r.trackName) : tq;
+  if (!r.instrumental && sung.length >= 3) {
     const lt = lyricsText(r);
-    if (lt.includes(tq)) s += 15; else if ([...tokens(tq)].every((w) => w.length < 3 || lt.includes(w))) s += 8; else s -= 10;
+    if (lt.includes(sung)) s += 15; else if ([...tokens(sung)].every((w) => w.length < 3 || lt.includes(w))) s += 8; else s -= 10;
   }
   if (duration > 0 && r.duration) { const d = Math.abs(r.duration - duration); s += d <= 2 ? 15 : d <= 5 ? 5 : d <= 15 ? -15 : -45; }
   if (overruns(r, duration)) s -= 60; // timed for a longer version
   return s;
+}
+
+// YouTube can name a song after what it was made for, with the song's own name in brackets:
+// "Hello Neighbor Song (Get Out)" is LRCLIB's "Get Out". Brackets naming a version ("(Live)",
+// "(Remix)") or the upload ("(Official Video)") never count as the title.
+export function inBrackets(asked: string, trackName: string | undefined): boolean {
+  const want = norm(trackName);
+  if (want.length < 2) return false;
+  return [...String(asked || '').matchAll(/[\(\[]([^\(\)\[\]]+)[\)\]]/g)].some((m) =>
+    norm(m[1]) === want && !variantOf(`x (${m[1]})`) && !m[0].match(NOISE) && !m[0].match(FEAT));
 }
 
 export function pick(results: unknown, c: Cand, duration: number): LrcRecord | null {
