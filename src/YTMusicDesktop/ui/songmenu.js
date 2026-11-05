@@ -48,17 +48,25 @@ const SongMenu = (() => {
   return { open, close, isOpen };
 })();
 
-function toast(message) {
+// `stay` keeps it up until the next message, for something still under way.
+function toast(message, stay) {
   const t = $('toast');
   t.textContent = message;
   t.classList.add('on');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove('on'), 2400);
+  if (!stay) toast.timer = setTimeout(() => t.classList.remove('on'), 2400);
 }
 
+// YouTube has to answer first, which can take a while on a bad line, so it says so at once. The page
+// gives up by itself after 20 seconds; this limit is for a page that can't answer at all.
+const QUEUE_ANSWER_LIMIT_MS = 25000;
 async function addToQueue(target, next, title) {
-  const r = await act({ kind: 'queueAdd', next, ...target });
-  toast(!r.ok ? 'Could not change the queue. Try again in a moment.' : next ? `Playing next: ${title}` : `Added to queue: ${title}`);
+  toast(next ? `Adding to play next: ${title}` : `Adding to queue: ${title}`, true);
+  const r = await Promise.race([
+    act({ kind: 'queueAdd', next, ...target }),
+    new Promise((resolve) => setTimeout(() => resolve({ ok: false }), QUEUE_ANSWER_LIMIT_MS)),
+  ]);
+  toast(!r.ok ? `Could not add ${title}. YouTube didn't answer, so try again in a moment.` : next ? `Playing next: ${title}` : `Added to queue: ${title}`);
 }
 
 const goToEntries = (item) => [

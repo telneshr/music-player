@@ -451,9 +451,10 @@ function applyQueue(items) {
   prepareNextCover();
 }
 
-async function queueAct(query, failure) {
+async function queueAct(query, failure, success) {
   const r = await act(query);
   if (!r.ok) toast(failure);
+  else if (success) toast(success);
 }
 
 function queueRow(t, at) {
@@ -461,7 +462,7 @@ function queueRow(t, at) {
   const wrap = make('div', 'queuerow');
   const row = songRow(item, () => send('jump', t.index, t.id), t.selected ? { current: true } : {
     top: [
-      { label: 'Play next', run: () => queueAct({ kind: 'queueMove', index: t.index, videoId: t.id, to: t.index > at ? at + 1 : at }, 'Could not move this song.') },
+      { label: 'Play next', run: () => queueAct({ kind: 'queueMove', index: t.index, videoId: t.id, to: t.index > at ? at + 1 : at }, 'Could not move this song.', `Playing next: ${item.title}`) },
     ],
     end: [{ label: 'Remove from queue', danger: true, run: () => removeFromQueue(t, wrap) }],
   });

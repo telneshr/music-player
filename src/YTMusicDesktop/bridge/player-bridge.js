@@ -436,6 +436,8 @@
     return Number.isInteger(q.index) && r && r.videoId === q.videoId;
   };
 
+  const QUEUE_ADD_LIMIT_MS = 20000;
+
   const LOCAL_ACTIONS = {
     download: async (q) => {
       const make = DOWNLOADS[q.what], endpoint = make && make(q);
@@ -455,11 +457,15 @@
         return true;
       }
       // Asked for "at the end", YouTube sends no song back, so the place is chosen here instead.
-      const net = await waitForNetwork();
-      const res = await net.fetch('/music/get_queue', {
-        queueContextParams: store.getState().queue.queueContextParams, queueInsertPosition: 'INSERT_AFTER_CURRENT_VIDEO',
-        ...(q.videoId ? { videoIds: [q.videoId] } : { playlistId: q.playlistId }),
-      });
+      // A bad line can leave this unanswered for minutes. An answer after the limit is ignored, so
+      // pressing again after "could not" never adds the song twice.
+      const res = await Promise.race([
+        waitForNetwork().then((net) => net.fetch('/music/get_queue', {
+          queueContextParams: store.getState().queue.queueContextParams, queueInsertPosition: 'INSERT_AFTER_CURRENT_VIDEO',
+          ...(q.videoId ? { videoIds: [q.videoId] } : { playlistId: q.playlistId }),
+        })),
+        new Promise((resolve) => setTimeout(resolve, QUEUE_ADD_LIMIT_MS)),
+      ]);
       const added = ((res && res.queueDatas) || []).map((d) => d.content).filter(Boolean);
       if (!added.length) return false;
       const now = queueItems(), current = now.findIndex((it) => { const r = renderer(it); return r && r.selected; });
