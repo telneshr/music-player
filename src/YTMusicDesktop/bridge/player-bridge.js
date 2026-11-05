@@ -116,20 +116,56 @@
     });
   };
 
+  // When a playlist ends, YouTube keeps its suggestions apart and moves them into the queue one at a time.
+  const automixItems = () => {
+    const s = queueStore();
+    return s ? s.getState().queue.automixItems || [] : [];
+  };
+
+  const songOf = (it, index) => {
+    const r = renderer(it);
+    return r && {
+      index, id: r.videoId || '', title: text(r.title), artist: text(r.shortBylineText),
+      time: text(r.lengthText), art: lastThumb(r.thumbnail), selected: !!r.selected,
+      ...linksOf((r.longBylineText && r.longBylineText.runs) || (r.shortBylineText && r.shortBylineText.runs)),
+    };
+  };
+
+  // The site's own Autoplay switch. It's hidden for radios and mixes, which never run out.
+  const autoplayInfo = () => {
+    const s = queueStore(), st = s && s.getState().queue;
+    const on = !!(st && st.autoplay);
+    const box = $('ytmusic-tab-renderer .autoplay');
+    const shown = box ? !box.hidden : automixItems().length > 0;
+    return { on, shown, items: on && shown ? automixItems().map(songOf).filter(Boolean) : [] };
+  };
+
   let lastQueue = '';
   const sendQueue = () => {
-    const items = queueItems().map((it, index) => {
-      const r = renderer(it);
-      return r && {
-        index, id: r.videoId || '', title: text(r.title), artist: text(r.shortBylineText),
-        time: text(r.lengthText), art: lastThumb(r.thumbnail), selected: !!r.selected,
-        ...linksOf((r.longBylineText && r.longBylineText.runs) || (r.shortBylineText && r.shortBylineText.runs)),
-      };
-    }).filter(Boolean);
-    const s = JSON.stringify(items);
+    const items = queueItems().map(songOf).filter(Boolean);
+    const autoplay = autoplayInfo();
+    const s = JSON.stringify([items, autoplay]);
     if (s === lastQueue) return;
     lastQueue = s;
-    post({ type: 'queue', items });
+    post({ type: 'queue', items, autoplay });
+  };
+
+  const jumpAuto = (index, id) => {
+    const r = renderer(automixItems()[index]);
+    const e = r && r.videoId === id && r.navigationEndpoint;
+    if (!e || !e.watchEndpoint) return;
+    $('ytmusic-app').dispatchEvent(new CustomEvent('yt-navigate', {
+      bubbles: true, composed: true, detail: { endpoint: e },
+    }));
+  };
+
+  // Does what the site's switch does when it's pressed.
+  const setAutoplay = (on) => {
+    const s = queueStore();
+    if (!s) return;
+    s.dispatch({ type: 'SET_AUTOPLAY_ENABLED', payload: on });
+    s.dispatch({ type: 'HAS_USER_CHANGED_DEFAULT_AUTOPLAY_MODE', payload: true });
+    sendQueue();
   };
 
   const jump = (index, id) => {
@@ -632,6 +668,8 @@
     seek: (c) => player().seekTo(c.value, true),
     volume: (c) => player().setVolume(c.value),
     jump: (c) => jump(c.value, c.id),
+    jumpAuto: (c) => { if (Number.isInteger(c.value) && typeof c.id === 'string') jumpAuto(c.value, c.id); },
+    autoplay: (c) => setAutoplay(c.value === 1),
     like: () => {
       const b = $('ytmusic-player-bar ytmusic-like-button-renderer #button-shape-like button');
       if (b) b.click();

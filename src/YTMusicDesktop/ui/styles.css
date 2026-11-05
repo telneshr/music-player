@@ -85,6 +85,10 @@ h1, h2, p { margin: 0; }
 .rows .thumb { width: 72px; height: 72px; border-radius: 8px; }
 #queue .thumb { width: 76px; height: 76px; border-radius: 8px; }
 #queue .row { gap: 16px; }
+/* YouTube's Autoplay switch, between the queue and the songs it would add. */
+#queue .autoplay { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 14px 7px 8px; padding: 14px 16px; border-radius: 12px; background: color-mix(in srgb, var(--panel) 82%, transparent); cursor: pointer; }
+#queue .autoplay .settext { flex: 1 1 auto; }
+#queue .autoplay:hover .switch:not(:checked) { background: rgba(255, 255, 255, .28); }
 .txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .t1 { display: block; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .t2 { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

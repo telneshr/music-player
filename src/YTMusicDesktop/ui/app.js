@@ -470,15 +470,22 @@ function shufflePlaylist(playlistId) {
 }
 
 let queueDragging = null, queueWaiting = null, queueShownId = '';
+// YouTube's Autoplay: whether it's on, whether this queue has it at all, and the songs it would add.
+let autoNow = { on: true, shown: false, items: [] };
 
-function applyQueue(items) {
+function applyQueue(items, autoplay = autoNow) {
   // A drag in progress keeps its rows; the newest list follows when it ends.
-  if (queueDragging) { queueWaiting = items; return; }
+  if (queueDragging) { queueWaiting = { items, autoplay }; return; }
   queueNow = items;
+  autoNow = autoplay || { on: true, shown: false, items: [] };
   artistLineKey = '';
   // Up next starts at the current song: what already played is left out.
   const at = Math.max(0, items.findIndex((t) => t.selected));
-  $('queue').replaceChildren(...items.slice(at).map((t) => queueRow(t, at)));
+  $('queueRows').replaceChildren(...items.slice(at).map((t) => queueRow(t, at)));
+  // Only the rows are rebuilt, so the switch keeps its focus.
+  $('autoplayRow').hidden = !autoNow.shown;
+  $('autoplayOn').checked = !!autoNow.on;
+  $('autoRows').replaceChildren(...(autoNow.shown && autoNow.on ? autoNow.items : []).map(autoRow));
   // Only a new song returns to the top, so editing the list keeps your place in it.
   const nowId = items[at] ? items[at].id : '';
   if (nowId !== queueShownId) { queueShownId = nowId; $('queue').scrollTop = 0; }
@@ -534,6 +541,20 @@ function queueRow(t, at) {
   return wrap;
 }
 
+// A song Autoplay would add. Pressing it plays it, and YouTube moves it into the queue.
+function autoRow(t) {
+  const item = { id: t.id, title: latinName(t.title), subtitle: latinName(t.artist), time: t.time, art: t.art, ...latinLinks(t) };
+  const wrap = make('div', 'queuerow');
+  wrap.append(songRow(item, () => send('jumpAuto', t.index, t.id), {}));
+  return wrap;
+}
+
+$('autoplayOn').addEventListener('change', () => {
+  autoNow = { ...autoNow, on: $('autoplayOn').checked };
+  if (!autoNow.on) $('autoRows').replaceChildren();
+  send('autoplay', autoNow.on ? 1 : 0);
+});
+
 function clearDropMarks() {
   all('.queuerow.dropafter, .queuerow.dropbefore').forEach((x) => x.classList.remove('dropafter', 'dropbefore'));
 }
@@ -542,7 +563,7 @@ function endQueueDrag() {
   if (queueDragging) queueDragging.wrap.classList.remove('dragging');
   queueDragging = null;
   clearDropMarks();
-  if (queueWaiting) { const items = queueWaiting; queueWaiting = null; applyQueue(items); }
+  if (queueWaiting) { const w = queueWaiting; queueWaiting = null; applyQueue(w.items, w.autoplay); }
 }
 
 function removeFromQueue(t, wrap) {
@@ -1406,7 +1427,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   const m = e.data;
   if (m.type === 'vis') Vis.data(m.b);
   else if (m.type === 'state') applyState(m);
-  else if (m.type === 'queue') applyQueue(m.items);
+  else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
   else if (m.type === 'discord') {

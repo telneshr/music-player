@@ -466,7 +466,7 @@ public partial class MainWindow : Window
                 if (value >= 1 && value < 1e12 && value == Math.Floor(value) && id is { Length: > 1 and < 20 } && id[0] == 'r' && id.Skip(1).All(char.IsAsciiDigit))
                     _ = ReportLyrics((long)value, id);
                 return;
-            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat" or "audio" or "vis" or "act":
+            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat" or "audio" or "vis" or "act" or "jumpAuto" or "autoplay":
                 Log("cmd " + cmd);
                 // Only these fields ever reach the page.
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));

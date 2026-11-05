@@ -416,7 +416,14 @@
         </div>
         <div class="panes">
           <iframe class="pane" id="lyrics" src="lyrics/index.html" title="Lyrics"></iframe>
-          <div class="pane scroll off" id="queue"></div>
+          <div class="pane scroll off" id="queue">
+            <div id="queueRows"></div>
+            <label class="autoplay" id="autoplayRow" hidden>
+              <span class="settext"><span class="setname">Autoplay</span><span class="setdesc">Adds similar songs to the end of the queue</span></span>
+              <input class="switch" id="autoplayOn" type="checkbox">
+            </label>
+            <div id="autoRows"></div>
+          </div>
           <div class="pane off" id="visPane">
             <canvas class="viscanvas" id="blobCanvas" role="img" aria-label="A soft shape moving with the music"></canvas>
             <canvas class="viscanvas" id="visCanvas" role="img" aria-label="A ring moving with the music"></canvas>
