@@ -1662,13 +1662,64 @@ function openSearch() {
   $('q').select();
 }
 
+// Each shortcut: the ways to press it, then what it does. In a way, ' + ' joins keys held together and a
+// space separates keys that do the same job. A way in brackets is said in words instead of drawn as keys.
 const SHORTCUTS = [
-  ['Space', 'Play or pause'], ['N', 'Next song'], ['P', 'Previous song'],
-  ['Left, Right', 'Back or ahead 5 seconds'], ['Shift + Left, Right', 'Back or ahead 30 seconds'],
-  ['Ctrl + Up, Down', 'Volume'], ['M', 'Mute'], ['L', 'Like'], ['D', 'Download the current song'], ['S', 'Shuffle queue'], ['R', 'Repeat'],
-  ['F', 'Full screen, for lyrics or the visualizer'], ['Ctrl + F or /', 'Search'], ['Esc or mouse back button', 'Go back'],
+  [['Space'], 'Play or pause'], [['N'], 'Next song'], [['P'], 'Previous song'],
+  [['← →'], 'Back or ahead 5 seconds'], [['Shift + ← →'], 'Back or ahead 30 seconds'],
+  [['Ctrl + ↑ ↓'], 'Volume'], [['M'], 'Mute'], [['L'], 'Like'], [['D'], 'Download the current song'],
+  [['S'], 'Shuffle queue'], [['R'], 'Repeat'], [['F'], 'Full screen, for lyrics or the visualizer'],
+  [['Ctrl + F', '/'], 'Search'], [['Esc', '(mouse back button)'], 'Go back'],
 ];
-$('keyList').replaceChildren(...SHORTCUTS.flatMap(([key, what]) => [make('dt', '', key), make('dd', 't2', what)]));
+const KEY_SAYS = { '←': 'Left', '→': 'Right', '↑': 'Up', '↓': 'Down' };
+function keyWay(way) {
+  if (way.startsWith('(')) return [make('span', 'keyword', way.slice(1, -1))];
+  return way.split(' + ').flatMap((held, i) => {
+    const caps = held.split(' ').map((k) => {
+      const cap = make('kbd', '', k);
+      if (KEY_SAYS[k]) { cap.title = KEY_SAYS[k]; cap.setAttribute('aria-label', KEY_SAYS[k]); }
+      return cap;
+    });
+    return i ? [make('span', 'keyjoin', '+'), ...caps] : caps;
+  });
+}
+$('keyList').replaceChildren(...SHORTCUTS.map(([ways, what]) => {
+  const row = make('div', 'keyrow');
+  const keys = make('dt');
+  ways.forEach((way, i) => keys.append(...(i ? [make('span', 'keyword', 'or')] : []), ...keyWay(way)));
+  row.append(keys, make('dd', '', what));
+  return row;
+}));
+
+// Settings: the list on the left jumps to a part and marks the part in view.
+const setView = $('view-settings');
+const setGo = all('[data-set-go]');
+let setPinned = 0;
+function markSetPart(on) {
+  setGo.forEach((b) => {
+    b.classList.toggle('on', b === on);
+    if (b === on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+  });
+}
+function partInView() {
+  if (performance.now() < setPinned) return;
+  const line = setView.getBoundingClientRect().top + Math.min(220, setView.clientHeight * 0.3);
+  let on = setGo[0];
+  for (const b of setGo) if ($(b.dataset.setGo).getBoundingClientRect().top <= line) on = b;
+  if (setView.scrollTop + setView.clientHeight >= setView.scrollHeight - 2) on = setGo[setGo.length - 1];
+  markSetPart(on);
+}
+setGo.forEach((b) => b.addEventListener('click', () => {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // The last parts are short and can't reach the top, so the pressed one stays marked while it scrolls.
+  setPinned = performance.now() + (calm ? 100 : 900);
+  markSetPart(b);
+  // Only the settings page scrolls; scrollIntoView would also shift the whole window.
+  const top = $(b.dataset.setGo).getBoundingClientRect().top - setView.getBoundingClientRect().top + setView.scrollTop - 10;
+  setView.scrollTo({ top, behavior: calm ? 'auto' : 'smooth' });
+}));
+setView.addEventListener('scroll', partInView, { passive: true });
+markSetPart(setGo[0]);
 
 function onKey(e) {
   if (e.key === 'Escape') {

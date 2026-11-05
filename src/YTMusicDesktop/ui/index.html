@@ -206,80 +206,155 @@
     </section>
 
     <section class="view scroll off" id="view-settings" aria-label="Settings">
-      <h1 class="pageh">Settings</h1>
-      <div class="set">
-        <div class="setgroup">
-        <h2 class="sec first">Appearance</h2>
-        <p class="lab">Theme</p>
-        <div class="themegrid" id="themeGrid"></div>
-        <label class="check"><input id="followCover" type="checkbox"> Accent colour follows the song's cover</label>
-        <div class="field">
-          <label class="lab" for="roomMode">Colour behind the screens</label>
-          <select id="roomMode" class="text">
-            <option value="media">Playing, albums and artists</option>
-            <option value="all">Every screen, from the current song</option>
-            <option value="off">Off</option>
-          </select>
-        </div>
-        <div class="field">
-          <label class="lab" for="visStyle">Visualizer</label>
-          <select id="visStyle" class="text"></select>
-        </div>
-        <label class="check"><input id="smallVis" type="checkbox"> Show small visualizers</label>
-        <label class="check"><input id="videoVis" type="checkbox"> Show the visualizer instead of the picture when a song only has a video</label>
-        <p class="t2 wrap">Visualizers read how loud the music is while they're on screen. Nothing is recorded or saved.</p>
-        </div>
-        <div class="setgroup">
-        <h2 class="sec first">Gemini</h2>
-        <p class="t2 wrap">Optional. It translates lyrics and works out messy song titles when LRCLIB can't find a match. Song titles go to Google when that happens, and lyrics only when you press Translate.</p>
-        <form id="keyForm" class="field">
-          <label class="lab" for="geminiKey">API key</label>
-          <div class="inline">
-            <input id="geminiKey" class="text" type="password" autocomplete="off" spellcheck="false">
-            <button class="btn primary" type="submit">Save</button>
-            <button class="btn" id="keyRemove" type="button" hidden>Remove</button>
-          </div>
-          <p class="t2 wrap" id="keyStatus" role="status"></p>
-        </form>
-        <div class="field">
-          <label class="lab" for="trLang">Translate lyrics into</label>
-          <input id="trLang" class="text" type="text" autocomplete="off">
-        </div>
-        </div>
-        <div class="setgroup">
-        <h2 class="sec first">Lyrics</h2>
-        <label class="check"><input id="showTr" type="checkbox"> Show translations included in the lyrics</label>
-        <div class="field">
-          <label class="lab" for="offset">Timing shift in milliseconds (positive shows lyrics earlier)</label>
-          <input id="offset" class="text short" type="number" step="50">
-        </div>
-        </div>
-        <div class="setgroup">
-        <h2 class="sec first">App</h2>
-        <label class="check"><input id="startup" type="checkbox"> Start with Windows, in the tray</label>
-        <h2 class="sec">Discord</h2>
-        <label class="check"><input id="discordOn" type="checkbox"> Show what I'm listening to on Discord</label>
-        <p class="t2 wrap">While on, the song, artist, album, cover link and timing go to the Discord app, and people who can see your status can see them. It clears when you pause.</p>
-        <form id="discordForm" class="field">
-          <label class="lab" for="discordId">Application ID</label>
-          <div class="inline">
-            <input id="discordId" class="text" type="text" inputmode="numeric" autocomplete="off" spellcheck="false">
-            <button class="btn primary" type="submit">Save</button>
-            <button class="btn" id="discordPortal" type="button">Get an ID</button>
-          </div>
-          <p class="t2 wrap" id="discordStatus" role="status"></p>
-        </form>
-        <h2 class="sec">Library</h2>
-        <p class="t2 wrap" id="hiddenStatus"></p>
-        <div class="field"><button class="btn" id="showHidden" type="button">Show hidden playlists again</button></div>
-        <h2 class="sec">Stats</h2>
-        <label class="check"><input id="statsOn" type="checkbox"> Keep listening stats</label>
-        <p class="t2 wrap">Saved only on this PC. Nothing is sent anywhere.</p>
-        <div class="field"><button class="btn" id="statsClear" type="button">Clear my stats</button></div>
-        </div>
-        <div class="setgroup">
-        <h2 class="sec first">Keyboard shortcuts</h2>
-        <dl class="keys" id="keyList"></dl>
+      <div class="setpage">
+        <nav class="setnav" aria-label="Settings sections">
+          <h1 class="pageh">Settings</h1>
+          <button type="button" data-set-go="set-look">Appearance</button>
+          <button type="button" data-set-go="set-vis">Visualizers</button>
+          <button type="button" data-set-go="set-lyrics">Lyrics</button>
+          <button type="button" data-set-go="set-gemini">Gemini</button>
+          <button type="button" data-set-go="set-discord">Discord</button>
+          <button type="button" data-set-go="set-library">Library and stats</button>
+          <button type="button" data-set-go="set-app">App</button>
+          <button type="button" data-set-go="set-keys">Keyboard shortcuts</button>
+        </nav>
+
+        <div class="setmain">
+          <section class="setsec" id="set-look" aria-labelledby="set-look-h">
+            <h2 class="seth" id="set-look-h">Appearance</h2>
+            <div class="setpanel">
+              <div class="setrow block">
+                <span class="settext"><span class="setname">Theme</span></span>
+                <div class="themegrid" id="themeGrid"></div>
+              </div>
+              <label class="setrow">
+                <span class="settext"><span class="setname">Accent colour follows the song's cover</span></span>
+                <input class="switch" id="followCover" type="checkbox">
+              </label>
+              <div class="setrow">
+                <label class="settext" for="roomMode"><span class="setname">Colour behind the screens</span></label>
+                <select id="roomMode" class="text">
+                  <option value="media">Playing, albums and artists</option>
+                  <option value="all">Every screen, from the current song</option>
+                  <option value="off">Off</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
+          <section class="setsec" id="set-vis" aria-labelledby="set-vis-h">
+            <h2 class="seth" id="set-vis-h">Visualizers</h2>
+            <div class="setpanel">
+              <div class="setrow">
+                <label class="settext" for="visStyle"><span class="setname">Style</span><span class="setdesc">In the Visualizer tab and in full screen.</span></label>
+                <select id="visStyle" class="text"></select>
+              </div>
+              <div class="setrow" id="blobPlaceRow">
+                <label class="settext" for="blobPlace"><span class="setname">Where the blob goes in Both</span><span class="setdesc">When full screen shows the lyrics and the visualizer together.</span></label>
+                <select id="blobPlace" class="text">
+                  <option value="right">Upper right corner</option>
+                  <option value="left">Upper left corner</option>
+                  <option value="middle">Behind the lyrics</option>
+                </select>
+              </div>
+              <label class="setrow">
+                <span class="settext"><span class="setname">Small visualizers</span><span class="setdesc">Little bars beside the song that's playing.</span></span>
+                <input class="switch" id="smallVis" type="checkbox">
+              </label>
+              <label class="setrow">
+                <span class="settext"><span class="setname">Songs that only have a video</span><span class="setdesc">Show the visualizer instead of the video's picture.</span></span>
+                <input class="switch" id="videoVis" type="checkbox">
+              </label>
+              <p class="setfoot">Visualizers read how loud the music is while they're on screen. Nothing is recorded or saved.</p>
+            </div>
+          </section>
+
+          <section class="setsec" id="set-lyrics" aria-labelledby="set-lyrics-h">
+            <h2 class="seth" id="set-lyrics-h">Lyrics</h2>
+            <div class="setpanel">
+              <label class="setrow">
+                <span class="settext"><span class="setname">Show translations included in the lyrics</span></span>
+                <input class="switch" id="showTr" type="checkbox">
+              </label>
+              <div class="setrow">
+                <label class="settext" for="trLang"><span class="setname">Translate lyrics into</span><span class="setdesc">For the Translate button. It needs a Gemini key.</span></label>
+                <input id="trLang" class="text" type="text" autocomplete="off">
+              </div>
+              <div class="setrow">
+                <label class="settext" for="offset"><span class="setname">Timing shift</span><span class="setdesc">In milliseconds. More than 0 shows lyrics earlier.</span></label>
+                <span class="unit"><input id="offset" class="text" type="number" step="50"> ms</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="setsec" id="set-gemini" aria-labelledby="set-gemini-h">
+            <h2 class="seth" id="set-gemini-h">Gemini</h2>
+            <div class="setpanel">
+              <form id="keyForm" class="setrow block">
+                <label class="settext" for="geminiKey"><span class="setname">API key</span><span class="setdesc">Optional. It translates lyrics and works out messy song titles when LRCLIB can't find a match. Song titles go to Google when that happens, and lyrics only when you press Translate.</span></label>
+                <div class="setform">
+                  <input id="geminiKey" class="text" type="password" autocomplete="off" spellcheck="false">
+                  <button class="btn primary" type="submit">Save</button>
+                  <button class="btn" id="keyRemove" type="button" hidden>Remove</button>
+                </div>
+                <p class="setstatus" id="keyStatus" role="status"></p>
+              </form>
+            </div>
+          </section>
+
+          <section class="setsec" id="set-discord" aria-labelledby="set-discord-h">
+            <h2 class="seth" id="set-discord-h">Discord</h2>
+            <div class="setpanel">
+              <label class="setrow">
+                <span class="settext"><span class="setname">Show what I'm listening to</span><span class="setdesc">While on, the song, artist, album, cover link and timing go to the Discord app, and people who can see your status can see them. It clears when you pause.</span></span>
+                <input class="switch" id="discordOn" type="checkbox">
+              </label>
+              <form id="discordForm" class="setrow block">
+                <label class="settext" for="discordId"><span class="setname">Application ID</span></label>
+                <div class="setform">
+                  <input id="discordId" class="text" type="text" inputmode="numeric" autocomplete="off" spellcheck="false">
+                  <button class="btn primary" type="submit">Save</button>
+                  <button class="btn" id="discordPortal" type="button">Get an ID</button>
+                </div>
+                <p class="setstatus" id="discordStatus" role="status"></p>
+              </form>
+            </div>
+          </section>
+
+          <section class="setsec" id="set-library" aria-labelledby="set-library-h">
+            <h2 class="seth" id="set-library-h">Library and stats</h2>
+            <div class="setpanel">
+              <div class="setrow">
+                <span class="settext"><span class="setname">Hidden playlists</span><span class="setdesc" id="hiddenStatus"></span></span>
+                <button class="btn" id="showHidden" type="button">Show them again</button>
+              </div>
+              <label class="setrow">
+                <span class="settext"><span class="setname">Keep listening stats</span><span class="setdesc">Saved only on this PC. Nothing is sent anywhere.</span></span>
+                <input class="switch" id="statsOn" type="checkbox">
+              </label>
+              <div class="setrow">
+                <span class="settext"><span class="setname">Clear my stats</span><span class="setdesc">Starts the counts over. You're asked first.</span></span>
+                <button class="btn danger" id="statsClear" type="button">Clear</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="setsec" id="set-app" aria-labelledby="set-app-h">
+            <h2 class="seth" id="set-app-h">App</h2>
+            <div class="setpanel">
+              <label class="setrow">
+                <span class="settext"><span class="setname">Start with Windows</span><span class="setdesc">It starts in the tray.</span></span>
+                <input class="switch" id="startup" type="checkbox">
+              </label>
+            </div>
+          </section>
+
+          <section class="setsec" id="set-keys" aria-labelledby="set-keys-h">
+            <h2 class="seth" id="set-keys-h">Keyboard shortcuts</h2>
+            <div class="setpanel">
+              <dl class="keys" id="keyList"></dl>
+            </div>
+          </section>
         </div>
       </div>
     </section>

@@ -62,6 +62,10 @@ const Vis = (() => {
   let style = stored('visStyle', 'blob');
   if (!STYLES[style] || (style === 'blob' && !blobUsable)) style = blobUsable ? 'blob' : 'ring';
   let videoOn = stored('videoVis', false);
+  // Where the blob sits when full screen shows lyrics and the visualizer together.
+  const PLACES = ['right', 'left', 'middle'];
+  let blobPlace = stored('blobPlace', 'right');
+  if (!PLACES.includes(blobPlace)) blobPlace = 'right';
 
   const isStill = () => !!state.art && isVideoStill(state.art);
   const tabShowing = () => current === 'playing' && (visTab === 'vis' || document.body.classList.contains('bigboth'));
@@ -235,6 +239,9 @@ const Vis = (() => {
     if (fps && sinking) { clearInterval(sinking); sinking = 0; }
     if (!fps) sink();
     document.body.classList.toggle('videovis', videoOn && isStill());
+    const blobDrawn = style === 'blob' && tab.blob.available;
+    document.body.dataset.blobPlace = blobDrawn ? blobPlace : '';
+    $('blobPlaceRow').hidden = !blobDrawn;
     tab.on = tabShowing();
     choose(tab);
     spot.on = spotShowing();
@@ -274,6 +281,13 @@ const Vis = (() => {
   $('videoVis').addEventListener('change', () => {
     videoOn = $('videoVis').checked;
     store('videoVis', videoOn);
+    refresh();
+  });
+  $('blobPlace').value = blobPlace;
+  $('blobPlace').addEventListener('change', () => {
+    if (!PLACES.includes($('blobPlace').value)) return;
+    blobPlace = $('blobPlace').value;
+    store('blobPlace', blobPlace);
     refresh();
   });
   chooseStyle(style);
