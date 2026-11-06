@@ -425,7 +425,7 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::
 /* ---------- full-screen lyrics ---------- */
 .tabend { margin-left: auto; }
 .bigbar { display: none; }
-.biglyrics .topbar, .biglyrics .rail, .biglyrics .npl, .biglyrics .tabs { display: none; }
+.biglyrics .topbar, .biglyrics .rail, .biglyrics .npl, .biglyrics .tabs, .biglyrics #lyricTools { display: none; }
 .biglyrics .app { grid-template-columns: minmax(0, 1fr); }
 .biglyrics .views { grid-column: 1; }
 .biglyrics .np { grid-template-columns: minmax(0, 1fr); }
