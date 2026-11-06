@@ -1477,7 +1477,7 @@ $('winClose').addEventListener('click', () => send('winClose', 0));
 window.chrome.webview.addEventListener('message', (e) => {
   const m = e.data;
   if (m.type === 'vis') Vis.data(m.b);
-  else if (m.type === 'state') applyState(m);
+  else if (m.type === 'state') { applyState(m); Eq.check(m.eq); }
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'data') applyData(m);
@@ -1508,7 +1508,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     if (done) done(!!m.ok);
   }
   else if (m.type === 'resumeNow' && resuming) resumeNow();
-  else if (m.type === 'audioOff') Vis.unavailable();
+  else if (m.type === 'audioOff') { Vis.unavailable(); Eq.unavailable(); }
   else if (m.type === 'downloads') Downloads.apply(m);
 });
 

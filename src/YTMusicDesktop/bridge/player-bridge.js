@@ -113,6 +113,7 @@
       mediaError: v && v.error ? v.error.code : null,
       volume: p && p.getVolume ? p.getVolume() : 100,
       liked: !!(like && like.getAttribute('like-status') === 'LIKE'),
+      eq: eq.key,
     });
   };
 
@@ -620,6 +621,60 @@
     return true;
   };
 
+  // ---------- the equalizer: ten bands from bass to treble, only while it's on ----------
+  // Off means the sound skips these filters entirely. Only the sound's shape changes here: nothing
+  // is recorded, saved or sent anywhere.
+  const EQ_HZ = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+  const eq = { key: '', pre: null, filters: [] };
+
+  const buildEq = () => {
+    const ctx = audio.ctx;
+    eq.pre = ctx.createGain();
+    eq.filters = EQ_HZ.map((hz, i) => {
+      const f = ctx.createBiquadFilter();
+      f.type = i === 0 ? 'lowshelf' : i === EQ_HZ.length - 1 ? 'highshelf' : 'peaking';
+      f.frequency.value = hz;
+      f.Q.value = 1.1;
+      f.gain.value = 0;
+      return f;
+    });
+    [eq.pre, ...eq.filters].reduce((a, b) => { a.connect(b); return b; }).connect(ctx.destination);
+  };
+
+  // The loudest the filters together make any pitch, so the music can be turned down by that much
+  // first and boosts never distort.
+  const eqPeak = (gains) => {
+    const n = 160, hz = new Float32Array(n), mag = new Float32Array(n), phase = new Float32Array(n), total = new Float32Array(n);
+    for (let i = 0; i < n; i++) hz[i] = 20 * Math.pow(1000, i / (n - 1));
+    eq.filters.forEach((f, i) => {
+      // The response is worked out from the values being moved to, not the ones still sliding there.
+      const probe = audio.ctx.createBiquadFilter();
+      probe.type = f.type; probe.frequency.value = f.frequency.value; probe.Q.value = f.Q.value; probe.gain.value = gains[i];
+      probe.getFrequencyResponse(hz, mag, phase);
+      for (let k = 0; k < n; k++) total[k] += 20 * Math.log10(mag[k]);
+    });
+    return Math.max(0, ...total);
+  };
+
+  const eqActive = () => !!eq.key && eq.key.split(',').some((g) => +g !== 0);
+
+  const setEq = (key) => {
+    const gains = typeof key === 'string' && key ? key.split(',').map(Number) : null;
+    const ok = gains && gains.length === EQ_HZ.length && gains.every((g) => Number.isFinite(g) && Math.abs(g) <= 12);
+    if (!ok || gains.every((g) => g === 0)) {
+      if (eqActive() && audio.analyser) { audio.analyser.disconnect(); audio.analyser.connect(audio.ctx.destination); }
+      eq.key = ok ? key : '';
+      return;
+    }
+    if (!connectAudio()) { eq.key = ''; return; }
+    if (!eq.pre) buildEq();
+    const now = audio.ctx.currentTime;
+    eq.filters.forEach((f, i) => f.gain.setTargetAtTime(gains[i], now, 0.03));
+    eq.pre.gain.setTargetAtTime(Math.pow(10, -eqPeak(gains) / 20), now, 0.03);
+    if (!eqActive()) { audio.analyser.disconnect(); audio.analyser.connect(eq.pre); }
+    eq.key = key;
+  };
+
   const sendVisLevels = () => {
     const now = performance.now();
     if (now - vis.at < 1000 / vis.fps - 8) return;
@@ -636,7 +691,7 @@
 
   setInterval(() => {
     const v = audio.element;
-    if ((!audio.on && !vis.fps) || !v || v.paused || audio.ctx.state !== 'running') return;
+    if ((!audio.on && !vis.fps && !eqActive()) || !v || v.paused || audio.ctx.state !== 'running') return;
     audio.analyser.getFloatFrequencyData(audio.bins);
     let e = 0;
     for (let i = audio.from; i <= audio.to; i++) e += Math.pow(10, audio.bins[i] / 20);
@@ -661,6 +716,7 @@
   const commands = {
     audio: (c) => { audio.on = !!c.value && connectAudio(); },
     vis: (c) => { vis.fps = c.value > 0 && connectAudio() ? c.value : 0; },
+    eq: (c) => setEq(c.id),
     fetch: (c) => fetchData(JSON.parse(c.id)),
     act: (c) => runAction(JSON.parse(c.id)),
     play: (c) => playEndpoint(JSON.parse(c.id)),

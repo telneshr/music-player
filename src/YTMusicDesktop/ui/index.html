@@ -215,6 +215,7 @@
         <nav class="setnav" aria-label="Settings sections">
           <h1 class="pageh">Settings</h1>
           <button type="button" data-set-go="set-look">Appearance</button>
+          <button type="button" data-set-go="set-eq">Equalizer</button>
           <button type="button" data-set-go="set-vis">Visualizers</button>
           <button type="button" data-set-go="set-lyrics">Lyrics</button>
           <button type="button" data-set-go="set-gemini">Gemini</button>
@@ -244,6 +245,35 @@
                   <option value="off">Off</option>
                 </select>
               </div>
+            </div>
+          </section>
+
+          <section class="setsec" id="set-eq" aria-labelledby="set-eq-h">
+            <h2 class="seth" id="set-eq-h">Equalizer</h2>
+            <div class="setpanel">
+              <label class="setrow">
+                <span class="settext"><span class="setname">Equalizer</span><span class="setdesc">Shapes the sound from bass to treble. When it's off, the music plays exactly as YouTube sends it.</span></span>
+                <input class="switch" id="eqOn" type="checkbox">
+              </label>
+              <div class="setrow">
+                <label class="settext" for="eqPreset"><span class="setname">Preset</span></label>
+                <select id="eqPreset" class="text"></select>
+              </div>
+              <div class="setrow block eqblock" id="eqBlock">
+                <div class="eqgraph">
+                  <svg class="eqcurve" viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden="true">
+                    <path class="eqzero" d="M0 80 H600"/>
+                    <path class="eqfill" id="eqFill" d=""/>
+                    <path class="eqline" id="eqLine" d=""/>
+                  </svg>
+                  <div class="eqbands" id="eqBands" role="group" aria-label="Bands, from bass to treble"></div>
+                </div>
+                <div class="eqfoot">
+                  <span class="eqpre" id="eqPre"></span>
+                  <button class="textbtn" id="eqReset" type="button">Reset to flat</button>
+                </div>
+              </div>
+              <p class="setfoot" id="eqNote">Each slider raises or lowers one range of pitches by up to 12 dB. Double-click a slider to put it back to 0.</p>
             </div>
           </section>
 
@@ -564,6 +594,7 @@
 <script src="blob.js"></script>
 <script src="shapes.js"></script>
 <script src="vis.js"></script>
+<script src="eq.js"></script>
 <script src="start.js"></script>
 </body>
 </html>
