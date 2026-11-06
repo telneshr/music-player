@@ -27,6 +27,20 @@ h1, h2, p { margin: 0; }
 .searchform { position: relative; flex: 0 1 560px; min-width: 0; margin-right: auto; }
 .searchicon { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .wordmark { display: block; height: 40px; width: auto; flex: none; }
+/* The bar is the window's title bar: drag it to move the window, double-click it to maximize, right-click
+   it for the window menu. Anything you can click in it opts out. */
+.topbar { app-region: drag; }
+.topbar button, .topbar form, .topbar input { app-region: no-drag; }
+.app.ownbar .topbar { padding-right: calc(3 * 46px + 16px); }
+/* Windows' own minimize, maximize and close, drawn with its icon font. 46 by 40 each, as TopBar.cs expects. */
+.winbtns { position: absolute; top: 0; right: 0; display: flex; app-region: no-drag; }
+.winbtn { display: grid; place-items: center; width: 46px; height: 40px; text-align: center; font: 10px 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; color: var(--text); }
+.winbtn:hover, .winbtn.hover { background: rgba(255, 255, 255, .08); }
+.winbtn:active, .winbtn.down { background: rgba(255, 255, 255, .05); color: var(--muted); }
+.winclose:hover { background: #c42b1c; color: #fff; }
+.winclose:active { background: #c84031; color: rgba(255, 255, 255, .8); }
+.app.inactive .winbtn:not(:hover):not(.hover) { color: var(--muted); }
+.winbtn:focus-visible { outline-offset: -2px; }
 .rail { position: relative; z-index: 2; grid-column: 1; grid-row: 2; display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 0; padding: 6px 8px 12px; }
 .nav { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; width: 72px; height: 64px; border-radius: 16px; font-size: 12px; font-weight: 600; color: var(--muted); flex: none; }
 .nav:hover { background: rgba(255, 255, 255, .06); }

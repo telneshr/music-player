@@ -74,7 +74,7 @@ public partial class MainWindow : Window
             Width = 1400; Height = 860;
         }
 #endif
-        SourceInitialized += (_, _) => DarkTitleBar();
+        SourceInitialized += (_, _) => { DarkTitleBar(); StartOwnBar(); };
         Closing += OnClosing;
         PreviewKeyDown += OnPreviewKey;
         Loaded += async (_, _) => await Start();
@@ -116,6 +116,8 @@ public partial class MainWindow : Window
         var ui = Ui.CoreWebView2;
         ui.Settings.AreDefaultContextMenusEnabled = false;
         ui.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        // The interface's top bar stands in for the title bar: see TopBar.cs.
+        ui.Settings.IsNonClientRegionSupportEnabled = true;
         ui.SetVirtualHostNameToFolderMapping(UiHost, Path.Combine(AppContext.BaseDirectory, "ui"),
             CoreWebView2HostResourceAccessKind.DenyCors);
         ui.NavigationStarting += OnUiNavigationStarting;
@@ -314,6 +316,7 @@ public partial class MainWindow : Window
         // Keys must reach what's on screen, not the page that just moved away. Only if the app is
         // what you're using: starting up in the background must not take the keyboard from anything.
         if (!open && IsActive) Ui.Focus();
+        UpdateOwnBar();
     }
 
     void OnBackClick(object sender, RoutedEventArgs e) => ShowPage(false);
@@ -343,6 +346,7 @@ public partial class MainWindow : Window
 
         if (type == "state")
         {
+            if (!stateKnown) { stateKnown = true; UpdateOwnBar(); }
             var now = root.GetProperty("signedIn").GetBoolean();
             if (now != signedIn)
             {
@@ -418,6 +422,7 @@ public partial class MainWindow : Window
         {
             case "ready":
                 uiReady = true;
+                UpdateOwnBar();
                 SendGeminiKey();
                 SendStartup();
                 SendDiscord();
@@ -460,6 +465,15 @@ public partial class MainWindow : Window
                 return;
             case "setTheme":
                 ApplyTheme(id);
+                return;
+            case "winMin":
+                WindowState = WindowState.Minimized;
+                return;
+            case "winMax":
+                ToggleMaximize();
+                return;
+            case "winClose":
+                Close();
                 return;
             case "fullscreen":
                 SetFullScreen(value != 0);
@@ -654,6 +668,7 @@ public partial class MainWindow : Window
 #endif
         if (on == fullScreen) return;
         fullScreen = on;
+        UpdateOwnBar();
         if (on)
         {
             maximizedBeforeFullScreen = WindowState == WindowState.Maximized;

@@ -1455,11 +1455,30 @@ $('showHidden').addEventListener('click', () => {
   if (libraryLoaded) loadLibrary();
 });
 
+// ---------- the window's buttons: this bar is the window's title bar (see TopBar.cs) ----------
+function applyWinBar(m) {
+  $('winBtns').hidden = !m.own;
+  document.querySelector('.app').classList.toggle('ownbar', m.own);
+  document.querySelector('.app').classList.toggle('inactive', !m.active);
+  const max = $('winMax');
+  // Windows' own icons: restore while maximized.
+  max.textContent = m.max ? '\uE923' : '\uE922';
+  max.title = m.max ? 'Restore down' : 'Maximize';
+  max.setAttribute('aria-label', max.title);
+  // The pointer over this button reaches an invisible window of the app's instead, so the app says how it looks.
+  max.classList.toggle('hover', m.hover);
+  max.classList.toggle('down', m.down);
+}
+$('winMin').addEventListener('click', () => send('winMin', 0));
+$('winMax').addEventListener('click', () => send('winMax', 0));
+$('winClose').addEventListener('click', () => send('winClose', 0));
+
 // ---------- messages from the app ----------
 window.chrome.webview.addEventListener('message', (e) => {
   const m = e.data;
   if (m.type === 'vis') Vis.data(m.b);
   else if (m.type === 'state') applyState(m);
+  else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'startup') $('startup').checked = m.on;

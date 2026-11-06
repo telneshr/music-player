@@ -10,6 +10,7 @@
     <AssemblyName>telnes</AssemblyName>
     <RootNamespace>YTMusicDesktop</RootNamespace>
     <ApplicationIcon>telnes.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>
