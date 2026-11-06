@@ -5746,6 +5746,7 @@ ${exception.mark.snippet}`;
     trbtn;
     latbtn;
     rpbtn;
+    gnbtn;
     toastEl;
     nodes = [];
     idx = -2;
@@ -5779,6 +5780,8 @@ ${exception.mark.snippet}`;
     onSeek = null;
     /** Set by the host: called when the Latin letters button is pressed, so the choice can be remembered. */
     onLatinChange = null;
+    /** Set by the host when it can open a Genius search in the browser (song title and artist, cleaned up). */
+    onGenius = null;
     // Six levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
     levels = null;
     setLevels(levels) {
@@ -5820,8 +5823,13 @@ ${exception.mark.snippet}`;
       path.setAttribute("d", "M280-400v240q0 17-11.5 28.5T240-120q-17 0-28.5-11.5T200-160v-600q0-17 11.5-28.5T240-800h287q14 0 25 9t14 23l10 48h184q17 0 28.5 11.5T800-680v320q0 17-11.5 28.5T760-320H553q-14 0-25-9t-14-23l-10-48H280Z");
       flag.appendChild(path);
       this.rpbtn.appendChild(flag);
+      this.gnbtn = this.button("trbtn", "Genius", () => {
+        const m = this.engine.media, c = candidates(m.title, m.artist)[0];
+        if (this.onGenius) this.onGenius(c ? c.t : m.title, c ? c.a : m.artist);
+      });
+      this.gnbtn.title = "Look this song up on Genius, in your browser";
       const buttons = el("div", "lbtns");
-      buttons.append(this.rpbtn, this.latbtn, this.trbtn);
+      buttons.append(this.rpbtn, this.gnbtn, this.latbtn, this.trbtn);
       this.toastEl = el("div", "toast");
       this.menu = el("div", "lmenu");
       this.menu.setAttribute("role", "menu");
@@ -5918,6 +5926,7 @@ ${exception.mark.snippet}`;
       const label = e.translating ? "Translating…" : showing ? "Original" : "Translate";
       if (this.trbtn.textContent !== label) this.trbtn.textContent = label;
       this.rpbtn.classList.toggle("on", has && showLyrics && e.canReport());
+      this.gnbtn.classList.toggle("on", has && !!this.onGenius);
       this.latbtn.classList.toggle("on", has && e.canLatinize());
       this.latbtn.classList.toggle("active", e.options.latinLetters);
       this.latbtn.setAttribute("aria-pressed", String(e.options.latinLetters));

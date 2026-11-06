@@ -437,6 +437,12 @@ public partial class MainWindow : Window
             case "openDiscordPortal":
                 Process.Start(new ProcessStartInfo("https://discord.com/developers/applications") { UseShellExecute = true });
                 return;
+            case "openGenius":
+                // Always Genius's own search page: only the song's name is passed, as the search words.
+                var words = (id ?? "").Trim();
+                if (words.Length is > 0 and <= 300)
+                    OpenInBrowser(new Uri("https://genius.com/search?q=" + Uri.EscapeDataString(words)));
+                return;
             case "setStartup":
                 SetStartup(value != 0);
                 SendStartup();

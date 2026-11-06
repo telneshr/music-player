@@ -372,11 +372,11 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- up next: drag to reorder, remove with the X ---------- */
-.queuerow { position: relative; border-radius: 10px; }
+.queuerow, .rowwrap { position: relative; border-radius: 10px; }
 .queuerow[draggable=true] { cursor: grab; }
-.queuerow .ib { position: absolute; top: 50%; right: 8px; width: 36px; height: 36px; transform: translateY(-50%); opacity: 0; background: var(--raise); }
-.queuerow:hover .ib, .queuerow .ib:focus-visible { opacity: 1; }
-.queuerow .ic { width: 16px; height: 16px; }
+.queuerow .ib, .rowwrap .ib { position: absolute; top: 50%; right: 8px; width: 36px; height: 36px; transform: translateY(-50%); opacity: 0; background: var(--raise); }
+.queuerow:hover .ib, .queuerow .ib:focus-visible, .rowwrap:hover .ib, .rowwrap .ib:focus-visible { opacity: 1; }
+.queuerow .ic, .rowwrap .ic { width: 16px; height: 16px; }
 .queuerow.dragging { opacity: .4; }
 .queuerow.dropbefore { box-shadow: 0 -2px 0 var(--accent); }
 .queuerow.dropafter { box-shadow: 0 2px 0 var(--accent); }

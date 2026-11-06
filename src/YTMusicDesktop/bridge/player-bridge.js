@@ -196,7 +196,8 @@
     return c && c.musicPlayButtonRenderer && c.musicPlayButtonRenderer.playNavigationEndpoint;
   };
 
-  // What Home's menus offer for seeing less of something, known by icon as the labels are translated.
+  // What Home's menus offer for seeing less of something, and History's for taking a play off it,
+  // known by icon as the labels are translated.
   const lessOfThis = (r) => {
     const out = {};
     ((r.menu && r.menu.menuRenderer && r.menu.menuRenderer.items) || []).forEach((e) => {
@@ -204,6 +205,7 @@
       const icon = m && m.icon && m.icon.iconType;
       if (f && icon === 'NOT_INTERESTED') out.notInterested = f.feedbackToken;
       if (f && icon === 'REMOVE_CIRCLE') out.noArtist = f.feedbackToken;
+      if (f && icon === 'REMOVE_FROM_HISTORY') out.historyToken = f.feedbackToken;
     });
     return out;
   };
@@ -342,7 +344,7 @@
       if (!req) throw new Error('bad request');
       const net = await waitForNetwork();
       const res = await net.fetch(req[0], req[1]);
-      const shelves = toShelves(res, q.kind === 'home');
+      const shelves = toShelves(res, q.kind === 'home' || q.kind === 'history');
       post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves, header: headerOf(res), listDownload: listDownloadOf(res), bestSong: await bestSongFor(q, shelves, net) });
     } catch (err) {
       post({ ...reply, ok: false, shelves: [], error: err && err.name, offline: await cantReachYouTube() });

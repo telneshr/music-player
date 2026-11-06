@@ -1,6 +1,7 @@
 /* The lyrics view: scrolling lines, and the word fill with its soft edge (ported from the wallpaper). */
 import { LINE_LEAD, type LyricsEngine } from './engine.ts';
 import type { Item, Word } from './types.ts';
+import { candidates } from './match.ts';
 
 // Duets: soft tints so it's clear who sings (warm gold, sky blue, mint, pink).
 const SINGER_COLOURS = ['hsla(40, 95%, 80%, 1)', 'hsla(200, 95%, 80%, 1)', 'hsla(155, 70%, 78%, 1)', 'hsla(325, 85%, 84%, 1)'];
@@ -37,6 +38,7 @@ export class LyricsView {
   private readonly trbtn: HTMLButtonElement;
   private readonly latbtn: HTMLButtonElement;
   private readonly rpbtn: HTMLButtonElement;
+  private readonly gnbtn: HTMLButtonElement;
   private readonly toastEl: HTMLElement;
   private nodes: HTMLElement[] = [];
   private idx = -2;
@@ -71,6 +73,8 @@ export class LyricsView {
   onSeek: ((seconds: number) => void) | null = null;
   /** Set by the host: called when the Latin letters button is pressed, so the choice can be remembered. */
   onLatinChange: ((on: boolean) => void) | null = null;
+  /** Set by the host when it can open a Genius search in the browser (song title and artist, cleaned up). */
+  onGenius: ((title: string, artist: string) => void) | null = null;
   // Six levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
   private levels: number[] | null = null;
   setLevels(levels: number[] | null): void { this.levels = levels; }
@@ -110,8 +114,14 @@ export class LyricsView {
     path.setAttribute('d', 'M280-400v240q0 17-11.5 28.5T240-120q-17 0-28.5-11.5T200-160v-600q0-17 11.5-28.5T240-800h287q14 0 25 9t14 23l10 48h184q17 0 28.5 11.5T800-680v320q0 17-11.5 28.5T760-320H553q-14 0-25-9t-14-23l-10-48H280Z');
     flag.appendChild(path);
     this.rpbtn.appendChild(flag);
+    // The song on Genius, for its own lyrics and notes: a search there, opened in the browser.
+    this.gnbtn = this.button('trbtn', 'Genius', () => {
+      const m = this.engine.media, c = candidates(m.title, m.artist)[0];
+      if (this.onGenius) this.onGenius(c ? c.t : m.title, c ? c.a : m.artist);
+    });
+    this.gnbtn.title = 'Look this song up on Genius, in your browser';
     const buttons = el('div', 'lbtns');
-    buttons.append(this.rpbtn, this.latbtn, this.trbtn);
+    buttons.append(this.rpbtn, this.gnbtn, this.latbtn, this.trbtn);
     this.toastEl = el('div', 'toast');
     this.menu = el('div', 'lmenu');
     this.menu.setAttribute('role', 'menu');
@@ -198,6 +208,7 @@ export class LyricsView {
     const label = e.translating ? 'Translating…' : showing ? 'Original' : 'Translate';
     if (this.trbtn.textContent !== label) this.trbtn.textContent = label;
     this.rpbtn.classList.toggle('on', has && showLyrics && e.canReport());
+    this.gnbtn.classList.toggle('on', has && !!this.onGenius);
     this.latbtn.classList.toggle('on', has && e.canLatinize());
     this.latbtn.classList.toggle('active', e.options.latinLetters);
     this.latbtn.setAttribute('aria-pressed', String(e.options.latinLetters));

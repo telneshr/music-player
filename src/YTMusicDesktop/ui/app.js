@@ -163,6 +163,9 @@ lyricsFrame.addEventListener('load', () => {
       store('latinLetters', on);
       applyQueue(queueNow);
     };
+    // Only the song's name goes to Genius, and only when the button is pressed.
+    api.view.onGenius = (title, artist) => send('openGenius', 0, [artist, title].filter(Boolean).join(' '));
+    api.view.update('buttons');
     if (settings.latinLetters) applyQueue(queueNow);
     tellUpcomingSong();
   }
@@ -1127,6 +1130,7 @@ function homeEntries(item) {
       run: () => act({ kind: 'feedback', token: item.noArtist }), done: () => hideFromHome(artist.browseId, `Removed from Home: ${artist.name}`),
     }) });
   }
+  if (item.historyToken) entries.push({ label: 'Remove from history', danger: true, run: () => askRemoveFromHistory(item) });
   return entries;
 }
 
@@ -1209,7 +1213,7 @@ function renderShelf(shelf, options, path) {
     addItems = (items) => list.append(...items.filter((i) => i.id || browseIdOf(i)).map((i) => trackRow(i, ++number, options.art, options)));
   } else {
     list = make('div', 'rows');
-    addItems = (items) => list.append(...songsFirst(items).map((i) => songRow(i, () => openItem(i))));
+    addItems = (items) => list.append(...songsFirst(items).map((i) => (options.history && i.historyToken ? historyRow(i) : songRow(i, () => openItem(i)))));
   }
   if (options.tracks) addInSteps(list, shelf.items, addItems, options.scrollTo || 0);
   else addItems(shelf.items);
@@ -1348,9 +1352,38 @@ function loadLibrary() {
   load({ kind: 'playlists' }, $('libPlaylists'), null, { library: true });
   // Sections only appear when they have something in them.
   load({ kind: 'albums' }, $('libAlbums'), (shelves) => { $('libAlbumsWrap').hidden = !shelves.length; }, { library: true });
-  load({ kind: 'history' }, $('libHistory'), (shelves) => { $('libHistoryWrap').hidden = !shelves.length; }, { limit: 12 });
+  loadHistory();
   load({ kind: 'liked' }, $('libLiked'), null, { tracks: true });
   showHiddenNote();
+}
+
+function loadHistory() {
+  load({ kind: 'history' }, $('libHistory'), (shelves) => { $('libHistoryWrap').hidden = !shelves.length; }, { limit: 12, history: true });
+}
+
+// ---------- taking a song off your YouTube history: only from its button or menu, after you confirm ----------
+function askRemoveFromHistory(item) {
+  askConfirm({
+    title: 'Remove from your history?', yes: 'Remove',
+    text: `${item.title} comes off your YouTube Music history, on every device. Your listening stats in telnes don't change.`,
+    run: () => act({ kind: 'feedback', token: item.historyToken }),
+    done: () => {
+      // Gone from the list at once; then the list comes again from YouTube.
+      const kept = Lists.get('history');
+      if (kept) {
+        kept.shelves = kept.shelves.map((s) => ({ ...s, items: s.items.filter((i) => i.historyToken !== item.historyToken) }));
+        kept.at = 0;
+      }
+      if (libraryLoaded) loadHistory();
+      toast(`Removed from history: ${item.title}`);
+    },
+  });
+}
+
+function historyRow(item) {
+  const wrap = make('div', 'rowwrap');
+  wrap.append(songRow(item, () => openItem(item)), rowAction('Remove from history', CLOSE_ICON, () => askRemoveFromHistory(item)));
+  return wrap;
 }
 
 function showHiddenNote() {

@@ -10,8 +10,9 @@ const Lists = (() => {
   let db = null;
 
   // Which songs, in which order, so an edit made anywhere shows up as a difference. Not their other
-  // details: YouTube swaps between versions of some songs from one answer to the next.
-  const fingerprint = (entry) => JSON.stringify([entry.editable, entry.shelves.map((s) => [s.title, s.items.map((i) => [i.id, browseIdOf(i), i.title, i.setVideoId])])]);
+  // details: YouTube swaps between versions of some songs from one answer to the next. (Whether a song
+  // can be taken off History counts too, so a list kept from before that existed is drawn again.)
+  const fingerprint = (entry) => JSON.stringify([entry.editable, entry.shelves.map((s) => [s.title, s.items.map((i) => [i.id, browseIdOf(i), i.title, i.setVideoId, !!i.historyToken])])]);
 
   const ready = new Promise((resolve) => {
     let open;
