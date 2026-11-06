@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Gemini, trFor } from '../src/gemini.ts';
 import { MemoryStorage, Store } from '../src/cache.ts';
-import { lineLike } from '../src/text.ts';
+import { lineLike, sameLine } from '../src/text.ts';
 import type { FetchLike } from '../src/lrclib.ts';
 
 const SONG = { title: 'Made Up', artist: 'Nobody' };
@@ -113,4 +113,22 @@ test('a line only borrows the translation of one spelt almost the same', () => {
   const map = { t: { 'je reviens demain matin': 'I come back tomorrow morning' } };
   assert.equal(trFor('Je reviens, demain matin!', map, lineLike), 'I come back tomorrow morning');
   assert.equal(trFor('je reviens demain soir', map, lineLike), '');
+});
+
+test('a line handed back with small changes, or respelled, is not a translation', () => {
+  assert.ok(sameLine('We painted the harbour grey, oh', 'We painted the harbor gray,'), 'British to American spelling, a filler dropped');
+  assert.ok(sameLine("I'm walking to the centre", 'I’m walking to the center.'), 'curly apostrophe and spelling');
+  assert.ok(sameLine('Oh oh oh', 'oh, oh'));
+  assert.ok(!sameLine('Je reviens demain matin', 'I come back tomorrow morning'));
+  assert.ok(!sameLine('Te espero en la estación', 'I wait for you at the station'));
+  assert.ok(!sameLine('Hello', 'Hello, my friend, how are you'), 'more said than the line');
+});
+
+test('answers that only respell the line are left out', async () => {
+  const { g } = gemini(() => answer({ language: 'English, French', lines: [
+    { n: 1, translation: 'Our favorite color' }, { n: 2, translation: 'I come back tomorrow morning' },
+  ] }));
+  const out = await g.translate(['Our favourite colour', 'Je reviens demain matin'], 'English', SONG);
+  assert.ok('t' in out);
+  assert.deepEqual(out.t, { 'Je reviens demain matin': 'I come back tomorrow morning' });
 });

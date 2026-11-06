@@ -9,7 +9,7 @@ import { PlaybackClock } from './clock.ts';
 import { VersionPicker } from './picker.ts';
 import { hasSynced } from './record.ts';
 import { hasOtherLetters, toLatin } from './latin.ts';
-import { cleanText, lineLike, norm } from './text.ts';
+import { cleanText, lineLike, norm, sameLine } from './text.ts';
 import type { LyricsHost, LyricsOptions, PlaybackInfo, TrackInfo } from './host.ts';
 import type { LyricsModel, Media } from './types.ts';
 
@@ -26,6 +26,8 @@ const TRANSLATE_AHEAD_S = 60;
 const EXPLAIN_LIMIT_MS = 90000;
 
 type TextItem = { text?: string; tr?: string; aiTr?: string };
+// A translation worth showing: one that only repeats the line (or spells it the British or American way) isn't.
+const useful = (text: string | undefined, tr: string | undefined): string => (text && tr && !sameLine(text, tr) ? tr : '');
 const textItemsOf = (m: LyricsModel): TextItem[] => (m.kind === 'plain' ? m.plain : m.items.filter((it) => !it.gap));
 const trackKey = (artist: string, title: string) => (artist + '|' + title).toLowerCase();
 const shortHash = (text: string) => { let h = 5381; for (let i = 0; i < text.length; i++) h = (h * 33 + text.charCodeAt(i)) >>> 0; return h.toString(36); };
@@ -408,8 +410,10 @@ export class LyricsEngine implements LyricsHost {
   /* ---------- translations ---------- */
 
   private textItems(): TextItem[] { return textItemsOf(this.model); }
-  hasBuiltinTr(): boolean { return this.textItems().some((it) => it.tr); }
-  hasAiTr(): boolean { return this.textItems().some((it) => it.aiTr); }
+  hasBuiltinTr(): boolean { return this.textItems().some((it) => useful(it.text, it.tr)); }
+  hasAiTr(): boolean { return this.textItems().some((it) => useful(it.text, it.aiTr)); }
+  /** The translation to show under a line, if it has one worth showing. */
+  trOf(it: TextItem): string { return useful(it.text, it.tr) || useful(it.text, it.aiTr); }
   /** Are translations shown (when there are any)? */
   trShown(): boolean {
     if (this.tr.key === this.key && this.tr.on !== null) return this.tr.on;
@@ -438,7 +442,7 @@ export class LyricsEngine implements LyricsHost {
     if (!map) return;
     let missing = 0;
     for (const it of this.textItems()) {
-      if (!it.text || it.tr) continue;
+      if (!it.text || useful(it.text, it.tr)) continue;
       const x = trFor(it.text, map, lineLike);
       if (x) it.aiTr = x; else missing++;
     }
@@ -456,7 +460,7 @@ export class LyricsEngine implements LyricsHost {
   private async askTr(key: string, items: TextItem[], song: { title: string; artist: string }, quiet: boolean, ahead = true): Promise<{ t: Record<string, string> } | null> {
     const lang = this.options.translateTo || 'English';
     const ck = this.trCacheKey(key), saved = this.savedTr(key);
-    const all = [...new Set(items.filter((it) => it.text && !it.tr).map((it) => it.text as string))];
+    const all = [...new Set(items.filter((it) => it.text && !useful(it.text, it.tr)).map((it) => it.text as string))];
     if (!all.length) return null;
     // Gemini already said this song needs none, so it isn't asked again.
     if (saved && saved.same) { if (!quiet) this.onNotice(`Already in ${lang}`); return null; }

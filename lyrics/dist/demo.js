@@ -296,6 +296,35 @@
     }
     return 2 * n / (a.length + b.length - 2);
   }
+  function sameLine(line, tr) {
+    const a = norm(line).split(" ").filter(Boolean), b = norm(tr).split(" ").filter(Boolean);
+    if (!b.length) return true;
+    if (!a.length) return false;
+    const left = a.slice();
+    let shared = 0;
+    for (const w of b) {
+      const i = left.findIndex((x) => x === w || spelledLike(x, w));
+      if (i >= 0) {
+        shared++;
+        left.splice(i, 1);
+      }
+    }
+    return shared >= b.length * 0.85 && shared >= a.length * 0.6;
+  }
+  function spelledLike(x, y) {
+    const n = Math.min(x.length, y.length);
+    if (n < 3 || x[0] !== y[0] || Math.abs(x.length - y.length) > 2) return false;
+    return editDistance(x, y) <= (n >= 5 ? 2 : 1);
+  }
+  function editDistance(x, y) {
+    let prev = Array.from({ length: y.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= x.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= y.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[y.length];
+  }
   function lowerBound(arr, x) {
     let lo = 0, hi = arr.length;
     while (lo < hi) {
@@ -452,8 +481,8 @@ Identify the song. Return up to 3 likely matches, best first, as the official so
       const ask = (list, models, again = false) => this.call({
         contents: [{ role: "user", parts: [{ text: `Translate the lyrics of the song "${song.title}" by ${song.artist || "unknown artist"} into ${lang}, the way a careful human translator would for someone following along.
 Read the whole song first, to understand its story, who is speaking and any wordplay, and use that for every line: a line's meaning often depends on its neighbours, and a sentence can run across several lines. Translate what a line means rather than word for word, so slang, idioms and wordplay become what they really mean in ${lang}. Stay faithful: don't add, soften or censor anything, and don't shorten a line if that loses meaning. Lines can be in different languages (a verse in one, a chorus or a single line in another).
-First name the language or languages they are in. Then answer with one entry for every number n, with its translation. If a line is already in ${lang}, or is only names or sounds like "oh oh", its translation is an empty string. Don't skip, merge or move lines.
-` + (again ? `These lines came back without a translation before. Translate each one unless it really is already in ${lang}.
+First name the language or languages they are in. Then answer with one entry for every number n, with its translation. If a line is already in ${lang} (any variety or spelling of it, such as British or American English), or is only names or sounds like "oh oh", its translation is an empty string. Don't skip, merge or move lines.
+` + (again ? `These lines came back without a translation before. Translate each one unless it really is already in ${lang}; a line in ${lang} stays an empty string, even if it's spelled another way.
 ` : "") + (list.length < whole.length ? `
 The whole song, for context:
 ${JSON.stringify(whole)}
@@ -471,7 +500,7 @@ The lines to translate:` : "") + `
         const m = { t: {}, language: String(data && data.language || "") };
         for (const e of data && Array.isArray(data.lines) ? data.lines : []) {
           const l = e && list[Number(e.n) - 1], x = l ? cleanText(e.translation || "") : "";
-          if (x && norm(x) !== norm(l)) m.t[l] = x;
+          if (x && !sameLine(l, x)) m.t[l] = x;
         }
         return m;
       };
@@ -3449,7 +3478,7 @@ ${exception.mark.snippet}`;
     }
     return l._k = { s, g, n: Math.max(0, s.length - 1) };
   }
-  function sameLine(a, b) {
+  function sameLine2(a, b) {
     const A = lineKey(a), B = lineKey(b);
     if (A.s === B.s) return true;
     if (A.n < 2 || B.n < 2 || Math.abs(A.n - B.n) > 0.25 * Math.max(A.n, B.n)) return false;
@@ -3477,7 +3506,7 @@ ${exception.mark.snippet}`;
     for (let i = 0; i < n; i++) {
       if (rowHit[i]) continue;
       const mid = Math.round(i * m / n), lo = Math.max(0, mid - 12), hi = Math.min(m, mid + 13);
-      for (let k = lo; k < hi; k++) if (!colHit[k] && sameLine(P[i], O[k])) eq[i * m + k] = 1;
+      for (let k = lo; k < hi; k++) if (!colHit[k] && sameLine2(P[i], O[k])) eq[i * m + k] = 1;
     }
     for (let i = n - 1; i >= 0; i--) for (let k = m - 1; k >= 0; k--) {
       const c = i * W + k;
@@ -5201,6 +5230,7 @@ ${exception.mark.snippet}`;
   var PREPARE_AFTER_S = 15;
   var TRANSLATE_AHEAD_S = 60;
   var EXPLAIN_LIMIT_MS2 = 9e4;
+  var useful = (text, tr) => text && tr && !sameLine(text, tr) ? tr : "";
   var textItemsOf = (m) => m.kind === "plain" ? m.plain : m.items.filter((it) => !it.gap);
   var trackKey = (artist, title) => (artist + "|" + title).toLowerCase();
   var shortHash = (text) => {
@@ -5564,10 +5594,14 @@ ${exception.mark.snippet}`;
       return textItemsOf(this.model);
     }
     hasBuiltinTr() {
-      return this.textItems().some((it) => it.tr);
+      return this.textItems().some((it) => useful(it.text, it.tr));
     }
     hasAiTr() {
-      return this.textItems().some((it) => it.aiTr);
+      return this.textItems().some((it) => useful(it.text, it.aiTr));
+    }
+    /** The translation to show under a line, if it has one worth showing. */
+    trOf(it) {
+      return useful(it.text, it.tr) || useful(it.text, it.aiTr);
     }
     /** Are translations shown (when there are any)? */
     trShown() {
@@ -5601,7 +5635,7 @@ ${exception.mark.snippet}`;
       if (!map) return;
       let missing = 0;
       for (const it of this.textItems()) {
-        if (!it.text || it.tr) continue;
+        if (!it.text || useful(it.text, it.tr)) continue;
         const x = trFor(it.text, map, lineLike);
         if (x) it.aiTr = x;
         else missing++;
@@ -5620,7 +5654,7 @@ ${exception.mark.snippet}`;
     async askTr(key, items, song, quiet, ahead = true) {
       const lang = this.options.translateTo || "English";
       const ck = this.trCacheKey(key), saved = this.savedTr(key);
-      const all = [...new Set(items.filter((it) => it.text && !it.tr).map((it) => it.text))];
+      const all = [...new Set(items.filter((it) => it.text && !useful(it.text, it.tr)).map((it) => it.text))];
       if (!all.length) return null;
       if (saved && saved.same) {
         if (!quiet) this.onNotice(`Already in ${lang}`);
@@ -5976,7 +6010,7 @@ ${exception.mark.snippet}`;
       if (m.kind === "plain") {
         for (const it of m.plain) {
           const n = el("div", "line plain-line", e.shown(it.text) || " ");
-          const trText = trOn ? it.tr || it.aiTr || "" : "";
+          const trText = trOn ? e.trOf(it) : "";
           if (trText && it.text) n.appendChild(el("span", "tr", e.shown(trText)));
           this.track.appendChild(n);
           this.nodes.push(n);
@@ -6014,7 +6048,7 @@ ${exception.mark.snippet}`;
           n.style.setProperty("--lo", SINGER_COLOURS[it.sc].replace("1)", ".34)"));
         }
         if (it.who && !it.gap) n.insertBefore(el("span", "who", e.shown(it.who)), n.firstChild);
-        const trText = trOn ? it.tr || it.aiTr || "" : "";
+        const trText = trOn ? e.trOf(it) : "";
         if (trText && !it.gap) n.appendChild(el("span", "tr", e.shown(trText)));
         if (!it.gap && e.shown(it.text).length > 46) n.classList.add("long");
         if (!it.gap) {

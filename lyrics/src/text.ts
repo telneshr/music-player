@@ -83,6 +83,38 @@ export function lineLike(a: string, b: string): number {
   return 2 * n / (a.length + b.length - 2);
 }
 
+// Is `tr` only the line again: the same words give or take punctuation, a filler like "oh", or a
+// spelling (British and American English)? Then it isn't a translation.
+export function sameLine(line: string, tr: string): boolean {
+  const a = norm(line).split(' ').filter(Boolean), b = norm(tr).split(' ').filter(Boolean);
+  if (!b.length) return true;
+  if (!a.length) return false;
+  const left = a.slice();
+  let shared = 0;
+  for (const w of b) {
+    const i = left.findIndex((x) => x === w || spelledLike(x, w));
+    if (i >= 0) { shared++; left.splice(i, 1); }
+  }
+  return shared >= b.length * 0.85 && shared >= a.length * 0.6;
+}
+
+// The same word spelled another way ("colour" and "color", "realise" and "realize", "centre" and "center").
+function spelledLike(x: string, y: string): boolean {
+  const n = Math.min(x.length, y.length);
+  if (n < 3 || x[0] !== y[0] || Math.abs(x.length - y.length) > 2) return false;
+  return editDistance(x, y) <= (n >= 5 ? 2 : 1);
+}
+
+function editDistance(x: string, y: string): number {
+  let prev = Array.from({ length: y.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= x.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= y.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[y.length];
+}
+
 export function lowerBound(arr: ArrayLike<number>, x: number): number {
   let lo = 0, hi = arr.length;
   while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] < x) lo = m + 1; else hi = m; }

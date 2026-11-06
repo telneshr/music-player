@@ -3,7 +3,7 @@
    storage, never logged. */
 import type { FetchLike } from './lrclib.ts';
 import type { Store } from './cache.ts';
-import { cleanText, norm } from './text.ts';
+import { cleanText, norm, sameLine } from './text.ts';
 
 export const AI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
 export const AI_BIG_MODELS = ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-pro-latest'];
@@ -138,9 +138,9 @@ export class Gemini {
         `Stay faithful: don't add, soften or censor anything, and don't shorten a line if that loses meaning. ` +
         `Lines can be in different languages (a verse in one, a chorus or a single line in another).\n` +
         `First name the language or languages they are in. Then answer with one entry for every number n, with its ` +
-        `translation. If a line is already in ${lang}, or is only names or sounds like "oh oh", its translation is an empty ` +
+        `translation. If a line is already in ${lang} (any variety or spelling of it, such as British or American English), or is only names or sounds like "oh oh", its translation is an empty ` +
         `string. Don't skip, merge or move lines.\n` +
-        (again ? `These lines came back without a translation before. Translate each one unless it really is already in ${lang}.\n` : '') +
+        (again ? `These lines came back without a translation before. Translate each one unless it really is already in ${lang}; a line in ${lang} stays an empty string, even if it's spelled another way.\n` : '') +
         (list.length < whole.length ? `\nThe whole song, for context:\n${JSON.stringify(whole)}\n\nThe lines to translate:` : '') +
         `\n` + JSON.stringify(list.map((text, i) => ({ n: i + 1, text }))) }] }],
       generationConfig: { temperature: 0.2, maxOutputTokens: 32768, responseMimeType: 'application/json',
@@ -150,7 +150,7 @@ export class Gemini {
       const m = { t: {} as Record<string, string>, language: String((data && data.language) || '') };
       for (const e of data && Array.isArray(data.lines) ? data.lines : []) {
         const l = e && list[Number(e.n) - 1], x = l ? cleanText(e.translation || '') : '';
-        if (x && norm(x) !== norm(l)) m.t[l] = x;
+        if (x && !sameLine(l, x)) m.t[l] = x; // the line handed back, or respelled, isn't a translation
       }
       return m;
     };

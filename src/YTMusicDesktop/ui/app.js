@@ -176,7 +176,7 @@ lyricsFrame.addEventListener('load', () => {
     };
     // Only the song's name goes to Genius, and only when the button is pressed.
     api.view.onGenius = (title, artist) => send('openGenius', 0, [artist, title].filter(Boolean).join(' '));
-    api.view.onButtons = showLyricTools;
+    api.view.onButtons = () => { showLyricTools(); lyricsOrVis(); };
     if (api.view.useOwnButtons) api.view.useOwnButtons(true);
     api.view.update('buttons');
     if (settings.latinLetters) applyQueue(queueNow);
@@ -1697,7 +1697,34 @@ const showTab = (name) => {
   $('lyricTools').hidden = name !== 'lyrics';
   Vis.refresh();
 };
-Object.entries(TABS).forEach(([key, [tab]]) => $(tab).addEventListener('click', () => showTab(key)));
+Object.entries(TABS).forEach(([key, [tab]]) => $(tab).addEventListener('click', () => { tabPicked(); showTab(key); }));
+
+// A song with no lyrics, or an instrumental, shows the visualizer instead (in full screen too, and
+// "Both" shows the visualizer alone), and the lyrics come back with the next song that has some.
+// Picking a tab or a full-screen mode during that song leaves it as picked.
+let autoVis = false, pickedFor = '';
+const lyricsKey = () => { const api = lyricsApi(); return api ? api.engine.key || '' : ''; };
+function tabPicked() {
+  if (!autoVis) return;
+  autoVis = false;
+  pickedFor = lyricsKey();
+  showBigMode();
+}
+function lyricsOrVis() {
+  const api = lyricsApi();
+  if (!api) return;
+  const key = api.engine.key, kind = key ? api.engine.model.kind : null;
+  if (kind === 'none' || kind === 'instrumental') {
+    if (visTab !== 'lyrics' || pickedFor === key) return;
+    autoVis = true;
+    showTab('vis');
+    showBigMode();
+  } else if (autoVis && (kind === 'synced' || kind === 'plain')) {
+    autoVis = false;
+    if (visTab === 'vis') showTab('lyrics');
+    showBigMode();
+  }
+}
 
 // ---------- full-screen lyrics ----------
 const BIG_SCALE = '1.7', BIG_BAR_HIDES_AFTER = 3000;
@@ -1705,9 +1732,11 @@ let bigLyrics = false, bigBarTimer = 0, tabBeforeBig = 'lyrics';
 // Full screen shows the lyrics, the visualizer, or both: the visualizer dimmed behind the lyrics.
 // "Both" is remembered; otherwise it shows whichever tab was open.
 let bigBoth = stored('bigBoth', false);
-const bigMode = () => (bigBoth ? 'both' : visTab === 'vis' ? 'vis' : 'lyrics');
+const bothNow = () => bigBoth && !autoVis;
+const bigMode = () => (bothNow() ? 'both' : visTab === 'vis' ? 'vis' : 'lyrics');
 
 function setBigMode(mode) {
+  tabPicked();
   bigBoth = mode === 'both';
   store('bigBoth', bigBoth);
   showTab(mode === 'vis' ? 'vis' : 'lyrics');
@@ -1716,7 +1745,7 @@ function setBigMode(mode) {
 }
 
 function showBigMode() {
-  document.body.classList.toggle('bigboth', bigLyrics && bigBoth);
+  document.body.classList.toggle('bigboth', bigLyrics && bothNow());
   $('bigTools').hidden = bigMode() === 'vis';
   all('[data-big-mode]').forEach((b) => {
     const on = b.dataset.bigMode === bigMode();
@@ -1734,9 +1763,10 @@ function setBigLyrics(on) {
   if (on) {
     tabBeforeBig = visTab;
     showView('playing');
-    if (visTab === 'queue' || bigBoth) showTab('lyrics');
+    if (visTab === 'queue' || (bigBoth && !autoVis)) showTab('lyrics');
   } else if (bigBoth && tabBeforeBig === 'vis') showTab('vis');
   document.body.classList.toggle('biglyrics', on);
+  lyricsOrVis();
   showBigMode();
   send('fullscreen', on ? 1 : 0);
   const win = lyricsFrame.contentWindow, doc = lyricsFrame.contentDocument;

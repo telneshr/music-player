@@ -268,7 +268,7 @@ export class LyricsView {
     if (m.kind === 'plain') {
       for (const it of m.plain) {
         const n = el('div', 'line plain-line', e.shown(it.text) || ' ');
-        const trText = trOn ? (it.tr || it.aiTr || '') : '';
+        const trText = trOn ? e.trOf(it) : '';
         if (trText && it.text) n.appendChild(el('span', 'tr', e.shown(trText)));
         this.track.appendChild(n); this.nodes.push(n);
       }
@@ -302,7 +302,7 @@ export class LyricsView {
         n.style.setProperty('--lo', SINGER_COLOURS[it.sc].replace('1)', '.34)'));
       }
       if (it.who && !it.gap) n.insertBefore(el('span', 'who', e.shown(it.who)), n.firstChild);
-      const trText = trOn ? (it.tr || it.aiTr || '') : '';
+      const trText = trOn ? e.trOf(it) : '';
       if (trText && !it.gap) n.appendChild(el('span', 'tr', e.shown(trText)));
       if (!it.gap && e.shown(it.text).length > 46) n.classList.add('long');
       if (!it.gap) {
