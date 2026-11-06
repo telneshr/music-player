@@ -64,12 +64,15 @@ h1, h2, p { margin: 0; }
 .view.scroll { padding: 12px 28px 40px 12px; }
 .scroll { overflow-y: auto; }
 
-.ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+/* Icons are Google's Material Symbols (the set at the top of index.html), filled with the text colour. */
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ic { width: 22px; height: 22px; fill: currentColor; flex: none; }
 .fi { width: 28px; height: 28px; fill: currentColor; flex: none; }
 .ib { display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 50%; color: #d9d9dd; flex: none; }
 .ib:hover { background: rgba(255, 255, 255, .1); color: #fff; }
 .ib.liked { color: var(--accent); }
-.ib.liked path { fill: currentColor; }
+.ib .likedicon, .ib.liked .unliked { display: none; }
+.ib.liked .likedicon { display: block; }
 .ib { position: relative; }
 .ib.active { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .badge { position: absolute; top: 5px; right: 5px; min-width: 15px; height: 15px; border-radius: 8px; font-size: 10px; line-height: 15px; font-weight: 800; text-align: center; color: #111; background: var(--accent); }
@@ -435,7 +438,13 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::
 .bigseek input { flex: 1; min-width: 0; margin: 0; }
 .bigseek .bartime { margin: 0; display: block; }
 .bigside { display: flex; align-items: center; gap: 10px; }
-.bigside .lyrictools { min-height: 0; margin: 0; }
+/* In full screen the lyrics' buttons stay in the lower right corner, above the bar. */
+.bigtools { display: none; }
+.biglyrics .bigtools { position: absolute; right: 34px; bottom: 112px; z-index: 2; display: flex; gap: 8px; min-height: 0; margin: 0; }
+.biglyrics .bigtools[hidden] { display: none; }
+.bigtools .ib { width: 42px; height: 42px; border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .08); }
+.bigtools .ib:hover { background: rgba(255, 255, 255, .14); }
+.bigtools .ib.active { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .bigmodes { display: flex; gap: 4px; padding: 3px; border-radius: 18px; background: color-mix(in srgb, var(--raise) 70%, transparent); }
 .bigmodes .chip { height: 30px; padding: 0 13px; font-size: 13px; background: none; }
 .bigmodes .chip:hover:not(.on) { background: rgba(255, 255, 255, .08); }
@@ -468,16 +477,26 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::
 .themedot { position: absolute; right: 8px; bottom: 8px; width: 16px; height: 16px; border-radius: 50%; }
 
 /* ---------- settings ---------- */
-.setpage { display: grid; grid-template-columns: 184px minmax(0, 780px); gap: 44px; align-items: start; }
+.setpage { display: grid; grid-template-columns: 212px minmax(0, 780px); gap: 36px; align-items: start; }
 .setnav { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; }
 .setnav .pageh { margin: 4px 0 18px 12px; }
-.setnav button { height: 38px; padding: 0 12px; border-radius: 10px; text-align: left; font-size: 14px; font-weight: 600; color: var(--muted); }
+.setnav button { display: flex; white-space: nowrap; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: 12px; text-align: left; font-size: 14px; font-weight: 600; color: var(--muted); }
+.setnav button .ic { width: 20px; height: 20px; opacity: .8; }
 .setnav button:hover { color: var(--text); background: rgba(255, 255, 255, .06); }
 .setnav button.on { color: var(--text); background: rgba(255, 255, 255, .09); }
+.setnav button.on .ic { color: var(--accent); opacity: 1; }
 .setmain { min-width: 0; padding-top: 10px; }
 .setsec { margin-bottom: 36px; }
-.seth { margin: 0 0 10px 4px; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
-.setpanel { padding: 2px 22px; border-radius: 16px; background: color-mix(in srgb, var(--panel) 82%, transparent); }
+.seth { display: flex; align-items: center; gap: 12px; margin: 0 0 12px 2px; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+/* Each part's icon, in a soft square of the accent colour. */
+.sethic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); flex: none; }
+.sethic .ic { width: 20px; height: 20px; }
+.setpanel { padding: 2px 22px; border-radius: 18px; background: color-mix(in srgb, var(--panel) 82%, transparent); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); }
+/* A text box with an icon at its start. */
+.field { position: relative; display: flex; flex: 1 1 260px; min-width: 0; }
+.field .ic { position: absolute; left: 14px; top: 50%; width: 20px; height: 20px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.field .text { flex: 1; min-width: 0; max-width: none; padding-left: 44px; }
+.btn .ic { width: 20px; height: 20px; }
 .setrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 28px; min-height: 68px; padding: 14px 0; }
 .setrow + .setrow, .setrow + .setfoot { border-top: 1px solid rgba(255, 255, 255, .07); }
 label.setrow { cursor: pointer; }

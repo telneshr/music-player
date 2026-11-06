@@ -101,6 +101,17 @@ Covers.onChange((id) => {
   });
 });
 
+// One of Google's Material Symbols from the set at the top of index.html, by its name there (i-…).
+const svgIcon = (name, cls = 'ic') => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', cls);
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', '#i-' + name);
+  svg.append(use);
+  return svg;
+};
+const setIcon = (svg, name) => { const use = svg && svg.querySelector('use'); if (use) use.setAttribute('href', '#i-' + name); };
 const make = (tag, cls, text) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -377,6 +388,7 @@ function applyState(s) {
     b.classList.toggle('active', repeating);
     b.setAttribute('aria-pressed', String(repeating));
     b.setAttribute('aria-label', s.repeat === 'ONE' ? 'Repeat: this song' : s.repeat === 'ALL' ? 'Repeat: this queue' : 'Repeat: off');
+    setIcon(b.querySelector('svg'), s.repeat === 'ONE' ? 'repeat-one' : 'repeat');
   });
   all('[data-repeat-one]').forEach((e) => { e.hidden = s.repeat !== 'ONE'; });
   $('repeatFlag').hidden = s.repeat !== 'ONE';
@@ -853,22 +865,17 @@ function trackRow(item, number, fallbackArt, options) {
   return wrap;
 }
 
-const ADD_ICON = 'M4 6h12M4 12h12M4 18h7M18 14v7M14.5 17.5h7';
-const REMOVE_ICON = 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3';
-const MORE_ICON = 'M5 12h.01M12 12h.01M19 12h.01';
-const CLOSE_ICON = 'M6 6l12 12M18 6L6 18';
+const ADD_ICON = 'playlist-add';
+const REMOVE_ICON = 'playlist-remove';
+const MORE_ICON = 'more';
+const CLOSE_ICON = 'close';
 
 function rowAction(label, icon, onClick) {
   const b = make('button', 'ib');
   b.type = 'button';
   b.title = label;
   b.setAttribute('aria-label', label);
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'ic'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', icon);
-  svg.append(path);
-  b.append(svg);
+  b.append(svgIcon(icon));
   b.addEventListener('click', onClick);
   return b;
 }
@@ -1476,12 +1483,12 @@ $('winMax').addEventListener('click', () => send('winMax', 0));
 $('winClose').addEventListener('click', () => send('winClose', 0));
 
 // ---------- the lyrics' buttons: icons under the tabs, and in the full-screen bar ----------
-// The lyrics only work them; the icons are Google's Material Symbols (Apache License 2.0).
+// The lyrics only work them.
 const LYRIC_TOOLS = [
-  ['report', 'Report wrong lyrics', 'M280-400v240q0 17-11.5 28.5T240-120q-17 0-28.5-11.5T200-160v-600q0-17 11.5-28.5T240-800h287q14 0 25 9t14 23l10 48h184q17 0 28.5 11.5T800-680v320q0 17-11.5 28.5T760-320H553q-14 0-25-9t-14-23l-10-48H280Zm306 0h134v-240H543q-14 0-25-9t-14-23l-10-48H280v240h257q14 0 25 9t14 23l10 48Zm-86-160Z'],
-  ['genius', 'Look this song up on Genius, in your browser', 'M80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q127 0 226.5 70T851-629q7 17 .5 34T828-572q-16 5-30.5-3T777-599q-24-60-69-106t-108-71v16q0 33-23.5 56.5T520-680h-80v80q0 17-11.5 28.5T400-560h-80v80h40q17 0 28.5 11.5T400-440v80h-40L168-552q-3 18-5.5 36t-2.5 36q0 122 80.5 213T443-162q16 2 26.5 13.5T480-120q0 17-11.5 28.5T441-82Q288-97 184-210T80-480Zm736 352L716-228q-21 12-45 20t-51 8q-75 0-127.5-52.5T440-380q0-75 52.5-127.5T620-560q75 0 127.5 52.5T800-380q0 27-8 51t-20 45l100 100q11 11 11 28t-11 28q-11 11-28 11t-28-11ZM691-309q29-29 29-71t-29-71q-29-29-71-29t-71 29q-29 29-29 71t29 71q29 29 71 29t71-29Z'],
-  ['latin', 'Latin letters', 'M400-360q-8 0-14-6t-6-14v-200q0-8 6-14t14-6h140q17 0 28.5 11.5T580-560v40q0 17-11.5 28.5T540-480q17 0 28.5 11.5T580-440v40q0 17-11.5 28.5T540-360H400Zm40-150h80v-30h-80v30Zm0 90h80v-30h-80v30Zm-290 60q-13 0-21.5-8.5T120-390v-170q0-17 11.5-28.5T160-600h120q17 0 28.5 11.5T320-560v170q0 13-8.5 21.5T290-360q-13 0-21.5-8.5T260-390v-30h-80v30q0 13-8.5 21.5T150-360Zm30-120h80v-60h-80v60Zm500 120q-17 0-28.5-11.5T640-400v-160q0-17 11.5-28.5T680-600h120q17 0 28.5 11.5T840-560v20q0 13-8.5 21.5T810-510q-13 0-21.5-8.5T780-540h-80v120h80q0-13 8.5-21.5T810-450q13 0 21.5 8.5T840-420v20q0 17-11.5 28.5T800-360H680Z'],
-  ['translate', 'Translate', 'm603-202-34 97q-4 11-14 18t-22 7q-20 0-32.5-16.5T496-133l152-402q5-11 15-18t22-7h30q12 0 22 7t15 18l152 403q8 19-4 35.5T868-80q-13 0-22.5-7T831-106l-34-96H603ZM362-401 188-228q-11 11-27.5 11.5T132-228q-11-11-11-28t11-28l174-174q-35-35-63.5-80T190-640h84q20 39 40 68t48 58q33-33 68.5-92.5T484-720H80q-17 0-28.5-11.5T40-760q0-17 11.5-28.5T80-800h240v-40q0-17 11.5-28.5T360-880q17 0 28.5 11.5T400-840v40h240q17 0 28.5 11.5T680-760q0 17-11.5 28.5T640-720h-76q-21 72-63 148t-83 116l96 98-30 82-122-125Zm266 129h144l-72-204-72 204Z'],
+  ['report', 'Report wrong lyrics', 'flag'],
+  ['genius', 'Look this song up on Genius, in your browser', 'explore'],
+  ['latin', 'Latin letters', 'abc'],
+  ['translate', 'Translate', 'translate'],
 ];
 const lyricTools = ['lyricTools', 'bigTools'].map((id) => Object.fromEntries(LYRIC_TOOLS.map(([key, label, icon]) => {
   const b = make('button', 'ib tool');
@@ -1489,7 +1496,7 @@ const lyricTools = ['lyricTools', 'bigTools'].map((id) => Object.fromEntries(LYR
   b.dataset.tool = key;
   b.title = label;
   b.setAttribute('aria-label', label);
-  b.innerHTML = `<svg class="ms" viewBox="0 -960 960 960" aria-hidden="true"><path d="${icon}"/></svg>`;
+  b.append(svgIcon(icon));
   b.hidden = true;
   b.addEventListener('click', () => runLyricTool(key, b));
   $(id).append(b);

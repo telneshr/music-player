@@ -4,7 +4,7 @@
 // protected storage, so they play only inside this app, and no music file is ever written.
 const Downloads = (() => {
   const LARGE_LIST = 40, ROUGH_MB_PER_SONG = 4;
-  const ICON = { get: 'M12 4v11M7 11l5 5 5-5M5 20h14', done: 'M5 13l4 4L19 7', retry: 'M4 12a8 8 0 1 0 3-6.2M4 4v5h5' };
+  const ICON = { get: 'download', done: 'downloaded', retry: 'retry' };
   // YouTube's name for the list of downloaded songs. Without internet, a song only plays from a list.
   const DOWNLOADED_SONGS = 'PPSV';
 
@@ -89,7 +89,7 @@ const Downloads = (() => {
   function setButton(b, state, labels) {
     b.classList.toggle('active', state === 'done');
     b.classList.toggle('dlbusy', state === 'busy' || state === 'paused');
-    b.querySelector('path').setAttribute('d', state === 'done' ? ICON.done : state === 'failed' ? ICON.retry : ICON.get);
+    setIcon(b.querySelector('svg'), state === 'done' ? ICON.done : state === 'failed' ? ICON.retry : ICON.get);
     const label = labels[state || 'none'];
     b.title = label;
     b.setAttribute('aria-label', label);
