@@ -27,6 +27,14 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   return e;
 };
 
+/** What each lyrics button can do right now, for a host drawing its own buttons. */
+export interface ButtonState {
+  translate: { can: boolean; showing: boolean; busy: boolean };
+  latin: { can: boolean; on: boolean };
+  report: { can: boolean };
+  genius: { can: boolean };
+}
+
 export class LyricsView {
   readonly root: HTMLElement;
   private readonly stage: HTMLElement;
@@ -75,6 +83,8 @@ export class LyricsView {
   onLatinChange: ((on: boolean) => void) | null = null;
   /** Set by the host when it can open a Genius search in the browser (song title and artist, cleaned up). */
   onGenius: ((title: string, artist: string) => void) | null = null;
+  /** Whenever what the buttons can do might have changed. */
+  onButtons: (() => void) | null = null;
   // Six levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
   private levels: number[] | null = null;
   setLevels(levels: number[] | null): void { this.levels = levels; }
@@ -95,14 +105,10 @@ export class LyricsView {
     this.stage.appendChild(this.track);
     this.trbtn = el('button', 'trbtn', 'Translate');
     this.trbtn.type = 'button';
-    this.trbtn.addEventListener('click', (ev) => { ev.stopPropagation(); void engine.toggleTranslation(); });
+    this.trbtn.addEventListener('click', (ev) => { ev.stopPropagation(); this.translate(); });
     this.latbtn = el('button', 'trbtn', 'Latin letters');
     this.latbtn.type = 'button';
-    this.latbtn.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      engine.toggleLatin();
-      if (this.onLatinChange) this.onLatinChange(engine.options.latinLetters);
-    });
+    this.latbtn.addEventListener('click', (ev) => { ev.stopPropagation(); this.latin(); });
     // Wrong lyrics: a flag, which asks before anything is sent.
     this.rpbtn = this.button('trbtn rpbtn', '', () => this.openReport());
     this.rpbtn.setAttribute('aria-label', 'Report wrong lyrics');
@@ -115,10 +121,7 @@ export class LyricsView {
     flag.appendChild(path);
     this.rpbtn.appendChild(flag);
     // The song on Genius, for its own lyrics and notes: a search there, opened in the browser.
-    this.gnbtn = this.button('trbtn', 'Genius', () => {
-      const m = this.engine.media, c = candidates(m.title, m.artist)[0];
-      if (this.onGenius) this.onGenius(c ? c.t : m.title, c ? c.a : m.artist);
-    });
+    this.gnbtn = this.button('trbtn', 'Genius', () => this.genius());
     this.gnbtn.title = 'Look this song up on Genius, in your browser';
     const buttons = el('div', 'lbtns');
     buttons.append(this.rpbtn, this.gnbtn, this.latbtn, this.trbtn);
@@ -188,6 +191,39 @@ export class LyricsView {
     this.toastTimer = setTimeout(() => this.toastEl.classList.remove('on'), ms);
   }
 
+  /* ---------- the buttons, for a host that draws them itself (see useOwnButtons) ---------- */
+
+  /** Hides the buttons in the lyrics; the host shows its own, reads buttonState() and calls these. */
+  useOwnButtons(on: boolean): void {
+    this.root.classList.toggle('ownbtns', on);
+  }
+
+  buttonState(): ButtonState {
+    const e = this.engine, m = e.model, has = !!e.key;
+    const showLyrics = m.kind === 'synced' || m.kind === 'plain';
+    return {
+      translate: { can: has && showLyrics && e.canTranslate(), showing: e.translationVisible(), busy: e.translating },
+      latin: { can: has && e.canLatinize(), on: e.options.latinLetters },
+      report: { can: has && showLyrics && e.canReport() },
+      genius: { can: has && !!this.onGenius },
+    };
+  }
+
+  translate(): void { void this.engine.toggleTranslation(); }
+
+  latin(): void {
+    this.engine.toggleLatin();
+    if (this.onLatinChange) this.onLatinChange(this.engine.options.latinLetters);
+  }
+
+  genius(): void {
+    const m = this.engine.media, c = candidates(m.title, m.artist)[0];
+    if (this.onGenius) this.onGenius(c ? c.t : m.title, c ? c.a : m.artist);
+  }
+
+  /** Asks about reporting the lyrics, beside `near`: a box in this page's coordinates, which may lie outside it. */
+  report(near?: { left: number; top: number; right: number; bottom: number }): void { this.openReport(near); }
+
   private updateChrome() {
     const e = this.engine, m = e.model;
     const has = !!e.key;
@@ -212,6 +248,7 @@ export class LyricsView {
     this.latbtn.classList.toggle('on', has && e.canLatinize());
     this.latbtn.classList.toggle('active', e.options.latinLetters);
     this.latbtn.setAttribute('aria-pressed', String(e.options.latinLetters));
+    if (this.onButtons) this.onButtons();
   }
 
   /* ---------- lines ---------- */
@@ -403,7 +440,7 @@ export class LyricsView {
 
   // Asks first, in the same small menu, above the flag. A timing fitted here from another version
   // isn't LRCLIB's mistake, so that's offered without its timing instead of reported.
-  private openReport() {
+  private openReport(near?: { left: number; top: number; right: number; bottom: number }) {
     const e = this.engine, m = e.model;
     this.closeMenu();
     const fitted = m.kind === 'synced' && m.fit;
@@ -415,9 +452,11 @@ export class LyricsView {
       this.menuEntry('Cancel', () => {}),
     );
     this.menu.hidden = false;
-    const r = this.menu.getBoundingClientRect(), b = this.rpbtn.getBoundingClientRect();
+    const r = this.menu.getBoundingClientRect(), b = near || this.rpbtn.getBoundingClientRect();
     this.menu.style.left = Math.max(8, Math.min(b.right - r.width, innerWidth - r.width - 8)) + 'px';
-    this.menu.style.top = Math.max(8, b.top - r.height - 8) + 'px';
+    // Above the button, or below it when there's no room above (a host's button over the lyrics).
+    const above = b.top - r.height - 8;
+    this.menu.style.top = (above >= 8 ? above : Math.max(8, Math.min(b.bottom + 8, innerHeight - r.height - 8))) + 'px';
     (this.menu.querySelector('button') as HTMLElement).focus({ preventScroll: true });
   }
 

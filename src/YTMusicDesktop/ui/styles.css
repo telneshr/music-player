@@ -303,6 +303,12 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::
 /* ---------- albums and playlists ---------- */
 .detailgrid { grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); }
 .headbtns { align-items: center; }
+.ms { width: 22px; height: 22px; fill: currentColor; flex: none; }
+/* The lyrics' own buttons, under the tabs while the lyrics are open. */
+.lyrictools { display: flex; gap: 2px; min-height: 40px; margin: -8px 0 6px; }
+.lyrictools .ib { width: 40px; height: 40px; }
+.lyrictools .ib.busy { opacity: .5; cursor: progress; }
+.lyrictools [data-tool=report]:hover { background: rgba(255, 92, 92, .24); }
 .ib.round { background: rgba(255, 255, 255, .1); width: 44px; height: 44px; }
 .ib.round:hover { background: rgba(255, 255, 255, .18); }
 .ib.danger { color: #ff9a9a; }
@@ -428,6 +434,8 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::
 .bigseek { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .bigseek input { flex: 1; min-width: 0; margin: 0; }
 .bigseek .bartime { margin: 0; display: block; }
+.bigside { display: flex; align-items: center; gap: 10px; }
+.bigside .lyrictools { min-height: 0; margin: 0; }
 .bigmodes { display: flex; gap: 4px; padding: 3px; border-radius: 18px; background: color-mix(in srgb, var(--raise) 70%, transparent); }
 .bigmodes .chip { height: 30px; padding: 0 13px; font-size: 13px; background: none; }
 .bigmodes .chip:hover:not(.on) { background: rgba(255, 255, 255, .08); }

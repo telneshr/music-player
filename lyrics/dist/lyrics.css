@@ -193,6 +193,7 @@ html.big .lbtns { bottom: 112px; right: 34px; }
 .lpicker .lpicker-go:hover { background: var(--fill, #fff); filter: brightness(1.1); }
 .lpicker .lpicker-go:disabled { opacity: .4; cursor: default; filter: none; }
 .choosing .lbtns { display: none; }
+.ownbtns .lbtns { display: none; }
 .expl {
   position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5;
   display: flex; flex-direction: column; gap: 10px;

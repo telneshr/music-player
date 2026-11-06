@@ -449,6 +449,7 @@
             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
           </button>
         </div>
+        <div class="lyrictools" id="lyricTools" role="toolbar" aria-label="Lyrics"></div>
         <div class="panes">
           <iframe class="pane" id="lyrics" src="lyrics/index.html" title="Lyrics"></iframe>
           <div class="pane scroll off" id="queue">
@@ -484,10 +485,13 @@
           <input data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek">
           <span class="bartime" data-dur>0:00</span>
         </div>
-        <div class="bigmodes" role="group" aria-label="Full screen shows">
-          <button class="chip" type="button" data-big-mode="lyrics">Lyrics</button>
-          <button class="chip" type="button" data-big-mode="vis">Visualizer</button>
-          <button class="chip" type="button" data-big-mode="both">Both</button>
+        <div class="bigside">
+          <div class="lyrictools" id="bigTools" role="toolbar" aria-label="Lyrics"></div>
+          <div class="bigmodes" role="group" aria-label="Full screen shows">
+            <button class="chip" type="button" data-big-mode="lyrics">Lyrics</button>
+            <button class="chip" type="button" data-big-mode="vis">Visualizer</button>
+            <button class="chip" type="button" data-big-mode="both">Both</button>
+          </div>
         </div>
         <button class="ib" id="bigClose" type="button" aria-label="Leave full screen" title="Leave full screen (Esc)">
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>

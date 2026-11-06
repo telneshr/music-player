@@ -5782,6 +5782,8 @@ ${exception.mark.snippet}`;
     onLatinChange = null;
     /** Set by the host when it can open a Genius search in the browser (song title and artist, cleaned up). */
     onGenius = null;
+    /** Whenever what the buttons can do might have changed. */
+    onButtons = null;
     // Six levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
     levels = null;
     setLevels(levels) {
@@ -5804,14 +5806,13 @@ ${exception.mark.snippet}`;
       this.trbtn.type = "button";
       this.trbtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        void engine.toggleTranslation();
+        this.translate();
       });
       this.latbtn = el("button", "trbtn", "Latin letters");
       this.latbtn.type = "button";
       this.latbtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        engine.toggleLatin();
-        if (this.onLatinChange) this.onLatinChange(engine.options.latinLetters);
+        this.latin();
       });
       this.rpbtn = this.button("trbtn rpbtn", "", () => this.openReport());
       this.rpbtn.setAttribute("aria-label", "Report wrong lyrics");
@@ -5823,10 +5824,7 @@ ${exception.mark.snippet}`;
       path.setAttribute("d", "M280-400v240q0 17-11.5 28.5T240-120q-17 0-28.5-11.5T200-160v-600q0-17 11.5-28.5T240-800h287q14 0 25 9t14 23l10 48h184q17 0 28.5 11.5T800-680v320q0 17-11.5 28.5T760-320H553q-14 0-25-9t-14-23l-10-48H280Z");
       flag.appendChild(path);
       this.rpbtn.appendChild(flag);
-      this.gnbtn = this.button("trbtn", "Genius", () => {
-        const m = this.engine.media, c = candidates(m.title, m.artist)[0];
-        if (this.onGenius) this.onGenius(c ? c.t : m.title, c ? c.a : m.artist);
-      });
+      this.gnbtn = this.button("trbtn", "Genius", () => this.genius());
       this.gnbtn.title = "Look this song up on Genius, in your browser";
       const buttons = el("div", "lbtns");
       buttons.append(this.rpbtn, this.gnbtn, this.latbtn, this.trbtn);
@@ -5906,6 +5904,36 @@ ${exception.mark.snippet}`;
       if (this.toastTimer) clearTimeout(this.toastTimer);
       this.toastTimer = setTimeout(() => this.toastEl.classList.remove("on"), ms);
     }
+    /* ---------- the buttons, for a host that draws them itself (see useOwnButtons) ---------- */
+    /** Hides the buttons in the lyrics; the host shows its own, reads buttonState() and calls these. */
+    useOwnButtons(on) {
+      this.root.classList.toggle("ownbtns", on);
+    }
+    buttonState() {
+      const e = this.engine, m = e.model, has = !!e.key;
+      const showLyrics = m.kind === "synced" || m.kind === "plain";
+      return {
+        translate: { can: has && showLyrics && e.canTranslate(), showing: e.translationVisible(), busy: e.translating },
+        latin: { can: has && e.canLatinize(), on: e.options.latinLetters },
+        report: { can: has && showLyrics && e.canReport() },
+        genius: { can: has && !!this.onGenius }
+      };
+    }
+    translate() {
+      void this.engine.toggleTranslation();
+    }
+    latin() {
+      this.engine.toggleLatin();
+      if (this.onLatinChange) this.onLatinChange(this.engine.options.latinLetters);
+    }
+    genius() {
+      const m = this.engine.media, c = candidates(m.title, m.artist)[0];
+      if (this.onGenius) this.onGenius(c ? c.t : m.title, c ? c.a : m.artist);
+    }
+    /** Asks about reporting the lyrics, beside `near`: a box in this page's coordinates, which may lie outside it. */
+    report(near) {
+      this.openReport(near);
+    }
     updateChrome() {
       const e = this.engine, m = e.model;
       const has = !!e.key;
@@ -5930,6 +5958,7 @@ ${exception.mark.snippet}`;
       this.latbtn.classList.toggle("on", has && e.canLatinize());
       this.latbtn.classList.toggle("active", e.options.latinLetters);
       this.latbtn.setAttribute("aria-pressed", String(e.options.latinLetters));
+      if (this.onButtons) this.onButtons();
     }
     /* ---------- lines ---------- */
     render() {
@@ -6121,7 +6150,7 @@ ${exception.mark.snippet}`;
     }
     // Asks first, in the same small menu, above the flag. A timing fitted here from another version
     // isn't LRCLIB's mistake, so that's offered without its timing instead of reported.
-    openReport() {
+    openReport(near) {
       const e = this.engine, m = e.model;
       this.closeMenu();
       const fitted = m.kind === "synced" && m.fit;
@@ -6132,9 +6161,10 @@ ${exception.mark.snippet}`;
         })
       );
       this.menu.hidden = false;
-      const r = this.menu.getBoundingClientRect(), b = this.rpbtn.getBoundingClientRect();
+      const r = this.menu.getBoundingClientRect(), b = near || this.rpbtn.getBoundingClientRect();
       this.menu.style.left = Math.max(8, Math.min(b.right - r.width, innerWidth - r.width - 8)) + "px";
-      this.menu.style.top = Math.max(8, b.top - r.height - 8) + "px";
+      const above = b.top - r.height - 8;
+      this.menu.style.top = (above >= 8 ? above : Math.max(8, Math.min(b.bottom + 8, innerHeight - r.height - 8))) + "px";
       this.menu.querySelector("button").focus({ preventScroll: true });
     }
     menuEntry(label, run) {
