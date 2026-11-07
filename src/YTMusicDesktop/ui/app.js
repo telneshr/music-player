@@ -142,8 +142,16 @@ const lyricsApi = () => { try { return lyricsFrame.contentWindow.lyrics || null;
 let lyricsTrack = null;
 let audioWanted = false;
 
-lyricsFrame.addEventListener('load', () => {
-  const doc = lyricsFrame.contentDocument, style = doc.documentElement.style;
+// Sets up the lyrics view once per page it loads. The view can finish loading before this script
+// runs (it loads quickly once cached), so start.js calls this too, and not only the load event:
+// missed, the view stayed opaque with its own buttons, over the tabs' icons.
+let lyricsSetUpFor = null;
+lyricsFrame.addEventListener('load', setUpLyricsView);
+function setUpLyricsView() {
+  const doc = lyricsFrame.contentDocument;
+  if (!doc || doc === lyricsSetUpFor || !doc.documentElement || !lyricsApi()) return;
+  lyricsSetUpFor = doc;
+  const style = doc.documentElement.style;
   // Clicking a lyric line moves the keyboard into the lyrics, so the keys have to work there too.
   lyricsFrame.contentWindow.addEventListener('keydown', onKey);
   lyricsFrame.contentWindow.addEventListener('mouseup', onMouseButton);
@@ -182,7 +190,7 @@ lyricsFrame.addEventListener('load', () => {
     if (settings.latinLetters) applyQueue(queueNow);
     tellUpcomingSong();
   }
-});
+}
 
 // Wrong lyrics are reported by the app itself, as LRCLIB doesn't take reports from web pages. Only
 // ever from the lyrics' Report button, after the person confirmed.
