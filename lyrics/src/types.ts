@@ -43,8 +43,6 @@ export interface Item {
   text?: string;
   tr?: string;
   aiTr?: string;
-  /** From subtitles a person wrote for the song's video (see subs.ts). */
-  subTr?: string;
   who?: string;
   sc?: number | null;
   fill?: boolean;
@@ -62,7 +60,6 @@ export interface PlainItem {
   text: string;
   tr?: string;
   aiTr?: string;
-  subTr?: string;
 }
 
 export interface Fit {

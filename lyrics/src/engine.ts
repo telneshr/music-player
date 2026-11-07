@@ -10,7 +10,6 @@ import { VersionPicker } from './picker.ts';
 import { hasSynced } from './record.ts';
 import { hasOtherLetters, toLatin } from './latin.ts';
 import { cleanText, lineLike, norm, sameLine } from './text.ts';
-import { alignSubs, type Cue } from './subs.ts';
 import type { LyricsHost, LyricsOptions, PlaybackInfo, TrackInfo } from './host.ts';
 import type { LyricsModel, Media } from './types.ts';
 
@@ -26,7 +25,7 @@ const PREPARE_AFTER_S = 15;
 const TRANSLATE_AHEAD_S = 60;
 const EXPLAIN_LIMIT_MS = 90000;
 
-type TextItem = { text?: string; tr?: string; aiTr?: string; subTr?: string };
+type TextItem = { text?: string; tr?: string; aiTr?: string };
 // A translation worth showing: one that only repeats the line (or spells it the British or American way) isn't.
 const useful = (text: string | undefined, tr: string | undefined): string => (text && tr && !sameLine(text, tr) ? tr : '');
 const textItemsOf = (m: LyricsModel): TextItem[] => (m.kind === 'plain' ? m.plain : m.items.filter((it) => !it.gap));
@@ -76,9 +75,6 @@ export class LyricsEngine implements LyricsHost {
   private asked: { title: string; artist: string } | null = null;
   // Stays on from song to song once Translate is pressed, until Original is.
   private trFollow = false;
-  // The video's subtitles for the song playing (see setSubtitles), and where the ones shown came from.
-  private subs: { key: string; cues: Cue[]; from: string } | null = null;
-  private subsUsed = '';
   private upcoming: { key: string; title: string; artist: string; album: string; duration: number } | null = null;
   private readonly upcomingMedia: Media = { title: '', artist: '', album: '', duration: 0 };
   private readonly upcomingFinder: Finder;
@@ -110,7 +106,7 @@ export class LyricsEngine implements LyricsHost {
     this.upcomingFinder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.upcomingMedia, now: this.now, durationWaitMs: o.durationWaitMs });
     this.picker = new VersionPicker({
       store: this.store, media: this.media, perfNow: this.perfNow, now: this.now,
-      apply: (r) => { this.model = buildLyrics(r, this.media); this.applyCachedTr(); this.applySubs(); this.onChange('lyrics'); },
+      apply: (r) => { this.model = buildLyrics(r, this.media); this.applyCachedTr(); this.onChange('lyrics'); },
     });
     this.clock.snapOK = (c) => this.snapOK(c);
     const prune = setTimeout(() => { try { this.store.prune(0); } catch { /* storage unavailable */ } }, 20000);
@@ -138,7 +134,6 @@ export class LyricsEngine implements LyricsHost {
       return;
     }
     this.key = key;
-    this.subs = null;
     this.reportedKey = '';
     this.picker.stop();
     Object.assign(this.media, { title, artist, album, duration });
@@ -256,7 +251,7 @@ export class LyricsEngine implements LyricsHost {
   /** Would the Latin letters button change anything for this song? */
   canLatinize(): boolean {
     return hasOtherLetters(this.media.title) || hasOtherLetters(this.media.artist)
-      || this.textItems().some((it) => hasOtherLetters(it.text) || hasOtherLetters(it.tr) || hasOtherLetters(it.aiTr) || hasOtherLetters(it.subTr));
+      || this.textItems().some((it) => hasOtherLetters(it.text) || hasOtherLetters(it.tr) || hasOtherLetters(it.aiTr));
   }
 
   toggleLatin(): void {
@@ -304,14 +299,10 @@ export class LyricsEngine implements LyricsHost {
       case 'instrumental': return 'Instrumental';
       case 'plain': return 'Unsynced lyrics';
       case 'error': return 'Waiting for LRCLIB…';
-      case 'synced': {
-        const note = m.fit ? 'Timing fitted from another version'
-          : this.longerVersion() ? 'Lyrics from a longer version'
-          : this.media.duration > 0 && m.matchDuration > 0 && Math.abs(this.media.duration - m.matchDuration) > 3
-          ? (m.shift ? 'Lyrics from another version · moved to fit' : 'Lyrics from another version · timing may differ') : '';
-        const subs = this.translationVisible() && this.subsSource() ? 'Translation from the video’s subtitles' : '';
-        return [note, subs].filter(Boolean).join(' · ');
-      }
+      case 'synced': return m.fit ? 'Timing fitted from another version'
+        : this.longerVersion() ? 'Lyrics from a longer version'
+        : this.media.duration > 0 && m.matchDuration > 0 && Math.abs(this.media.duration - m.matchDuration) > 3
+        ? (m.shift ? 'Lyrics from another version · moved to fit' : 'Lyrics from another version · timing may differ') : '';
       default: return '';
     }
   }
@@ -345,7 +336,7 @@ export class LyricsEngine implements LyricsHost {
   unsync(): void {
     const m = this.model;
     if (m.kind !== 'synced') return;
-    const plain = m.items.filter((it) => !it.gap && it.text).map((it) => ({ text: it.text as string, tr: it.tr, aiTr: it.aiTr, subTr: it.subTr }));
+    const plain = m.items.filter((it) => !it.gap && it.text).map((it) => ({ text: it.text as string, tr: it.tr, aiTr: it.aiTr }));
     if (!plain.length) return;
     this.picker.stop();
     this.model = { ...emptyModel('plain'), plain, source: m.source, trackId: m.trackId, matchDuration: m.matchDuration };
@@ -411,7 +402,6 @@ export class LyricsEngine implements LyricsHost {
     }
     if (failed && job.attempt > 1) return; // still waiting: nothing new to draw
     this.applyCachedTr();
-    this.applySubs();
     this.onChange('lyrics');
     this.followTranslation();
     if (!job.recheck && this.model.kind === 'synced') this.durationKnown(); // the length may have arrived meanwhile
@@ -422,9 +412,8 @@ export class LyricsEngine implements LyricsHost {
   private textItems(): TextItem[] { return textItemsOf(this.model); }
   hasBuiltinTr(): boolean { return this.textItems().some((it) => useful(it.text, it.tr)); }
   hasAiTr(): boolean { return this.textItems().some((it) => useful(it.text, it.aiTr)); }
-  hasSubTr(): boolean { return this.textItems().some((it) => useful(it.text, it.subTr)); }
   /** The translation to show under a line, if it has one worth showing. */
-  trOf(it: TextItem): string { return useful(it.text, it.subTr) || useful(it.text, it.tr) || useful(it.text, it.aiTr); }
+  trOf(it: TextItem): string { return useful(it.text, it.tr) || useful(it.text, it.aiTr); }
   /** Are translations shown (when there are any)? */
   trShown(): boolean {
     if (this.tr.key === this.key && this.tr.on !== null) return this.tr.on;
@@ -434,34 +423,10 @@ export class LyricsEngine implements LyricsHost {
   /** Is there something to translate with (a translation in the lyrics, or a Gemini key)? */
   canTranslate(): boolean {
     const k = this.model.kind;
-    return (k === 'synced' || k === 'plain') && (this.hasSubTr() || this.hasBuiltinTr() || this.gemini.enabled);
+    return (k === 'synced' || k === 'plain') && (this.hasBuiltinTr() || this.gemini.enabled);
   }
   /** Is a translation on screen now? */
-  translationVisible(): boolean { return this.trShown() && (this.hasSubTr() || this.hasBuiltinTr() || this.hasAiTr()); }
-
-  /* ---------- subtitles of the song's video ---------- */
-
-  /** Subtitles a person wrote for this song's video, in the language translations go into (or null:
-      none). Where they fit the lines, they're the translation shown, ahead of any other. */
-  setSubtitles(cues: Cue[] | null, from = ''): void {
-    if (!this.key) return;
-    this.subs = cues && cues.length ? { key: this.key, cues: cues.slice(), from } : null;
-    this.applySubs();
-    this.onChange('translation');
-  }
-  /** Where the translation shown comes from, when it's the video's subtitles: 'video' (the one
-      playing) or 'linked' (the music video linked to this song); otherwise ''. */
-  subsSource(): string { return this.subsUsed && this.hasSubTr() ? this.subsUsed : ''; }
-  private applySubs() {
-    const m = this.model;
-    this.subsUsed = '';
-    for (const it of this.textItems()) delete it.subTr;
-    if (!this.subs || this.subs.key !== this.key || m.kind !== 'synced') return;
-    const fit = alignSubs(m.items, this.subs.cues);
-    if (!fit) return;
-    m.items.forEach((it, i) => { if (fit.tr[i]) it.subTr = fit.tr[i]; });
-    this.subsUsed = this.subs.from || 'video';
-  }
+  translationVisible(): boolean { return this.trShown() && (this.hasBuiltinTr() || this.hasAiTr()); }
 
   private trCacheKey(key = this.key) { return 'tr:' + norm(this.options.translateTo || 'English') + ':' + key; }
   // Translations saved before lines were numbered can sit on the wrong lines, so they're asked for again.
@@ -528,7 +493,7 @@ export class LyricsEngine implements LyricsHost {
   // already being fetched ahead of time, that's waited for rather than asked twice.
   private followTranslation() {
     if (!this.trFollow || !this.gemini.enabled || this.tr.busy || !this.key) return;
-    if (this.hasSubTr() || this.hasBuiltinTr() || this.hasAiTr() || !this.textItems().length) return;
+    if (this.hasBuiltinTr() || this.hasAiTr() || !this.textItems().length) return;
     const song = this.key;
     this.tr = { key: song, on: true, busy: true };
     this.onChange('status');
@@ -547,7 +512,7 @@ export class LyricsEngine implements LyricsHost {
     const showing = this.translationVisible();
     this.tr.key = song;
     if (showing) { this.tr.on = false; this.trFollow = false; this.onChange('translation'); return; }
-    if (!this.hasSubTr() && !this.hasBuiltinTr() && !this.hasAiTr()) {
+    if (!this.hasBuiltinTr() && !this.hasAiTr()) {
       if (!this.gemini.enabled) return;
       this.trFollow = true;
       this.tr.busy = true; this.onChange('status');

@@ -577,79 +577,6 @@
     }
   };
 
-  // ---------- subtitles a person wrote for the song's video, used as the lyrics' translation ----------
-  // Only the text YouTube itself shows with subtitles on: those of the video playing, or else of the
-  // music video YouTube Music links to this song. Never subtitles made automatically or translated by
-  // machine. Nothing else is fetched, and nothing is saved.
-  const subsMemo = new Map();
-  const langNamed = (code, name) => {
-    const want = String(name || '').trim().toLowerCase(), base = String(code || '').split('-')[0];
-    if (!want || !base) return false;
-    if (base.toLowerCase() === want) return true;
-    for (const where of ['en', base]) {
-      try { if (String(new Intl.DisplayNames([where], { type: 'language' }).of(base)).toLowerCase() === want) return true; } catch { /* unknown code */ }
-    }
-    return false;
-  };
-  const writtenTrack = (p, lang) => {
-    const r = p && p.captions && p.captions.playerCaptionsTracklistRenderer;
-    const ok = ((r && r.captionTracks) || []).filter((t) => t && t.baseUrl && t.kind !== 'asr' && langNamed(t.languageCode, lang));
-    return ok.find((t) => !String(t.languageCode).includes('-')) || ok[0] || null;
-  };
-  // The other half of a song: its music video for the audio, or the audio for a video.
-  const linkedVideo = async (net, id) => {
-    const res = await net.fetch('/next', { videoId: id });
-    let found = '';
-    const seen = new Set();
-    const walk = (o) => {
-      if (found || !o || typeof o !== 'object' || seen.has(o)) return;
-      seen.add(o);
-      const w = o.playlistPanelVideoWrapperRenderer;
-      const main = w && w.primaryRenderer && w.primaryRenderer.playlistPanelVideoRenderer;
-      if (main && main.videoId === id) {
-        const c = w.counterpart && w.counterpart[0] && w.counterpart[0].counterpartRenderer;
-        const v = c && c.playlistPanelVideoRenderer && c.playlistPanelVideoRenderer.videoId;
-        if (isId(v) && v !== id) found = v;
-        return;
-      }
-      Object.keys(o).forEach((k) => walk(o[k]));
-    };
-    walk(res);
-    return found;
-  };
-  const cuesOf = (data) => ((data && data.events) || []).map((e) => ({
-    t: (Number(e.tStartMs) || 0) / 1000,
-    end: ((Number(e.tStartMs) || 0) + (Number(e.dDurationMs) || 0)) / 1000,
-    // A line break inside one subtitle is kept: it can be two sung lines' translations.
-    text: (e.segs || []).map((x) => x.utf8 || '').join('').replace(/[♪♫]/g, '').split('\n')
-      .map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n'),
-  })).filter((c) => c.text && c.end > c.t && !/^[\[(][^\])]*[\])]$/.test(c.text)); // "[Music]"
-  const subsOf = async (videoId, lang) => {
-    const net = await waitForNetwork();
-    let from = 'video', track = writtenTrack(await net.fetch('/player', { videoId }), lang);
-    if (!track) {
-      const other = await linkedVideo(net, videoId);
-      if (other) { from = 'linked'; track = writtenTrack(await net.fetch('/player', { videoId: other }), lang); }
-    }
-    if (!track) return { from: '', cues: [] };
-    const url = new URL(track.baseUrl, location.href);
-    if (!/(^|\.)youtube\.com$/.test(url.hostname)) return { from: '', cues: [] };
-    url.searchParams.set('fmt', 'json3');
-    url.searchParams.delete('tlang'); // never YouTube's machine translation
-    const res = await fetch(url.href, { credentials: 'include' });
-    if (!res.ok) throw new Error('subtitles ' + res.status);
-    return { from, cues: cuesOf(await res.json()) };
-  };
-  const findSubs = async (q) => {
-    if (!q || !isId(q.videoId) || typeof q.lang !== 'string' || !q.lang.trim()) return;
-    const key = q.videoId + '|' + q.lang.trim().toLowerCase();
-    let out = subsMemo.get(key);
-    if (!out) {
-      try { out = await subsOf(q.videoId, q.lang); subsMemo.set(key, out); } catch { out = { from: '', cues: [] }; } // asked again next time
-    }
-    post({ type: 'subs', videoId: q.videoId, lang: q.lang, from: out.from, cues: out.cues });
-  };
-
   const playEndpoint = (e) => {
     const safe = safeEndpoint(e);
     if (!safe || safe.browseEndpoint) return;
@@ -792,7 +719,6 @@
     eq: (c) => setEq(c.id),
     fetch: (c) => fetchData(JSON.parse(c.id)),
     act: (c) => runAction(JSON.parse(c.id)),
-    subs: (c) => { void findSubs(JSON.parse(c.id)); },
     play: (c) => playEndpoint(JSON.parse(c.id)),
     toggle: () => { const p = player(), v = video(); if (v && v.paused) p.playVideo(); else p.pauseVideo(); },
     next: () => player().nextVideo(),
