@@ -395,6 +395,11 @@ public partial class MainWindow : Window
         {
             if (++audioBatches % 10 == 1) Log($"audio batch {audioBatches} loudest={root.GetProperty("e").EnumerateArray().Max(x => x.GetDouble()):0.000}");
         }
+        else if (type == "subs")
+        {
+            // Only how many: the subtitles' text is never written to the log.
+            Log($"subtitles from={root.GetProperty("from").GetString()} count={root.GetProperty("cues").GetArrayLength()}");
+        }
         else if (type == "audioOff")
         {
             Log("audio levels turned off");
@@ -486,7 +491,7 @@ public partial class MainWindow : Window
                 if (value >= 1 && value < 1e12 && value == Math.Floor(value) && id is { Length: > 1 and < 20 } && id[0] == 'r' && id.Skip(1).All(char.IsAsciiDigit))
                     _ = ReportLyrics((long)value, id);
                 return;
-            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat" or "audio" or "vis" or "act" or "jumpAuto" or "autoplay" or "eq":
+            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat" or "audio" or "vis" or "act" or "jumpAuto" or "autoplay" or "eq" or "subs":
                 Log("cmd " + cmd);
                 // Only these fields ever reach the page.
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));

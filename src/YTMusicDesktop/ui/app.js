@@ -181,6 +181,7 @@ lyricsFrame.addEventListener('load', () => {
     api.view.update('buttons');
     if (settings.latinLetters) applyQueue(queueNow);
     tellUpcomingSong();
+    giveSubs();
   }
 });
 
@@ -234,8 +235,30 @@ function feedLyrics(s) {
     lyricsTrack = key;
     api.setTrack(s.title ? { title: s.title, artist: s.artist, album: s.album, duration: s.dur } : null);
     tellUpcomingSong();
+    giveSubs();
   }
+  askSubs(s.title ? s.id : '');
   if (s.title) api.setPlayback({ position: s.pos, playing: s.playing, at: Date.now() });
+}
+
+// Subtitles a person wrote for the song's video (or for the music video linked to the song), in the
+// language translations go into. Where they fit the lines, the lyrics show them as the translation,
+// ahead of Gemini's (see player-bridge.js and the lyrics' subs.ts).
+let subsVideo = '', subsAskedFor = '', lastSubs = null;
+function askSubs(id) {
+  const want = id ? id + '|' + settings.translateTo : '';
+  if (want === subsAskedFor) return;
+  subsAskedFor = want;
+  subsVideo = id || '';
+  lastSubs = null;
+  giveSubs();
+  if (id) send('subs', 0, JSON.stringify({ videoId: id, lang: settings.translateTo }));
+}
+function giveSubs() {
+  const api = lyricsApi();
+  if (!api || !api.engine.setSubtitles) return;
+  const m = lastSubs && lastSubs.videoId === subsVideo && lastSubs.lang === settings.translateTo ? lastSubs : null;
+  api.engine.setSubtitles(m && Array.isArray(m.cues) && m.cues.length ? m.cues : null, m ? m.from : '');
 }
 
 // ---------- picking up where you left off ----------
@@ -1434,6 +1457,7 @@ $('trLang').addEventListener('change', () => {
   $('trLang').value = settings.translateTo;
   store('translateTo', settings.translateTo);
   applyLyricsOptions();
+  if (subsVideo) { subsAskedFor = ''; askSubs(subsVideo); } // the video's subtitles in the new language
 });
 $('showTr').addEventListener('change', () => {
   settings.showTranslations = $('showTr').checked;
@@ -1570,6 +1594,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   }
   else if (m.type === 'resumeNow' && resuming) resumeNow();
   else if (m.type === 'audioOff') { Vis.unavailable(); Eq.unavailable(); }
+  else if (m.type === 'subs') { lastSubs = m; giveSubs(); }
   else if (m.type === 'downloads') Downloads.apply(m);
 });
 

@@ -5223,6 +5223,66 @@ ${exception.mark.snippet}`;
     return out;
   }
 
+  // src/subs.ts
+  var RANGE = 45;
+  var STEP = 0.1;
+  var MIN_FIT = 0.55;
+  var MIN_PLACED = 0.6;
+  function alignSubs(items, cues) {
+    const lines = items.map((it, i) => ({ i, t: it.t, end: Math.max(it.end ?? it.t, it.t + 0.4) })).filter((l) => !items[l.i].gap && !!items[l.i].text);
+    const cs = cues.filter((c) => c && c.text && c.text.trim() && c.end > c.t).sort((a, b) => a.t - b.t);
+    if (lines.length < 3 || cs.length < 3) return null;
+    const total = cs.reduce((s, c) => s + (c.end - c.t), 0);
+    const overlap = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+    const score2 = (d) => {
+      let s = 0;
+      for (const c of cs) {
+        const t0 = c.t + d, t1 = c.end + d;
+        let on = 0;
+        for (const l of lines) {
+          if (l.t >= t1) break;
+          on += overlap(t0, t1, l.t, l.end);
+        }
+        s += Math.min(c.end - c.t, on);
+      }
+      return s;
+    };
+    let bestD = 0, bestS = -1;
+    for (let k = -RANGE / STEP; k <= RANGE / STEP; k++) {
+      const d = Math.round(k) * STEP;
+      const s = score2(d) - Math.abs(d) * total * 5e-4;
+      if (s > bestS) {
+        bestS = s;
+        bestD = d;
+      }
+    }
+    if (score2(bestD) < total * MIN_FIT) return null;
+    const tr = items.map(() => []);
+    let placed = 0;
+    for (const c of cs) {
+      const t0 = c.t + bestD, t1 = c.end + bestD, dur = c.end - c.t;
+      const on = lines.map((l) => ({ l, o: overlap(t0, t1, l.t, l.end) })).filter((x) => x.o > 0);
+      if (!on.length) continue;
+      const parts = c.text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+      const big = on.filter((x) => x.o >= dur * 0.25);
+      if (parts.length >= 2 && big.length === parts.length) {
+        big.forEach((x, j) => tr[x.l.i].push(parts[j]));
+        placed++;
+        continue;
+      }
+      const top = on.reduce((a, b) => b.o > a.o ? b : a);
+      if (top.o < Math.min(0.3, dur * 0.3)) continue;
+      tr[top.l.i].push(parts.join(" "));
+      placed++;
+    }
+    const withTr = tr.filter((x) => x.length).length;
+    if (placed < cs.length * MIN_PLACED || withTr < lines.length * 0.4) return null;
+    return {
+      offset: Math.round(bestD * 10) / 10,
+      tr: tr.map((x) => x.filter((p, j) => p !== x[j - 1]).join(" ").replace(/\s+/g, " ").trim())
+    };
+  }
+
   // src/engine.ts
   var LINE_LEAD = 0.15;
   var RETRY_AFTER = [10, 30, 60, 120];
@@ -5259,6 +5319,9 @@ ${exception.mark.snippet}`;
     asked = null;
     // Stays on from song to song once Translate is pressed, until Original is.
     trFollow = false;
+    // The video's subtitles for the song playing (see setSubtitles), and where the ones shown came from.
+    subs = null;
+    subsUsed = "";
     upcoming = null;
     upcomingMedia = { title: "", artist: "", album: "", duration: 0 };
     upcomingFinder;
@@ -5296,6 +5359,7 @@ ${exception.mark.snippet}`;
         apply: (r) => {
           this.model = buildLyrics(r, this.media);
           this.applyCachedTr();
+          this.applySubs();
           this.onChange("lyrics");
         }
       });
@@ -5330,6 +5394,7 @@ ${exception.mark.snippet}`;
         return;
       }
       this.key = key;
+      this.subs = null;
       this.reportedKey = "";
       this.picker.stop();
       Object.assign(this.media, { title, artist, album, duration });
@@ -5435,7 +5500,7 @@ ${exception.mark.snippet}`;
     }
     /** Would the Latin letters button change anything for this song? */
     canLatinize() {
-      return hasOtherLetters(this.media.title) || hasOtherLetters(this.media.artist) || this.textItems().some((it) => hasOtherLetters(it.text) || hasOtherLetters(it.tr) || hasOtherLetters(it.aiTr));
+      return hasOtherLetters(this.media.title) || hasOtherLetters(this.media.artist) || this.textItems().some((it) => hasOtherLetters(it.text) || hasOtherLetters(it.tr) || hasOtherLetters(it.aiTr) || hasOtherLetters(it.subTr));
     }
     toggleLatin() {
       this.options.latinLetters = !this.options.latinLetters;
@@ -5491,8 +5556,11 @@ ${exception.mark.snippet}`;
           return "Unsynced lyrics";
         case "error":
           return "Waiting for LRCLIB…";
-        case "synced":
-          return m.fit ? "Timing fitted from another version" : this.longerVersion() ? "Lyrics from a longer version" : this.media.duration > 0 && m.matchDuration > 0 && Math.abs(this.media.duration - m.matchDuration) > 3 ? m.shift ? "Lyrics from another version · moved to fit" : "Lyrics from another version · timing may differ" : "";
+        case "synced": {
+          const note = m.fit ? "Timing fitted from another version" : this.longerVersion() ? "Lyrics from a longer version" : this.media.duration > 0 && m.matchDuration > 0 && Math.abs(this.media.duration - m.matchDuration) > 3 ? m.shift ? "Lyrics from another version · moved to fit" : "Lyrics from another version · timing may differ" : "";
+          const subs = this.translationVisible() && this.subsSource() ? "Translation from the video’s subtitles" : "";
+          return [note, subs].filter(Boolean).join(" · ");
+        }
         default:
           return "";
       }
@@ -5523,7 +5591,7 @@ ${exception.mark.snippet}`;
     unsync() {
       const m = this.model;
       if (m.kind !== "synced") return;
-      const plain = m.items.filter((it) => !it.gap && it.text).map((it) => ({ text: it.text, tr: it.tr, aiTr: it.aiTr }));
+      const plain = m.items.filter((it) => !it.gap && it.text).map((it) => ({ text: it.text, tr: it.tr, aiTr: it.aiTr, subTr: it.subTr }));
       if (!plain.length) return;
       this.picker.stop();
       this.model = { ...emptyModel2("plain"), plain, source: m.source, trackId: m.trackId, matchDuration: m.matchDuration };
@@ -5585,6 +5653,7 @@ ${exception.mark.snippet}`;
       }
       if (failed && job.attempt > 1) return;
       this.applyCachedTr();
+      this.applySubs();
       this.onChange("lyrics");
       this.followTranslation();
       if (!job.recheck && this.model.kind === "synced") this.durationKnown();
@@ -5599,9 +5668,12 @@ ${exception.mark.snippet}`;
     hasAiTr() {
       return this.textItems().some((it) => useful(it.text, it.aiTr));
     }
+    hasSubTr() {
+      return this.textItems().some((it) => useful(it.text, it.subTr));
+    }
     /** The translation to show under a line, if it has one worth showing. */
     trOf(it) {
-      return useful(it.text, it.tr) || useful(it.text, it.aiTr);
+      return useful(it.text, it.subTr) || useful(it.text, it.tr) || useful(it.text, it.aiTr);
     }
     /** Are translations shown (when there are any)? */
     trShown() {
@@ -5614,11 +5686,37 @@ ${exception.mark.snippet}`;
     /** Is there something to translate with (a translation in the lyrics, or a Gemini key)? */
     canTranslate() {
       const k = this.model.kind;
-      return (k === "synced" || k === "plain") && (this.hasBuiltinTr() || this.gemini.enabled);
+      return (k === "synced" || k === "plain") && (this.hasSubTr() || this.hasBuiltinTr() || this.gemini.enabled);
     }
     /** Is a translation on screen now? */
     translationVisible() {
-      return this.trShown() && (this.hasBuiltinTr() || this.hasAiTr());
+      return this.trShown() && (this.hasSubTr() || this.hasBuiltinTr() || this.hasAiTr());
+    }
+    /* ---------- subtitles of the song's video ---------- */
+    /** Subtitles a person wrote for this song's video, in the language translations go into (or null:
+        none). Where they fit the lines, they're the translation shown, ahead of any other. */
+    setSubtitles(cues, from = "") {
+      if (!this.key) return;
+      this.subs = cues && cues.length ? { key: this.key, cues: cues.slice(), from } : null;
+      this.applySubs();
+      this.onChange("translation");
+    }
+    /** Where the translation shown comes from, when it's the video's subtitles: 'video' (the one
+        playing) or 'linked' (the music video linked to this song); otherwise ''. */
+    subsSource() {
+      return this.subsUsed && this.hasSubTr() ? this.subsUsed : "";
+    }
+    applySubs() {
+      const m = this.model;
+      this.subsUsed = "";
+      for (const it of this.textItems()) delete it.subTr;
+      if (!this.subs || this.subs.key !== this.key || m.kind !== "synced") return;
+      const fit = alignSubs(m.items, this.subs.cues);
+      if (!fit) return;
+      m.items.forEach((it, i) => {
+        if (fit.tr[i]) it.subTr = fit.tr[i];
+      });
+      this.subsUsed = this.subs.from || "video";
     }
     trCacheKey(key = this.key) {
       return "tr:" + norm(this.options.translateTo || "English") + ":" + key;
@@ -5696,7 +5794,7 @@ ${exception.mark.snippet}`;
     // already being fetched ahead of time, that's waited for rather than asked twice.
     followTranslation() {
       if (!this.trFollow || !this.gemini.enabled || this.tr.busy || !this.key) return;
-      if (this.hasBuiltinTr() || this.hasAiTr() || !this.textItems().length) return;
+      if (this.hasSubTr() || this.hasBuiltinTr() || this.hasAiTr() || !this.textItems().length) return;
       const song = this.key;
       this.tr = { key: song, on: true, busy: true };
       this.onChange("status");
@@ -5719,7 +5817,7 @@ ${exception.mark.snippet}`;
         this.onChange("translation");
         return;
       }
-      if (!this.hasBuiltinTr() && !this.hasAiTr()) {
+      if (!this.hasSubTr() && !this.hasBuiltinTr() && !this.hasAiTr()) {
         if (!this.gemini.enabled) return;
         this.trFollow = true;
         this.tr.busy = true;
