@@ -8,7 +8,7 @@ import type { FetchLike } from '../src/lrclib.ts';
 
 const SONG = { title: 'Made Up', artist: 'Nobody' };
 const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(body) }] } }] }), text: async () => '' });
-const refused = (status: number) => ({ ok: false, status, json: async () => ({}), text: async () => '' });
+const refused = (status: number, text = '') => ({ ok: false, status, json: async () => ({}), text: async () => text });
 
 function gemini(reply: (prompt: string, model: string, call: number) => unknown) {
   const prompts: string[] = [], models: string[] = [];
@@ -62,16 +62,39 @@ test('a song already in the language asks once and translates nothing', async ()
 });
 
 test('a model at its limit hands over to the next, and only all of them at their limit is a problem', async () => {
-  const one = gemini((_p, model) => (model === 'gemini-flash-latest' ? refused(429) : answer({ language: 'French', lines: [{ n: 1, translation: 'first' }] })));
+  const one = gemini((_p, model) => (model === 'gemini-flash-lite-latest' ? refused(429) : answer({ language: 'French', lines: [{ n: 1, translation: 'first' }] })));
   const out = await one.g.translate(['un'], 'English', SONG);
   assert.ok('t' in out);
   assert.deepEqual(out.t, { un: 'first' });
-  assert.deepEqual(one.models, ['gemini-flash-latest', 'gemini-3.6-flash']);
+  assert.deepEqual(one.models, ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite'], 'translations ask the quick Lite models first');
 
   const all = gemini(() => refused(429));
   const none = await all.g.translate(['un'], 'English', SONG);
   assert.ok('problem' in none);
   assert.match(none.problem, /rate limit/);
+});
+
+test('a model past its allowance for the day is not asked first again for an hour', async () => {
+  let now = 1_000_000;
+  const models: string[] = [];
+  const fetch = (async (url: string) => {
+    const model = decodeURIComponent(url.split('/models/')[1].split(':')[0]);
+    models.push(model);
+    if (model === 'gemini-flash-latest') return refused(429, '{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}');
+    if (model === 'gemini-3.6-flash') return refused(429, '{"quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}');
+    return answer({ explanation: 'It means something.' });
+  }) as unknown as FetchLike;
+  const g = new Gemini(new Store(new MemoryStorage()), { fetch, now: () => now });
+  g.setKey('test-key');
+  const ask = () => g.explain(['deux'], ['deux'], 'English', SONG);
+  assert.deepEqual(await ask(), { text: 'It means something.' });
+  assert.deepEqual(models, ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash']);
+  models.length = 0; now += 2 * 60 * 1000;
+  await ask();
+  assert.deepEqual(models, ['gemini-3.6-flash', 'gemini-3.5-flash'], 'the minute is over, the day is not');
+  models.length = 0; now += 61 * 60 * 1000;
+  await ask();
+  assert.deepEqual(models, ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash'], 'an hour later it is asked first again');
 });
 
 test('explaining sends the lines with the whole song, and says when there is nothing to show', async () => {

@@ -338,12 +338,15 @@
   // src/gemini.ts
   var AI_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"];
   var AI_BIG_MODELS = ["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-pro-latest"];
-  var TR_MODELS = ["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+  var TR_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash"];
+  var EXPLAIN_MODELS = ["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
   var ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/";
   var NAME_LIMIT_MS = 15e3;
   var TRANSLATE_LIMIT_MS = 45e3;
   var EXPLAIN_LIMIT_MS = 2e4;
   var BUSY_REST_MS = 30 * 60 * 1e3;
+  var DAY_LIMIT_REST_MS = 60 * 60 * 1e3;
+  var MINUTE_LIMIT_REST_MS = 60 * 1e3;
   var Gemini = class {
     key = "";
     model = null;
@@ -397,6 +400,8 @@
           });
           if (res.status === 429) {
             limited = true;
+            const txt = await res.text().catch(() => "");
+            this.busyUntil.set(m, this.now() + (/per ?day/i.test(txt) ? DAY_LIMIT_REST_MS : MINUTE_LIMIT_REST_MS));
             continue;
           }
           if (res.status === 401 || res.status === 403) {
@@ -539,7 +544,7 @@ ${JSON.stringify(lines)}` }] }],
           responseMimeType: "application/json",
           responseSchema: { type: "OBJECT", properties: { explanation: { type: "STRING" } }, required: ["explanation"] }
         }
-      }, TR_MODELS, EXPLAIN_LIMIT_MS);
+      }, EXPLAIN_MODELS, EXPLAIN_LIMIT_MS);
       if (!out.data) return { problem: out.problem || "Could not get an explanation" };
       const text = String(out.data.explanation || "").trim();
       return text ? { text } : { problem: "Gemini had no explanation for this" };

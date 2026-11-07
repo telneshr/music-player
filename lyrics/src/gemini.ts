@@ -7,15 +7,24 @@ import { cleanText, norm, sameLine } from './text.ts';
 
 export const AI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
 export const AI_BIG_MODELS = ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-pro-latest'];
-// Lyrics need the meaning understood, and are asked for once per song, so the fuller models go first.
-// "latest" is the newest model, which is often the busiest, so the one before it comes next.
+// Translations go to the Lite models first: with the same careful instructions they translated a whole
+// song in 2 to 4 s on 2026-11-07, where the fuller models think first and took 11 to 12 s, and their
+// free allowance runs out after a few songs a day. A Lite model that doesn't know the language hands
+// the lines back, and the fuller ones are asked then (see translate).
+export const TR_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash'];
+// Explaining a line is asked for by hand, one at a time, and needs the meaning understood, so the
+// fuller models go first. "latest" is the newest model, which is often the busiest, so the one
+// before it comes next.
 // (Gemini 4 Argon has no free allowance: on 2026-11-05 Google answered "limit: 0" for it.)
-export const TR_MODELS = ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+export const EXPLAIN_MODELS = ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
 // How long one model may take. A whole song's translation is long; the others are short answers.
 const NAME_LIMIT_MS = 15000, TRANSLATE_LIMIT_MS = 45000, EXPLAIN_LIMIT_MS = 20000;
 // An overloaded model usually stays that way for a good while.
 const BUSY_REST_MS = 30 * 60 * 1000;
+// A model past its allowance for the day says so again until Google's daily reset, after taking up to
+// several seconds to say it; one past its allowance for the minute is fine again soon.
+const DAY_LIMIT_REST_MS = 60 * 60 * 1000, MINUTE_LIMIT_REST_MS = 60 * 1000;
 
 export interface Candidate { t: string; a: string; ai?: boolean }
 
@@ -63,7 +72,12 @@ export class Gemini {
         const res = await this.fetchFn(ENDPOINT + encodeURIComponent(m) + ':generateContent', {
           method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.key }, body: JSON.stringify(body), signal: ctl.signal,
         });
-        if (res.status === 429) { limited = true; continue; } // each model has its own allowance
+        if (res.status === 429) { // each model has its own allowance: it waits at the back of the line
+          limited = true;
+          const txt = await res.text().catch(() => '');
+          this.busyUntil.set(m, this.now() + (/per ?day/i.test(txt) ? DAY_LIMIT_REST_MS : MINUTE_LIMIT_REST_MS));
+          continue;
+        }
         if (res.status === 401 || res.status === 403) { this.cooldownUntil = this.now() + 600000; return { problem: (this.problem = 'Gemini key rejected') }; }
         if (res.status === 503) { busy = true; this.busyUntil.set(m, this.now() + BUSY_REST_MS); continue; }
         if (!res.ok) {
@@ -184,7 +198,7 @@ export class Gemini {
         `The whole song, for context:\n${JSON.stringify(whole)}\n\nExplain:\n${JSON.stringify(lines)}` }] }],
       generationConfig: { temperature: 0.3, maxOutputTokens: 8192, responseMimeType: 'application/json',
         responseSchema: { type: 'OBJECT', properties: { explanation: { type: 'STRING' } }, required: ['explanation'] } },
-    }, TR_MODELS, EXPLAIN_LIMIT_MS);
+    }, EXPLAIN_MODELS, EXPLAIN_LIMIT_MS);
     if (!out.data) return { problem: out.problem || 'Could not get an explanation' };
     const text = String(out.data.explanation || '').trim();
     return text ? { text } : { problem: 'Gemini had no explanation for this' };
