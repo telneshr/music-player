@@ -486,7 +486,7 @@ Identify the song. Return up to 3 likely matches, best first, as the official so
       const ask = (list, models, again = false) => this.call({
         contents: [{ role: "user", parts: [{ text: `Translate the lyrics of the song "${song.title}" by ${song.artist || "unknown artist"} into ${lang}, the way a careful human translator would for someone following along.
 Read the whole song first, to understand its story, who is speaking and any wordplay, and use that for every line: a line's meaning often depends on its neighbours, and a sentence can run across several lines. Translate what a line means rather than word for word, so slang, idioms and wordplay become what they really mean in ${lang}. Stay faithful: don't add, soften or censor anything, and don't shorten a line if that loses meaning. Lines can be in different languages (a verse in one, a chorus or a single line in another).
-First name the language or languages they are in. Then answer with one entry for every number n, with its translation. If a line is already in ${lang} (any variety or spelling of it, such as British or American English), or is only names or sounds like "oh oh", its translation is an empty string. Don't skip, merge or move lines.
+First name the language or languages they are in. Then answer with one entry for every number n: the language that line is in, and its translation. If a line is already in ${lang} (any variety or spelling of it, such as British or American English, or slang), or is only names or sounds like "oh oh", its translation is an empty string: never reword a line that is in ${lang}. Don't skip, merge or move lines.
 ` + (again ? `These lines came back without a translation before. Translate each one unless it really is already in ${lang}; a line in ${lang} stays an empty string, even if it's spelled another way.
 ` : "") + (list.length < whole.length ? `
 The whole song, for context:
@@ -498,18 +498,29 @@ The lines to translate:` : "") + `
           temperature: 0.2,
           maxOutputTokens: 32768,
           responseMimeType: "application/json",
-          responseSchema: { type: "OBJECT", properties: { language: { type: "STRING" }, lines: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, translation: { type: "STRING" } }, required: ["n", "translation"] } } }, required: ["language", "lines"] }
+          responseSchema: { type: "OBJECT", properties: { language: { type: "STRING" }, lines: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, language: { type: "STRING" }, translation: { type: "STRING" } }, required: ["n", "language", "translation"] } } }, required: ["language", "lines"] }
         }
       }, models, TRANSLATE_LIMIT_MS);
+      const want = norm(lang).split(" ")[0];
+      const inLang = (name) => {
+        const parts = String(name || "").split(/,|\/|&|\band\b|\bor\b/i).map((p) => norm(p).split(" ")[0]).filter(Boolean);
+        return parts.length > 0 && parts.every((p) => p === want);
+      };
       const build = (list, data) => {
-        const m = { t: {}, language: String(data && data.language || "") };
+        const m = { t: {}, language: String(data && data.language || ""), already: /* @__PURE__ */ new Set() };
         for (const e of data && Array.isArray(data.lines) ? data.lines : []) {
-          const l = e && list[Number(e.n) - 1], x = l ? cleanText(e.translation || "") : "";
+          const l = e && list[Number(e.n) - 1];
+          if (!l) continue;
+          if (inLang(e.language)) {
+            m.already.add(l);
+            continue;
+          }
+          const x = cleanText(e.translation || "");
           if (x && !sameLine(l, x)) m.t[l] = x;
         }
         return m;
       };
-      const sameLang = (m) => norm(m.language).split(" ").includes(norm(lang).split(" ")[0]);
+      const sameLang = (m) => norm(m.language).split(" ").includes(want);
       const out = await ask(lines, TR_MODELS);
       if (!out.data) return { problem: out.problem || "Translation failed" };
       let map = build(lines, out.data);
@@ -520,12 +531,12 @@ The lines to translate:` : "") + `
           if (Object.keys(m2.t).length > Object.keys(map.t).length) map = m2;
         }
       }
-      const left = lines.filter((l) => !map.t[l] && new RegExp("\\p{L}", "u").test(l));
+      const left = lines.filter((l) => !map.t[l] && !map.already.has(l) && new RegExp("\\p{L}", "u").test(l));
       if (left.length && Object.keys(map.t).length) {
         const out3 = await ask(left, TR_MODELS, true);
         if (out3.data) Object.assign(map.t, build(left, out3.data).t);
       }
-      return map;
+      return { t: map.t, language: map.language };
     }
     /** What these lines mean, for someone following along, with the whole song for context. */
     async explain(lines, whole, lang, song) {
@@ -5231,7 +5242,7 @@ ${exception.mark.snippet}`;
   // src/engine.ts
   var LINE_LEAD = 0.15;
   var RETRY_AFTER = [10, 30, 60, 120];
-  var TR_VERSION = 2;
+  var TR_VERSION = 3;
   var PREPARE_AFTER_S = 15;
   var TRANSLATE_AHEAD_S = 60;
   var EXPLAIN_LIMIT_MS2 = 9e4;
@@ -5628,7 +5639,7 @@ ${exception.mark.snippet}`;
     trCacheKey(key = this.key) {
       return "tr:" + norm(this.options.translateTo || "English") + ":" + key;
     }
-    // Translations saved before lines were numbered can sit on the wrong lines, so they're asked for again.
+    // Translations saved by an earlier version (see TR_VERSION) are asked for again.
     savedTr(key = this.key) {
       const map = this.store.get(this.trCacheKey(key));
       return map && map.v === TR_VERSION && map.t ? map : null;

@@ -53,6 +53,21 @@ test('numbers outside the list and answers equal to the line are ignored', async
   assert.deepEqual(out.t, { un: 'first' });
 });
 
+test('a line Gemini says is in the language gets no translation, even reworded, and is not asked for again', async () => {
+  const { g, prompts } = gemini((_p, _m, call) => answer(call === 1
+    ? { language: 'English, Spanish', lines: [
+      { n: 1, language: 'English', translation: 'I want to stay out all night' },
+      { n: 2, language: 'Spanish', translation: 'the sky is ours' },
+      { n: 3, language: 'English, Spanish', translation: 'dance with me, my love' },
+      { n: 4, language: 'English (American)', translation: 'those will become the old days' }] }
+    : { language: 'Spanish', lines: [] }));
+  const out = await g.translate(['I wanna stay out all night', 'el cielo es nuestro', 'dance with me, mi amor', 'those would be the old days'], 'English', SONG);
+  assert.ok('t' in out);
+  assert.deepEqual(out.t, { 'el cielo es nuestro': 'the sky is ours', 'dance with me, mi amor': 'dance with me, my love' });
+  assert.equal(prompts.length, 1, 'the English lines are not asked for again');
+  assert.match(prompts[0], /never reword a line that is in English/);
+});
+
 test('a song already in the language asks once and translates nothing', async () => {
   const { g, prompts } = gemini(() => answer({ language: 'English', lines: [{ n: 1, translation: '' }] }));
   const out = await g.translate(['hello there'], 'English', SONG);

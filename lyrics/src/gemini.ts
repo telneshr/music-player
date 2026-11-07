@@ -151,24 +151,35 @@ export class Gemini {
         `what a line means rather than word for word, so slang, idioms and wordplay become what they really mean in ${lang}. ` +
         `Stay faithful: don't add, soften or censor anything, and don't shorten a line if that loses meaning. ` +
         `Lines can be in different languages (a verse in one, a chorus or a single line in another).\n` +
-        `First name the language or languages they are in. Then answer with one entry for every number n, with its ` +
-        `translation. If a line is already in ${lang} (any variety or spelling of it, such as British or American English), or is only names or sounds like "oh oh", its translation is an empty ` +
-        `string. Don't skip, merge or move lines.\n` +
+        `First name the language or languages they are in. Then answer with one entry for every number n: the language ` +
+        `that line is in, and its translation. If a line is already in ${lang} (any variety or spelling of it, such as ` +
+        `British or American English, or slang), or is only names or sounds like "oh oh", its translation is an empty ` +
+        `string: never reword a line that is in ${lang}. Don't skip, merge or move lines.\n` +
         (again ? `These lines came back without a translation before. Translate each one unless it really is already in ${lang}; a line in ${lang} stays an empty string, even if it's spelled another way.\n` : '') +
         (list.length < whole.length ? `\nThe whole song, for context:\n${JSON.stringify(whole)}\n\nThe lines to translate:` : '') +
         `\n` + JSON.stringify(list.map((text, i) => ({ n: i + 1, text }))) }] }],
       generationConfig: { temperature: 0.2, maxOutputTokens: 32768, responseMimeType: 'application/json',
-        responseSchema: { type: 'OBJECT', properties: { language: { type: 'STRING' }, lines: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, translation: { type: 'STRING' } }, required: ['n', 'translation'] } } }, required: ['language', 'lines'] } },
+        responseSchema: { type: 'OBJECT', properties: { language: { type: 'STRING' }, lines: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, language: { type: 'STRING' }, translation: { type: 'STRING' } }, required: ['n', 'language', 'translation'] } } }, required: ['language', 'lines'] } },
     }, models, TRANSLATE_LIMIT_MS);
+    // A line Gemini says is in `lang` gets no translation, whatever it answered: a model can still
+    // reword it ("wanna" as "want to"), which only repeats the line.
+    const want = norm(lang).split(' ')[0];
+    const inLang = (name: unknown) => {
+      const parts = String(name || '').split(/,|\/|&|\band\b|\bor\b/i).map((p) => norm(p).split(' ')[0]).filter(Boolean);
+      return parts.length > 0 && parts.every((p) => p === want);
+    };
     const build = (list: string[], data: any) => {
-      const m = { t: {} as Record<string, string>, language: String((data && data.language) || '') };
+      const m = { t: {} as Record<string, string>, language: String((data && data.language) || ''), already: new Set<string>() };
       for (const e of data && Array.isArray(data.lines) ? data.lines : []) {
-        const l = e && list[Number(e.n) - 1], x = l ? cleanText(e.translation || '') : '';
+        const l = e && list[Number(e.n) - 1];
+        if (!l) continue;
+        if (inLang(e.language)) { m.already.add(l); continue; }
+        const x = cleanText(e.translation || '');
         if (x && !sameLine(l, x)) m.t[l] = x; // the line handed back, or respelled, isn't a translation
       }
       return m;
     };
-    const sameLang = (m: { language: string }) => norm(m.language).split(' ').includes(norm(lang).split(' ')[0]);
+    const sameLang = (m: { language: string }) => norm(m.language).split(' ').includes(want);
     const out = await ask(lines, TR_MODELS);
     if (!out.data) return { problem: out.problem || 'Translation failed' };
     let map = build(lines, out.data);
@@ -177,13 +188,14 @@ export class Gemini {
       const out2 = await ask(lines, AI_BIG_MODELS);
       if (out2.data) { const m2 = build(lines, out2.data); if (Object.keys(m2.t).length > Object.keys(map.t).length) map = m2; }
     }
-    // Lines left out of an otherwise translated song get one more try. Some really are in `lang` already.
-    const left = lines.filter((l) => !map.t[l] && /\p{L}/u.test(l));
+    // Lines left out of an otherwise translated song get one more try, unless Gemini said they're in
+    // `lang` already.
+    const left = lines.filter((l) => !map.t[l] && !map.already.has(l) && /\p{L}/u.test(l));
     if (left.length && Object.keys(map.t).length) {
       const out3 = await ask(left, TR_MODELS, true);
       if (out3.data) Object.assign(map.t, build(left, out3.data).t);
     }
-    return map;
+    return { t: map.t, language: map.language };
   }
 
   /** What these lines mean, for someone following along, with the whole song for context. */

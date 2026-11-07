@@ -18,7 +18,9 @@ export const LINE_LEAD = 0.15; // lines move into place this much early; the wor
 // the song shows "Waiting for LRCLIB…" and the lookup quietly tries again (10 s, 30 s, 1 min,
 // then every 2 min) for as long as the song plays; the lyrics appear as soon as it answers.
 const RETRY_AFTER = [10, 30, 60, 120];
-const TR_VERSION = 2;
+// 3: Gemini names each line's language, and lines in the language asked for get no translation, so
+// those saved before (which could reword such lines) are asked for again.
+const TR_VERSION = 3;
 // The next song's lyrics are looked up once this one has played this long, so a quick skip costs
 // nothing, and its translation this close to the end, as that's a Gemini request per song.
 const PREPARE_AFTER_S = 15;
@@ -429,7 +431,7 @@ export class LyricsEngine implements LyricsHost {
   translationVisible(): boolean { return this.trShown() && (this.hasBuiltinTr() || this.hasAiTr()); }
 
   private trCacheKey(key = this.key) { return 'tr:' + norm(this.options.translateTo || 'English') + ':' + key; }
-  // Translations saved before lines were numbered can sit on the wrong lines, so they're asked for again.
+  // Translations saved by an earlier version (see TR_VERSION) are asked for again.
   private savedTr(key = this.key) {
     const map = this.store.get<{ t: Record<string, string>; v?: number; same?: boolean }>(this.trCacheKey(key));
     return map && map.v === TR_VERSION && map.t ? map : null;
