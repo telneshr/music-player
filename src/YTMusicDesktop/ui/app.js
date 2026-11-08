@@ -143,7 +143,6 @@ let lyricsTrack = null;
 let audioWanted = false;
 let wordTrack = ''; // the LRCLIB upload shown, when it is timed word by word (see the Word Synced label)
 let wordUnison = ''; // or its page on Unison
-let creditPerson = ''; // the page on Unison of who submitted the lyrics shown
 const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
 
 // Sets up the lyrics view once per page it loads. The view can finish loading before this script
@@ -425,15 +424,10 @@ function applyState(s) {
   setText($('wordFlag'), credit && credit.timing === 'syllable' ? 'Syllable Synced' : 'Word Synced');
   wordUnison = credit ? `song/${credit.video}?variantId=${credit.id}` : '';
   wordTrack = found && /^[1-9]\d{0,11}$/.test(String(lyrics.trackId)) ? String(lyrics.trackId) : '';
-  creditPerson = credit && credit.name && credit.key ? `curator/${credit.key}` : '';
   const source = wordUnison ? 'Unison' : wordTrack ? 'LRCLIB' : '';
   $('wordLink').hidden = !source;
   $('wordLink').title = `Open these lyrics on ${source}`;
   $('wordLink').setAttribute('aria-label', $('wordLink').title + ', in your browser');
-  $('lyricsCredit').hidden = !source;
-  setText($('creditSource'), source);
-  $('creditBy').hidden = !creditPerson;
-  setText($('creditName'), creditPerson ? credit.name : '');
   all('[data-art]').forEach((e) => e.classList.toggle('wordsync', wordSynced));
 
   // Audio levels are only read while the lyrics have several timings to choose between.
@@ -1496,8 +1490,6 @@ function openLyricsPage() {
   else if (wordTrack) send('openLrclib', 0, wordTrack);
 }
 $('wordLink').addEventListener('click', openLyricsPage);
-$('creditSource').addEventListener('click', openLyricsPage);
-$('creditName').addEventListener('click', () => { if (creditPerson) openUnisonPage(creditPerson); });
 $('showHidden').addEventListener('click', () => {
   hiddenPlaylists = [];
   store('hiddenPlaylists', hiddenPlaylists);

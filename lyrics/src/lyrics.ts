@@ -63,6 +63,10 @@ export function singerLabels(lines: Line[], r: LrcRecord | null, media: Pick<Med
 
 const sylCount = (text: string, lang: string) => (text.match(/\S+/g) || []).reduce((a, w) => a + syllables(w, lang), 0);
 
+// A line sung on after the next one starts (a held note, a second voice) stays lit for as long as
+// its own timing says, unless that's so little it wouldn't show, or so much it's surely a mistake.
+const HOLD_MIN = 0.1, HOLD_MAX = 15;
+
 // Turn raw timed lines into display items: fill line ends, word ends, and silence gaps.
 export function buildItems(lines: Line[], duration: number): Item[] {
   const items: Item[] = [];
@@ -119,13 +123,16 @@ export function buildItems(lines: Line[], duration: number): Item[] {
       const sungEnd = Math.max(l.t + Math.max(2.5, syl * rate * 1.5 + 0.8), lastWord);
       if (nextT - sungEnd >= GAP_MIN + 1) { end = sungEnd; openGap = true; }
     }
+    const ownEnd = Math.max(l.end ?? 0, ...(l.words || []).map((w) => w.end ?? 0));
+    const until = next && next.text !== '' && ownEnd - nextT >= HOLD_MIN ? Math.min(ownEnd, nextT + HOLD_MAX) : undefined;
+    const sungTo = until ?? end;
     let words: Word[] | null = null;
     if (l.words && l.words.length) {
       const lw = l.words;
       words = lw.map((w, j) => {
         const nw = lw[j + 1];
-        let we = w.end != null && w.end > w.t ? w.end : (nw ? nw.t : end);
-        if (!nw && we - w.t > 2.5) we = w.t + Math.min(2.5, Math.max(0.4, end - w.t));
+        let we = w.end != null && w.end > w.t ? w.end : (nw ? nw.t : sungTo);
+        if (!nw && we - w.t > 2.5) we = w.t + Math.min(2.5, Math.max(0.4, sungTo - w.t));
         return { t: w.t, end: Math.max(we, w.t + 0.05), text: w.text };
       });
       // Real word timing covers background vocals too: they keep the highlight, just a little smaller.
@@ -136,15 +143,15 @@ export function buildItems(lines: Line[], duration: number): Item[] {
     const span = l.end == null ? repeatSpan(l) : Infinity;
     const est: Word[] | null = words || l.fill ? null : l.borrowed && l.borrowed.length === (l.text.match(/\S+\s*/g) || []).length
       ? l.borrowed.map((w, j, a) => {
-        if (w.bg) return { t: w.t, end: Math.max(w.t + 0.1, Math.min(end, w.end as number)), text: w.text, bg: true };
+        if (w.bg) return { t: w.t, end: Math.max(w.t + 0.1, Math.min(sungTo, w.end as number)), text: w.text, bg: true };
         const nx = a.slice(j + 1).find((x) => !x.bg);
-        return { t: w.t, end: nx ? nx.t : Math.min(end, w.t + Math.max(0.4, syllables(w.text, lang) * rate + 0.3)), text: w.text };
+        return { t: w.t, end: nx ? nx.t : Math.min(sungTo, w.t + Math.max(0.4, syllables(w.text, lang) * rate + 0.3)), text: w.text };
       })
-      : estimateWords(l.text, l.t, span < end - l.t - 0.3 ? l.t + span : end, lineRate.get(l) || rate, lang);
+      : estimateWords(l.text, l.t, span < end - l.t - 0.3 ? l.t + span : sungTo, lineRate.get(l) || rate, lang);
     // Parentheses that open the line (and aren't all of it) keep the highlight, a little smaller.
     const ws = words || est, lp = ws ? leadingParens(ws.map((w) => w.text)) : 0;
     if (ws && lp && lp < ws.length) for (let j = 0; j < lp; j++) if (!ws[j].bg) ws[j].bgTimed = true;
-    items.push({ t: l.t, end, text: l.text, tr: l.tr || '', who: l.who || '', sc: l.sc ?? null, fill: !!l.fill, words, est });
+    items.push({ t: l.t, end, until, text: l.text, tr: l.tr || '', who: l.who || '', sc: l.sc ?? null, fill: !!l.fill, words, est });
     if (l.end != null && next && next.t - l.end >= GAP_MIN && next.text !== '') {
       items.push({ t: l.end, end: next.t, gap: true });
     } else if (openGap) {

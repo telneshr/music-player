@@ -20,6 +20,7 @@ interface Geo {
 const RETURN_AFTER_MS = 6000;
 // Bars shown in an instrumental break while the visualizer has levels (as many as the app's small bars).
 const GAP_BARS = 6;
+const MOST_HELD = 4; // how many lines back one can still be being sung
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
   const e = document.createElement(tag);
@@ -40,6 +41,9 @@ export class LyricsView {
   readonly root: HTMLElement;
   private readonly stage: HTMLElement;
   private readonly track: HTMLElement;
+  private readonly credit: HTMLElement;
+  /** Earlier lines still being sung, which stay lit beside the current one. */
+  private held: number[] = [];
   private readonly np: HTMLElement;
   private readonly npTitle: HTMLElement;
   private readonly npArtist: HTMLElement;
@@ -130,6 +134,8 @@ export class LyricsView {
     this.gnbtn.title = 'Look this song up on Genius, in your browser';
     const buttons = el('div', 'lbtns');
     buttons.append(this.rpbtn, this.gnbtn, this.latbtn, this.trbtn);
+    this.credit = el('div', 'credit');
+    this.credit.hidden = true;
     this.toastEl = el('div', 'toast');
     this.menu = el('div', 'lmenu');
     this.menu.setAttribute('role', 'menu');
@@ -148,7 +154,7 @@ export class LyricsView {
     this.explLines = el('div', 'expl-lines');
     this.explText = el('div', 'expl-text');
     this.expl.append(head, this.explLines, this.explText, el('div', 'expl-note', 'From Gemini, which can be wrong.'));
-    root.append(this.stage, this.np, buttons, this.toastEl, this.picker, this.expl, this.menu);
+    root.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.expl, this.menu);
     root.addEventListener('wheel', (ev) => this.onWheel(ev), { passive: false });
     root.addEventListener('mousemove', () => { if (this.free && this.returnTimer) this.armReturn(); });
     this.track.addEventListener('contextmenu', (ev) => this.onLineMenu(ev));
@@ -268,7 +274,9 @@ export class LyricsView {
     this.track.textContent = '';
     this.nodes = [];
     this.idx = -2;
+    this.held = [];
     this.track.classList.toggle('plain', m.kind === 'plain');
+    this.showCredit();
     const trOn = e.trShown();
     if (m.kind === 'plain') {
       for (const it of m.plain) {
@@ -277,7 +285,6 @@ export class LyricsView {
         if (trText && it.text) n.appendChild(el('span', 'tr', e.shown(trText)));
         this.track.appendChild(n); this.nodes.push(n);
       }
-      this.addCredit();
       return;
     }
     if (m.kind !== 'synced') return;
@@ -322,25 +329,25 @@ export class LyricsView {
       this.track.appendChild(n);
       this.nodes.push(n);
     }
-    this.addCredit();
     this.markLonger();
   }
 
-  // Where the lyrics came from, under the last line. Unison asks for this, with the person who
-  // submitted them; LRCLIB's uploads carry no name.
-  private addCredit() {
+  // Where the lyrics came from, always in view in the corner. Unison asks for this, with the person
+  // who submitted them; LRCLIB's uploads carry no name.
+  private showCredit() {
     const m = this.engine.model, c = m.credit, id = Number(m.trackId);
-    if (!c && !(id > 0)) return;
+    const box = this.credit;
+    box.textContent = '';
+    box.hidden = !(m.kind === 'synced' || m.kind === 'plain') || (!c && !(id > 0));
+    if (box.hidden) return;
     const link = (text: string, open: () => void) => {
       const b = this.button('credit-link', text, open);
       b.title = 'Open in your browser';
       return b;
     };
     const unison = (page: string) => () => { if (this.onUnison) this.onUnison(page); };
-    const box = el('div', 'credit');
     box.append('Lyrics from ', c ? link('Unison', unison(unisonPage(c))) : link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(id); }));
     if (c && c.name && c.key) box.append(' · submitted by ', link(c.name, unison(unisonCurator(c))));
-    this.track.appendChild(box);
   }
 
   // Lyrics timed for a longer version: their lines run past this song's end. The first line that
@@ -368,7 +375,7 @@ export class LyricsView {
     const focus = Math.max(0, idx);
     this.nodes.forEach((n, i) => {
       const d = i - focus, ad = Math.abs(d);
-      const isActive = idx >= 0 && d === 0;
+      const isActive = idx >= 0 && (d === 0 || this.held.includes(i));
       n.classList.toggle('active', isActive);
       n.classList.toggle('far', ad > 5);
       let op: number;
@@ -378,9 +385,9 @@ export class LyricsView {
       if (!isActive && n.classList.contains('beyond') && !n.querySelector(':scope > .endnote')) op *= 0.55;
       n.style.opacity = String(op);
       // (Each blurred line costs the GPU a pass every frame: the faintest, hardly visible, aren't blurred.)
-      n.style.filter = ad >= 3 && op >= 0.12 ? `blur(${Math.min(2.5, (ad - 2) * 0.9)}px)` : 'none';
+      n.style.filter = !isActive && ad >= 3 && op >= 0.12 ? `blur(${Math.min(2.5, (ad - 2) * 0.9)}px)` : 'none';
       if (!isActive && n.classList.contains('words')) {
-        for (const s of Array.from(n.children) as (HTMLElement & { lwLift?: string })[]) { s.classList.remove('sung'); s.style.transform = ''; s.lwLift = ''; }
+        for (const s of Array.from(n.querySelectorAll('.w')) as (HTMLElement & { lwLift?: string })[]) { s.classList.remove('sung'); s.style.transform = ''; s.lwLift = ''; }
       }
     });
     const n = this.nodes[focus];
@@ -667,10 +674,15 @@ export class LyricsView {
     // Lines start moving into place slightly early so they're settled when singing starts;
     // the word-by-word fill below still uses the exact time.
     const idx = this.engine.indexAt(t + LINE_LEAD);
+    const held: number[] = [];
+    for (let i = idx - 1; i >= 0 && i >= idx - MOST_HELD; i--) { const until = m.items[i].until; if (until != null && t < until) held.push(i); }
+    const heldChanged = held.join() !== this.held.join();
+    this.held = held;
     if (idx !== this.idx) {
       if (this.fadeNext || (this.idx >= 0 && Math.abs(idx - this.idx) > 2)) this.jumpTo();
       else if (!this.jumping) this.layoutTo(idx);
-    }
+    } else if (heldChanged && !this.jumping) this.layoutTo(idx);
+    for (const i of held) if (m.items[i].show) this.fillWords(m.items[i], t);
     const cur = m.items[idx];
     if (!cur) return;
     if (cur.gap) {
@@ -679,20 +691,22 @@ export class LyricsView {
       this.nodes[idx].classList.toggle('bars', !!this.levels);
       if (this.levels) for (let i = 0; i < GAP_BARS; i++) parts[3 + i].style.transform = `scaleY(${(0.2 + 0.8 * (this.levels[i] || 0)).toFixed(3)})`;
       else for (let i = 0; i < 3; i++) parts[i].style.opacity = (0.25 + 0.75 * Math.min(1, Math.max(0, p * 3 - i))).toFixed(3);
-    } else if (cur.show) {
-      const geo = this.fillGeo(cur);
-      for (const w of cur.show) {
-        const s = w.el as (HTMLElement & { lwLift?: string }) | undefined;
-        if (!s) continue;
-        const p = Math.min(1, Math.max(0, (t - w.t) / ((w.end as number) - w.t)));
-        const sung = p > 0 && t < cur.end + 0.2;
-        s.style.setProperty('--x', (geo ? geo.x!(w, t) : p * 128 - 14).toFixed(1) + '%');
-        s.classList.toggle('sung', sung);
-        // The lift: 0.45 s, easing out (it eases back down by CSS once the line is done).
-        const k = sung ? 1 - Math.pow(1 - Math.min(1, (t - w.t) / 0.45), 3) : 0;
-        const lift = k > 0 ? `translateY(${(-0.035 * k).toFixed(4)}em)` : '';
-        if (s.lwLift !== lift) { s.lwLift = lift; s.style.transform = lift; }
-      }
+    } else if (cur.show) this.fillWords(cur, t);
+  }
+
+  private fillWords(item: Item, t: number) {
+    const geo = this.fillGeo(item), over = item.until ?? item.end;
+    for (const w of item.show!) {
+      const s = w.el as (HTMLElement & { lwLift?: string }) | undefined;
+      if (!s) continue;
+      const p = Math.min(1, Math.max(0, (t - w.t) / ((w.end as number) - w.t)));
+      const sung = p > 0 && t < over + 0.2;
+      s.style.setProperty('--x', (geo ? geo.x!(w, t) : p * 128 - 14).toFixed(1) + '%');
+      s.classList.toggle('sung', sung);
+      // The lift: 0.45 s, easing out (it eases back down by CSS once the line is done).
+      const k = sung ? 1 - Math.pow(1 - Math.min(1, (t - w.t) / 0.45), 3) : 0;
+      const lift = k > 0 ? `translateY(${(-0.035 * k).toFixed(4)}em)` : '';
+      if (s.lwLift !== lift) { s.lwLift = lift; s.style.transform = lift; }
     }
   }
 

@@ -50,6 +50,8 @@ export interface Item {
   words?: Word[] | null;
   /** Estimated (or borrowed) word timing. */
   est?: Word[] | null;
+  /** When the line is still being sung after the next one has started: until when. */
+  until?: number;
   /** Set by the view. */
   show?: Word[] | null;
   geo?: unknown;

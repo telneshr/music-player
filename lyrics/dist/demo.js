@@ -4865,6 +4865,8 @@ ${JSON.stringify(lines)}` }] }],
     return out;
   }
   var sylCount = (text, lang) => (text.match(/\S+/g) || []).reduce((a, w) => a + syllables(w, lang), 0);
+  var HOLD_MIN = 0.1;
+  var HOLD_MAX = 15;
   function buildItems(lines, duration) {
     const items = [];
     const lang = lyricsLang(lines);
@@ -4917,13 +4919,16 @@ ${JSON.stringify(lines)}` }] }],
           openGap = true;
         }
       }
+      const ownEnd = Math.max(l.end ?? 0, ...(l.words || []).map((w) => w.end ?? 0));
+      const until = next && next.text !== "" && ownEnd - nextT >= HOLD_MIN ? Math.min(ownEnd, nextT + HOLD_MAX) : void 0;
+      const sungTo = until ?? end;
       let words2 = null;
       if (l.words && l.words.length) {
         const lw = l.words;
         words2 = lw.map((w, j) => {
           const nw = lw[j + 1];
-          let we = w.end != null && w.end > w.t ? w.end : nw ? nw.t : end;
-          if (!nw && we - w.t > 2.5) we = w.t + Math.min(2.5, Math.max(0.4, end - w.t));
+          let we = w.end != null && w.end > w.t ? w.end : nw ? nw.t : sungTo;
+          if (!nw && we - w.t > 2.5) we = w.t + Math.min(2.5, Math.max(0.4, sungTo - w.t));
           return { t: w.t, end: Math.max(we, w.t + 0.05), text: w.text };
         });
         const ws2 = words2;
@@ -4933,15 +4938,15 @@ ${JSON.stringify(lines)}` }] }],
       }
       const span = l.end == null ? repeatSpan(l) : Infinity;
       const est = words2 || l.fill ? null : l.borrowed && l.borrowed.length === (l.text.match(/\S+\s*/g) || []).length ? l.borrowed.map((w, j, a) => {
-        if (w.bg) return { t: w.t, end: Math.max(w.t + 0.1, Math.min(end, w.end)), text: w.text, bg: true };
+        if (w.bg) return { t: w.t, end: Math.max(w.t + 0.1, Math.min(sungTo, w.end)), text: w.text, bg: true };
         const nx = a.slice(j + 1).find((x) => !x.bg);
-        return { t: w.t, end: nx ? nx.t : Math.min(end, w.t + Math.max(0.4, syllables(w.text, lang) * rate + 0.3)), text: w.text };
-      }) : estimateWords(l.text, l.t, span < end - l.t - 0.3 ? l.t + span : end, lineRate.get(l) || rate, lang);
+        return { t: w.t, end: nx ? nx.t : Math.min(sungTo, w.t + Math.max(0.4, syllables(w.text, lang) * rate + 0.3)), text: w.text };
+      }) : estimateWords(l.text, l.t, span < end - l.t - 0.3 ? l.t + span : sungTo, lineRate.get(l) || rate, lang);
       const ws = words2 || est, lp = ws ? leadingParens(ws.map((w) => w.text)) : 0;
       if (ws && lp && lp < ws.length) {
         for (let j = 0; j < lp; j++) if (!ws[j].bg) ws[j].bgTimed = true;
       }
-      items.push({ t: l.t, end, text: l.text, tr: l.tr || "", who: l.who || "", sc: l.sc ?? null, fill: !!l.fill, words: words2, est });
+      items.push({ t: l.t, end, until, text: l.text, tr: l.tr || "", who: l.who || "", sc: l.sc ?? null, fill: !!l.fill, words: words2, est });
       if (l.end != null && next && next.t - l.end >= GAP_MIN && next.text !== "") {
         items.push({ t: l.end, end: next.t, gap: true });
       } else if (openGap) {
@@ -6106,6 +6111,7 @@ ${JSON.stringify(lines)}` }] }],
   var SINGER_COLOURS = ["hsla(40, 95%, 80%, 1)", "hsla(200, 95%, 80%, 1)", "hsla(155, 70%, 78%, 1)", "hsla(325, 85%, 84%, 1)"];
   var RETURN_AFTER_MS = 6e3;
   var GAP_BARS = 6;
+  var MOST_HELD = 4;
   var el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -6116,6 +6122,9 @@ ${JSON.stringify(lines)}` }] }],
     root;
     stage;
     track;
+    credit;
+    /** Earlier lines still being sung, which stay lit beside the current one. */
+    held = [];
     np;
     npTitle;
     npArtist;
@@ -6209,6 +6218,8 @@ ${JSON.stringify(lines)}` }] }],
       this.gnbtn.title = "Look this song up on Genius, in your browser";
       const buttons = el("div", "lbtns");
       buttons.append(this.rpbtn, this.gnbtn, this.latbtn, this.trbtn);
+      this.credit = el("div", "credit");
+      this.credit.hidden = true;
       this.toastEl = el("div", "toast");
       this.menu = el("div", "lmenu");
       this.menu.setAttribute("role", "menu");
@@ -6227,7 +6238,7 @@ ${JSON.stringify(lines)}` }] }],
       this.explLines = el("div", "expl-lines");
       this.explText = el("div", "expl-text");
       this.expl.append(head, this.explLines, this.explText, el("div", "expl-note", "From Gemini, which can be wrong."));
-      root.append(this.stage, this.np, buttons, this.toastEl, this.picker, this.expl, this.menu);
+      root.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.expl, this.menu);
       root.addEventListener("wheel", (ev) => this.onWheel(ev), { passive: false });
       root.addEventListener("mousemove", () => {
         if (this.free && this.returnTimer) this.armReturn();
@@ -6352,7 +6363,9 @@ ${JSON.stringify(lines)}` }] }],
       this.track.textContent = "";
       this.nodes = [];
       this.idx = -2;
+      this.held = [];
       this.track.classList.toggle("plain", m.kind === "plain");
+      this.showCredit();
       const trOn = e.trShown();
       if (m.kind === "plain") {
         for (const it of m.plain) {
@@ -6362,7 +6375,6 @@ ${JSON.stringify(lines)}` }] }],
           this.track.appendChild(n);
           this.nodes.push(n);
         }
-        this.addCredit();
         return;
       }
       if (m.kind !== "synced") return;
@@ -6421,14 +6433,16 @@ ${JSON.stringify(lines)}` }] }],
         this.track.appendChild(n);
         this.nodes.push(n);
       }
-      this.addCredit();
       this.markLonger();
     }
-    // Where the lyrics came from, under the last line. Unison asks for this, with the person who
-    // submitted them; LRCLIB's uploads carry no name.
-    addCredit() {
+    // Where the lyrics came from, always in view in the corner. Unison asks for this, with the person
+    // who submitted them; LRCLIB's uploads carry no name.
+    showCredit() {
       const m = this.engine.model, c = m.credit, id = Number(m.trackId);
-      if (!c && !(id > 0)) return;
+      const box = this.credit;
+      box.textContent = "";
+      box.hidden = !(m.kind === "synced" || m.kind === "plain") || !c && !(id > 0);
+      if (box.hidden) return;
       const link = (text, open) => {
         const b = this.button("credit-link", text, open);
         b.title = "Open in your browser";
@@ -6437,12 +6451,10 @@ ${JSON.stringify(lines)}` }] }],
       const unison = (page) => () => {
         if (this.onUnison) this.onUnison(page);
       };
-      const box = el("div", "credit");
       box.append("Lyrics from ", c ? link("Unison", unison(unisonPage(c))) : link("LRCLIB", () => {
         if (this.onLrclib) this.onLrclib(id);
       }));
       if (c && c.name && c.key) box.append(" · submitted by ", link(c.name, unison(unisonCurator(c))));
-      this.track.appendChild(box);
     }
     // Lyrics timed for a longer version: their lines run past this song's end. The first line that
     // can't come any more gets a small "Lyrics from a longer version" label, and from there on the
@@ -6468,7 +6480,7 @@ ${JSON.stringify(lines)}` }] }],
       const focus = Math.max(0, idx);
       this.nodes.forEach((n2, i) => {
         const d = i - focus, ad = Math.abs(d);
-        const isActive = idx >= 0 && d === 0;
+        const isActive = idx >= 0 && (d === 0 || this.held.includes(i));
         n2.classList.toggle("active", isActive);
         n2.classList.toggle("far", ad > 5);
         let op;
@@ -6477,9 +6489,9 @@ ${JSON.stringify(lines)}` }] }],
         else op = Math.max(0, (d < 0 ? 0.42 : 0.52) - (ad - 1) * 0.08);
         if (!isActive && n2.classList.contains("beyond") && !n2.querySelector(":scope > .endnote")) op *= 0.55;
         n2.style.opacity = String(op);
-        n2.style.filter = ad >= 3 && op >= 0.12 ? `blur(${Math.min(2.5, (ad - 2) * 0.9)}px)` : "none";
+        n2.style.filter = !isActive && ad >= 3 && op >= 0.12 ? `blur(${Math.min(2.5, (ad - 2) * 0.9)}px)` : "none";
         if (!isActive && n2.classList.contains("words")) {
-          for (const s of Array.from(n2.children)) {
+          for (const s of Array.from(n2.querySelectorAll(".w"))) {
             s.classList.remove("sung");
             s.style.transform = "";
             s.lwLift = "";
@@ -6771,10 +6783,18 @@ ${JSON.stringify(lines)}` }] }],
       }
       if (m.kind !== "synced" || !m.items.length) return;
       const idx = this.engine.indexAt(t + LINE_LEAD);
+      const held = [];
+      for (let i = idx - 1; i >= 0 && i >= idx - MOST_HELD; i--) {
+        const until = m.items[i].until;
+        if (until != null && t < until) held.push(i);
+      }
+      const heldChanged = held.join() !== this.held.join();
+      this.held = held;
       if (idx !== this.idx) {
         if (this.fadeNext || this.idx >= 0 && Math.abs(idx - this.idx) > 2) this.jumpTo();
         else if (!this.jumping) this.layoutTo(idx);
-      }
+      } else if (heldChanged && !this.jumping) this.layoutTo(idx);
+      for (const i of held) if (m.items[i].show) this.fillWords(m.items[i], t);
       const cur = m.items[idx];
       if (!cur) return;
       if (cur.gap) {
@@ -6783,21 +6803,22 @@ ${JSON.stringify(lines)}` }] }],
         this.nodes[idx].classList.toggle("bars", !!this.levels);
         if (this.levels) for (let i = 0; i < GAP_BARS; i++) parts[3 + i].style.transform = `scaleY(${(0.2 + 0.8 * (this.levels[i] || 0)).toFixed(3)})`;
         else for (let i = 0; i < 3; i++) parts[i].style.opacity = (0.25 + 0.75 * Math.min(1, Math.max(0, p * 3 - i))).toFixed(3);
-      } else if (cur.show) {
-        const geo = this.fillGeo(cur);
-        for (const w of cur.show) {
-          const s = w.el;
-          if (!s) continue;
-          const p = Math.min(1, Math.max(0, (t - w.t) / (w.end - w.t)));
-          const sung = p > 0 && t < cur.end + 0.2;
-          s.style.setProperty("--x", (geo ? geo.x(w, t) : p * 128 - 14).toFixed(1) + "%");
-          s.classList.toggle("sung", sung);
-          const k = sung ? 1 - Math.pow(1 - Math.min(1, (t - w.t) / 0.45), 3) : 0;
-          const lift = k > 0 ? `translateY(${(-0.035 * k).toFixed(4)}em)` : "";
-          if (s.lwLift !== lift) {
-            s.lwLift = lift;
-            s.style.transform = lift;
-          }
+      } else if (cur.show) this.fillWords(cur, t);
+    }
+    fillWords(item, t) {
+      const geo = this.fillGeo(item), over = item.until ?? item.end;
+      for (const w of item.show) {
+        const s = w.el;
+        if (!s) continue;
+        const p = Math.min(1, Math.max(0, (t - w.t) / (w.end - w.t)));
+        const sung = p > 0 && t < over + 0.2;
+        s.style.setProperty("--x", (geo ? geo.x(w, t) : p * 128 - 14).toFixed(1) + "%");
+        s.classList.toggle("sung", sung);
+        const k = sung ? 1 - Math.pow(1 - Math.min(1, (t - w.t) / 0.45), 3) : 0;
+        const lift = k > 0 ? `translateY(${(-0.035 * k).toFixed(4)}em)` : "";
+        if (s.lwLift !== lift) {
+          s.lwLift = lift;
+          s.style.transform = lift;
         }
       }
     }

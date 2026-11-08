@@ -110,3 +110,13 @@ test('buildItems: gaps for long silences, real word timing kept, estimates other
   assert.ok(timed.words && !timed.est);
   assert.ok(items.find((i) => i.text === 'silver window glowing')!.est);
 });
+
+test('a line sung on after the next one starts says until when', () => {
+  const made = (t: number, end: number, text: string) => ({ t, end, text, words: [{ t: Math.max(t, end - 2), end, text }] });
+  const items = buildItems([made(1, 6, 'held'), made(4, 7, 'second'), made(7, 7.05, 'touches'), made(7, 9, 'last'), made(20, 90, 'wild'), made(30, 32, 'end')], 100);
+  assert.equal(items[0].until, 6);
+  assert.equal(items[0].end, 4); // the next line still starts where it did
+  assert.equal(items[0].words![0].end, 6); // and the word goes on filling
+  assert.equal(items[1].until, undefined); // ends just as the next begins
+  assert.equal(items.find((x) => x.text === 'wild')!.until, 45); // no more than 15 s
+});
