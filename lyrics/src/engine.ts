@@ -1,6 +1,7 @@
 /* The lyrics engine: takes the host's song and playback reports, finds the lyrics, keeps the clock,
    and handles translations. It draws nothing itself (see view.ts), so it also runs in tests. */
 import { Lrclib, type FetchLike } from './lrclib.ts';
+import { Unison, chooseLyrics, rankOf } from './unison.ts';
 import { Store, type KeyValueStorage } from './cache.ts';
 import { Gemini, trFor } from './gemini.ts';
 import { Finder, ALT_VERSION, cacheKeyOf, type CacheEntry } from './lookup.ts';
@@ -11,7 +12,7 @@ import { hasSynced } from './record.ts';
 import { hasOtherLetters, toLatin } from './latin.ts';
 import { cleanText, lineLike, norm, sameLine } from './text.ts';
 import type { LyricsHost, LyricsOptions, PlaybackInfo, TrackInfo } from './host.ts';
-import type { LyricsModel, Media } from './types.ts';
+import type { LrcRecord, LyricsModel, Media } from './types.ts';
 
 export const LINE_LEAD = 0.15; // lines move into place this much early; the word fill stays exact
 // LRCLIB is run by volunteers and is sometimes slow or briefly down. When it can't be reached,
@@ -57,10 +58,15 @@ export interface EngineOptions {
 const emptyModel = (kind: LyricsModel['kind']): LyricsModel =>
   ({ kind, items: [], plain: [], hasWords: false, source: '', matchDuration: 0, trackId: 0, shift: 0, timingEnd: 0, fit: false });
 
+// How long lyrics LRCLIB has already answered with wait for Unison's answer (ms).
+const UNISON_GRACE_MS = 1200;
+const videoIdOf = (track: TrackInfo | null | undefined) => { const v = String((track && track.videoId) || ''); return /^[\w-]{6,20}$/.test(v) ? v : ''; };
+
 export class LyricsEngine implements LyricsHost {
   readonly store: Store;
   readonly lrclib: Lrclib;
   readonly gemini: Gemini;
+  readonly unison: Unison;
   readonly finder: Finder;
   readonly clock = new PlaybackClock();
   readonly picker: VersionPicker;
@@ -68,6 +74,7 @@ export class LyricsEngine implements LyricsHost {
   /** Song key ('' when nothing plays). */
   key = '';
   model: LyricsModel = emptyModel(null);
+  private showing: LrcRecord | null = null; // the record behind the model
   options: Required<LyricsOptions> = { translateTo: 'English', showTranslations: true, offsetMs: 0, latinLetters: false };
   private tr = { key: '', on: null as boolean | null, busy: false };
   private trFill: unknown = null;
@@ -77,7 +84,7 @@ export class LyricsEngine implements LyricsHost {
   private asked: { title: string; artist: string } | null = null;
   // Stays on from song to song once Translate is pressed, until Original is.
   private trFollow = false;
-  private upcoming: { key: string; title: string; artist: string; album: string; duration: number } | null = null;
+  private upcoming: { key: string; title: string; artist: string; album: string; duration: number; videoId: string } | null = null;
   private readonly upcomingMedia: Media = { title: '', artist: '', album: '', duration: 0 };
   private readonly upcomingFinder: Finder;
   private prep: { key: string; ctl: AbortController; done: Promise<void> } | null = null;
@@ -103,12 +110,13 @@ export class LyricsEngine implements LyricsHost {
     this.store = new Store(o.storage);
     this.lrclib = new Lrclib({ fetch: o.fetch, now: this.now, base: o.lrclibBase });
     this.gemini = new Gemini(this.store, { fetch: o.fetch, now: this.now });
+    this.unison = new Unison(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
     this.finder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.media, now: this.now, durationWaitMs: o.durationWaitMs });
     // Its own idea of "the song", sharing LRCLIB's one-at-a-time queue and the saved results.
     this.upcomingFinder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.upcomingMedia, now: this.now, durationWaitMs: o.durationWaitMs });
     this.picker = new VersionPicker({
       store: this.store, media: this.media, perfNow: this.perfNow, now: this.now,
-      apply: (r) => { this.model = buildLyrics(r, this.media); this.applyCachedTr(); this.onChange('lyrics'); },
+      apply: (r) => { this.showing = r; this.model = buildLyrics(r, this.media); this.applyCachedTr(); this.onChange('lyrics'); },
     });
     this.clock.snapOK = (c) => this.snapOK(c);
     const prune = setTimeout(() => { try { this.store.prune(0); } catch { /* storage unavailable */ } }, 20000);
@@ -122,11 +130,13 @@ export class LyricsEngine implements LyricsHost {
     const artist = cleanText(track && track.artist);
     const album = cleanText(track && track.album);
     const duration = track && Number(track.duration) > 0 ? Number(track.duration) : 0;
+    const videoId = videoIdOf(track);
     if (!title) { this.endTrack(); return; }
     const key = trackKey(artist, title);
     if (key === this.key) {
       // The same song: perhaps its album or length arrived.
       if (album) this.media.album = album;
+      if (videoId) this.media.videoId = videoId;
       if (duration > 0 && Math.abs(duration - this.media.duration) > 0.5) {
         const had = this.media.duration > 0;
         this.media.duration = duration;
@@ -138,7 +148,8 @@ export class LyricsEngine implements LyricsHost {
     this.key = key;
     this.reportedKey = '';
     this.picker.stop();
-    Object.assign(this.media, { title, artist, album, duration });
+    Object.assign(this.media, { title, artist, album, duration, videoId });
+    this.showing = null;
     this.clock.reset(0, this.perfNow());
     this.tr = { key: '', on: null, busy: false };
     this.asked = { title, artist };
@@ -184,7 +195,7 @@ export class LyricsEngine implements LyricsHost {
     if (key === (this.upcoming ? this.upcoming.key : '')) return;
     if (this.prep && this.prep.key !== this.key) this.cancelPrep();
     this.upcoming = key && key !== this.key
-      ? { key, title, artist, album: cleanText(track && track.album), duration: track && Number(track.duration) > 0 ? Number(track.duration) : 0 }
+      ? { key, title, artist, album: cleanText(track && track.album), duration: track && Number(track.duration) > 0 ? Number(track.duration) : 0, videoId: videoIdOf(track) }
       : null;
     this.prepareUpcoming();
   }
@@ -202,7 +213,7 @@ export class LyricsEngine implements LyricsHost {
     if (this.preparedKey === next.key) { this.translateUpcoming(next); return; }
     if (this.prep || this.position() < PREPARE_AFTER_S) return;
     const ctl = new AbortController();
-    Object.assign(this.upcomingMedia, { title: next.title, artist: next.artist, album: next.album, duration: next.duration });
+    Object.assign(this.upcomingMedia, { title: next.title, artist: next.artist, album: next.album, duration: next.duration, videoId: next.videoId });
     const job = { key: next.key, ctl, done: Promise.resolve() };
     // Tried once per song either way: if it fails, the song looks for itself when it starts.
     const finished = () => {
@@ -210,7 +221,10 @@ export class LyricsEngine implements LyricsHost {
       if (!ctl.signal.aborted) this.preparedKey = next.key;
     };
     this.prep = job;
-    job.done = this.upcomingFinder.lookup({ title: next.title, artist: next.artist, album: next.album }, ctl.signal).then(finished, finished);
+    job.done = Promise.all([
+      this.upcomingFinder.lookup({ title: next.title, artist: next.artist, album: next.album }, ctl.signal),
+      this.unison.find(this.upcomingMedia, ctl.signal),
+    ]).then(finished, finished);
   }
 
   private translateUpcoming(next: { key: string; title: string; artist: string }) {
@@ -297,7 +311,7 @@ export class LyricsEngine implements LyricsHost {
     switch (m.kind) {
       case 'loading': return 'Finding lyrics…';
       case 'none': return this.reportedKey && this.reportedKey === this.key ? 'Lyrics reported · hidden for this play'
-        : 'No lyrics on LRCLIB' + (this.gemini.problem ? ' · ' + this.gemini.problem : '');
+        : 'No lyrics on LRCLIB or Unison' + (this.gemini.problem ? ' · ' + this.gemini.problem : '');
       case 'instrumental': return 'Instrumental';
       case 'plain': return 'Unsynced lyrics';
       case 'error': return 'Waiting for LRCLIB…';
@@ -311,10 +325,10 @@ export class LyricsEngine implements LyricsHost {
 
   /* ---------- wrong lyrics ---------- */
 
-  /** Can these lyrics be reported to LRCLIB (or, when their timing was fitted here, be shown without it)? */
+  /** Can these lyrics be reported (to LRCLIB, or on Unison's page), or, when their timing was fitted here, be shown without it? */
   canReport(): boolean {
     const m = this.model;
-    return !!this.key && (m.kind === 'synced' || m.kind === 'plain') && Number(m.trackId) > 0 && (!!this.reporter || m.fit);
+    return !!this.key && (m.kind === 'synced' || m.kind === 'plain') && (!!m.credit || (Number(m.trackId) > 0 && (!!this.reporter || m.fit)));
   }
 
   /** Reports the lyrics as wrong to LRCLIB and hides them for the rest of this play. The saved copy
@@ -384,10 +398,11 @@ export class LyricsEngine implements LyricsHost {
     const { title, artist, key, ctl } = job;
     let failed = false;
     try {
-      const r = await this.finder.lookup({ title, artist, album: this.media.album }, ctl.signal);
+      const r = await this.bothSources({ title, artist, key, ctl });
       if (ctl.signal.aborted || this.key !== key) return;
       // Looked again with the song's length known: only switch if that found a different upload.
       if (job.recheck && (!r || !hasSynced(r) || (r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0)))) return;
+      this.showing = r;
       this.model = buildLyrics(r, this.media);
       if (this.model.kind === 'synced') this.picker.start(r, cacheKeyOf(artist, title));
       else this.picker.stop();
@@ -407,6 +422,38 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('lyrics');
     this.followTranslation();
     if (!job.recheck && this.model.kind === 'synced') this.durationKnown(); // the length may have arrived meanwhile
+  }
+
+  // Every song is asked of both Unison and LRCLIB, at the same time, and LYRICS_PRIORITY says which
+  // is shown. Nothing LRCLIB has can beat Unison's best, so that shows at once (LRCLIB's lookup still
+  // finishes, and is saved). When LRCLIB answers first, Unison gets a moment; if it takes longer than
+  // that, the lyrics are replaced should its answer turn out better.
+  private async bothSources(job: { title: string; artist: string; key: string; ctl: AbortController }): Promise<LrcRecord | null> {
+    const { title, artist, key, ctl } = job, signal = ctl.signal;
+    const fromUnison = this.unison.find(this.media, signal);
+    let failed = false, failure: unknown = null;
+    const fromLrclib = this.finder.lookup({ title, artist, album: this.media.album }, signal).catch((e) => { failed = true; failure = e; return null; });
+    const first = await Promise.race([fromUnison.then((u) => ({ u })), fromLrclib.then(() => null)]);
+    let u: LrcRecord | null | undefined = first ? first.u : undefined;
+    if (u && rankOf(u) === 0 && chooseLyrics(u, null, this.media.duration) === u) return u;
+    const l = await fromLrclib;
+    if (u === undefined) {
+      let timer: ReturnType<typeof setTimeout> | 0 = 0;
+      u = await Promise.race([fromUnison, new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), UNISON_GRACE_MS); })]);
+      if (timer) clearTimeout(timer);
+    }
+    if (u === undefined) {
+      void fromUnison.then((late) => {
+        if (signal.aborted || this.key !== key || !late || chooseLyrics(late, this.showing, this.media.duration) !== late) return;
+        this.showing = late;
+        this.picker.stop();
+        this.model = buildLyrics(late, this.media);
+        this.applyCachedTr();
+        this.onChange('lyrics');
+      });
+    }
+    if (failed && !u) throw failure;
+    return chooseLyrics(u, l, this.media.duration);
   }
 
   /* ---------- translations ---------- */

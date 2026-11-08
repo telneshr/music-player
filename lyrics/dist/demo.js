@@ -5,7 +5,7 @@
   var LRCLIB_CLIENT = "telnes-ytmusic-desktop";
   var LRC_GAP = 200;
   var abortError = () => new DOMException("Aborted", "AbortError");
-  function sleepFor(ms, signal) {
+  function sleepFor(ms2, signal) {
     return new Promise((resolve, reject) => {
       if (signal && signal.aborted) {
         reject(abortError());
@@ -18,7 +18,7 @@
       const t = setTimeout(() => {
         if (signal) signal.removeEventListener("abort", stop);
         resolve();
-      }, Math.max(0, ms));
+      }, Math.max(0, ms2));
       if (signal) signal.addEventListener("abort", stop, { once: true });
     });
   }
@@ -124,106 +124,6 @@
       this.retryAfter = retryAfter;
     }
   };
-
-  // src/cache.ts
-  var MemoryStorage = class {
-    m = /* @__PURE__ */ new Map();
-    get length() {
-      return this.m.size;
-    }
-    key(i) {
-      return [...this.m.keys()][i] ?? null;
-    }
-    getItem(k) {
-      return this.m.has(k) ? this.m.get(k) : null;
-    }
-    setItem(k, v) {
-      this.m.set(k, String(v));
-    }
-    removeItem(k) {
-      this.m.delete(k);
-    }
-  };
-  var CACHE_PREFIX = "yl1:";
-  var KEEP_SONGS = 300;
-  var SONG_DATA = /^(ai):/;
-  var Store = class {
-    storage;
-    constructor(storage) {
-      this.storage = storage || defaultStorage();
-    }
-    get(k) {
-      try {
-        const v = this.storage.getItem(CACHE_PREFIX + k);
-        return v ? JSON.parse(v) : null;
-      } catch {
-        return null;
-      }
-    }
-    set(k, v) {
-      try {
-        this.storage.setItem(CACHE_PREFIX + k, JSON.stringify(v));
-      } catch {
-        try {
-          this.prune(0.6);
-          this.storage.setItem(CACHE_PREFIX + k, JSON.stringify(v));
-        } catch {
-        }
-      }
-    }
-    remove(k) {
-      try {
-        this.storage.removeItem(CACHE_PREFIX + k);
-      } catch {
-      }
-    }
-    keys() {
-      const out = [];
-      for (let i = 0; i < this.storage.length; i++) {
-        const k = this.storage.key(i);
-        if (k != null) out.push(k);
-      }
-      return out;
-    }
-    /** Forget all but the most recently played songs (fraction: keep that share instead). */
-    prune(fraction = 0) {
-      const songs = [], extra = [];
-      for (const k of this.keys()) {
-        if (!k.startsWith(CACHE_PREFIX)) continue;
-        const rest = k.slice(CACHE_PREFIX.length);
-        if (SONG_DATA.test(rest)) {
-          extra.push(k);
-          continue;
-        }
-        if (/^[a-z0-9]+:/.test(rest)) continue;
-        let at = 0;
-        try {
-          at = JSON.parse(this.storage.getItem(k) || "null").at || 0;
-        } catch {
-        }
-        songs.push([at, k]);
-      }
-      songs.sort((a, b) => a[0] - b[0]);
-      const keep = fraction ? Math.floor(songs.length * fraction) : KEEP_SONGS;
-      const drop = songs.slice(0, Math.max(0, songs.length - keep));
-      drop.forEach(([, k]) => this.storage.removeItem(k));
-      if (extra.length > keep * 3) extra.slice(0, extra.length - keep * 3).forEach((k) => this.storage.removeItem(k));
-      return drop.length;
-    }
-  };
-  function defaultStorage() {
-    try {
-      const ls = globalThis.localStorage;
-      if (ls) {
-        const k = CACHE_PREFIX + "__probe";
-        ls.setItem(k, "1");
-        ls.removeItem(k);
-        return ls;
-      }
-    } catch {
-    }
-    return new MemoryStorage();
-  }
 
   // src/text.ts
   function cleanText(s) {
@@ -333,246 +233,6 @@
       else hi = m;
     }
     return lo;
-  }
-
-  // src/gemini.ts
-  var AI_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"];
-  var AI_BIG_MODELS = ["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-pro-latest"];
-  var TR_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash"];
-  var EXPLAIN_MODELS = ["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
-  var ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/";
-  var NAME_LIMIT_MS = 15e3;
-  var TRANSLATE_LIMIT_MS = 45e3;
-  var EXPLAIN_LIMIT_MS = 2e4;
-  var BUSY_REST_MS = 30 * 60 * 1e3;
-  var DAY_LIMIT_REST_MS = 60 * 60 * 1e3;
-  var MINUTE_LIMIT_REST_MS = 60 * 1e3;
-  var Gemini = class {
-    key = "";
-    model = null;
-    cooldownUntil = 0;
-    problem = "";
-    fetchFn;
-    now;
-    store;
-    busyUntil = /* @__PURE__ */ new Map();
-    modelLimitMs;
-    constructor(store, opts = {}) {
-      this.store = store;
-      this.modelLimitMs = opts.modelLimitMs;
-      this.fetchFn = opts.fetch || ((url, init) => globalThis.fetch(url, init));
-      this.now = opts.now || (() => Date.now());
-    }
-    /** Sets (or with '' / null, clears) the key. Kept in memory only. */
-    setKey(key) {
-      const k = String(key || "").trim();
-      if (k === this.key) return;
-      this.key = k;
-      this.cooldownUntil = 0;
-      this.model = null;
-      this.problem = "";
-    }
-    get enabled() {
-      return !!this.key;
-    }
-    // An overloaded model can take over a minute just to say so, so each gets a time limit, and one
-    // that was just overloaded goes to the back of the line for a while.
-    async call(body, models, limitMs, signal) {
-      if (!this.key) return { problem: "No Gemini key" };
-      if (this.now() < this.cooldownUntil) return { problem: this.problem || "Gemini is resting" };
-      let limited = false, busy = false;
-      const resting = (m) => (this.busyUntil.get(m) || 0) > this.now();
-      for (const m of [...models.filter((x) => !resting(x)), ...models.filter(resting)]) {
-        const ctl = new AbortController();
-        let tooSlow = false;
-        const timer = setTimeout(() => {
-          tooSlow = true;
-          ctl.abort();
-        }, this.modelLimitMs ?? limitMs);
-        const passOn = () => ctl.abort();
-        signal?.addEventListener("abort", passOn);
-        try {
-          const res = await this.fetchFn(ENDPOINT + encodeURIComponent(m) + ":generateContent", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": this.key },
-            body: JSON.stringify(body),
-            signal: ctl.signal
-          });
-          if (res.status === 429) {
-            limited = true;
-            const txt = await res.text().catch(() => "");
-            this.busyUntil.set(m, this.now() + (/per ?day/i.test(txt) ? DAY_LIMIT_REST_MS : MINUTE_LIMIT_REST_MS));
-            continue;
-          }
-          if (res.status === 401 || res.status === 403) {
-            this.cooldownUntil = this.now() + 6e5;
-            return { problem: this.problem = "Gemini key rejected" };
-          }
-          if (res.status === 503) {
-            busy = true;
-            this.busyUntil.set(m, this.now() + BUSY_REST_MS);
-            continue;
-          }
-          if (!res.ok) {
-            const txt = await res.text().catch(() => "");
-            if (/API[_ ]?KEY/i.test(txt)) {
-              this.cooldownUntil = this.now() + 6e5;
-              return { problem: this.problem = "Gemini key rejected" };
-            }
-            continue;
-          }
-          let j;
-          try {
-            j = await res.json();
-          } catch (e) {
-            if (tooSlow || signal && signal.aborted) throw e;
-            return { problem: "Gemini answer unreadable" };
-          }
-          try {
-            const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
-            const data = JSON.parse(text);
-            this.problem = "";
-            return { data, model: m };
-          } catch {
-            return { problem: "Gemini answer unreadable" };
-          }
-        } catch (e) {
-          if (signal && signal.aborted) throw e;
-          if (!tooSlow) return { problem: this.problem = "Gemini unreachable" };
-          busy = true;
-          this.busyUntil.set(m, this.now() + BUSY_REST_MS);
-        } finally {
-          clearTimeout(timer);
-          signal?.removeEventListener("abort", passOn);
-        }
-      }
-      if (limited) {
-        this.cooldownUntil = this.now() + 6e4;
-        return { problem: this.problem = "Gemini rate limit, try again in a minute" };
-      }
-      return { problem: this.problem = busy ? "Gemini is overloaded, try again in a moment" : "No Gemini model available" };
-    }
-    /** Titles like "Artist - Song (Official Video)": up to 3 likely songs, best first. */
-    async identify(meta, signal) {
-      if (!this.key || this.now() < this.cooldownUntil) return [];
-      const ck = "ai:" + norm(meta.artist) + "|" + norm(meta.title);
-      const cached = this.store.get(ck);
-      if (cached && Array.isArray(cached.list)) return cached.list;
-      const prompt = `A desktop media player reports this "now playing" info. It may come from YouTube or a browser, so the title and artist can be messy (channel names, "Official Video", "Artist - Title" in the title, etc.).
-Title: ${meta.title}
-Artist: ${meta.artist || "(none)"}
-Album: ${meta.album || "(none)"}
-
-Identify the song. Return up to 3 likely matches, best first, as the official song title and the primary performing artist as they would appear on Spotify. Keep the title in the language the info is in; do not translate it. Leave out "Official Video", "Lyrics", "Remastered", years and featured artists. If this clearly is not a song (podcast, video, stream), return an empty list.`;
-      const out = await this.call({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0,
-          maxOutputTokens: 256,
-          responseMimeType: "application/json",
-          responseSchema: { type: "ARRAY", items: { type: "OBJECT", properties: { title: { type: "STRING" }, artist: { type: "STRING" } }, required: ["title", "artist"] } }
-        }
-      }, this.model ? [this.model] : AI_MODELS, NAME_LIMIT_MS, signal);
-      if (out.model) this.model = out.model;
-      if (!Array.isArray(out.data)) return [];
-      const list = out.data.filter((x) => !!x && typeof x.title === "string" && x.title.trim()).slice(0, 3).map((x) => ({ t: cleanText(x.title), a: cleanText(x.artist || ""), ai: true }));
-      this.store.set(ck, { list, at: this.now() });
-      return list;
-    }
-    /** Translates the lines that aren't in `lang` already, with the whole song (`whole`) for context.
-        Returns { line: translation } (only real translations), the language Gemini says the lines are
-        in, or a problem. Lines are numbered so that a skipped one can't shift the rest onto wrong lines. */
-    async translate(lines, lang, song, whole = lines) {
-      const ask = (list, models, again = false) => this.call({
-        contents: [{ role: "user", parts: [{ text: `Translate the lyrics of the song "${song.title}" by ${song.artist || "unknown artist"} into ${lang}, the way a careful human translator would for someone following along.
-Read the whole song first, to understand its story, who is speaking and any wordplay, and use that for every line: a line's meaning often depends on its neighbours, and a sentence can run across several lines. Translate what a line means rather than word for word, so slang, idioms and wordplay become what they really mean in ${lang}. Stay faithful: don't add, soften or censor anything, and don't shorten a line if that loses meaning. Lines can be in different languages (a verse in one, a chorus or a single line in another).
-First name the language or languages they are in. Then answer with one entry for every number n: the language that line is in, and its translation. If a line is already in ${lang} (any variety or spelling of it, such as British or American English, or slang), or is only names or sounds like "oh oh", its translation is an empty string: never reword a line that is in ${lang}. Don't skip, merge or move lines.
-` + (again ? `These lines came back without a translation before. Translate each one unless it really is already in ${lang}; a line in ${lang} stays an empty string, even if it's spelled another way.
-` : "") + (list.length < whole.length ? `
-The whole song, for context:
-${JSON.stringify(whole)}
-
-The lines to translate:` : "") + `
-` + JSON.stringify(list.map((text, i) => ({ n: i + 1, text }))) }] }],
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 32768,
-          responseMimeType: "application/json",
-          responseSchema: { type: "OBJECT", properties: { language: { type: "STRING" }, lines: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, language: { type: "STRING" }, translation: { type: "STRING" } }, required: ["n", "language", "translation"] } } }, required: ["language", "lines"] }
-        }
-      }, models, TRANSLATE_LIMIT_MS);
-      const want = norm(lang).split(" ")[0];
-      const inLang = (name) => {
-        const parts = String(name || "").split(/,|\/|&|\band\b|\bor\b/i).map((p) => norm(p).split(" ")[0]).filter(Boolean);
-        return parts.length > 0 && parts.every((p) => p === want);
-      };
-      const build = (list, data) => {
-        const m = { t: {}, language: String(data && data.language || ""), already: /* @__PURE__ */ new Set() };
-        for (const e of data && Array.isArray(data.lines) ? data.lines : []) {
-          const l = e && list[Number(e.n) - 1];
-          if (!l) continue;
-          if (inLang(e.language)) {
-            m.already.add(l);
-            continue;
-          }
-          const x = cleanText(e.translation || "");
-          if (x && !sameLine(l, x)) m.t[l] = x;
-        }
-        return m;
-      };
-      const sameLang = (m) => norm(m.language).split(" ").includes(want);
-      const out = await ask(lines, TR_MODELS);
-      if (!out.data) return { problem: out.problem || "Translation failed" };
-      let map = build(lines, out.data);
-      if (!sameLang(map) && Object.keys(map.t).length < lines.length * 0.3) {
-        const out2 = await ask(lines, AI_BIG_MODELS);
-        if (out2.data) {
-          const m2 = build(lines, out2.data);
-          if (Object.keys(m2.t).length > Object.keys(map.t).length) map = m2;
-        }
-      }
-      const left = lines.filter((l) => !map.t[l] && !map.already.has(l) && new RegExp("\\p{L}", "u").test(l));
-      if (left.length && Object.keys(map.t).length) {
-        const out3 = await ask(left, TR_MODELS, true);
-        if (out3.data) Object.assign(map.t, build(left, out3.data).t);
-      }
-      return { t: map.t, language: map.language };
-    }
-    /** What these lines mean, for someone following along, with the whole song for context. */
-    async explain(lines, whole, lang, song) {
-      const out = await this.call({
-        contents: [{ role: "user", parts: [{ text: `Explain to someone following along what ${lines.length > 1 ? "these lines" : "this line"} from the song "${song.title}" by ${song.artist || "unknown artist"} mean${lines.length > 1 ? "" : "s"}. Cover what actually needs explaining: slang, idioms, wordplay, cultural references, who is speaking and to whom, and how it fits the rest of the song. Don't just repeat a translation.
-Write in ${lang}, in plain sentences with no lists or formatting: a short paragraph, longer only if there's really more to say. Be honest and direct about the subject, whatever it is. If you aren't sure about something, say so instead of inventing an answer.
-
-The whole song, for context:
-${JSON.stringify(whole)}
-
-Explain:
-${JSON.stringify(lines)}` }] }],
-        generationConfig: {
-          temperature: 0.3,
-          maxOutputTokens: 8192,
-          responseMimeType: "application/json",
-          responseSchema: { type: "OBJECT", properties: { explanation: { type: "STRING" } }, required: ["explanation"] }
-        }
-      }, EXPLAIN_MODELS, EXPLAIN_LIMIT_MS);
-      if (!out.data) return { problem: out.problem || "Could not get an explanation" };
-      const text = String(out.data.explanation || "").trim();
-      return text ? { text } : { problem: "Gemini had no explanation for this" };
-    }
-  };
-  function trFor(text, map, like) {
-    if (!map || !map.t) return "";
-    if (map.t[text]) return map.t[text];
-    let best = "", bs = 0.9;
-    for (const k in map.t) {
-      const sc = like(k, text);
-      if (sc > bs) {
-        bs = sc;
-        best = map.t[k];
-      }
-    }
-    return best;
   }
 
   // src/record.ts
@@ -3144,7 +2804,7 @@ ${exception.mark.snippet}`;
   }
   var isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
   function parseLyricsfile(yamlText) {
-    const doc = load(yamlText, { schema: CORE_SCHEMA });
+    const doc = /^\s*\{/.test(yamlText) ? JSON.parse(yamlText) : load(yamlText, { schema: CORE_SCHEMA });
     if (!isObj(doc)) return null;
     const meta = isObj(doc.metadata) ? doc.metadata : {};
     if (meta.instrumental) return { instrumental: true, lines: [], plain: null };
@@ -3938,6 +3598,618 @@ ${exception.mark.snippet}`;
     return bestScore >= 60 ? best : null;
   }
 
+  // src/unison.ts
+  var UNISON_API = "https://unison.betterlyrics.org";
+  var RECHECK_MS = 60 * 60 * 1e3;
+  var TIMEOUT_MS = 6e3;
+  var SYLLABLE_SHARE = 0.1;
+  function seconds(s) {
+    const t = (s || "").trim();
+    if (!t) return null;
+    const unit = t.match(/^(\d+(?:\.\d+)?)(ms|s|m|h)$/);
+    if (unit) return Number(unit[1]) * { ms: 1e-3, s: 1, m: 60, h: 3600 }[unit[2]];
+    const parts = t.split(":").map(Number);
+    return parts.length <= 3 && parts.every(Number.isFinite) ? parts.reduce((a, x) => a * 60 + x, 0) : null;
+  }
+  var attr = (tag, name) => tag.match(new RegExp("\\s" + name + `=(?:"([^"]*)"|'([^']*)')`))?.slice(1).find((x) => x != null);
+  var ENTITY = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+  var decode = (s) => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (m, d, h, n) => {
+    if (d || h) {
+      const c = parseInt(d || h, d ? 10 : 16);
+      return c > 0 && c <= 1114111 ? String.fromCodePoint(c) : "";
+    }
+    return ENTITY[n.toLowerCase()] ?? m;
+  });
+  function parseTTML(src, lineOnly = false) {
+    const at = src.search(/<body[\s>]/i);
+    const out = [];
+    let line = null;
+    let open = [];
+    let spaceNext = false, bgOpen = false;
+    const re = /<(\/?)([\w:.-]+)((?:"[^"]*"|'[^']*'|[^'">])*?)(\/?)>|([^<]+)/g;
+    re.lastIndex = Math.max(0, at);
+    for (let m; m = re.exec(src); ) {
+      if (m[5] != null) {
+        if (!line) continue;
+        const top = open[open.length - 1];
+        if (top && top.skip) continue;
+        const text = decode(m[5]).replace(/\s+/g, " ");
+        const last = line.pieces[line.pieces.length - 1];
+        if (!text.trim()) {
+          if (last && !/\s$/.test(last.text)) last.text += " ";
+          continue;
+        }
+        if (spaceNext && last && !/\s$/.test(last.text)) last.text += " ";
+        spaceNext = false;
+        const inBg = !!top && top.bg;
+        line.pieces.push({ t: top ? top.t : null, end: top ? top.end : null, text: inBg && bgOpen && !text.startsWith("(") ? "(" + text : text });
+        if (inBg && bgOpen) {
+          for (const s of open) if (s.roleBg) s.opened = !text.startsWith("(");
+          bgOpen = false;
+        }
+        continue;
+      }
+      const closing = m[1] === "/", name = m[2].toLowerCase(), selfClosed = m[4] === "/";
+      if (name === "p") {
+        if (!closing) {
+          const t = seconds(attr(m[0], "begin"));
+          line = t == null ? null : { t, end: seconds(attr(m[0], "end")), pieces: [] };
+          open = [];
+          spaceNext = false;
+          bgOpen = false;
+          if (selfClosed) line = null;
+        } else if (line) {
+          const text = cleanText(line.pieces.map((p) => p.text).join(""));
+          const timed = line.pieces.filter((p) => p.t != null);
+          const words2 = !lineOnly && timed.length && !(line.pieces.length === 1 && /\s/.test(line.pieces[0].text.trim())) ? line.pieces.map((p) => ({ t: p.t, end: p.end, text: p.text })) : null;
+          if (text) out.push({ t: line.t, end: line.end, text, words: words2 });
+          line = null;
+        }
+        continue;
+      }
+      if (name !== "span" || !line) continue;
+      if (closing) {
+        const s = open.pop();
+        if (s && s.roleBg) {
+          if (s.opened) {
+            const last = line.pieces[line.pieces.length - 1];
+            if (last) last.text = last.text.replace(/(\s*)$/, ")$1");
+          }
+          spaceNext = true;
+          bgOpen = false;
+        }
+        continue;
+      }
+      if (selfClosed) continue;
+      const parent = open[open.length - 1];
+      const role = attr(m[0], "ttm:role") || "";
+      const roleBg = role === "x-bg";
+      const span = {
+        t: seconds(attr(m[0], "begin")) ?? (parent ? parent.t : null),
+        end: seconds(attr(m[0], "end")) ?? (parent ? parent.end : null),
+        bg: roleBg || !!(parent && parent.bg),
+        skip: !!(parent && parent.skip) || !!role && !roleBg,
+        // translations and romanisations
+        roleBg,
+        opened: false
+      };
+      if (roleBg && !span.skip) {
+        spaceNext = true;
+        bgOpen = true;
+      }
+      open.push(span);
+    }
+    return out.sort((a, b) => a.t - b.t);
+  }
+  var ms = (s) => s == null ? void 0 : Math.round(s * 1e3);
+  function toLyricsfile(lines) {
+    return JSON.stringify({
+      version: "1.0",
+      metadata: {},
+      lines: lines.map((l) => ({
+        text: l.text,
+        start_ms: ms(l.t),
+        end_ms: ms(l.end),
+        ...l.words ? { words: l.words.map((w) => ({ text: w.text, start_ms: ms(w.t), end_ms: ms(w.end) })) } : {}
+      }))
+    });
+  }
+  function timingOf(lines) {
+    let pieces = 0, joined = 0;
+    for (const l of lines) (l.words || []).forEach((w, i, a) => {
+      pieces++;
+      if (i < a.length - 1 && !/\s$/.test(w.text) && !/^\s/.test(a[i + 1].text)) joined++;
+    });
+    return !pieces ? "line" : joined / pieces >= SYLLABLE_SHARE ? "syllable" : "word";
+  }
+  function recordOf(d) {
+    if (!d || d.hidden || typeof d.lyrics !== "string" || !d.lyrics.trim() || Number(d.score) < 0) return null;
+    const lineOnly = d.syncType === "linesync";
+    const credit = {
+      id: Number(d.id) || 0,
+      video: String(d.videoId || ""),
+      name: String(d.submitter && d.submitter.displayName || "").slice(0, 60),
+      key: String(d.submitter && d.submitter.keyId || ""),
+      confidence: String(d.confidence || "low"),
+      timing: "plain"
+    };
+    const base = {
+      id: "unison:" + credit.id,
+      trackName: String(d.song || ""),
+      artistName: String(d.artist || ""),
+      albumName: d.album ? String(d.album) : void 0,
+      duration: Number(d.duration) > 0 ? Number(d.duration) : void 0,
+      instrumental: false,
+      syncedLyrics: null,
+      plainLyrics: null,
+      lyricsfile: null,
+      unison: credit
+    };
+    if (d.format === "plain") return { ...base, plainLyrics: d.lyrics };
+    const lines = d.format === "ttml" ? parseTTML(d.lyrics, lineOnly) : parseLRC(d.lyrics).map((l) => lineOnly ? { ...l, words: null } : l);
+    if (!lines.some((l) => l.text)) return null;
+    credit.timing = timingOf(lines);
+    return { ...base, lyricsfile: toLyricsfile(lines), hasWordSync: credit.timing !== "line" };
+  }
+  var uni = (r) => !!r.unison;
+  var vetted = (r) => r.unison.confidence !== "low";
+  var LYRICS_PRIORITY = [
+    ["Unison: timed by word or syllable", (r) => uni(r) && hasWordTiming(r) && vetted(r)],
+    ["LRCLIB: timed by word", (r) => !uni(r) && hasWordTiming(r) && !r.fit],
+    ["Unison: timed by word or syllable, few votes so far", (r) => uni(r) && hasWordTiming(r)],
+    ["Unison: timed by line", (r) => uni(r) && hasSynced(r) && vetted(r)],
+    ["LRCLIB: timed by line", (r) => !uni(r) && hasSynced(r) && !r.fit],
+    ["Unison: timed by line, few votes so far", (r) => uni(r) && hasSynced(r)],
+    ["LRCLIB: another version’s timing, fitted to this one", (r) => !uni(r) && hasSynced(r)],
+    ["LRCLIB: not timed, or instrumental", (r) => !uni(r) && hasAny(r)],
+    ["Unison: not timed", (r) => uni(r) && hasAny(r)]
+  ];
+  function rankOf(r) {
+    const i = r ? LYRICS_PRIORITY.findIndex(([, fits]) => fits(r)) : -1;
+    return i < 0 ? Infinity : i;
+  }
+  function chooseLyrics(u, l, duration) {
+    const uu = u && !overruns(u, duration) ? u : null;
+    return rankOf(uu) < rankOf(l) ? uu : l || null;
+  }
+  var unisonPage = (c) => "song/" + encodeURIComponent(c.video) + (c.id ? "?variantId=" + c.id : "");
+  var unisonCurator = (c) => "curator/" + encodeURIComponent(c.key);
+  var Unison = class {
+    store;
+    fetchFn;
+    now;
+    base;
+    durationWaitMs;
+    pauseUntil = 0;
+    constructor(store, o = {}) {
+      this.store = store;
+      this.fetchFn = o.fetch || ((url, init) => globalThis.fetch(url, init));
+      this.now = o.now || (() => Date.now());
+      this.base = o.base || UNISON_API;
+      this.durationWaitMs = o.durationWaitMs ?? 2500;
+    }
+    /** Unison's lyrics for this song, or null. Never fails: without Unison, LRCLIB's answer stands. */
+    async find(media, signal) {
+      if (!media.title) return null;
+      const m = { ...media }, key = "unison|" + (m.videoId || norm(m.artist) + "|" + norm(m.title));
+      const saved = this.store.get(key);
+      if (saved && saved.r) {
+        if (this.now() - saved.at > RECHECK_MS) void this.look(m, media, key, saved, new AbortController().signal).catch(() => null);
+        return saved.r;
+      }
+      return this.look(m, media, key, null, signal).catch(() => null);
+    }
+    async look(m, live2, key, saved, signal) {
+      if (m.videoId) {
+        const a2 = await this.get({ v: m.videoId }, saved && saved.by === "video" ? saved.etag : "", signal);
+        const r2 = this.keep(a2, "video", key, saved, null);
+        if (r2) return r2;
+      }
+      if (!(live2.duration > 0)) await this.waitForLength(live2, signal);
+      const duration = live2.duration > 0 ? Math.round(live2.duration) : 0;
+      const c = duration ? this.nameToAsk(m) : null;
+      if (!c) return saved ? saved.r : null;
+      const a = await this.get({ song: c.t, artist: c.a, duration }, saved && saved.by === "name" ? saved.etag : "", signal);
+      const r = this.keep(a, "name", key, saved, (x) => scoreResult(x, c, 0) >= 60 && variantOf(x.trackName) === variantOf(c.t));
+      if (!r && saved) this.store.remove(key);
+      return r;
+    }
+    keep(a, by, key, saved, ok) {
+      if (!a) return null;
+      if ("same" in a) {
+        if (!saved) return null;
+        this.store.set(key, { ...saved, at: this.now() });
+        return saved.r;
+      }
+      const r = recordOf(a.data);
+      if (!r || ok && !ok(r)) return null;
+      this.store.set(key, { at: this.now(), etag: a.etag, by, r });
+      return r;
+    }
+    // Unison needs only one credited artist, so "A, B & C" is asked as "A".
+    nameToAsk(m) {
+      const lead = cleanText(m.artist).replace(/\s*-\s*topic$/i, "").replace(/vevo$/i, "").trim().split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i)[0];
+      const all = candidates(m.title, m.artist).filter((c) => c.a);
+      return all.filter((c) => norm(c.a) === norm(lead)).pop() || all[0] || null;
+    }
+    waitForLength(media, signal) {
+      return new Promise((resolve) => {
+        const t0 = this.now();
+        const tick = () => {
+          if (signal.aborted || media.duration > 0 || this.now() - t0 >= this.durationWaitMs) {
+            resolve();
+            return;
+          }
+          setTimeout(tick, 50).unref?.();
+        };
+        tick();
+      });
+    }
+    /** null when Unison has no such lyrics; throws when it can't be asked. */
+    async get(params, etag, signal) {
+      if (this.now() < this.pauseUntil) throw new Error("Unison: waiting");
+      const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
+      const ctl = new AbortController(), stop = () => ctl.abort();
+      signal.addEventListener("abort", stop, { once: true });
+      const timer = setTimeout(stop, TIMEOUT_MS);
+      try {
+        const res = await this.fetchFn(`${this.base}/lyrics?${qs}`, { headers: etag ? { "If-None-Match": etag } : {}, signal: ctl.signal });
+        if (res.status === 304) return { same: true };
+        if (res.status === 404) return null;
+        if (res.status === 429) {
+          const wait = Number(res.headers.get("Retry-After"));
+          this.pauseUntil = this.now() + (wait > 0 ? wait : 60) * 1e3;
+        }
+        if (!res.ok) throw new Error("Unison HTTP " + res.status);
+        const body = await res.json();
+        return body && body.success && body.data ? { data: body.data, etag: res.headers.get("ETag") || "" } : null;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", stop);
+      }
+    }
+  };
+
+  // src/cache.ts
+  var MemoryStorage = class {
+    m = /* @__PURE__ */ new Map();
+    get length() {
+      return this.m.size;
+    }
+    key(i) {
+      return [...this.m.keys()][i] ?? null;
+    }
+    getItem(k) {
+      return this.m.has(k) ? this.m.get(k) : null;
+    }
+    setItem(k, v) {
+      this.m.set(k, String(v));
+    }
+    removeItem(k) {
+      this.m.delete(k);
+    }
+  };
+  var CACHE_PREFIX = "yl1:";
+  var KEEP_SONGS = 300;
+  var SONG_DATA = /^(ai):/;
+  var Store = class {
+    storage;
+    constructor(storage) {
+      this.storage = storage || defaultStorage();
+    }
+    get(k) {
+      try {
+        const v = this.storage.getItem(CACHE_PREFIX + k);
+        return v ? JSON.parse(v) : null;
+      } catch {
+        return null;
+      }
+    }
+    set(k, v) {
+      try {
+        this.storage.setItem(CACHE_PREFIX + k, JSON.stringify(v));
+      } catch {
+        try {
+          this.prune(0.6);
+          this.storage.setItem(CACHE_PREFIX + k, JSON.stringify(v));
+        } catch {
+        }
+      }
+    }
+    remove(k) {
+      try {
+        this.storage.removeItem(CACHE_PREFIX + k);
+      } catch {
+      }
+    }
+    keys() {
+      const out = [];
+      for (let i = 0; i < this.storage.length; i++) {
+        const k = this.storage.key(i);
+        if (k != null) out.push(k);
+      }
+      return out;
+    }
+    /** Forget all but the most recently played songs (fraction: keep that share instead). */
+    prune(fraction = 0) {
+      const songs = [], extra = [];
+      for (const k of this.keys()) {
+        if (!k.startsWith(CACHE_PREFIX)) continue;
+        const rest = k.slice(CACHE_PREFIX.length);
+        if (SONG_DATA.test(rest)) {
+          extra.push(k);
+          continue;
+        }
+        if (/^[a-z0-9]+:/.test(rest)) continue;
+        let at = 0;
+        try {
+          at = JSON.parse(this.storage.getItem(k) || "null").at || 0;
+        } catch {
+        }
+        songs.push([at, k]);
+      }
+      songs.sort((a, b) => a[0] - b[0]);
+      const keep = fraction ? Math.floor(songs.length * fraction) : KEEP_SONGS;
+      const drop = songs.slice(0, Math.max(0, songs.length - keep));
+      drop.forEach(([, k]) => this.storage.removeItem(k));
+      if (extra.length > keep * 3) extra.slice(0, extra.length - keep * 3).forEach((k) => this.storage.removeItem(k));
+      return drop.length;
+    }
+  };
+  function defaultStorage() {
+    try {
+      const ls = globalThis.localStorage;
+      if (ls) {
+        const k = CACHE_PREFIX + "__probe";
+        ls.setItem(k, "1");
+        ls.removeItem(k);
+        return ls;
+      }
+    } catch {
+    }
+    return new MemoryStorage();
+  }
+
+  // src/gemini.ts
+  var AI_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"];
+  var AI_BIG_MODELS = ["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-pro-latest"];
+  var TR_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash"];
+  var EXPLAIN_MODELS = ["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+  var ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/";
+  var NAME_LIMIT_MS = 15e3;
+  var TRANSLATE_LIMIT_MS = 45e3;
+  var EXPLAIN_LIMIT_MS = 2e4;
+  var BUSY_REST_MS = 30 * 60 * 1e3;
+  var DAY_LIMIT_REST_MS = 60 * 60 * 1e3;
+  var MINUTE_LIMIT_REST_MS = 60 * 1e3;
+  var Gemini = class {
+    key = "";
+    model = null;
+    cooldownUntil = 0;
+    problem = "";
+    fetchFn;
+    now;
+    store;
+    busyUntil = /* @__PURE__ */ new Map();
+    modelLimitMs;
+    constructor(store, opts = {}) {
+      this.store = store;
+      this.modelLimitMs = opts.modelLimitMs;
+      this.fetchFn = opts.fetch || ((url, init) => globalThis.fetch(url, init));
+      this.now = opts.now || (() => Date.now());
+    }
+    /** Sets (or with '' / null, clears) the key. Kept in memory only. */
+    setKey(key) {
+      const k = String(key || "").trim();
+      if (k === this.key) return;
+      this.key = k;
+      this.cooldownUntil = 0;
+      this.model = null;
+      this.problem = "";
+    }
+    get enabled() {
+      return !!this.key;
+    }
+    // An overloaded model can take over a minute just to say so, so each gets a time limit, and one
+    // that was just overloaded goes to the back of the line for a while.
+    async call(body, models, limitMs, signal) {
+      if (!this.key) return { problem: "No Gemini key" };
+      if (this.now() < this.cooldownUntil) return { problem: this.problem || "Gemini is resting" };
+      let limited = false, busy = false;
+      const resting = (m) => (this.busyUntil.get(m) || 0) > this.now();
+      for (const m of [...models.filter((x) => !resting(x)), ...models.filter(resting)]) {
+        const ctl = new AbortController();
+        let tooSlow = false;
+        const timer = setTimeout(() => {
+          tooSlow = true;
+          ctl.abort();
+        }, this.modelLimitMs ?? limitMs);
+        const passOn = () => ctl.abort();
+        signal?.addEventListener("abort", passOn);
+        try {
+          const res = await this.fetchFn(ENDPOINT + encodeURIComponent(m) + ":generateContent", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": this.key },
+            body: JSON.stringify(body),
+            signal: ctl.signal
+          });
+          if (res.status === 429) {
+            limited = true;
+            const txt = await res.text().catch(() => "");
+            this.busyUntil.set(m, this.now() + (/per ?day/i.test(txt) ? DAY_LIMIT_REST_MS : MINUTE_LIMIT_REST_MS));
+            continue;
+          }
+          if (res.status === 401 || res.status === 403) {
+            this.cooldownUntil = this.now() + 6e5;
+            return { problem: this.problem = "Gemini key rejected" };
+          }
+          if (res.status === 503) {
+            busy = true;
+            this.busyUntil.set(m, this.now() + BUSY_REST_MS);
+            continue;
+          }
+          if (!res.ok) {
+            const txt = await res.text().catch(() => "");
+            if (/API[_ ]?KEY/i.test(txt)) {
+              this.cooldownUntil = this.now() + 6e5;
+              return { problem: this.problem = "Gemini key rejected" };
+            }
+            continue;
+          }
+          let j;
+          try {
+            j = await res.json();
+          } catch (e) {
+            if (tooSlow || signal && signal.aborted) throw e;
+            return { problem: "Gemini answer unreadable" };
+          }
+          try {
+            const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+            const data = JSON.parse(text);
+            this.problem = "";
+            return { data, model: m };
+          } catch {
+            return { problem: "Gemini answer unreadable" };
+          }
+        } catch (e) {
+          if (signal && signal.aborted) throw e;
+          if (!tooSlow) return { problem: this.problem = "Gemini unreachable" };
+          busy = true;
+          this.busyUntil.set(m, this.now() + BUSY_REST_MS);
+        } finally {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", passOn);
+        }
+      }
+      if (limited) {
+        this.cooldownUntil = this.now() + 6e4;
+        return { problem: this.problem = "Gemini rate limit, try again in a minute" };
+      }
+      return { problem: this.problem = busy ? "Gemini is overloaded, try again in a moment" : "No Gemini model available" };
+    }
+    /** Titles like "Artist - Song (Official Video)": up to 3 likely songs, best first. */
+    async identify(meta, signal) {
+      if (!this.key || this.now() < this.cooldownUntil) return [];
+      const ck = "ai:" + norm(meta.artist) + "|" + norm(meta.title);
+      const cached = this.store.get(ck);
+      if (cached && Array.isArray(cached.list)) return cached.list;
+      const prompt = `A desktop media player reports this "now playing" info. It may come from YouTube or a browser, so the title and artist can be messy (channel names, "Official Video", "Artist - Title" in the title, etc.).
+Title: ${meta.title}
+Artist: ${meta.artist || "(none)"}
+Album: ${meta.album || "(none)"}
+
+Identify the song. Return up to 3 likely matches, best first, as the official song title and the primary performing artist as they would appear on Spotify. Keep the title in the language the info is in; do not translate it. Leave out "Official Video", "Lyrics", "Remastered", years and featured artists. If this clearly is not a song (podcast, video, stream), return an empty list.`;
+      const out = await this.call({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0,
+          maxOutputTokens: 256,
+          responseMimeType: "application/json",
+          responseSchema: { type: "ARRAY", items: { type: "OBJECT", properties: { title: { type: "STRING" }, artist: { type: "STRING" } }, required: ["title", "artist"] } }
+        }
+      }, this.model ? [this.model] : AI_MODELS, NAME_LIMIT_MS, signal);
+      if (out.model) this.model = out.model;
+      if (!Array.isArray(out.data)) return [];
+      const list = out.data.filter((x) => !!x && typeof x.title === "string" && x.title.trim()).slice(0, 3).map((x) => ({ t: cleanText(x.title), a: cleanText(x.artist || ""), ai: true }));
+      this.store.set(ck, { list, at: this.now() });
+      return list;
+    }
+    /** Translates the lines that aren't in `lang` already, with the whole song (`whole`) for context.
+        Returns { line: translation } (only real translations), the language Gemini says the lines are
+        in, or a problem. Lines are numbered so that a skipped one can't shift the rest onto wrong lines. */
+    async translate(lines, lang, song, whole = lines) {
+      const ask = (list, models, again = false) => this.call({
+        contents: [{ role: "user", parts: [{ text: `Translate the lyrics of the song "${song.title}" by ${song.artist || "unknown artist"} into ${lang}, the way a careful human translator would for someone following along.
+Read the whole song first, to understand its story, who is speaking and any wordplay, and use that for every line: a line's meaning often depends on its neighbours, and a sentence can run across several lines. Translate what a line means rather than word for word, so slang, idioms and wordplay become what they really mean in ${lang}. Stay faithful: don't add, soften or censor anything, and don't shorten a line if that loses meaning. Lines can be in different languages (a verse in one, a chorus or a single line in another).
+First name the language or languages they are in. Then answer with one entry for every number n: the language that line is in, and its translation. If a line is already in ${lang} (any variety or spelling of it, such as British or American English, or slang), or is only names or sounds like "oh oh", its translation is an empty string: never reword a line that is in ${lang}. Don't skip, merge or move lines.
+` + (again ? `These lines came back without a translation before. Translate each one unless it really is already in ${lang}; a line in ${lang} stays an empty string, even if it's spelled another way.
+` : "") + (list.length < whole.length ? `
+The whole song, for context:
+${JSON.stringify(whole)}
+
+The lines to translate:` : "") + `
+` + JSON.stringify(list.map((text, i) => ({ n: i + 1, text }))) }] }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 32768,
+          responseMimeType: "application/json",
+          responseSchema: { type: "OBJECT", properties: { language: { type: "STRING" }, lines: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, language: { type: "STRING" }, translation: { type: "STRING" } }, required: ["n", "language", "translation"] } } }, required: ["language", "lines"] }
+        }
+      }, models, TRANSLATE_LIMIT_MS);
+      const want = norm(lang).split(" ")[0];
+      const inLang = (name) => {
+        const parts = String(name || "").split(/,|\/|&|\band\b|\bor\b/i).map((p) => norm(p).split(" ")[0]).filter(Boolean);
+        return parts.length > 0 && parts.every((p) => p === want);
+      };
+      const build = (list, data) => {
+        const m = { t: {}, language: String(data && data.language || ""), already: /* @__PURE__ */ new Set() };
+        for (const e of data && Array.isArray(data.lines) ? data.lines : []) {
+          const l = e && list[Number(e.n) - 1];
+          if (!l) continue;
+          if (inLang(e.language)) {
+            m.already.add(l);
+            continue;
+          }
+          const x = cleanText(e.translation || "");
+          if (x && !sameLine(l, x)) m.t[l] = x;
+        }
+        return m;
+      };
+      const sameLang = (m) => norm(m.language).split(" ").includes(want);
+      const out = await ask(lines, TR_MODELS);
+      if (!out.data) return { problem: out.problem || "Translation failed" };
+      let map = build(lines, out.data);
+      if (!sameLang(map) && Object.keys(map.t).length < lines.length * 0.3) {
+        const out2 = await ask(lines, AI_BIG_MODELS);
+        if (out2.data) {
+          const m2 = build(lines, out2.data);
+          if (Object.keys(m2.t).length > Object.keys(map.t).length) map = m2;
+        }
+      }
+      const left = lines.filter((l) => !map.t[l] && !map.already.has(l) && new RegExp("\\p{L}", "u").test(l));
+      if (left.length && Object.keys(map.t).length) {
+        const out3 = await ask(left, TR_MODELS, true);
+        if (out3.data) Object.assign(map.t, build(left, out3.data).t);
+      }
+      return { t: map.t, language: map.language };
+    }
+    /** What these lines mean, for someone following along, with the whole song for context. */
+    async explain(lines, whole, lang, song) {
+      const out = await this.call({
+        contents: [{ role: "user", parts: [{ text: `Explain to someone following along what ${lines.length > 1 ? "these lines" : "this line"} from the song "${song.title}" by ${song.artist || "unknown artist"} mean${lines.length > 1 ? "" : "s"}. Cover what actually needs explaining: slang, idioms, wordplay, cultural references, who is speaking and to whom, and how it fits the rest of the song. Don't just repeat a translation.
+Write in ${lang}, in plain sentences with no lists or formatting: a short paragraph, longer only if there's really more to say. Be honest and direct about the subject, whatever it is. If you aren't sure about something, say so instead of inventing an answer.
+
+The whole song, for context:
+${JSON.stringify(whole)}
+
+Explain:
+${JSON.stringify(lines)}` }] }],
+        generationConfig: {
+          temperature: 0.3,
+          maxOutputTokens: 8192,
+          responseMimeType: "application/json",
+          responseSchema: { type: "OBJECT", properties: { explanation: { type: "STRING" } }, required: ["explanation"] }
+        }
+      }, EXPLAIN_MODELS, EXPLAIN_LIMIT_MS);
+      if (!out.data) return { problem: out.problem || "Could not get an explanation" };
+      const text = String(out.data.explanation || "").trim();
+      return text ? { text } : { problem: "Gemini had no explanation for this" };
+    }
+  };
+  function trFor(text, map, like) {
+    if (!map || !map.t) return "";
+    if (map.t[text]) return map.t[text];
+    let best = "", bs = 0.9;
+    for (const k in map.t) {
+      const sc = like(k, text);
+      if (sc > bs) {
+        bs = sc;
+        best = map.t[k];
+      }
+    }
+    return best;
+  }
+
   // src/lookup.ts
   var ALT_VERSION = 2;
   var MISS_TTL = 6 * 3600 * 1e3;
@@ -4011,7 +4283,7 @@ ${exception.mark.snippet}`;
       return this.media.duration > 0 && (d || 0) > 0 && Math.abs(d - this.media.duration) > 3;
     }
     // Resolve once cond() is true, or after ms at the latest. Throws if the lookup was cancelled.
-    waitFor(cond, ms, signal) {
+    waitFor(cond, ms2, signal) {
       return new Promise((resolve, reject) => {
         const t0 = Date.now();
         const tick = () => {
@@ -4019,7 +4291,7 @@ ${exception.mark.snippet}`;
             reject(abortError2());
             return;
           }
-          if (cond() || Date.now() - t0 >= ms) {
+          if (cond() || Date.now() - t0 >= ms2) {
             resolve();
             return;
           }
@@ -4761,6 +5033,7 @@ ${exception.mark.snippet}`;
     lyr.shift = r && r.shift ? r.shift : 0;
     lyr.timingEnd = r && hasSynced(r) ? timingEnd(r) : 0;
     lyr.fit = !!(r && r.fit);
+    if (r && r.unison) lyr.credit = r.unison;
     if (!r) return lyr;
     if (r.instrumental) {
       lyr.kind = "instrumental";
@@ -5255,10 +5528,16 @@ ${exception.mark.snippet}`;
     return h.toString(36);
   };
   var emptyModel2 = (kind) => ({ kind, items: [], plain: [], hasWords: false, source: "", matchDuration: 0, trackId: 0, shift: 0, timingEnd: 0, fit: false });
+  var UNISON_GRACE_MS = 1200;
+  var videoIdOf = (track) => {
+    const v = String(track && track.videoId || "");
+    return /^[\w-]{6,20}$/.test(v) ? v : "";
+  };
   var LyricsEngine = class {
     store;
     lrclib;
     gemini;
+    unison;
     finder;
     clock = new PlaybackClock();
     picker;
@@ -5266,6 +5545,8 @@ ${exception.mark.snippet}`;
     /** Song key ('' when nothing plays). */
     key = "";
     model = emptyModel2(null);
+    showing = null;
+    // the record behind the model
     options = { translateTo: "English", showTranslations: true, offsetMs: 0, latinLetters: false };
     tr = { key: "", on: null, busy: false };
     trFill = null;
@@ -5302,6 +5583,7 @@ ${exception.mark.snippet}`;
       this.store = new Store(o.storage);
       this.lrclib = new Lrclib({ fetch: o.fetch, now: this.now, base: o.lrclibBase });
       this.gemini = new Gemini(this.store, { fetch: o.fetch, now: this.now });
+      this.unison = new Unison(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
       this.finder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.media, now: this.now, durationWaitMs: o.durationWaitMs });
       this.upcomingFinder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.upcomingMedia, now: this.now, durationWaitMs: o.durationWaitMs });
       this.picker = new VersionPicker({
@@ -5310,6 +5592,7 @@ ${exception.mark.snippet}`;
         perfNow: this.perfNow,
         now: this.now,
         apply: (r) => {
+          this.showing = r;
           this.model = buildLyrics(r, this.media);
           this.applyCachedTr();
           this.onChange("lyrics");
@@ -5330,6 +5613,7 @@ ${exception.mark.snippet}`;
       const artist = cleanText(track && track.artist);
       const album = cleanText(track && track.album);
       const duration = track && Number(track.duration) > 0 ? Number(track.duration) : 0;
+      const videoId = videoIdOf(track);
       if (!title) {
         this.endTrack();
         return;
@@ -5337,6 +5621,7 @@ ${exception.mark.snippet}`;
       const key = trackKey(artist, title);
       if (key === this.key) {
         if (album) this.media.album = album;
+        if (videoId) this.media.videoId = videoId;
         if (duration > 0 && Math.abs(duration - this.media.duration) > 0.5) {
           const had = this.media.duration > 0;
           this.media.duration = duration;
@@ -5348,7 +5633,8 @@ ${exception.mark.snippet}`;
       this.key = key;
       this.reportedKey = "";
       this.picker.stop();
-      Object.assign(this.media, { title, artist, album, duration });
+      Object.assign(this.media, { title, artist, album, duration, videoId });
+      this.showing = null;
       this.clock.reset(0, this.perfNow());
       this.tr = { key: "", on: null, busy: false };
       this.asked = { title, artist };
@@ -5389,7 +5675,7 @@ ${exception.mark.snippet}`;
       const key = title ? trackKey(artist, title) : "";
       if (key === (this.upcoming ? this.upcoming.key : "")) return;
       if (this.prep && this.prep.key !== this.key) this.cancelPrep();
-      this.upcoming = key && key !== this.key ? { key, title, artist, album: cleanText(track && track.album), duration: track && Number(track.duration) > 0 ? Number(track.duration) : 0 } : null;
+      this.upcoming = key && key !== this.key ? { key, title, artist, album: cleanText(track && track.album), duration: track && Number(track.duration) > 0 ? Number(track.duration) : 0, videoId: videoIdOf(track) } : null;
       this.prepareUpcoming();
     }
     cancelPrep() {
@@ -5406,14 +5692,17 @@ ${exception.mark.snippet}`;
       }
       if (this.prep || this.position() < PREPARE_AFTER_S) return;
       const ctl = new AbortController();
-      Object.assign(this.upcomingMedia, { title: next.title, artist: next.artist, album: next.album, duration: next.duration });
+      Object.assign(this.upcomingMedia, { title: next.title, artist: next.artist, album: next.album, duration: next.duration, videoId: next.videoId });
       const job = { key: next.key, ctl, done: Promise.resolve() };
       const finished = () => {
         if (this.prep === job) this.prep = null;
         if (!ctl.signal.aborted) this.preparedKey = next.key;
       };
       this.prep = job;
-      job.done = this.upcomingFinder.lookup({ title: next.title, artist: next.artist, album: next.album }, ctl.signal).then(finished, finished);
+      job.done = Promise.all([
+        this.upcomingFinder.lookup({ title: next.title, artist: next.artist, album: next.album }, ctl.signal),
+        this.unison.find(this.upcomingMedia, ctl.signal)
+      ]).then(finished, finished);
     }
     translateUpcoming(next) {
       if (!this.trFollow || !this.gemini.enabled || this.trAheadAsked === next.key) return;
@@ -5500,7 +5789,7 @@ ${exception.mark.snippet}`;
         case "loading":
           return "Finding lyrics…";
         case "none":
-          return this.reportedKey && this.reportedKey === this.key ? "Lyrics reported · hidden for this play" : "No lyrics on LRCLIB" + (this.gemini.problem ? " · " + this.gemini.problem : "");
+          return this.reportedKey && this.reportedKey === this.key ? "Lyrics reported · hidden for this play" : "No lyrics on LRCLIB or Unison" + (this.gemini.problem ? " · " + this.gemini.problem : "");
         case "instrumental":
           return "Instrumental";
         case "plain":
@@ -5514,10 +5803,10 @@ ${exception.mark.snippet}`;
       }
     }
     /* ---------- wrong lyrics ---------- */
-    /** Can these lyrics be reported to LRCLIB (or, when their timing was fitted here, be shown without it)? */
+    /** Can these lyrics be reported (to LRCLIB, or on Unison's page), or, when their timing was fitted here, be shown without it? */
     canReport() {
       const m = this.model;
-      return !!this.key && (m.kind === "synced" || m.kind === "plain") && Number(m.trackId) > 0 && (!!this.reporter || m.fit);
+      return !!this.key && (m.kind === "synced" || m.kind === "plain") && (!!m.credit || Number(m.trackId) > 0 && (!!this.reporter || m.fit));
     }
     /** Reports the lyrics as wrong to LRCLIB and hides them for the rest of this play. The saved copy
         goes too, so the next play looks the song up again, and shows the upload if it has been fixed. */
@@ -5580,9 +5869,10 @@ ${exception.mark.snippet}`;
       const { title, artist, key, ctl } = job;
       let failed = false;
       try {
-        const r = await this.finder.lookup({ title, artist, album: this.media.album }, ctl.signal);
+        const r = await this.bothSources({ title, artist, key, ctl });
         if (ctl.signal.aborted || this.key !== key) return;
         if (job.recheck && (!r || !hasSynced(r) || r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0))) return;
+        this.showing = r;
         this.model = buildLyrics(r, this.media);
         if (this.model.kind === "synced") this.picker.start(r, cacheKeyOf(artist, title));
         else this.picker.stop();
@@ -5604,6 +5894,43 @@ ${exception.mark.snippet}`;
       this.onChange("lyrics");
       this.followTranslation();
       if (!job.recheck && this.model.kind === "synced") this.durationKnown();
+    }
+    // Every song is asked of both Unison and LRCLIB, at the same time, and LYRICS_PRIORITY says which
+    // is shown. Nothing LRCLIB has can beat Unison's best, so that shows at once (LRCLIB's lookup still
+    // finishes, and is saved). When LRCLIB answers first, Unison gets a moment; if it takes longer than
+    // that, the lyrics are replaced should its answer turn out better.
+    async bothSources(job) {
+      const { title, artist, key, ctl } = job, signal = ctl.signal;
+      const fromUnison = this.unison.find(this.media, signal);
+      let failed = false, failure = null;
+      const fromLrclib = this.finder.lookup({ title, artist, album: this.media.album }, signal).catch((e) => {
+        failed = true;
+        failure = e;
+        return null;
+      });
+      const first = await Promise.race([fromUnison.then((u2) => ({ u: u2 })), fromLrclib.then(() => null)]);
+      let u = first ? first.u : void 0;
+      if (u && rankOf(u) === 0 && chooseLyrics(u, null, this.media.duration) === u) return u;
+      const l = await fromLrclib;
+      if (u === void 0) {
+        let timer = 0;
+        u = await Promise.race([fromUnison, new Promise((resolve) => {
+          timer = setTimeout(() => resolve(void 0), UNISON_GRACE_MS);
+        })]);
+        if (timer) clearTimeout(timer);
+      }
+      if (u === void 0) {
+        void fromUnison.then((late) => {
+          if (signal.aborted || this.key !== key || !late || chooseLyrics(late, this.showing, this.media.duration) !== late) return;
+          this.showing = late;
+          this.picker.stop();
+          this.model = buildLyrics(late, this.media);
+          this.applyCachedTr();
+          this.onChange("lyrics");
+        });
+      }
+      if (failed && !u) throw failure;
+      return chooseLyrics(u, l, this.media.duration);
     }
     /* ---------- translations ---------- */
     textItems() {
@@ -5832,6 +6159,8 @@ ${exception.mark.snippet}`;
     onLatinChange = null;
     /** Set by the host when it can open a Genius search in the browser (song title and artist, cleaned up). */
     onGenius = null;
+    /** Set by the host: opens this page of Unison's (a path such as "song/<video>") in the browser. */
+    onUnison = null;
     /** Whenever what the buttons can do might have changed. */
     onButtons = null;
     // Six levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
@@ -5948,11 +6277,11 @@ ${exception.mark.snippet}`;
       });
       return b;
     }
-    toast(msg, ms = 2600) {
+    toast(msg, ms2 = 2600) {
       this.toastEl.textContent = msg;
       this.toastEl.classList.add("on");
       if (this.toastTimer) clearTimeout(this.toastTimer);
-      this.toastTimer = setTimeout(() => this.toastEl.classList.remove("on"), ms);
+      this.toastTimer = setTimeout(() => this.toastEl.classList.remove("on"), ms2);
     }
     /* ---------- the buttons, for a host that draws them itself (see useOwnButtons) ---------- */
     /** Hides the buttons in the lyrics; the host shows its own, reads buttonState() and calls these. */
@@ -6031,6 +6360,7 @@ ${exception.mark.snippet}`;
           this.track.appendChild(n);
           this.nodes.push(n);
         }
+        this.addCredit();
         return;
       }
       if (m.kind !== "synced") return;
@@ -6043,15 +6373,27 @@ ${exception.mark.snippet}`;
           for (let i = 0; i < GAP_BARS; i++) n.appendChild(el("span", "gb"));
         } else if (it.show) {
           n.className = "line words";
-          for (const w of it.show) {
+          let whole = null;
+          for (const [j, w] of it.show.entries()) {
             const mm = e.shown(w.text).match(/^(\s*)(.*?)(\s*)$/s);
-            if (mm[1]) n.appendChild(document.createTextNode(" "));
+            if (mm[1]) {
+              n.appendChild(document.createTextNode(" "));
+              whole = null;
+            }
+            const next = it.show[j + 1];
+            if (!whole && !mm[3] && next && !/^\s/.test(next.text)) {
+              whole = el("span", "wg");
+              n.appendChild(whole);
+            }
             if (mm[2]) {
               const s = el("span", w.bg ? "bgv" : w.bgTimed ? "w bgs" : "w", mm[2]);
-              n.appendChild(s);
+              (whole || n).appendChild(s);
               if (!w.bg) w.el = s;
             }
-            if (mm[3]) n.appendChild(document.createTextNode(" "));
+            if (mm[3]) {
+              n.appendChild(document.createTextNode(" "));
+              whole = null;
+            }
           }
         } else {
           n.className = "line";
@@ -6077,7 +6419,24 @@ ${exception.mark.snippet}`;
         this.track.appendChild(n);
         this.nodes.push(n);
       }
+      this.addCredit();
       this.markLonger();
+    }
+    // Unison asks to be credited, with the person who submitted the lyrics, under the last line.
+    addCredit() {
+      const c = this.engine.model.credit;
+      if (!c) return;
+      const link = (text, page) => {
+        const b = this.button("credit-link", text, () => {
+          if (this.onUnison) this.onUnison(page);
+        });
+        b.title = "Open on Unison, in your browser";
+        return b;
+      };
+      const box = el("div", "credit");
+      box.append("Lyrics from ", link("Unison", unisonPage(c)));
+      if (c.name && c.key) box.append(" · submitted by ", link(c.name, unisonCurator(c)));
+      this.track.appendChild(box);
     }
     // Lyrics timed for a longer version: their lines run past this song's end. The first line that
     // can't come any more gets a small "Lyrics from a longer version" label, and from there on the
@@ -6203,10 +6562,12 @@ ${exception.mark.snippet}`;
     openReport(near) {
       const e = this.engine, m = e.model;
       this.closeMenu();
-      const fitted = m.kind === "synced" && m.fit;
+      const fitted = m.kind === "synced" && m.fit, credit = m.credit;
       this.menu.replaceChildren(
-        el("div", "lmenu-note", fitted ? "This timing was fitted here from another version of the song, so LRCLIB’s lyrics aren’t wrong." : "Report these lyrics as wrong to LRCLIB? They’re hidden for the rest of this play."),
-        fitted ? this.menuEntry("Show without timing", () => e.unsync()) : this.menuEntry("Report", () => void e.report()),
+        el("div", "lmenu-note", credit ? "These lyrics come from Unison. Wrong lines can be reported or fixed on their page there." : fitted ? "This timing was fitted here from another version of the song, so LRCLIB’s lyrics aren’t wrong." : "Report these lyrics as wrong to LRCLIB? They’re hidden for the rest of this play."),
+        credit ? this.menuEntry("Open on Unison", () => {
+          if (this.onUnison) this.onUnison(unisonPage(credit));
+        }) : fitted ? this.menuEntry("Show without timing", () => e.unsync()) : this.menuEntry("Report", () => void e.report()),
         this.menuEntry("Cancel", () => {
         })
       );
@@ -6502,7 +6863,7 @@ ${exception.mark.snippet}`;
     return lines.map(([, x]) => x).join("\n");
   }
   var q = (s) => JSON.stringify(s);
-  function toLyricsfile(lines, title, artist) {
+  function toLyricsfile2(lines, title, artist) {
     let y = `version: "1.0"
 metadata:
   title: ${q(title)}
@@ -6599,7 +6960,7 @@ lines:
         hasWordSync: true,
         plainLyrics: toPlain(PAPER_LANTERNS),
         syncedLyrics: toLRC(PAPER_LANTERNS),
-        lyricsfile: toLyricsfile(PAPER_LANTERNS, "Paper Lanterns", "The Placeholders")
+        lyricsfile: toLyricsfile2(PAPER_LANTERNS, "Paper Lanterns", "The Placeholders")
       }]
     },
     {
@@ -6752,6 +7113,7 @@ lines:
   }
   function fakeFetch(records2, o = {}) {
     return async (url, init) => {
+      if (url.startsWith("https://unison.betterlyrics.org/")) return response({ status: 404, body: { success: false } });
       if (o.onRequest) o.onRequest(url, init);
       if (o.delayMs) await new Promise((r) => setTimeout(r, o.delayMs));
       if (init && init.signal && init.signal.aborted) throw new DOMException("Aborted", "AbortError");

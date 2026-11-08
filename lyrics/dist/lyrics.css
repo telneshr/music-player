@@ -97,6 +97,11 @@ html.big .lbtns { bottom: 112px; right: 34px; }
 /* The sung word's small lift is set by the 30-a-second update, not by a CSS transition (a
    transition kept the compositor drawing at the monitor's full rate for the whole song). */
 .line.words.active .w { transition: none; }
+.wg { white-space: nowrap; } /* the syllables of one word */
+/* Who the lyrics are from, under the last line. */
+.credit { padding: 1.6em 0 0; font-size: 15px; font-weight: 500; text-align: var(--align); color: var(--hi); opacity: .55; }
+.credit-link { all: unset; cursor: pointer; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.credit-link:hover, .credit-link:focus-visible { color: var(--fill, var(--hi)); }
 /* Background vocals (in parentheses): no word highlight, a little quieter. */
 .line .bgv { display: inline-block; opacity: .55; font-size: .86em; }
 .line .w.bgs { font-size: .86em; }

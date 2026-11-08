@@ -7,6 +7,8 @@ export interface TrackInfo {
   album?: string;
   /** Length in seconds; 0 or missing when not known yet. */
   duration?: number;
+  /** The YouTube video, for lyrics kept per video (Unison). */
+  videoId?: string;
 }
 
 /** Where playback is. Call on play, pause, seek, and every now and then while playing

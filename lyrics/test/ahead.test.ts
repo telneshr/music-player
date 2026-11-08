@@ -18,7 +18,7 @@ function setup(geminiReply?: (prompt: string) => unknown) {
   let lrclib = 0, gemini = 0;
   const inner = fakeFetch(records);
   const fetch: FetchLike = async (url, init) => {
-    if (!isGemini(url)) { lrclib++; return inner(url, init); }
+    if (!isGemini(url)) { if (url.includes('lrclib.net')) lrclib++; return inner(url, init); }
     const prompt = JSON.parse((init as { body: string }).body).contents[0].parts[0].text as string;
     // Naming a song LRCLIB has no timing for is a separate question from translating it.
     const naming = prompt.startsWith('A desktop media player');

@@ -454,6 +454,12 @@ public partial class MainWindow : Window
                 if (track.Length is > 0 and <= 12 && track.All(char.IsAsciiDigit))
                     OpenInBrowser(new Uri("https://lrclib.net/tracks/" + track));
                 return;
+            case "openUnison":
+                // Always one of Unison's own pages: a song (with its version) or the person who submitted it.
+                var unisonPage = (id ?? "").Trim();
+                if (System.Text.RegularExpressions.Regex.IsMatch(unisonPage, @"\A(song/[A-Za-z0-9_-]{6,20}(\?variantId=\d{1,12})?|curator/[0-9a-fA-F]{16,128})\z"))
+                    OpenInBrowser(new Uri("https://unison.betterlyrics.org/" + unisonPage));
+                return;
             case "setStartup":
                 SetStartup(value != 0);
                 SendStartup();

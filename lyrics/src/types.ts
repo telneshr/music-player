@@ -69,6 +69,17 @@ export interface Fit {
   cands: [number, number][] | null;
 }
 
+/** Who to credit for lyrics from Unison, and how they are timed. */
+export interface UnisonCredit {
+  id: number;
+  video: string;
+  /** The submitter's name, and their id for the link to them. */
+  name: string;
+  key: string;
+  confidence: string;
+  timing: 'syllable' | 'word' | 'line' | 'plain';
+}
+
 /** An LRCLIB record (as the API returns it), plus what this engine adds to it. */
 export interface LrcRecord {
   id?: number | string;
@@ -96,6 +107,8 @@ export interface LrcRecord {
   altv?: number;
   /** The audio already chose this timing. */
   picked?: boolean;
+  /** From Unison instead of LRCLIB (see unison.ts). */
+  unison?: UnisonCredit;
 }
 
 /** What the host says is playing. */
@@ -105,6 +118,8 @@ export interface Media {
   album: string;
   /** Seconds; 0 when unknown. */
   duration: number;
+  /** The YouTube video, when the host knows it. */
+  videoId?: string;
 }
 
 export type LyricsKind = 'synced' | 'plain' | 'instrumental' | 'none' | 'loading' | 'error' | null;
@@ -121,4 +136,6 @@ export interface LyricsModel {
   shift: number;
   timingEnd: number;
   fit: boolean;
+  /** Lyrics from Unison: who to credit. */
+  credit?: UnisonCredit;
 }

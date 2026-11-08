@@ -52,7 +52,7 @@ const isObj = (x: unknown): x is Obj => !!x && typeof x === 'object' && !Array.i
 // LRCLIB's Lyricsfile (YAML): lines with start_ms / end_ms, optionally words with their own times.
 // (Read with the core schema only: an upload is anyone's text, and needs no YAML extras.)
 export function parseLyricsfile(yamlText: string): Lyricsfile | null {
-  const doc = load(yamlText, { schema: CORE_SCHEMA });
+  const doc = /^\s*\{/.test(yamlText) ? JSON.parse(yamlText) : load(yamlText, { schema: CORE_SCHEMA }); // (Unison's lyrics are kept as JSON)
   if (!isObj(doc)) return null;
   const meta = isObj(doc.metadata) ? doc.metadata : {};
   if (meta.instrumental) return { instrumental: true, lines: [], plain: null };

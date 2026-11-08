@@ -142,6 +142,7 @@ const lyricsApi = () => { try { return lyricsFrame.contentWindow.lyrics || null;
 let lyricsTrack = null;
 let audioWanted = false;
 let wordTrack = ''; // the LRCLIB upload shown, when it is timed word by word (see the Word Synced label)
+let wordUnison = ''; // or its page on Unison
 
 // Sets up the lyrics view once per page it loads. The view can finish loading before this script
 // runs (it loads quickly once cached), so start.js calls this too, and not only the load event:
@@ -185,6 +186,8 @@ function setUpLyricsView() {
     };
     // Only the song's name goes to Genius, and only when the button is pressed.
     api.view.onGenius = (title, artist) => send('openGenius', 0, [artist, title].filter(Boolean).join(' '));
+    // Unison's own pages, and only when one of its links is pressed.
+    api.view.onUnison = (page) => send('openUnison', 0, page);
     api.view.onButtons = () => { showLyricTools(); lyricsOrVis(); };
     if (api.view.useOwnButtons) api.view.useOwnButtons(true);
     api.view.update('buttons');
@@ -220,6 +223,7 @@ function tellUpcomingSong() {
   api.engine.setUpcoming(next ? {
     title: next.title, artist: next.artist, album: next.album ? next.album.name : '',
     duration: clock ? (Number(clock[1] || 0) * 60 + Number(clock[2])) * 60 + Number(clock[3]) : 0,
+    videoId: next.id,
   } : null);
 }
 
@@ -241,7 +245,7 @@ function feedLyrics(s) {
   const key = s.title ? JSON.stringify([s.title, s.artist, Math.round(s.dur)]) : '';
   if (key !== lyricsTrack) {
     lyricsTrack = key;
-    api.setTrack(s.title ? { title: s.title, artist: s.artist, album: s.album, duration: s.dur } : null);
+    api.setTrack(s.title ? { title: s.title, artist: s.artist, album: s.album, duration: s.dur, videoId: s.id } : null);
     tellUpcomingSong();
   }
   if (s.title) api.setPlayback({ position: s.pos, playing: s.playing, at: Date.now() });
@@ -410,8 +414,13 @@ function applyState(s) {
   const wordSynced = !!(lyrics && lyrics.kind === 'synced' && lyrics.items.some((i) => i.words));
   $('wordFlag').hidden = !wordSynced;
   // The upload's page on LRCLIB (only its number goes to the host, and only when the icon is pressed).
+  const credit = wordSynced ? lyrics.credit : null;
+  $('wordFlag').textContent = credit && credit.timing === 'syllable' ? 'Syllable Synced' : 'Word Synced';
+  wordUnison = credit ? `song/${credit.video}?variantId=${credit.id}` : '';
   wordTrack = wordSynced && /^\d{1,12}$/.test(String(lyrics.trackId)) ? String(lyrics.trackId) : '';
-  $('wordLink').hidden = !wordTrack;
+  $('wordLink').hidden = !wordTrack && !wordUnison;
+  $('wordLink').title = wordUnison ? 'Open these lyrics on Unison' : 'Open these lyrics on LRCLIB';
+  $('wordLink').setAttribute('aria-label', $('wordLink').title + ', in your browser');
   all('[data-art]').forEach((e) => e.classList.toggle('wordsync', wordSynced));
 
   // Audio levels are only read while the lyrics have several timings to choose between.
@@ -1468,7 +1477,10 @@ $('discordForm').addEventListener('submit', (e) => {
   saveDiscord();
 });
 $('discordPortal').addEventListener('click', () => send('openDiscordPortal'));
-$('wordLink').addEventListener('click', () => { if (wordTrack) send('openLrclib', 0, wordTrack); });
+$('wordLink').addEventListener('click', () => {
+  if (wordUnison) send('openUnison', 0, wordUnison);
+  else if (wordTrack) send('openLrclib', 0, wordTrack);
+});
 $('showHidden').addEventListener('click', () => {
   hiddenPlaylists = [];
   store('hiddenPlaylists', hiddenPlaylists);
@@ -1612,7 +1624,7 @@ setInterval(() => {
     const end = it ? it.end : 0;
     const shown = it && (it.show || it.words || it.est);
     const words = !it || it.gap ? [] : shown && shown.length
-      ? shown.filter((w) => w.text.trim()).map((w) => ({ text: e.shown(w.text).trim(), t: w.t, end: w.end }))
+      ? shown.filter((w) => w.text.trim()).map((w, j, a) => ({ text: e.shown(w.text).trim(), t: w.t, end: w.end, joined: !/\s$/.test(w.text) && !!a[j + 1] && !/^\s/.test(a[j + 1].text) }))
       : [{ text: e.shown(it.text), t: it.t, end }];
     message = { type: 'line', offset, gap: !it || !!it.gap, words, next: next ? e.shown(next.text) : '' };
   } else {

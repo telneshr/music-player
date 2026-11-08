@@ -1,5 +1,6 @@
 /* The lyrics view: scrolling lines, and the word fill with its soft edge (ported from the wallpaper). */
 import { LINE_LEAD, type LyricsEngine } from './engine.ts';
+import { unisonCurator, unisonPage } from './unison.ts';
 import type { Item, Word } from './types.ts';
 import { candidates } from './match.ts';
 
@@ -83,6 +84,8 @@ export class LyricsView {
   onLatinChange: ((on: boolean) => void) | null = null;
   /** Set by the host when it can open a Genius search in the browser (song title and artist, cleaned up). */
   onGenius: ((title: string, artist: string) => void) | null = null;
+  /** Set by the host: opens this page of Unison's (a path such as "song/<video>") in the browser. */
+  onUnison: ((page: string) => void) | null = null;
   /** Whenever what the buttons can do might have changed. */
   onButtons: (() => void) | null = null;
   // Six levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
@@ -272,6 +275,7 @@ export class LyricsView {
         if (trText && it.text) n.appendChild(el('span', 'tr', e.shown(trText)));
         this.track.appendChild(n); this.nodes.push(n);
       }
+      this.addCredit();
       return;
     }
     if (m.kind !== 'synced') return;
@@ -284,12 +288,16 @@ export class LyricsView {
         for (let i = 0; i < GAP_BARS; i++) n.appendChild(el('span', 'gb'));
       } else if (it.show) {
         n.className = 'line words';
-        for (const w of it.show) {
+        let whole: HTMLElement | null = null;
+        for (const [j, w] of it.show.entries()) {
           const mm = e.shown(w.text).match(/^(\s*)(.*?)(\s*)$/s)!;
-          if (mm[1]) n.appendChild(document.createTextNode(' '));
+          if (mm[1]) { n.appendChild(document.createTextNode(' ')); whole = null; }
+          // Syllables of one word stay together when the line wraps.
+          const next = it.show[j + 1];
+          if (!whole && !mm[3] && next && !/^\s/.test(next.text)) { whole = el('span', 'wg'); n.appendChild(whole); }
           // Background vocals (in parentheses) aren't highlighted: shown as they are, a little quieter.
-          if (mm[2]) { const s = el('span', w.bg ? 'bgv' : w.bgTimed ? 'w bgs' : 'w', mm[2]); n.appendChild(s); if (!w.bg) w.el = s; }
-          if (mm[3]) n.appendChild(document.createTextNode(' '));
+          if (mm[2]) { const s = el('span', w.bg ? 'bgv' : w.bgTimed ? 'w bgs' : 'w', mm[2]); (whole || n).appendChild(s); if (!w.bg) w.el = s; }
+          if (mm[3]) { n.appendChild(document.createTextNode(' ')); whole = null; }
         }
       } else {
         n.className = 'line';
@@ -312,7 +320,23 @@ export class LyricsView {
       this.track.appendChild(n);
       this.nodes.push(n);
     }
+    this.addCredit();
     this.markLonger();
+  }
+
+  // Unison asks to be credited, with the person who submitted the lyrics, under the last line.
+  private addCredit() {
+    const c = this.engine.model.credit;
+    if (!c) return;
+    const link = (text: string, page: string) => {
+      const b = this.button('credit-link', text, () => { if (this.onUnison) this.onUnison(page); });
+      b.title = 'Open on Unison, in your browser';
+      return b;
+    };
+    const box = el('div', 'credit');
+    box.append('Lyrics from ', link('Unison', unisonPage(c)));
+    if (c.name && c.key) box.append(' · submitted by ', link(c.name, unisonCurator(c)));
+    this.track.appendChild(box);
   }
 
   // Lyrics timed for a longer version: their lines run past this song's end. The first line that
@@ -443,12 +467,15 @@ export class LyricsView {
   private openReport(near?: { left: number; top: number; right: number; bottom: number }) {
     const e = this.engine, m = e.model;
     this.closeMenu();
-    const fitted = m.kind === 'synced' && m.fit;
+    const fitted = m.kind === 'synced' && m.fit, credit = m.credit;
     this.menu.replaceChildren(
-      el('div', 'lmenu-note', fitted
+      el('div', 'lmenu-note', credit
+        ? 'These lyrics come from Unison. Wrong lines can be reported or fixed on their page there.'
+        : fitted
         ? 'This timing was fitted here from another version of the song, so LRCLIB’s lyrics aren’t wrong.'
         : 'Report these lyrics as wrong to LRCLIB? They’re hidden for the rest of this play.'),
-      fitted ? this.menuEntry('Show without timing', () => e.unsync()) : this.menuEntry('Report', () => void e.report()),
+      credit ? this.menuEntry('Open on Unison', () => { if (this.onUnison) this.onUnison(unisonPage(credit)); })
+        : fitted ? this.menuEntry('Show without timing', () => e.unsync()) : this.menuEntry('Report', () => void e.report()),
       this.menuEntry('Cancel', () => {}),
     );
     this.menu.hidden = false;

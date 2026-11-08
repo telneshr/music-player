@@ -54,7 +54,7 @@ function applyLine(m) {
   } else {
     const parts = m.words.map((w) => {
       const span = document.createElement('span');
-      span.className = 'word';
+      span.className = w.joined ? 'word joined' : 'word'; // (joined: the syllables of one word)
       span.textContent = w.text;
       words.push({ span, t: w.t, end: w.end });
       return span;
