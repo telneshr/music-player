@@ -17,4 +17,6 @@ html, body { overflow: hidden; }
 .minictrl .ib { width: 40px; height: 40px; }
 .minictrl .pb.small { width: 44px; height: 44px; }
 .minictrl .fi { width: 24px; height: 24px; }
+#iplay, #ipause { animation: iconswap .2s var(--ease); }
+@media (prefers-reduced-motion: reduce) { #iplay, #ipause { animation: none; } }
 @media (max-height: 215px) { .mininext { display: none; } }

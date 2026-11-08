@@ -28,7 +28,10 @@ function applyState(s) {
     state.art = art;
     $('art').hidden = !art;
     $('noart').hidden = !!art;
-    if (art) $('art').src = art;
+    if (art) {
+      $('art').src = art;
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('art').animate([{ opacity: .35 }, { opacity: 1 }], { duration: 420, easing: 'ease' });
+    }
   }
   $('toggle').setAttribute('aria-label', s.playing ? 'Pause' : 'Play');
   // These are drawings, which have no "hidden" setting of their own: only the attribute works.

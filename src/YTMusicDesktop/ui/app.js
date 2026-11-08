@@ -33,7 +33,7 @@ function setCover(img, url, size, videoId) {
 // time, and one that isn't here yet shows its saved copy or the queue row's small one in the meantime.
 const NOW_COVER_SIZE = 544, QUEUE_ROW_SIZE = 180, NOW_COVERS_KEPT = 6;
 const nowCovers = new Map();
-let nowCoverTurn = 0;
+let nowCoverTurn = 0, coverMoved = '';
 
 const isVideoStill = (url) => /(^|\.)ytimg\.com$/.test(new URL(url).hostname);
 const nowCoverUrl = (url, size = NOW_COVER_SIZE) => (isVideoStill(url) ? url : url.replace(/=w\d+-h\d+/, `=w${size}-h${size}`).replace(/=s\d+/, `=s${size}`));
@@ -55,7 +55,10 @@ async function showNowCover(art) {
   all('[data-art]').forEach((e) => { e.hidden = !art; });
   all('[data-noart]').forEach((e) => { e.hidden = !!art; });
   if (!art) return;
-  const paint = (src) => all('[data-art]').forEach((e) => { e.src = src; });
+  const paint = (src) => {
+    all('[data-art]').forEach((e) => { e.src = src; });
+    if (art !== coverMoved) { coverMoved = art; Motion.cover(all('[data-art]')); } // (not again when the big picture replaces the small one)
+  };
   const big = nowCoverUrl(art), cover = fetchNowCover(big);
   cover.loaded.then(prepareNextCover);
   if (!cover.ready) {
@@ -413,6 +416,7 @@ function applyState(s) {
   document.body.classList.toggle('nosong', !s.title);
 
   if (s.id !== state.id) {
+    if (s.id && state.id) Motion.song();
     state.id = s.id;
     all('.track').forEach((r) => {
       const now = !!s.id && r.dataset.id === s.id;
@@ -509,7 +513,7 @@ function refreshAmbient() {
   const src = settings.room === 'off' ? '' : own || (current === 'playing' || settings.room === 'all' ? state.art : '');
   const ambient = $('ambient');
   // Remembers what was asked for, as a saved cover may be what's showing.
-  if (src && ambient.asked !== src) { ambient.asked = src; ambient.src = src; }
+  if (src && ambient.asked !== src) { ambient.asked = src; Motion.room(ambient, src); }
   ambient.classList.toggle('on', !!src);
 }
 
@@ -679,9 +683,11 @@ function goBack() {
 }
 
 function switchView(name) {
+  const moved = name !== current;
   current = name;
   send('log', 0, 'view ' + name);
   all('.view').forEach((v) => v.classList.toggle('off', v.id !== 'view-' + name));
+  if (moved) Motion.screen($('view-' + name));
   all('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
   // The menu button lights up for the screens only the menu leads to.
   $('navButton').classList.toggle('on', name === 'stats' || name === 'settings' || name === 'downloads');
@@ -755,6 +761,7 @@ function applyData(m) {
   else req.target.replaceChildren(...m.shelves.map((s) => renderShelf(s, req.options, req.path)));
   if (req.after) req.after(m.shelves, !!m.editable, m.header, m.listDownload);
   if (req.options.scrollTo) req.target.closest('.view').scrollTop = req.options.scrollTo;
+  if (req.options.scrollTo === undefined) Motion.reveal(req.target);
 }
 
 // Long lists arrive in batches: the next one is fetched as the end of the list comes into view.
@@ -1012,7 +1019,9 @@ async function openAddDialog(videoId, title, artist) {
     const show = (found) => {
       if (added || askedTwice) return;
       already = found !== 'checking' && found !== null && (found === true || inKeptList(found, videoId, title, artist));
-      note.textContent = found === 'checking' ? 'Checking…' : already ? 'Already in it' : '';
+      note.textContent = found === 'checking' ? 'Checking…' : '';
+      if (already) note.append(svgIcon('playlist-check'), make('span', 'sr', 'Already in it'));
+      b.title = already ? 'Already in this playlist' : '';
       b.classList.toggle('already', already);
     };
     if (p.has) show(true); else checkList(p.id, show);
@@ -1035,6 +1044,7 @@ async function openAddDialog(videoId, title, artist) {
 }
 
 $('addClose').addEventListener('click', () => $('addDialog').close());
+$('like').addEventListener('click', () => Motion.pop($('like')));
 $('confirmNo').addEventListener('click', () => $('confirmDialog').close());
 all('[data-add]').forEach((b) => b.addEventListener('click', () => {
   if (state.id) openAddDialog(state.id, state.title || document.querySelector('[data-title]').textContent, state.artist);
@@ -1206,6 +1216,7 @@ function renderHome(shelves, req) {
   const rest = items.slice(9);
   const below = rest.length ? [{ title: 'More to play again', items: rest, more: first.more }, ...others] : others;
   req.target.replaceChildren(...below.map((s) => renderShelf(s, req.options, req.path)));
+  if (req.options.scrollTo === undefined) Motion.reveal($('homeTiles'));
   if ($('searchBody').dataset.start) showSearchStart();
 }
 
@@ -1750,6 +1761,7 @@ all('[data-volume]').forEach((input) => {
 let visTab = 'lyrics';
 const TABS = { lyrics: ['tabl', 'lyrics'], queue: ['tabq', 'queue'], vis: ['tabv', 'visPane'] };
 const showTab = (name) => {
+  if (name !== visTab) Motion.fade($(TABS[name][1]));
   visTab = name;
   Object.entries(TABS).forEach(([key, [tab, pane]]) => {
     $(tab).classList.toggle('on', key === name);
@@ -1827,6 +1839,7 @@ function setBigLyrics(on) {
     if (visTab === 'queue' || (bigBoth && !autoVis)) showTab('lyrics');
   } else if (bigBoth && tabBeforeBig === 'vis') showTab('vis');
   document.body.classList.toggle('biglyrics', on);
+  Motion.fade($('view-playing'), 320);
   lyricsOrVis();
   showBigMode();
   send('fullscreen', on ? 1 : 0);

@@ -558,10 +558,45 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .keyjoin, .keyword { font-size: 12px; font-weight: 600; color: var(--muted); }
 .keyword { margin: 0 2px; }
 
+/* ---------- movement ---------- */
+/* Short, and only when something happens: nothing here moves by itself. Screens, lists and covers
+   arriving are in motion.js. Press and hover use "scale" and "translate" because some of these
+   buttons are already placed with "transform". */
+:root { --ease: cubic-bezier(.22, .8, .24, 1); }
+.app { animation: fadein .36s ease; }
+.nav, .row, .track, .addrow, .menuitem, .btn, .ib, .pb, .chip, .tab, .barnow, .topresult, .few .card, .stylepick, .themepick, .setnav button, .textbtn, .raillist, .homebtn, .back, .statslot, .wordlink, .rowacts, .hide {
+  transition: background-color .16s ease, color .16s ease, border-color .16s ease, filter .16s ease, opacity .16s ease, scale .14s var(--ease);
+}
+.cardart { transition: translate .24s var(--ease), filter .24s ease; }
+.card:hover .cardart { translate: 0 -4px; filter: brightness(1.08); }
+.cards { margin-top: -6px; padding-top: 6px; } /* room for that lift, as this row clips what sticks out */
+.few .card:hover .cardart { translate: none; }
+.pb:hover { scale: 1.05; }
+.raillist:hover { scale: 1.06; }
+.ib:active, .btn:active, .chip:active, .tab:active, .back:active, .homebtn:active { scale: .93; }
+.pb:active { scale: .95; }
+.nav:active, .raillist:active { scale: .95; }
+.nav.on .ic { animation: navpop .32s var(--ease); }
+[data-iplay], [data-ipause] { animation: iconswap .2s var(--ease); }
+.menu { transform-origin: top left; animation: menuin .15s var(--ease); }
+.editor[open] { animation: dialogin .22s var(--ease); }
+.editor[open]::backdrop { animation: fadein .22s ease; }
+.statbar { transform-origin: 50% 100%; animation: statgrow .5s var(--ease); }
+.addrow .t2 .ic { display: block; width: 22px; height: 22px; animation: iconswap .2s var(--ease); }
+@keyframes fadein { from { opacity: 0; } }
+@keyframes iconswap { from { opacity: 0; scale: .6; } }
+@keyframes navpop { from { scale: .78; } }
+@keyframes menuin { from { opacity: 0; scale: .96; translate: 0 -4px; } }
+@keyframes dialogin { from { opacity: 0; scale: .97; translate: 0 10px; } }
+@keyframes statgrow { from { scale: 1 0; } }
+
 @media (prefers-reduced-motion: reduce) {
   .ambient, .ambientveil, .toast, .bigbar { transition: none; }
   .ib.dlbusy .ic { animation: none; }
   .switch, .switch::before { transition: none; }
+  .app, .nav.on .ic, [data-iplay], [data-ipause], .menu, .editor[open], .editor[open]::backdrop, .statbar, .addrow .t2 .ic { animation: none; }
+  .nav, .row, .track, .addrow, .menuitem, .btn, .ib, .pb, .chip, .tab, .barnow, .topresult, .few .card, .stylepick, .themepick, .setnav button, .textbtn, .raillist, .homebtn, .back, .statslot, .wordlink, .rowacts, .hide, .cardart { transition: none; }
+  .card:hover .cardart, .pb:hover, .raillist:hover, .ib:active, .btn:active, .chip:active, .tab:active, .back:active, .homebtn:active, .pb:active, .nav:active, .raillist:active { translate: none; scale: none; }
 }
 
 @media (max-width: 1040px) {
