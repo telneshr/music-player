@@ -2836,7 +2836,7 @@ ${exception.mark.snippet}`;
         words2 = ws;
       }
       const text = words2 ? cleanText(words2.map((w) => w.text).join("")) : cleanText(ln.text);
-      out.push({ t, end, text, words: words2 });
+      out.push({ t, end, text, words: words2, ...typeof ln.agent === "string" && /^v\d{1,4}$/.test(ln.agent) ? { agent: ln.agent } : {} });
     }
     out.sort((a, b) => a.t - b.t);
     const plain = typeof doc.plain === "string" ? doc.plain : null;
@@ -3653,7 +3653,8 @@ ${exception.mark.snippet}`;
       if (name === "p") {
         if (!closing) {
           const t = seconds(attr(m[0], "begin"));
-          line = t == null ? null : { t, end: seconds(attr(m[0], "end")), pieces: [] };
+          const agent = attr(m[0], "ttm:agent");
+          line = t == null ? null : { t, end: seconds(attr(m[0], "end")), pieces: [], ...agent && /^v\d{1,4}$/.test(agent) ? { agent } : {} };
           open = [];
           spaceNext = false;
           bgOpen = false;
@@ -3662,7 +3663,7 @@ ${exception.mark.snippet}`;
           const text = cleanText(line.pieces.map((p) => p.text).join(""));
           const timed = line.pieces.filter((p) => p.t != null);
           const words2 = !lineOnly && timed.length && !(line.pieces.length === 1 && /\s/.test(line.pieces[0].text.trim())) ? line.pieces.map((p) => ({ t: p.t, end: p.end, text: p.text })) : null;
-          if (text) out.push({ t: line.t, end: line.end, text, words: words2 });
+          if (text) out.push({ t: line.t, end: line.end, text, words: words2, ...line.agent ? { agent: line.agent } : {} });
           line = null;
         }
         continue;
@@ -3710,6 +3711,7 @@ ${exception.mark.snippet}`;
         text: l.text,
         start_ms: ms(l.t),
         end_ms: ms(l.end),
+        ...l.agent ? { agent: l.agent } : {},
         ...l.words ? { words: l.words.map((w) => ({ text: w.text, start_ms: ms(w.t), end_ms: ms(w.end) })) } : {}
       }))
     });
@@ -3791,7 +3793,7 @@ ${exception.mark.snippet}`;
     /** Unison's lyrics for this song, or null. Never fails: without Unison, LRCLIB's answer stands. */
     async find(media, signal) {
       if (!media.title) return null;
-      const m = { ...media }, key = "unison|" + (m.videoId || norm(m.artist) + "|" + norm(m.title));
+      const m = { ...media }, key = "unison2|" + (m.videoId || norm(m.artist) + "|" + norm(m.title));
       const saved = this.store.get(key);
       if (saved && saved.r) {
         if (this.now() - saved.at > RECHECK_MS) void this.look(m, media, key, saved, new AbortController().signal).catch(() => null);
@@ -4867,8 +4869,15 @@ ${JSON.stringify(lines)}` }] }],
   var sylCount = (text, lang) => (text.match(/\S+/g) || []).reduce((a, w) => a + syllables(w, lang), 0);
   var HOLD_MIN = 0.1;
   var HOLD_MAX = 15;
+  var onRight = (l) => l.agent === "v2" || l.agent === "v3";
+  function sidesOf(lines) {
+    const solo = lines.filter((l) => l.text && l.agent && l.agent !== "v1000");
+    if (!solo.some(onRight) || solo.every(onRight)) return () => void 0;
+    return (l) => !l.agent || l.agent === "v1000" ? void 0 : onRight(l) ? "right" : "left";
+  }
   function buildItems(lines, duration) {
     const items = [];
+    const sideOf = sidesOf(lines);
     const lang = lyricsLang(lines);
     const rate = songRate(lines.filter((l) => l.text !== ""), lang);
     const src = lines.filter((l, i) => !(l.text === "" && lines[i + 1] && lines[i + 1].t - l.t < 2.5));
@@ -4946,7 +4955,7 @@ ${JSON.stringify(lines)}` }] }],
       if (ws && lp && lp < ws.length) {
         for (let j = 0; j < lp; j++) if (!ws[j].bg) ws[j].bgTimed = true;
       }
-      items.push({ t: l.t, end, until, text: l.text, tr: l.tr || "", who: l.who || "", sc: l.sc ?? null, fill: !!l.fill, words: words2, est });
+      items.push({ t: l.t, end, until, side: sideOf(l), text: l.text, tr: l.tr || "", who: l.who || "", sc: l.sc ?? null, fill: !!l.fill, words: words2, est });
       if (l.end != null && next && next.t - l.end >= GAP_MIN && next.text !== "") {
         items.push({ t: l.end, end: next.t, gap: true });
       } else if (openGap) {
@@ -6414,6 +6423,7 @@ ${JSON.stringify(lines)}` }] }],
           n.textContent = e.shown(it.text);
         }
         if (it.fill) n.classList.add("fill");
+        if (it.side) n.classList.add("side-" + it.side);
         if (it.sc != null && it.sc >= 0 && !it.gap) {
           n.style.setProperty("--hi", SINGER_COLOURS[it.sc]);
           n.style.setProperty("--fill", SINGER_COLOURS[it.sc]);

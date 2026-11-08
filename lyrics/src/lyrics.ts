@@ -67,9 +67,19 @@ const sylCount = (text: string, lang: string) => (text.match(/\S+/g) || []).redu
 // its own timing says, unless that's so little it wouldn't show, or so much it's surely a mistake.
 const HOLD_MIN = 0.1, HOLD_MAX = 15;
 
+// As on Unison: the second and third singers on the right, the first on the left, everyone together
+// in the middle. Only in a real duet: a song with one singer stays centred.
+const onRight = (l: Line) => l.agent === 'v2' || l.agent === 'v3';
+function sidesOf(lines: Line[]): (l: Line) => Item['side'] {
+  const solo = lines.filter((l) => l.text && l.agent && l.agent !== 'v1000');
+  if (!solo.some(onRight) || solo.every(onRight)) return () => undefined;
+  return (l) => (!l.agent || l.agent === 'v1000' ? undefined : onRight(l) ? 'right' : 'left');
+}
+
 // Turn raw timed lines into display items: fill line ends, word ends, and silence gaps.
 export function buildItems(lines: Line[], duration: number): Item[] {
   const items: Item[] = [];
+  const sideOf = sidesOf(lines);
   const lang = lyricsLang(lines);
   const rate = songRate(lines.filter((l) => l.text !== ''), lang);
   const src = lines.filter((l, i) => !(l.text === '' && lines[i + 1] && lines[i + 1].t - l.t < 2.5));
@@ -151,7 +161,7 @@ export function buildItems(lines: Line[], duration: number): Item[] {
     // Parentheses that open the line (and aren't all of it) keep the highlight, a little smaller.
     const ws = words || est, lp = ws ? leadingParens(ws.map((w) => w.text)) : 0;
     if (ws && lp && lp < ws.length) for (let j = 0; j < lp; j++) if (!ws[j].bg) ws[j].bgTimed = true;
-    items.push({ t: l.t, end, until, text: l.text, tr: l.tr || '', who: l.who || '', sc: l.sc ?? null, fill: !!l.fill, words, est });
+    items.push({ t: l.t, end, until, side: sideOf(l), text: l.text, tr: l.tr || '', who: l.who || '', sc: l.sc ?? null, fill: !!l.fill, words, est });
     if (l.end != null && next && next.t - l.end >= GAP_MIN && next.text !== '') {
       items.push({ t: l.end, end: next.t, gap: true });
     } else if (openGap) {

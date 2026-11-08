@@ -84,7 +84,7 @@ export function parseLyricsfile(yamlText: string): Lyricsfile | null {
       words = ws as Word[];
     }
     const text = words ? cleanText(words.map((w) => w.text).join('')) : cleanText(ln.text);
-    out.push({ t, end, text, words });
+    out.push({ t, end, text, words, ...(typeof ln.agent === 'string' && /^v\d{1,4}$/.test(ln.agent) ? { agent: ln.agent } : {}) });
   }
   out.sort((a, b) => a.t - b.t);
   const plain = typeof doc.plain === 'string' ? doc.plain : null;

@@ -313,6 +313,7 @@ export class LyricsView {
         n.textContent = e.shown(it.text);
       }
       if (it.fill) n.classList.add('fill');
+      if (it.side) n.classList.add('side-' + it.side);
       if (it.sc != null && it.sc >= 0 && !it.gap) {
         n.style.setProperty('--hi', SINGER_COLOURS[it.sc]);
         n.style.setProperty('--fill', SINGER_COLOURS[it.sc]);

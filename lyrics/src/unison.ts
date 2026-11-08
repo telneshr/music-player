@@ -42,7 +42,7 @@ interface OpenSpan { t: number | null; end: number | null; bg: boolean; skip: bo
 export function parseTTML(src: string, lineOnly = false): Line[] {
   const at = src.search(/<body[\s>]/i);
   const out: Line[] = [];
-  let line: { t: number; end: number | null; pieces: { t: number | null; end: number | null; text: string }[] } | null = null;
+  let line: { t: number; end: number | null; agent?: string; pieces: { t: number | null; end: number | null; text: string }[] } | null = null;
   let open: OpenSpan[] = [];
   let spaceNext = false, bgOpen = false;
   const re = /<(\/?)([\w:.-]+)((?:"[^"]*"|'[^']*'|[^'">])*?)(\/?)>|([^<]+)/g;
@@ -66,7 +66,8 @@ export function parseTTML(src: string, lineOnly = false): Line[] {
     if (name === 'p') {
       if (!closing) {
         const t = seconds(attr(m[0], 'begin'));
-        line = t == null ? null : { t, end: seconds(attr(m[0], 'end')), pieces: [] };
+        const agent = attr(m[0], 'ttm:agent');
+        line = t == null ? null : { t, end: seconds(attr(m[0], 'end')), pieces: [], ...(agent && /^v\d{1,4}$/.test(agent) ? { agent } : {}) };
         open = []; spaceNext = false; bgOpen = false;
         if (selfClosed) line = null;
       } else if (line) {
@@ -75,7 +76,7 @@ export function parseTTML(src: string, lineOnly = false): Line[] {
         // One span holding the whole line is line timing, whatever the file calls it.
         const words = !lineOnly && timed.length && !(line.pieces.length === 1 && /\s/.test(line.pieces[0].text.trim()))
           ? line.pieces.map((p): Word => ({ t: p.t as number, end: p.end, text: p.text })) : null;
-        if (text) out.push({ t: line.t, end: line.end, text, words });
+        if (text) out.push({ t: line.t, end: line.end, text, words, ...(line.agent ? { agent: line.agent } : {}) });
         line = null;
       }
       continue;
@@ -112,7 +113,7 @@ function toLyricsfile(lines: Line[]): string {
   return JSON.stringify({
     version: '1.0', metadata: {},
     lines: lines.map((l) => ({
-      text: l.text, start_ms: ms(l.t), end_ms: ms(l.end),
+      text: l.text, start_ms: ms(l.t), end_ms: ms(l.end), ...(l.agent ? { agent: l.agent } : {}),
       ...(l.words ? { words: l.words.map((w) => ({ text: w.text, start_ms: ms(w.t), end_ms: ms(w.end) })) } : {}),
     })),
   });
@@ -206,7 +207,7 @@ export class Unison {
   /** Unison's lyrics for this song, or null. Never fails: without Unison, LRCLIB's answer stands. */
   async find(media: Media, signal: AbortSignal): Promise<LrcRecord | null> {
     if (!media.title) return null;
-    const m = { ...media }, key = 'unison|' + (m.videoId || norm(m.artist) + '|' + norm(m.title));
+    const m = { ...media }, key = 'unison2|' + (m.videoId || norm(m.artist) + '|' + norm(m.title));
     const saved = this.store.get<Saved>(key);
     if (saved && saved.r) {
       // Shown from here at once; a change on Unison is picked up for the next play.

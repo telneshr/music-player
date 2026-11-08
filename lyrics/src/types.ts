@@ -27,6 +27,8 @@ export interface Line {
   who?: string;
   /** Singer colour index (0-3), -1 for several singers, null for none. */
   sc?: number | null;
+  /** Who sings it, as the timing file says: v1, v2, ... and v1000 for everyone. */
+  agent?: string;
   /** Filled in from the complete text: timing guessed. */
   fill?: boolean;
   /** Word times borrowed from another upload (see applyAnchors). */
@@ -52,6 +54,8 @@ export interface Item {
   est?: Word[] | null;
   /** When the line is still being sung after the next one has started: until when. */
   until?: number;
+  /** In a duet, the side its singer is on. Otherwise centred. */
+  side?: 'left' | 'right';
   /** Set by the view. */
   show?: Word[] | null;
   geo?: unknown;

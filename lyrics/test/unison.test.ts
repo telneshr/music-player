@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { LyricsEngine } from '../src/engine.ts';
 import { MemoryStorage, Store } from '../src/cache.ts';
 import { hasSynced, hasWordTiming } from '../src/record.ts';
-import { buildLyrics } from '../src/lyrics.ts';
+import { buildItems, buildLyrics } from '../src/lyrics.ts';
+import { parseLyricsfile } from '../src/parse.ts';
 import { chooseLyrics, LYRICS_PRIORITY, parseTTML, rankOf, recordOf, Unison } from '../src/unison.ts';
 import { fakeResponse } from '../demo/fake-lrclib.ts';
 import type { FetchLike } from '../src/lrclib.ts';
@@ -242,4 +243,15 @@ test('a slow Unison doesn\'t hold LRCLIB\'s lyrics back, and replaces them if be
   answerNow();
   await until(() => !!e.model.credit);
   assert.equal(e.model.credit!.id, 7);
+});
+
+test('each singer of a duet gets a side, and one singer stays centred', () => {
+  const p = (t: number, agent: string, text: string) => '<p begin="' + t + 's" end="' + (t + 1) + 's" ttm:agent="' + agent + '"><span begin="' + t + 's" end="' + (t + 1) + 's">' + text + '</span></p>';
+  const file = (...ps: string[]) => '<tt><body><div>' + ps.join('') + '</div></body></tt>';
+  const duet = parseTTML(file(p(1, 'v1', 'one'), p(3, 'v2', 'two'), p(5, 'v1000', 'all'), p(7, 'v3', 'three')));
+  assert.deepEqual(buildItems(duet, 60).filter((x) => !x.gap).map((x) => x.side), ['left', 'right', undefined, 'right']);
+  const solo = parseTTML(file(p(1, 'v1', 'one'), p(3, 'v1', 'two'), p(5, 'v1000', 'all')));
+  assert.deepEqual(buildItems(solo, 60).filter((x) => !x.gap).map((x) => x.side), [undefined, undefined, undefined]);
+  const r = recordOf({ id: 1, videoId: 'abcdefghijk', song: 's', artist: 'a', format: 'ttml', syncType: 'richsync', score: 1, confidence: 'high', lyrics: file(p(1, 'v1', 'one'), p(3, 'v2', 'two')) })!;
+  assert.deepEqual(parseLyricsfile(r.lyricsfile as string)!.lines.map((l) => l.agent), ['v1', 'v2']);
 });
