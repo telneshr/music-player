@@ -448,6 +448,12 @@ public partial class MainWindow : Window
                 if (words.Length is > 0 and <= 300)
                     OpenInBrowser(new Uri("https://genius.com/search?q=" + Uri.EscapeDataString(words)));
                 return;
+            case "openLrclib":
+                // Always LRCLIB's own page for one upload: only its number is passed.
+                var track = (id ?? "").Trim();
+                if (track.Length is > 0 and <= 12 && track.All(char.IsAsciiDigit))
+                    OpenInBrowser(new Uri("https://lrclib.net/tracks/" + track));
+                return;
             case "setStartup":
                 SetStartup(value != 0);
                 SendStartup();

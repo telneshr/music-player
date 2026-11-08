@@ -141,6 +141,7 @@ const lyricsFrame = $('lyrics');
 const lyricsApi = () => { try { return lyricsFrame.contentWindow.lyrics || null; } catch { return null; } };
 let lyricsTrack = null;
 let audioWanted = false;
+let wordTrack = ''; // the LRCLIB upload shown, when it is timed word by word (see the Word Synced label)
 
 // Sets up the lyrics view once per page it loads. The view can finish loading before this script
 // runs (it loads quickly once cached), so start.js calls this too, and not only the load event:
@@ -408,6 +409,9 @@ function applyState(s) {
   const lyrics = api && api.engine.model;
   const wordSynced = !!(lyrics && lyrics.kind === 'synced' && lyrics.items.some((i) => i.words));
   $('wordFlag').hidden = !wordSynced;
+  // The upload's page on LRCLIB (only its number goes to the host, and only when the icon is pressed).
+  wordTrack = wordSynced && /^\d{1,12}$/.test(String(lyrics.trackId)) ? String(lyrics.trackId) : '';
+  $('wordLink').hidden = !wordTrack;
   all('[data-art]').forEach((e) => e.classList.toggle('wordsync', wordSynced));
 
   // Audio levels are only read while the lyrics have several timings to choose between.
@@ -1464,6 +1468,7 @@ $('discordForm').addEventListener('submit', (e) => {
   saveDiscord();
 });
 $('discordPortal').addEventListener('click', () => send('openDiscordPortal'));
+$('wordLink').addEventListener('click', () => { if (wordTrack) send('openLrclib', 0, wordTrack); });
 $('showHidden').addEventListener('click', () => {
   hiddenPlaylists = [];
   store('hiddenPlaylists', hiddenPlaylists);
