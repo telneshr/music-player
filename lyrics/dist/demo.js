@@ -6239,6 +6239,11 @@ ${JSON.stringify(lines)}` }] }],
   var SCROLL_STAGGER_MS = 30;
   var SCROLL_LINES = 5;
   var GAP_LEAVES_S = 0.45;
+  var BARS_LEAVE_S = 1.05;
+  var BARS_FALL_PART = 0.6;
+  var CIRCLE_EM = 0.17;
+  var FALL_EM = 1.5;
+  var FALL_STAGGER = 0.35;
   var el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -6989,11 +6994,33 @@ ${JSON.stringify(lines)}` }] }],
         const p = (t - cur.t) / Math.max(0.1, cur.end - cur.t);
         const parts = this.nodes[idx].children;
         this.nodes[idx].classList.toggle("bars", !!this.levels);
-        if (this.levels) for (let i = 0; i < GAP_BARS; i++) parts[3 + i].style.transform = `scaleY(${(0.2 + 0.8 * (this.levels[i] || 0)).toFixed(3)})`;
+        if (this.levels) this.drawGapBars(cur, parts, t);
         else for (let i = 0; i < 3; i++) parts[i].style.opacity = (0.25 + 0.75 * Math.min(1, Math.max(0, p * 3 - i))).toFixed(3);
         const left = (cur.end - (t + LINE_LEAD)) / GAP_LEAVES_S;
-        this.nodes[idx].style.scale = left < 1 && !this.calm.matches ? Math.max(0.5, 0.5 + 0.5 * left).toFixed(3) : "";
+        this.nodes[idx].style.scale = !this.levels && left < 1 && !this.calm.matches ? Math.max(0.5, 0.5 + 0.5 * left).toFixed(3) : "";
       } else if (cur.show) this.fillWords(cur, t);
+    }
+    // The break's bars follow the music, and near its end become circles that fall one after another.
+    drawGapBars(gap, parts, t) {
+      const left = gap.end - (t + LINE_LEAD), span = Math.min(BARS_LEAVE_S, (gap.end - gap.t) * 0.45), fall = span * BARS_FALL_PART;
+      const ending = left < span && !this.calm.matches;
+      const part = (x) => Math.min(1, Math.max(0, x));
+      for (let i = 0; i < GAP_BARS; i++) {
+        const b = parts[3 + i], tall = 0.2 + 0.8 * (this.levels[i] || 0);
+        if (!ending) {
+          if (b.style.height) {
+            b.style.height = "";
+            b.style.opacity = "";
+          }
+          b.style.transform = `scaleY(${tall.toFixed(3)})`;
+          continue;
+        }
+        const m = part((span - left) / (span - fall)), round = m * m * (3 - 2 * m);
+        const p = part(part((fall - left) / fall) * (1 + FALL_STAGGER) - FALL_STAGGER * i / (GAP_BARS - 1));
+        b.style.height = (tall + (CIRCLE_EM - tall) * round).toFixed(3) + "em";
+        b.style.transform = p > 0 ? `translateY(${(FALL_EM * p * p).toFixed(3)}em)` : "none";
+        b.style.opacity = (1 - p * p).toFixed(2);
+      }
     }
     fillWords(item, t) {
       const geo = this.fillGeo(item), over = item.until ?? item.end;
