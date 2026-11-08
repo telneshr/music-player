@@ -24,7 +24,9 @@ const RETRY_AFTER = [10, 30, 60, 120];
 // those saved before (which could reword such lines) are asked for again.
 // 4: lines made of the words of the song's lines in that language get none either (a model could give
 // them another line's translation).
-const TR_VERSION = 4;
+// 5: Gemini lists a line's words from other languages first, and a line with none gets no translation,
+// even in a verse in another language.
+const TR_VERSION = 5;
 // The next song's lyrics are looked up once this one has played this long, so a quick skip costs
 // nothing, and its translation this close to the end, as that's a Gemini request per song.
 const PREPARE_AFTER_S = 15;

@@ -4215,7 +4215,7 @@ Identify the song. Return up to 3 likely matches, best first, as the official so
       const ask = (list, models, again = false) => this.call({
         contents: [{ role: "user", parts: [{ text: `Translate the lyrics of the song "${song.title}" by ${song.artist || "unknown artist"} into ${lang}, the way a careful human translator would for someone following along.
 Read the whole song first, to understand its story, who is speaking and any wordplay, and use that for every line: a line's meaning often depends on its neighbours, and a sentence can run across several lines. Translate what a line means rather than word for word, so slang, idioms and wordplay become what they really mean in ${lang}. Stay faithful: don't add, soften or censor anything, and don't shorten a line if that loses meaning. Lines can be in different languages (a verse in one, a chorus or a single line in another).
-First name the language or languages they are in. Then answer with one entry for every number n: the language that line is in, and its translation. If a line is already in ${lang} (any variety or spelling of it, such as British or American English, or slang), or is only names or sounds like "oh oh", its translation is an empty string: never reword a line that is in ${lang}. Don't skip, merge or move lines.
+First name the language or languages they are in. Then answer with one entry for every number n: the language that line is in, then otherWords, then its translation. otherWords lists the words of that one line that are not ${lang}, judged word by word and not by the lines around it. Any variety or spelling of ${lang} (such as British or American English), slang, contractions and informal spellings are ${lang}, so they aren't listed, and neither are names or sounds like "oh oh". If otherWords is empty the translation is an empty string: never reword a line that is in ${lang}, even in a verse in another language. Don't skip, merge or move lines.
 ` + (again ? `These lines came back without a translation before. Translate each one unless it really is already in ${lang}; a line in ${lang} stays an empty string, even if it's spelled another way.
 ` : "") + (list.length < whole.length ? `
 The whole song, for context:
@@ -4227,7 +4227,7 @@ The lines to translate:` : "") + `
           temperature: 0.2,
           maxOutputTokens: 32768,
           responseMimeType: "application/json",
-          responseSchema: { type: "OBJECT", properties: { language: { type: "STRING" }, lines: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, language: { type: "STRING" }, translation: { type: "STRING" } }, required: ["n", "language", "translation"] } } }, required: ["language", "lines"] }
+          responseSchema: { type: "OBJECT", properties: { language: { type: "STRING" }, lines: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, language: { type: "STRING" }, otherWords: { type: "ARRAY", items: { type: "STRING" } }, translation: { type: "STRING" } }, required: ["n", "language", "otherWords", "translation"], propertyOrdering: ["n", "language", "otherWords", "translation"] } } }, required: ["language", "lines"] }
         }
       }, models, TRANSLATE_LIMIT_MS);
       const want = norm(lang).split(" ")[0];
@@ -4240,7 +4240,8 @@ The lines to translate:` : "") + `
         for (const e of data && Array.isArray(data.lines) ? data.lines : []) {
           const l = e && list[Number(e.n) - 1];
           if (!l) continue;
-          if (inLang(e.language)) {
+          const other = Array.isArray(e.otherWords) ? e.otherWords.filter((w) => norm(w) && norm(l).includes(norm(w))) : null;
+          if (inLang(e.language) || other && !other.length) {
             m.already.add(l);
             continue;
           }
@@ -5631,7 +5632,7 @@ ${JSON.stringify(lines)}` }] }],
   // src/engine.ts
   var LINE_LEAD = 0.15;
   var RETRY_AFTER = [10, 30, 60, 120];
-  var TR_VERSION = 4;
+  var TR_VERSION = 5;
   var PREPARE_AFTER_S = 15;
   var TRANSLATE_AHEAD_S = 60;
   var EXPLAIN_LIMIT_MS2 = 9e4;

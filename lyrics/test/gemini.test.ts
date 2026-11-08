@@ -80,6 +80,19 @@ test('a line made of the words of the lines in that language gets no translation
   assert.deepEqual(out.t, { 'la luna cantando': 'the moon is singing', 'everybody bailando': 'everyone is dancing' });
 });
 
+test('a line with no words from another language gets no translation, whatever its verse was called', async () => {
+  const { g, prompts } = gemini(() => answer({ language: 'English, Patois', lines: [
+    { n: 1, language: 'Patois', otherWords: [], translation: 'because I set the heavy boxes down' },
+    { n: 2, language: 'Patois', otherWords: ['mi', 'deh'], translation: 'I am over there' },
+    { n: 3, language: 'Patois', otherWords: ['elsewhere'], translation: 'the lanterns are lit tonight' },
+  ] }));
+  const out = await g.translate(['cause I drop the heavy crates', 'mi deh pon di corner', 'lanterns burning late tonight'], 'English', SONG);
+  assert.ok('t' in out);
+  assert.deepEqual(out.t, { 'mi deh pon di corner': 'I am over there' });
+  assert.equal(prompts.length, 1, 'those lines are not asked for again');
+  assert.match(prompts[0], /otherWords lists the words of that one line that are not English/);
+});
+
 test('a song already in the language asks once and translates nothing', async () => {
   const { g, prompts } = gemini(() => answer({ language: 'English', lines: [{ n: 1, translation: '' }] }));
   const out = await g.translate(['hello there'], 'English', SONG);
