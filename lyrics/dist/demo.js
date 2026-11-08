@@ -6239,13 +6239,14 @@ ${JSON.stringify(lines)}` }] }],
   var SCROLL_STAGGER_MS = 30;
   var SCROLL_LINES = 5;
   var GAP_LEAVES_S = 0.45;
-  var BARS_LEAVE_S = 1.7;
+  var BARS_LEAVE_S = 2;
   var BARS_ROUND_UNTIL = 0.22;
   var BARS_TURN = 0.4;
-  var CIRCLE_GROW_PART = 0.4;
+  var CIRCLE_GROW_PART = 0.32;
   var CIRCLE_EM = 0.17;
   var CIRCLE_BIG = 1.75;
   var CIRCLE_GONE = 0.25;
+  var JUMP_EM = 0.34;
   var FALL_EM = 0.72;
   var el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -7011,6 +7012,7 @@ ${JSON.stringify(lines)}` }] }],
       const smooth = (x) => x * x * (3 - 2 * x);
       const round = smooth(part(done / BARS_ROUND_UNTIL));
       const own = 1 - BARS_ROUND_UNTIL - BARS_TURN;
+      const top = 1 / (1 + Math.sqrt(1 + FALL_EM / JUMP_EM));
       for (let i = 0; i < GAP_BARS; i++) {
         const b = parts[3 + i], tall = 0.2 + 0.8 * (this.levels[i] || 0);
         if (!ending) {
@@ -7023,10 +7025,12 @@ ${JSON.stringify(lines)}` }] }],
         }
         const c = part((done - BARS_ROUND_UNTIL - BARS_TURN * (GAP_BARS - 1 - i) / (GAP_BARS - 1)) / own);
         const grown = smooth(part(c / CIRCLE_GROW_PART)), p = part((c - CIRCLE_GROW_PART) / (1 - CIRCLE_GROW_PART));
-        const size = p > 0 ? CIRCLE_BIG + (CIRCLE_GONE - CIRCLE_BIG) * smooth(p) : 1 + (CIRCLE_BIG - 1) * grown;
+        const q3 = part((p - top) / (1 - top));
+        const size = p > 0 ? CIRCLE_BIG + (CIRCLE_GONE - CIRCLE_BIG) * smooth(q3) : 1 + (CIRCLE_BIG - 1) * grown;
+        const y = JUMP_EM * ((p - top) * (p - top) / (top * top) - 1);
         b.style.height = (tall + (CIRCLE_EM - tall) * round).toFixed(3) + "em";
-        b.style.transform = `translateY(${(FALL_EM * p * p).toFixed(3)}em) scale(${size.toFixed(3)})`;
-        b.style.opacity = (1 - p * p * p).toFixed(2);
+        b.style.transform = `translateY(${(p > 0 ? y : 0).toFixed(3)}em) scale(${size.toFixed(3)})`;
+        b.style.opacity = (1 - q3 * q3 * q3).toFixed(2);
       }
     }
     fillWords(item, t) {

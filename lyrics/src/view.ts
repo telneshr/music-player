@@ -35,16 +35,17 @@ const SCROLL_EASE = 'cubic-bezier(.22, .82, .24, 1)';
 const SCROLL_STAGGER_MS = 30;
 const SCROLL_LINES = 5; // this far either side of the sung line; the rest can't be seen
 const GAP_LEAVES_S = 0.45; // an instrumental break's dots shrink away this long before the singing
-// Its bars end by turning into circles. Then, from right to left, each circle grows and falls,
+// Its bars end by turning into circles. Then, from right to left, each circle grows, jumps up and falls,
 // getting smaller as it goes, the next one starting before the last has finished. All this happens
 // this long before the singing, or in less time in a short break.
-const BARS_LEAVE_S = 1.7;
+const BARS_LEAVE_S = 2;
 const BARS_ROUND_UNTIL = 0.22; // the part of that time spent becoming circles
 const BARS_TURN = 0.4; // and the part between the first circle's start and the last one's
-const CIRCLE_GROW_PART = 0.4; // the part of a circle's own time spent growing, before it falls
+const CIRCLE_GROW_PART = 0.32; // the part of a circle's own time spent growing, before it jumps
 const CIRCLE_EM = 0.17; // a circle's size at first: the bars' width
 const CIRCLE_BIG = 1.75; // how many times that it grows to
 const CIRCLE_GONE = 0.25; // and how small it is at the end of its fall
+const JUMP_EM = 0.34; // how far up a circle jumps before it falls
 const FALL_EM = 0.72; // only this far: from here down is the next line
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
@@ -785,6 +786,7 @@ export class LyricsView {
     const smooth = (x: number) => x * x * (3 - 2 * x);
     const round = smooth(part(done / BARS_ROUND_UNTIL));
     const own = 1 - BARS_ROUND_UNTIL - BARS_TURN;
+    const top = 1 / (1 + Math.sqrt(1 + FALL_EM / JUMP_EM));
     for (let i = 0; i < GAP_BARS; i++) {
       const b = parts[3 + i], tall = 0.2 + 0.8 * (this.levels![i] || 0);
       if (!ending) {
@@ -794,10 +796,13 @@ export class LyricsView {
       }
       const c = part((done - BARS_ROUND_UNTIL - BARS_TURN * (GAP_BARS - 1 - i) / (GAP_BARS - 1)) / own); // the rightmost first
       const grown = smooth(part(c / CIRCLE_GROW_PART)), p = part((c - CIRCLE_GROW_PART) / (1 - CIRCLE_GROW_PART));
-      const size = p > 0 ? CIRCLE_BIG + (CIRCLE_GONE - CIRCLE_BIG) * smooth(p) : 1 + (CIRCLE_BIG - 1) * grown;
+      // One thrown curve, up and then down, with the top of the jump at the part where it starts to shrink.
+      const q = part((p - top) / (1 - top));
+      const size = p > 0 ? CIRCLE_BIG + (CIRCLE_GONE - CIRCLE_BIG) * smooth(q) : 1 + (CIRCLE_BIG - 1) * grown;
+      const y = JUMP_EM * ((p - top) * (p - top) / (top * top) - 1);
       b.style.height = (tall + (CIRCLE_EM - tall) * round).toFixed(3) + 'em'; // (a real height: a squashed bar wouldn't be round)
-      b.style.transform = `translateY(${(FALL_EM * p * p).toFixed(3)}em) scale(${size.toFixed(3)})`; // (a scale, so the others stay where they are)
-      b.style.opacity = (1 - p * p * p).toFixed(2);
+      b.style.transform = `translateY(${(p > 0 ? y : 0).toFixed(3)}em) scale(${size.toFixed(3)})`; // (a scale, so the others stay where they are)
+      b.style.opacity = (1 - q * q * q).toFixed(2);
     }
   }
 
