@@ -6239,13 +6239,15 @@ ${JSON.stringify(lines)}` }] }],
   var SCROLL_STAGGER_MS = 30;
   var SCROLL_LINES = 5;
   var GAP_LEAVES_S = 0.45;
-  var BARS_LEAVE_S = 2;
+  var BARS_LEAVE_S = 1.3;
+  var BARS_AFTER_S = 0.75;
   var BARS_ROUND_UNTIL = 0.22;
   var BARS_TURN = 0.4;
   var CIRCLE_GROW_PART = 0.32;
   var CIRCLE_EM = 0.17;
   var CIRCLE_BIG = 1.75;
   var CIRCLE_GONE = 0.25;
+  var CIRCLES_GONE_S = 0.05;
   var JUMP_EM = 0.34;
   var FALL_EM = 0.72;
   var el = (tag, cls, text) => {
@@ -6261,6 +6263,10 @@ ${JSON.stringify(lines)}` }] }],
     credit;
     /** Earlier lines still being sung, which stay lit beside the current one. */
     held = [];
+    /** The break the song has just come through, whose circles may still be falling. */
+    leavingGap = -1;
+    /** The circles are moving: they're quick, so they're drawn more often than the lines. */
+    circling = false;
     np;
     npTitle;
     npArtist;
@@ -6981,17 +6987,24 @@ ${JSON.stringify(lines)}` }] }],
       if (m.kind !== "synced" || !m.items.length) return;
       const idx = this.engine.indexAt(t + LINE_LEAD);
       const held = [];
+      const circlesFall = !!this.levels && !this.calm.matches;
       for (let i = idx - 1; i >= 0 && i >= idx - MOST_HELD; i--) {
-        const until = m.items[i].until;
+        const until = i === this.leavingGap && circlesFall ? m.items[i].end + BARS_AFTER_S + CIRCLES_GONE_S : m.items[i].until;
         if (until != null && t < until) held.push(i);
       }
+      if (m.items[idx]?.gap) this.leavingGap = idx;
+      else if (!held.includes(this.leavingGap)) this.leavingGap = -1;
       const heldChanged = held.join() !== this.held.join();
       this.held = held;
       if (idx !== this.idx) {
         if (this.fadeNext || this.idx >= 0 && Math.abs(idx - this.idx) > 2) this.jumpTo();
         else if (!this.jumping) this.layoutTo(idx, this.idx >= 0);
       } else if (heldChanged && !this.jumping) this.layoutTo(idx);
-      for (const i of held) if (m.items[i].show) this.fillWords(m.items[i], t);
+      this.circling = false;
+      for (const i of held) {
+        if (m.items[i].show) this.fillWords(m.items[i], t);
+        else if (m.items[i].gap) this.drawGapBars(m.items[i], this.nodes[i].children, t);
+      }
       const cur = m.items[idx];
       if (!cur) return;
       if (cur.gap) {
@@ -7006,8 +7019,9 @@ ${JSON.stringify(lines)}` }] }],
     }
     // The break's bars follow the music, and near its end become circles that fall one after another.
     drawGapBars(gap, parts, t) {
-      const left = gap.end - (t + LINE_LEAD), span = Math.min(BARS_LEAVE_S, (gap.end - gap.t) * 0.5), done = (span - left) / span;
-      const ending = left < span && !this.calm.matches;
+      const left = gap.end + BARS_AFTER_S - t, done = (BARS_LEAVE_S - left) / BARS_LEAVE_S;
+      const ending = left < BARS_LEAVE_S && !this.calm.matches;
+      if (ending && left > 0) this.circling = true;
       const part = (x) => Math.min(1, Math.max(0, x));
       const smooth = (x) => x * x * (3 - 2 * x);
       const round = smooth(part(done / BARS_ROUND_UNTIL));
@@ -7089,7 +7103,7 @@ ${JSON.stringify(lines)}` }] }],
       const frame = (now) => {
         this.frameQueued = false;
         const playing = !!this.engine.key && this.engine.clock.playing;
-        const step = 1e3 / (playing ? 30 : 10);
+        const step = 1e3 / (playing ? this.circling ? 60 : 30 : 10);
         if (now - this.lastWork < step - 4) {
           this.queue(step - (now - this.lastWork) - 3, frame);
           return;

@@ -36,15 +36,17 @@ const SCROLL_STAGGER_MS = 30;
 const SCROLL_LINES = 5; // this far either side of the sung line; the rest can't be seen
 const GAP_LEAVES_S = 0.45; // an instrumental break's dots shrink away this long before the singing
 // Its bars end by turning into circles. Then, from right to left, each circle grows, jumps up and falls,
-// getting smaller as it goes, the next one starting before the last has finished. All this happens
-// this long before the singing, or in less time in a short break.
-const BARS_LEAVE_S = 2;
+// getting smaller as it goes, the next one starting before the last has finished. All this takes
+// this long, and it ends after the next line has started, like a line that's still being sung.
+const BARS_LEAVE_S = 1.3;
+const BARS_AFTER_S = 0.75; // how long after the singing starts the last circle has gone
 const BARS_ROUND_UNTIL = 0.22; // the part of that time spent becoming circles
 const BARS_TURN = 0.4; // and the part between the first circle's start and the last one's
 const CIRCLE_GROW_PART = 0.32; // the part of a circle's own time spent growing, before it jumps
 const CIRCLE_EM = 0.17; // a circle's size at first: the bars' width
 const CIRCLE_BIG = 1.75; // how many times that it grows to
 const CIRCLE_GONE = 0.25; // and how small it is at the end of its fall
+const CIRCLES_GONE_S = 0.05; // a moment more, so the last circle is drawn fully gone
 const JUMP_EM = 0.34; // how far up a circle jumps before it falls
 const FALL_EM = 0.72; // only this far: from here down is the next line
 
@@ -70,6 +72,10 @@ export class LyricsView {
   private readonly credit: HTMLElement;
   /** Earlier lines still being sung, which stay lit beside the current one. */
   private held: number[] = [];
+  /** The break the song has just come through, whose circles may still be falling. */
+  private leavingGap = -1;
+  /** The circles are moving: they're quick, so they're drawn more often than the lines. */
+  private circling = false;
   private readonly np: HTMLElement;
   private readonly npTitle: HTMLElement;
   private readonly npArtist: HTMLElement;
@@ -757,14 +763,25 @@ export class LyricsView {
     // the word-by-word fill below still uses the exact time.
     const idx = this.engine.indexAt(t + LINE_LEAD);
     const held: number[] = [];
-    for (let i = idx - 1; i >= 0 && i >= idx - MOST_HELD; i--) { const until = m.items[i].until; if (until != null && t < until) held.push(i); }
+    const circlesFall = !!this.levels && !this.calm.matches;
+    for (let i = idx - 1; i >= 0 && i >= idx - MOST_HELD; i--) {
+      const until = i === this.leavingGap && circlesFall ? m.items[i].end + BARS_AFTER_S + CIRCLES_GONE_S : m.items[i].until;
+      if (until != null && t < until) held.push(i);
+    }
+    // (Only a break the song has just played through: going to the line after one starts no circles.)
+    if (m.items[idx]?.gap) this.leavingGap = idx;
+    else if (!held.includes(this.leavingGap)) this.leavingGap = -1;
     const heldChanged = held.join() !== this.held.join();
     this.held = held;
     if (idx !== this.idx) {
       if (this.fadeNext || (this.idx >= 0 && Math.abs(idx - this.idx) > 2)) this.jumpTo();
       else if (!this.jumping) this.layoutTo(idx, this.idx >= 0);
     } else if (heldChanged && !this.jumping) this.layoutTo(idx);
-    for (const i of held) if (m.items[i].show) this.fillWords(m.items[i], t);
+    this.circling = false;
+    for (const i of held) {
+      if (m.items[i].show) this.fillWords(m.items[i], t);
+      else if (m.items[i].gap) this.drawGapBars(m.items[i], this.nodes[i].children as HTMLCollectionOf<HTMLElement>, t);
+    }
     const cur = m.items[idx];
     if (!cur) return;
     if (cur.gap) {
@@ -780,8 +797,9 @@ export class LyricsView {
 
   // The break's bars follow the music, and near its end become circles that fall one after another.
   private drawGapBars(gap: Item, parts: HTMLCollectionOf<HTMLElement>, t: number) {
-    const left = gap.end - (t + LINE_LEAD), span = Math.min(BARS_LEAVE_S, (gap.end - gap.t) * 0.5), done = (span - left) / span;
-    const ending = left < span && !this.calm.matches;
+    const left = gap.end + BARS_AFTER_S - t, done = (BARS_LEAVE_S - left) / BARS_LEAVE_S;
+    const ending = left < BARS_LEAVE_S && !this.calm.matches;
+    if (ending && left > 0) this.circling = true;
     const part = (x: number) => Math.min(1, Math.max(0, x));
     const smooth = (x: number) => x * x * (3 - 2 * x);
     const round = smooth(part(done / BARS_ROUND_UNTIL));
@@ -861,7 +879,7 @@ export class LyricsView {
     const frame = (now: number) => {
       this.frameQueued = false;
       const playing = !!this.engine.key && this.engine.clock.playing;
-      const step = 1000 / (playing ? 30 : 10);
+      const step = 1000 / (playing ? (this.circling ? 60 : 30) : 10);
       if (now - this.lastWork < step - 4) { this.queue(step - (now - this.lastWork) - 3, frame); return; }
       this.lastWork = now;
       this.queue(step - 9, frame); // queue the next frame first, so one error can never stop the updates
