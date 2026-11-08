@@ -6239,13 +6239,14 @@ ${JSON.stringify(lines)}` }] }],
   var SCROLL_STAGGER_MS = 30;
   var SCROLL_LINES = 5;
   var GAP_LEAVES_S = 0.45;
-  var BARS_LEAVE_S = 1.4;
-  var BARS_ROUND_UNTIL = 0.3;
-  var BARS_GROW_UNTIL = 0.55;
+  var BARS_LEAVE_S = 1.7;
+  var BARS_ROUND_UNTIL = 0.22;
+  var BARS_TURN = 0.4;
+  var CIRCLE_GROW_PART = 0.4;
   var CIRCLE_EM = 0.17;
-  var CIRCLE_BIG_EM = 0.3;
+  var CIRCLE_BIG = 1.75;
+  var CIRCLE_GONE = 0.25;
   var FALL_EM = 0.72;
-  var FALL_STAGGER = 0.35;
   var el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -7009,24 +7010,23 @@ ${JSON.stringify(lines)}` }] }],
       const part = (x) => Math.min(1, Math.max(0, x));
       const smooth = (x) => x * x * (3 - 2 * x);
       const round = smooth(part(done / BARS_ROUND_UNTIL));
-      const size = CIRCLE_EM + (CIRCLE_BIG_EM - CIRCLE_EM) * smooth(part((done - BARS_ROUND_UNTIL) / (BARS_GROW_UNTIL - BARS_ROUND_UNTIL)));
-      const fall = part((done - BARS_GROW_UNTIL) / (1 - BARS_GROW_UNTIL));
+      const own = 1 - BARS_ROUND_UNTIL - BARS_TURN;
       for (let i = 0; i < GAP_BARS; i++) {
         const b = parts[3 + i], tall = 0.2 + 0.8 * (this.levels[i] || 0);
         if (!ending) {
           if (b.style.height) {
             b.style.height = "";
-            b.style.width = "";
             b.style.opacity = "";
           }
           b.style.transform = `scaleY(${tall.toFixed(3)})`;
           continue;
         }
-        const p = part(fall * (1 + FALL_STAGGER) - FALL_STAGGER * (GAP_BARS - 1 - i) / (GAP_BARS - 1));
-        b.style.width = size.toFixed(3) + "em";
-        b.style.height = (round < 1 ? tall + (size - tall) * round : size).toFixed(3) + "em";
-        b.style.transform = p > 0 ? `translateY(${(FALL_EM * p * p).toFixed(3)}em)` : "none";
-        b.style.opacity = (1 - p * p).toFixed(2);
+        const c = part((done - BARS_ROUND_UNTIL - BARS_TURN * (GAP_BARS - 1 - i) / (GAP_BARS - 1)) / own);
+        const grown = smooth(part(c / CIRCLE_GROW_PART)), p = part((c - CIRCLE_GROW_PART) / (1 - CIRCLE_GROW_PART));
+        const size = p > 0 ? CIRCLE_BIG + (CIRCLE_GONE - CIRCLE_BIG) * smooth(p) : 1 + (CIRCLE_BIG - 1) * grown;
+        b.style.height = (tall + (CIRCLE_EM - tall) * round).toFixed(3) + "em";
+        b.style.transform = `translateY(${(FALL_EM * p * p).toFixed(3)}em) scale(${size.toFixed(3)})`;
+        b.style.opacity = (1 - p * p * p).toFixed(2);
       }
     }
     fillWords(item, t) {

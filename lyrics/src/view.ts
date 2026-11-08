@@ -35,15 +35,17 @@ const SCROLL_EASE = 'cubic-bezier(.22, .82, .24, 1)';
 const SCROLL_STAGGER_MS = 30;
 const SCROLL_LINES = 5; // this far either side of the sung line; the rest can't be seen
 const GAP_LEAVES_S = 0.45; // an instrumental break's dots shrink away this long before the singing
-// Its bars end by turning into circles, which grow, then fall and fade: this long before the singing,
-// or less in a short break. These are the parts of that time each step ends at.
-const BARS_LEAVE_S = 1.4;
-const BARS_ROUND_UNTIL = 0.3;
-const BARS_GROW_UNTIL = 0.55;
+// Its bars end by turning into circles. Then, from right to left, each circle grows and falls,
+// getting smaller as it goes, the next one starting before the last has finished. All this happens
+// this long before the singing, or in less time in a short break.
+const BARS_LEAVE_S = 1.7;
+const BARS_ROUND_UNTIL = 0.22; // the part of that time spent becoming circles
+const BARS_TURN = 0.4; // and the part between the first circle's start and the last one's
+const CIRCLE_GROW_PART = 0.4; // the part of a circle's own time spent growing, before it falls
 const CIRCLE_EM = 0.17; // a circle's size at first: the bars' width
-const CIRCLE_BIG_EM = 0.3;
+const CIRCLE_BIG = 1.75; // how many times that it grows to
+const CIRCLE_GONE = 0.25; // and how small it is at the end of its fall
 const FALL_EM = 0.72; // only this far: from here down is the next line
-const FALL_STAGGER = 0.35; // how much of the fall the last circle (the leftmost) starts behind the first
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
   const e = document.createElement(tag);
@@ -782,20 +784,20 @@ export class LyricsView {
     const part = (x: number) => Math.min(1, Math.max(0, x));
     const smooth = (x: number) => x * x * (3 - 2 * x);
     const round = smooth(part(done / BARS_ROUND_UNTIL));
-    const size = CIRCLE_EM + (CIRCLE_BIG_EM - CIRCLE_EM) * smooth(part((done - BARS_ROUND_UNTIL) / (BARS_GROW_UNTIL - BARS_ROUND_UNTIL)));
-    const fall = part((done - BARS_GROW_UNTIL) / (1 - BARS_GROW_UNTIL));
+    const own = 1 - BARS_ROUND_UNTIL - BARS_TURN;
     for (let i = 0; i < GAP_BARS; i++) {
       const b = parts[3 + i], tall = 0.2 + 0.8 * (this.levels![i] || 0);
       if (!ending) {
-        if (b.style.height) { b.style.height = ''; b.style.width = ''; b.style.opacity = ''; }
+        if (b.style.height) { b.style.height = ''; b.style.opacity = ''; }
         b.style.transform = `scaleY(${tall.toFixed(3)})`;
         continue;
       }
-      const p = part(fall * (1 + FALL_STAGGER) - FALL_STAGGER * (GAP_BARS - 1 - i) / (GAP_BARS - 1)); // the rightmost first
-      b.style.width = size.toFixed(3) + 'em';
-      b.style.height = (round < 1 ? tall + (size - tall) * round : size).toFixed(3) + 'em'; // (a real size: a squashed bar wouldn't be round)
-      b.style.transform = p > 0 ? `translateY(${(FALL_EM * p * p).toFixed(3)}em)` : 'none';
-      b.style.opacity = (1 - p * p).toFixed(2);
+      const c = part((done - BARS_ROUND_UNTIL - BARS_TURN * (GAP_BARS - 1 - i) / (GAP_BARS - 1)) / own); // the rightmost first
+      const grown = smooth(part(c / CIRCLE_GROW_PART)), p = part((c - CIRCLE_GROW_PART) / (1 - CIRCLE_GROW_PART));
+      const size = p > 0 ? CIRCLE_BIG + (CIRCLE_GONE - CIRCLE_BIG) * smooth(p) : 1 + (CIRCLE_BIG - 1) * grown;
+      b.style.height = (tall + (CIRCLE_EM - tall) * round).toFixed(3) + 'em'; // (a real height: a squashed bar wouldn't be round)
+      b.style.transform = `translateY(${(FALL_EM * p * p).toFixed(3)}em) scale(${size.toFixed(3)})`; // (a scale, so the others stay where they are)
+      b.style.opacity = (1 - p * p * p).toFixed(2);
     }
   }
 
