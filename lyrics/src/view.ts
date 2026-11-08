@@ -92,6 +92,8 @@ export class LyricsView {
   onUnison: ((page: string) => void) | null = null;
   /** Set by the host: opens this upload's page on LRCLIB in the browser. */
   onLrclib: ((id: number) => void) | null = null;
+  /** Set by the host: opens the Better Lyrics site in the browser. */
+  onBetterLyrics: (() => void) | null = null;
   /** Whenever what the buttons can do might have changed. */
   onButtons: (() => void) | null = null;
   // Six levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
@@ -347,7 +349,7 @@ export class LyricsView {
       return b;
     };
     const unison = (page: string) => () => { if (this.onUnison) this.onUnison(page); };
-    box.append('Lyrics from ', c ? link('Unison', unison(unisonPage(c))) : link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(id); }));
+    box.append('Lyrics from ', c && c.api ? link('Better Lyrics', () => { if (this.onBetterLyrics) this.onBetterLyrics(); }) : c ? link('Unison', unison(unisonPage(c))) : link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(id); }));
     if (c && c.name && c.key) box.append(' · submitted by ', link(c.name, unison(unisonCurator(c))));
   }
 

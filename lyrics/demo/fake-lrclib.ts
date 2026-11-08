@@ -67,6 +67,7 @@ export interface FakeFetchOptions {
 export function fakeFetch(records: LrcRecord[], o: FakeFetchOptions = {}): FetchLike {
   return async (url, init) => {
     if (url.startsWith('https://unison.betterlyrics.org/')) return response({ status: 404, body: { success: false } }); // (tested on its own)
+    if (url.startsWith('https://api.betterlyrics.org/')) return response({ status: 404, body: {} }); // (and so is this)
     if (o.onRequest) o.onRequest(url, init);
     if (o.delayMs) await new Promise((r) => setTimeout(r, o.delayMs));
     if (init && init.signal && init.signal.aborted) throw new DOMException('Aborted', 'AbortError');

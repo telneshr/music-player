@@ -44,7 +44,7 @@ test('statuses: unsynced, instrumental, nothing found, fitted timing', async () 
   play(e, 'interlude'); await until(() => e.model.kind === 'instrumental');
   assert.equal(e.statusText(), 'Instrumental');
   play(e, 'missing'); await until(() => e.model.kind === 'none');
-  assert.equal(e.statusText(), 'No lyrics on LRCLIB or Unison');
+  assert.equal(e.statusText(), 'No lyrics on LRCLIB, Unison or Better Lyrics');
   play(e, 'harbor'); await until(() => e.model.kind === 'synced');
   assert.equal(e.statusText(), 'Timing fitted from another version');
 });

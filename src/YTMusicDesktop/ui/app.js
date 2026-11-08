@@ -180,6 +180,7 @@ function setUpLyricsView() {
       seekTo(seconds);
     };
     api.engine.reporter = reportToLrclib;
+    api.engine.betterApi.useFetch(askBetterLyrics);
     api.view.onLatinChange = (on) => {
       settings.latinLetters = on;
       store('latinLetters', on);
@@ -190,6 +191,7 @@ function setUpLyricsView() {
     // Unison's own pages, and only when one of its links is pressed.
     api.view.onUnison = openUnisonPage;
     api.view.onLrclib = (id) => send('openLrclib', 0, String(id));
+    api.view.onBetterLyrics = () => send('openBetterLyrics', 0, '');
     api.view.onButtons = () => { showLyricTools(); lyricsOrVis(); };
     if (api.view.useOwnButtons) api.view.useOwnButtons(true);
     api.view.update('buttons');
@@ -199,6 +201,26 @@ function setUpLyricsView() {
 }
 
 function openUnisonPage(page) { send('openUnison', 0, page); }
+
+// The Better Lyrics API answers apps, not this page, so the app asks it and hands back the answer.
+const BETTER_ANSWER_MS = 8000;
+const pendingBetter = new Map();
+let nextBetter = 1;
+function askBetterLyrics(url) {
+  return new Promise((resolve, reject) => {
+    const reqId = 'b' + nextBetter++;
+    const timer = setTimeout(() => { pendingBetter.delete(reqId); reject(new Error('no answer')); }, BETTER_ANSWER_MS);
+    pendingBetter.set(reqId, (m) => {
+      clearTimeout(timer);
+      resolve({
+        status: m.status, ok: m.status >= 200 && m.status < 300,
+        headers: { get: (name) => (name === 'Retry-After' ? m.retryAfter : null) },
+        json: async () => JSON.parse(m.body), text: async () => m.body,
+      });
+    });
+    send('betterLyrics', 0, reqId + '?' + url.slice(url.indexOf('?') + 1));
+  });
+}
 
 // Wrong lyrics are reported by the app itself, as LRCLIB doesn't take reports from web pages. Only
 // ever from the lyrics' Report button, after the person confirmed.
@@ -422,7 +444,7 @@ function applyState(s) {
   const found = !!lyrics && ['synced', 'plain', 'instrumental'].includes(lyrics.kind);
   const credit = found ? lyrics.credit : null;
   setText($('wordFlag'), credit && credit.timing === 'syllable' ? 'Syllable Synced' : 'Word Synced');
-  wordUnison = credit ? `song/${credit.video}?variantId=${credit.id}` : '';
+  wordUnison = credit && !credit.api ? `song/${credit.video}?variantId=${credit.id}` : '';
   wordTrack = found && /^[1-9]\d{0,11}$/.test(String(lyrics.trackId)) ? String(lyrics.trackId) : '';
   const source = wordUnison ? 'Unison' : wordTrack ? 'LRCLIB' : '';
   $('wordLink').hidden = !source;
@@ -1596,6 +1618,11 @@ window.chrome.webview.addEventListener('message', (e) => {
     const api = lyricsApi();
     if (api) api.setGeminiKey(geminiKey);
     showKeyStatus();
+  }
+  else if (m.type === 'betterLyricsResult') {
+    const done = pendingBetter.get(m.reqId);
+    pendingBetter.delete(m.reqId);
+    if (done) done(m);
   }
   else if (m.type === 'flagResult') {
     const done = pendingReports.get(m.reqId);

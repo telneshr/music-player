@@ -84,6 +84,8 @@ export interface UnisonCredit {
   key: string;
   confidence: string;
   timing: 'syllable' | 'word' | 'line' | 'plain';
+  /** From the Better Lyrics API rather than a Unison entry: no page or submitter to link to. */
+  api?: boolean;
   /** Finer than plain word timing: split into syllables, several singers marked, or background vocals timed. */
   detailed?: boolean;
 }

@@ -3755,31 +3755,54 @@ ${exception.mark.snippet}`;
     credit.detailed = credit.timing === "syllable" || singers.size > 1 || /ttm:role=["']x-bg/.test(d.lyrics);
     return { ...base, lyricsfile: toLyricsfile(lines), hasWordSync: credit.timing !== "line" };
   }
-  var uni = (r) => !!r.unison;
+  var uni = (r) => !!r.unison && !r.unison.api;
+  var api = (r) => !!r.unison && !!r.unison.api;
   var vetted = (r) => r.unison.confidence !== "low";
   var LYRICS_PRIORITY = [
     ["Unison: timed by word or syllable", (r) => uni(r) && hasWordTiming(r) && vetted(r)],
     ["Unison: few votes so far, but timed by syllable, or marking the singers or background vocals", (r) => uni(r) && hasWordTiming(r) && !!r.unison.detailed],
-    ["LRCLIB: timed by word", (r) => !uni(r) && hasWordTiming(r) && !r.fit],
+    ["Better Lyrics: timed by word or syllable", (r) => api(r) && hasWordTiming(r)],
+    ["LRCLIB: timed by word", (r) => !r.unison && hasWordTiming(r) && !r.fit],
     ["Unison: timed by word or syllable, few votes so far", (r) => uni(r) && hasWordTiming(r)],
     ["Unison: timed by line", (r) => uni(r) && hasSynced(r) && vetted(r)],
-    ["LRCLIB: timed by line", (r) => !uni(r) && hasSynced(r) && !r.fit],
+    ["Better Lyrics: timed by line", (r) => api(r) && hasSynced(r)],
+    ["LRCLIB: timed by line", (r) => !r.unison && hasSynced(r) && !r.fit],
     ["Unison: timed by line, few votes so far", (r) => uni(r) && hasSynced(r)],
-    ["LRCLIB: another version’s timing, fitted to this one", (r) => !uni(r) && hasSynced(r)],
-    ["LRCLIB: not timed, or instrumental", (r) => !uni(r) && hasAny(r)],
+    ["LRCLIB: another version’s timing, fitted to this one", (r) => !r.unison && hasSynced(r)],
+    ["LRCLIB: not timed, or instrumental", (r) => !r.unison && hasAny(r)],
     ["Unison: not timed", (r) => uni(r) && hasAny(r)]
   ];
+  var FIRST_API = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("Better Lyrics"));
   var FIRST_LRCLIB = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("LRCLIB"));
   function rankOf(r) {
     const i = r ? LYRICS_PRIORITY.findIndex(([, fits]) => fits(r)) : -1;
     return i < 0 ? Infinity : i;
   }
   function chooseLyrics(u, l, duration) {
-    const uu = u && !overruns(u, duration) ? u : null;
-    return rankOf(uu) < rankOf(l) ? uu : l || null;
+    const usable = (r) => r && !(r.unison && overruns(r, duration)) ? r : null;
+    const a = usable(u), b = usable(l);
+    return rankOf(a) < rankOf(b) ? a : b;
   }
   var unisonPage = (c) => "song/" + encodeURIComponent(c.video) + (c.id ? "?variantId=" + c.id : "");
   var unisonCurator = (c) => "curator/" + encodeURIComponent(c.key);
+  function nameToAsk(m) {
+    const lead = cleanText(m.artist).replace(/\s*-\s*topic$/i, "").replace(/vevo$/i, "").trim().split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i)[0];
+    const all = candidates(m.title, m.artist).filter((c) => c.a);
+    return all.filter((c) => norm(c.a) === norm(lead)).pop() || all[0] || null;
+  }
+  function lengthKnown(media, signal, waitMs, now) {
+    return new Promise((resolve) => {
+      const t0 = now();
+      const tick = () => {
+        if (signal.aborted || media.duration > 0 || now() - t0 >= waitMs) {
+          resolve();
+          return;
+        }
+        setTimeout(tick, 50).unref?.();
+      };
+      tick();
+    });
+  }
   var Unison = class {
     store;
     fetchFn;
@@ -3811,9 +3834,9 @@ ${exception.mark.snippet}`;
         const r2 = this.keep(a2, "video", key, saved, null);
         if (r2) return r2;
       }
-      if (!(live2.duration > 0)) await this.waitForLength(live2, signal);
+      if (!(live2.duration > 0)) await lengthKnown(live2, signal, this.durationWaitMs, this.now);
       const duration = live2.duration > 0 ? Math.round(live2.duration) : 0;
-      const c = duration ? this.nameToAsk(m) : null;
+      const c = duration ? nameToAsk(m) : null;
       if (!c) return saved ? saved.r : null;
       const a = await this.get({ song: c.t, artist: c.a, duration }, saved && saved.by === "name" ? saved.etag : "", signal);
       const r = this.keep(a, "name", key, saved, (x) => scoreResult(x, c, 0) >= 60 && variantOf(x.trackName) === variantOf(c.t));
@@ -3832,26 +3855,6 @@ ${exception.mark.snippet}`;
       this.store.set(key, { at: this.now(), etag: a.etag, by, r });
       return r;
     }
-    // Unison needs only one credited artist, so "A, B & C" is asked as "A".
-    nameToAsk(m) {
-      const lead = cleanText(m.artist).replace(/\s*-\s*topic$/i, "").replace(/vevo$/i, "").trim().split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i)[0];
-      const all = candidates(m.title, m.artist).filter((c) => c.a);
-      return all.filter((c) => norm(c.a) === norm(lead)).pop() || all[0] || null;
-    }
-    waitForLength(media, signal) {
-      return new Promise((resolve) => {
-        const t0 = this.now();
-        const tick = () => {
-          if (signal.aborted || media.duration > 0 || this.now() - t0 >= this.durationWaitMs) {
-            resolve();
-            return;
-          }
-          setTimeout(tick, 50).unref?.();
-        };
-        tick();
-      });
-    }
-    /** null when Unison has no such lyrics; throws when it can't be asked. */
     async get(params, etag, signal) {
       if (this.now() < this.pauseUntil) throw new Error("Unison: waiting");
       const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
@@ -3869,6 +3872,91 @@ ${exception.mark.snippet}`;
         if (!res.ok) throw new Error("Unison HTTP " + res.status);
         const body = await res.json();
         return body && body.success && body.data ? { data: body.data, etag: res.headers.get("ETag") || "" } : null;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", stop);
+      }
+    }
+  };
+
+  // src/betterlyrics.ts
+  var BETTER_LYRICS_API = "https://api.betterlyrics.org";
+  var DAY_MS = 24 * 60 * 60 * 1e3;
+  var KEEP_MS = 30 * DAY_MS;
+  var MISS_MS = DAY_MS;
+  var TIMEOUT_MS2 = 6e3;
+  function apiRecordOf(ttml, media) {
+    const lines = parseTTML(ttml);
+    if (!lines.some((l) => l.text)) return null;
+    const timing = timingOf(lines);
+    const credit = { id: 0, video: "", name: "", key: "", confidence: "high", timing, api: true };
+    return {
+      id: "betterlyrics:" + (media.videoId || norm(media.artist) + "|" + norm(media.title)),
+      trackName: media.title,
+      artistName: media.artist,
+      albumName: media.album || void 0,
+      duration: media.duration > 0 ? media.duration : void 0,
+      instrumental: false,
+      syncedLyrics: null,
+      plainLyrics: null,
+      lyricsfile: toLyricsfile(lines),
+      hasWordSync: timing !== "line",
+      unison: credit
+    };
+  }
+  var BetterLyricsApi = class {
+    store;
+    fetchFn;
+    now;
+    base;
+    durationWaitMs;
+    pauseUntil = 0;
+    constructor(store, o = {}) {
+      this.store = store;
+      this.fetchFn = o.fetch || ((url, init) => globalThis.fetch(url, init));
+      this.now = o.now || (() => Date.now());
+      this.base = o.base || BETTER_LYRICS_API;
+      this.durationWaitMs = o.durationWaitMs ?? 2500;
+    }
+    /** Set by the host: how to ask, when something other than this page has to. */
+    useFetch(fetch) {
+      this.fetchFn = fetch;
+    }
+    /** Its lyrics for this song, or null. Never fails: without it, the other sources' answers stand. */
+    async find(media, signal) {
+      if (!media.title || !media.artist) return null;
+      const m = { ...media }, key = "betterapi|" + (m.videoId || norm(m.artist) + "|" + norm(m.title));
+      const saved = this.store.get(key);
+      if (saved && this.now() - saved.at < (saved.r ? KEEP_MS : MISS_MS)) return saved.r;
+      try {
+        return await this.look(m, media, key, signal, saved);
+      } catch {
+        return saved ? saved.r : null;
+      }
+    }
+    async look(m, live2, key, signal, saved) {
+      if (this.now() < this.pauseUntil) return saved ? saved.r : null;
+      if (!(live2.duration > 0)) await lengthKnown(live2, signal, this.durationWaitMs, this.now);
+      const duration = live2.duration > 0 ? Math.round(live2.duration) : 0;
+      const c = duration && !signal.aborted ? nameToAsk(m) : null;
+      if (!c) return saved ? saved.r : null;
+      const params = { s: c.t, a: c.a, d: String(duration) };
+      if (m.album) params.al = m.album;
+      const ctl = new AbortController(), stop = () => ctl.abort();
+      signal.addEventListener("abort", stop, { once: true });
+      const timer = setTimeout(stop, TIMEOUT_MS2);
+      try {
+        const res = await this.fetchFn(`${this.base}/getLyrics?${new URLSearchParams(params)}`, { signal: ctl.signal });
+        if (res.status === 429) {
+          const wait = Number(res.headers.get("Retry-After"));
+          this.pauseUntil = this.now() + (wait > 0 ? wait : 60) * 1e3;
+        }
+        const missing = res.status === 401 || res.status === 403 || res.status === 404;
+        if (!res.ok && !missing) throw new Error("Better Lyrics HTTP " + res.status);
+        const body = missing ? null : await res.json();
+        const r = body && typeof body.ttml === "string" ? apiRecordOf(body.ttml, { ...m, duration }) : null;
+        this.store.set(key, { at: this.now(), r });
+        return r;
       } finally {
         clearTimeout(timer);
         signal.removeEventListener("abort", stop);
@@ -4360,11 +4448,11 @@ ${JSON.stringify(lines)}` }] }],
       }
       if (cached && cached.hit && this.now() - (cached.at || 0) > WEEK) store.set(cacheKey, { ...cached, at: this.now() });
       if (cached && (cached.hit || this.now() - cached.at < MISS_TTL && cached.mv === MISS_VERSION && (cached.ai || !useAI))) return cached.hit ? cached.r || null : null;
-      const api = (path, params) => this.api.get(path, params, signal);
+      const api2 = (path, params) => this.api.get(path, params, signal);
       const pre = candidates(meta.title, meta.artist)[0];
       let lengths = null;
       if (pre && pre.a && !(useAI && (MESSY.test(meta.title) || MESSY.test(meta.artist)))) {
-        api("search", { track_name: searchTitle(pre.t), artist_name: pre.a }).catch(() => null).then((list) => {
+        api2("search", { track_name: searchTitle(pre.t), artist_name: pre.a }).catch(() => null).then((list) => {
           const c = { t: searchTitle(pre.t), a: pre.a };
           lengths = (Array.isArray(list) ? list : []).filter((x) => x && hasSynced(x) && (x.duration || 0) > 0 && scoreResult(x, c, 0) >= 60 && variantOf(x.trackName) === variantOf(pre.t)).map((x) => x.duration);
         });
@@ -4396,10 +4484,10 @@ ${JSON.stringify(lines)}` }] }],
         const ref = media.duration || r2.duration || 0;
         const fits = (x) => hasWordTiming(x) && !(ref && x.duration && Math.abs(x.duration - ref) > 3) && scoreResult(x, c, ref) >= 60 && !otherRecording(r2, x);
         try {
-          const s = await api("search", { track_name: searchTitle(r2.trackName || c.t), artist_name: r2.artistName || c.a });
+          const s = await api2("search", { track_name: searchTitle(r2.trackName || c.t), artist_name: r2.artistName || c.a });
           const better = Array.isArray(s) ? s.filter(fits) : [];
           if (better.length) return pick2(better, c, ref);
-          const exact = await api("get", { track_name: r2.trackName || c.t, artist_name: r2.artistName || c.a, duration: dur });
+          const exact = await api2("get", { track_name: r2.trackName || c.t, artist_name: r2.artistName || c.a, duration: dur });
           if (exact && fits(exact)) return exact;
         } catch (e) {
           if (signal.aborted) throw e;
@@ -4411,21 +4499,21 @@ ${JSON.stringify(lines)}` }] }],
         if (tried.has(k)) return null;
         tried.add(k);
         if (c.a) {
-          const list = look(await api("search", { track_name: searchTitle(c.t), artist_name: c.a }));
+          const list = look(await api2("search", { track_name: searchTitle(c.t), artist_name: c.a }));
           let p = pick2(list, c, media.duration);
           const tt = taggedTitle(c.t);
           if (tagMatch(c.t, p ? p.trackName : "") < 0 && norm(tt) !== norm(searchTitle(c.t))) {
-            const more = look(await api("search", { track_name: tt, artist_name: c.a }).catch((e) => {
+            const more = look(await api2("search", { track_name: tt, artist_name: c.a }).catch((e) => {
               if (signal.aborted) throw e;
               return null;
             }));
             if (Array.isArray(more)) p = pick2([...Array.isArray(list) ? list : [], ...more], c, media.duration);
           }
           if (p && hasSynced(p) && (media.duration > 0 ? Math.abs((p.duration || 0) - media.duration) <= 2 && !overruns(p, media.duration) : oneLength())) return upgrade(p, c);
-          const r2 = await api("get", { track_name: c.t, artist_name: c.a, album_name: first ? meta.album : void 0, duration: dur });
+          const r2 = await api2("get", { track_name: c.t, artist_name: c.a, album_name: first ? meta.album : void 0, duration: dur });
           if (accept(r2)) return upgrade(r2, c);
           if (dur) {
-            const r22 = await api("get", { track_name: c.t, artist_name: c.a });
+            const r22 = await api2("get", { track_name: c.t, artist_name: c.a });
             if (hasSynced(r22)) {
               if (durOk(r22) && !overruns(r22, media.duration)) return upgrade(r22, c);
               if (!otherVersion) otherVersion = r22;
@@ -4434,12 +4522,12 @@ ${JSON.stringify(lines)}` }] }],
           if (accept(p)) return p;
         }
         if (last || !c.a) {
-          const p = pick2(look(await api("search", { q: (c.a ? c.a + " " : "") + c.t })), c, media.duration);
+          const p = pick2(look(await api2("search", { q: (c.a ? c.a + " " : "") + c.t })), c, media.duration);
           if (accept(p)) return p;
         }
         const bare = norm(c.t).split(" ").filter((w) => w && !FILLER.has(w)).join(" ");
         if (c.a && bare && bare !== norm(c.t) && bare.split(" ").length >= 2) {
-          const p = pick2(look(await api("search", { q: c.a + " " + bare })), c, media.duration);
+          const p = pick2(look(await api2("search", { q: c.a + " " + bare })), c, media.duration);
           if (accept(p)) return p;
         }
         return null;
@@ -4491,7 +4579,7 @@ ${JSON.stringify(lines)}` }] }],
       if (fb && fb.trackName && media.duration > 0) {
         const c = { t: fb.trackName, a: fb.artistName || "" };
         try {
-          look(await api("search", { track_name: searchTitle(c.t), artist_name: c.a }));
+          look(await api2("search", { track_name: searchTitle(c.t), artist_name: c.a }));
         } catch (e) {
           if (signal.aborted) throw e;
           unsure = true;
@@ -4526,13 +4614,13 @@ ${JSON.stringify(lines)}` }] }],
     /* ---------- differently-timed entries of the same song ---------- */
     async findAlternatives(r, signal) {
       const media = this.media;
-      const api = (path, params) => this.api.get(path, params, signal);
+      const api2 = (path, params) => this.api.get(path, params, signal);
       const ref = media.duration || r.duration || 0;
-      const freeText = api("search", { q: (r.artistName ? r.artistName + " " : "") + searchTitle(r.trackName || "") }).catch((e) => {
+      const freeText = api2("search", { q: (r.artistName ? r.artistName + " " : "") + searchTitle(r.trackName || "") }).catch((e) => {
         if (signal.aborted) throw e;
         return null;
       });
-      const res0 = await api("search", { track_name: searchTitle(r.trackName || ""), artist_name: r.artistName });
+      const res0 = await api2("search", { track_name: searchTitle(r.trackName || ""), artist_name: r.artistName });
       const more = await freeText;
       if (!Array.isArray(res0)) return { primary: r, alts: [] };
       const res = res0;
@@ -4542,7 +4630,7 @@ ${JSON.stringify(lines)}` }] }],
       if (versionTag(r.trackName) && res.filter((x) => x.id !== r.id && tagMatch(r.trackName, x.trackName) > 0).length < 2) {
         let tagged = null;
         try {
-          tagged = await api("search", { track_name: taggedTitle(r.trackName), artist_name: r.artistName });
+          tagged = await api2("search", { track_name: taggedTitle(r.trackName), artist_name: r.artistName });
         } catch (e) {
           if (signal.aborted) throw e;
         }
@@ -5556,6 +5644,7 @@ ${JSON.stringify(lines)}` }] }],
     lrclib;
     gemini;
     unison;
+    betterApi;
     finder;
     clock = new PlaybackClock();
     picker;
@@ -5602,6 +5691,7 @@ ${JSON.stringify(lines)}` }] }],
       this.lrclib = new Lrclib({ fetch: o.fetch, now: this.now, base: o.lrclibBase });
       this.gemini = new Gemini(this.store, { fetch: o.fetch, now: this.now });
       this.unison = new Unison(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
+      this.betterApi = new BetterLyricsApi(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
       this.finder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.media, now: this.now, durationWaitMs: o.durationWaitMs });
       this.upcomingFinder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.upcomingMedia, now: this.now, durationWaitMs: o.durationWaitMs });
       this.picker = new VersionPicker({
@@ -5719,7 +5809,8 @@ ${JSON.stringify(lines)}` }] }],
       this.prep = job;
       job.done = Promise.all([
         this.upcomingFinder.lookup({ title: next.title, artist: next.artist, album: next.album }, ctl.signal),
-        this.unison.find(this.upcomingMedia, ctl.signal)
+        this.unison.find(this.upcomingMedia, ctl.signal),
+        this.betterApi.find(this.upcomingMedia, ctl.signal)
       ]).then(finished, finished);
     }
     translateUpcoming(next) {
@@ -5807,7 +5898,7 @@ ${JSON.stringify(lines)}` }] }],
         case "loading":
           return "Finding lyrics…";
         case "none":
-          return this.reportedKey && this.reportedKey === this.key ? "Lyrics reported · hidden for this play" : "No lyrics on LRCLIB or Unison" + (this.gemini.problem ? " · " + this.gemini.problem : "");
+          return this.reportedKey && this.reportedKey === this.key ? "Lyrics reported · hidden for this play" : "No lyrics on LRCLIB, Unison or Better Lyrics" + (this.gemini.problem ? " · " + this.gemini.problem : "");
         case "instrumental":
           return "Instrumental";
         case "plain":
@@ -5824,7 +5915,7 @@ ${JSON.stringify(lines)}` }] }],
     /** Can these lyrics be reported (to LRCLIB, or on Unison's page), or, when their timing was fitted here, be shown without it? */
     canReport() {
       const m = this.model;
-      return !!this.key && (m.kind === "synced" || m.kind === "plain") && (!!m.credit || Number(m.trackId) > 0 && (!!this.reporter || m.fit));
+      return !!this.key && (m.kind === "synced" || m.kind === "plain") && (!!m.credit && !m.credit.api || Number(m.trackId) > 0 && (!!this.reporter || m.fit));
     }
     /** Reports the lyrics as wrong to LRCLIB and hides them for the rest of this play. The saved copy
         goes too, so the next play looks the song up again, and shows the upload if it has been fixed. */
@@ -5887,7 +5978,7 @@ ${JSON.stringify(lines)}` }] }],
       const { title, artist, key, ctl } = job;
       let failed = false;
       try {
-        const r = await this.bothSources({ title, artist, key, ctl });
+        const r = await this.allSources({ title, artist, key, ctl });
         if (ctl.signal.aborted || this.key !== key) return;
         if (job.recheck && (!r || !hasSynced(r) || r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0))) return;
         this.showing = r;
@@ -5913,42 +6004,47 @@ ${JSON.stringify(lines)}` }] }],
       this.followTranslation();
       if (!job.recheck && this.model.kind === "synced") this.durationKnown();
     }
-    // Every song is asked of both Unison and LRCLIB, at the same time, and LYRICS_PRIORITY says which
-    // is shown. Nothing LRCLIB has can beat Unison's best, so that shows at once (LRCLIB's lookup still
-    // finishes, and is saved). When LRCLIB answers first, Unison gets a moment; if it takes longer than
-    // that, the lyrics are replaced should its answer turn out better.
-    async bothSources(job) {
+    // Every song is asked of Unison, the Better Lyrics API and LRCLIB at the same time, and
+    // LYRICS_PRIORITY says which is shown. An answer no source still to answer could beat shows at
+    // once (LRCLIB's lookup still finishes, and is saved). Once LRCLIB has answered, the others get a
+    // moment; if one takes longer, its lyrics replace those shown only if they rank higher.
+    async allSources(job) {
       const { title, artist, key, ctl } = job, signal = ctl.signal;
-      const fromUnison = this.unison.find(this.media, signal);
+      let u, a, l;
       let failed = false, failure = null;
+      const fromUnison = this.unison.find(this.media, signal).then((r) => u = r);
+      const fromApi = this.betterApi.find(this.media, signal).then((r) => a = r);
       const fromLrclib = this.finder.lookup({ title, artist, album: this.media.album }, signal).catch((e) => {
         failed = true;
         failure = e;
         return null;
+      }).then((r) => l = r);
+      const best = () => chooseLyrics(chooseLyrics(u, a, this.media.duration), l, this.media.duration);
+      await new Promise((resolve) => {
+        let grace = 0;
+        const check = () => {
+          const couldBeat = Math.min(u === void 0 ? 0 : Infinity, a === void 0 ? FIRST_API : Infinity, l === void 0 ? FIRST_LRCLIB : Infinity);
+          const b = best();
+          if (couldBeat === Infinity || b && rankOf(b) < couldBeat) {
+            if (grace) clearTimeout(grace);
+            resolve();
+          } else if (l !== void 0 && !grace) grace = setTimeout(resolve, UNISON_GRACE_MS);
+        };
+        for (const heard of [fromUnison, fromApi, fromLrclib]) void heard.then(check);
       });
-      const first = await Promise.race([fromUnison.then((u2) => ({ u: u2 })), fromLrclib.then(() => null)]);
-      let u = first ? first.u : void 0;
-      if (u && rankOf(u) < FIRST_LRCLIB && chooseLyrics(u, null, this.media.duration) === u) return u;
-      const l = await fromLrclib;
-      if (u === void 0) {
-        let timer = 0;
-        u = await Promise.race([fromUnison, new Promise((resolve) => {
-          timer = setTimeout(() => resolve(void 0), UNISON_GRACE_MS);
-        })]);
-        if (timer) clearTimeout(timer);
-      }
-      if (u === void 0) {
-        void fromUnison.then((late) => {
-          if (signal.aborted || this.key !== key || !late || chooseLyrics(late, this.showing, this.media.duration) !== late) return;
-          this.showing = late;
-          this.picker.stop();
-          this.model = buildLyrics(late, this.media);
-          this.applyCachedTr();
-          this.onChange("lyrics");
-        });
-      }
-      if (failed && !u) throw failure;
-      return chooseLyrics(u, l, this.media.duration);
+      const replaceIfBetter = (late) => {
+        if (signal.aborted || this.key !== key || !late || chooseLyrics(late, this.showing, this.media.duration) !== late) return;
+        this.showing = late;
+        this.picker.stop();
+        this.model = buildLyrics(late, this.media);
+        this.applyCachedTr();
+        this.onChange("lyrics");
+      };
+      if (u === void 0) void fromUnison.then(replaceIfBetter);
+      if (a === void 0) void fromApi.then(replaceIfBetter);
+      const chosen = best();
+      if (failed && !chosen) throw failure;
+      return chosen;
     }
     /* ---------- translations ---------- */
     textItems() {
@@ -6185,6 +6281,8 @@ ${JSON.stringify(lines)}` }] }],
     onUnison = null;
     /** Set by the host: opens this upload's page on LRCLIB in the browser. */
     onLrclib = null;
+    /** Set by the host: opens the Better Lyrics site in the browser. */
+    onBetterLyrics = null;
     /** Whenever what the buttons can do might have changed. */
     onButtons = null;
     // Six levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
@@ -6465,7 +6563,9 @@ ${JSON.stringify(lines)}` }] }],
       const unison = (page) => () => {
         if (this.onUnison) this.onUnison(page);
       };
-      box.append("Lyrics from ", c ? link("Unison", unison(unisonPage(c))) : link("LRCLIB", () => {
+      box.append("Lyrics from ", c && c.api ? link("Better Lyrics", () => {
+        if (this.onBetterLyrics) this.onBetterLyrics();
+      }) : c ? link("Unison", unison(unisonPage(c))) : link("LRCLIB", () => {
         if (this.onLrclib) this.onLrclib(id);
       }));
       if (c && c.name && c.key) box.append(" · submitted by ", link(c.name, unison(unisonCurator(c))));
@@ -7155,6 +7255,7 @@ lines:
   function fakeFetch(records2, o = {}) {
     return async (url, init) => {
       if (url.startsWith("https://unison.betterlyrics.org/")) return response({ status: 404, body: { success: false } });
+      if (url.startsWith("https://api.betterlyrics.org/")) return response({ status: 404, body: {} });
       if (o.onRequest) o.onRequest(url, init);
       if (o.delayMs) await new Promise((r) => setTimeout(r, o.delayMs));
       if (init && init.signal && init.signal.aborted) throw new DOMException("Aborted", "AbortError");

@@ -109,7 +109,7 @@ export function parseTTML(src: string, lineOnly = false): Line[] {
 
 const ms = (s: number | null | undefined) => (s == null ? undefined : Math.round(s * 1000));
 // The lines in the shape the rest of the lookup already reads (JSON is a Lyricsfile too).
-function toLyricsfile(lines: Line[]): string {
+export function toLyricsfile(lines: Line[]): string {
   return JSON.stringify({
     version: '1.0', metadata: {},
     lines: lines.map((l) => ({
@@ -119,7 +119,7 @@ function toLyricsfile(lines: Line[]): string {
   });
 }
 
-function timingOf(lines: Line[]): 'syllable' | 'word' | 'line' {
+export function timingOf(lines: Line[]): 'syllable' | 'word' | 'line' {
   let pieces = 0, joined = 0;
   for (const l of lines) (l.words || []).forEach((w, i, a) => { pieces++; if (i < a.length - 1 && !/\s$/.test(w.text) && !/^\s/.test(a[i + 1].text)) joined++; });
   return !pieces ? 'line' : joined / pieces >= SYLLABLE_SHARE ? 'syllable' : 'word';
@@ -148,7 +148,8 @@ export function recordOf(d: any): LrcRecord | null {
 
 /* ---------- which lyrics are shown ---------- */
 
-const uni = (r: LrcRecord) => !!r.unison;
+const uni = (r: LrcRecord) => !!r.unison && !r.unison.api;
+const api = (r: LrcRecord) => !!r.unison && !!r.unison.api;
 const vetted = (r: LrcRecord) => r.unison!.confidence !== 'low'; // 'low': too few people have voted on it yet
 
 /** The order of preference, best first: the finer the timing the better; between sources at the
@@ -157,25 +158,29 @@ const vetted = (r: LrcRecord) => r.unison!.confidence !== 'low'; // 'low': too f
 export const LYRICS_PRIORITY: readonly [string, (r: LrcRecord) => boolean][] = [
   ['Unison: timed by word or syllable', (r) => uni(r) && hasWordTiming(r) && vetted(r)],
   ['Unison: few votes so far, but timed by syllable, or marking the singers or background vocals', (r) => uni(r) && hasWordTiming(r) && !!r.unison!.detailed],
-  ['LRCLIB: timed by word', (r) => !uni(r) && hasWordTiming(r) && !r.fit],
+  ['Better Lyrics: timed by word or syllable', (r) => api(r) && hasWordTiming(r)],
+  ['LRCLIB: timed by word', (r) => !r.unison && hasWordTiming(r) && !r.fit],
   ['Unison: timed by word or syllable, few votes so far', (r) => uni(r) && hasWordTiming(r)],
   ['Unison: timed by line', (r) => uni(r) && hasSynced(r) && vetted(r)],
-  ['LRCLIB: timed by line', (r) => !uni(r) && hasSynced(r) && !r.fit],
+  ['Better Lyrics: timed by line', (r) => api(r) && hasSynced(r)],
+  ['LRCLIB: timed by line', (r) => !r.unison && hasSynced(r) && !r.fit],
   ['Unison: timed by line, few votes so far', (r) => uni(r) && hasSynced(r)],
-  ['LRCLIB: another version’s timing, fitted to this one', (r) => !uni(r) && hasSynced(r)],
-  ['LRCLIB: not timed, or instrumental', (r) => !uni(r) && hasAny(r)],
+  ['LRCLIB: another version’s timing, fitted to this one', (r) => !r.unison && hasSynced(r)],
+  ['LRCLIB: not timed, or instrumental', (r) => !r.unison && hasAny(r)],
   ['Unison: not timed', (r) => uni(r) && hasAny(r)],
 ];
-/** Unison's answers above this rank needn't wait to hear from LRCLIB. */
+/** The best each source can be: an answer ranked above a source's best needn't wait to hear from it. */
+export const FIRST_API = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith('Better Lyrics'));
 export const FIRST_LRCLIB = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith('LRCLIB'));
 export function rankOf(r: LrcRecord | null | undefined): number {
   const i = r ? LYRICS_PRIORITY.findIndex(([, fits]) => fits(r)) : -1;
   return i < 0 ? Infinity : i;
 }
-/** The one to show of Unison's and LRCLIB's answers for a song of this length. */
+/** The one to show of two answers for a song of this length. */
 export function chooseLyrics(u: LrcRecord | null | undefined, l: LrcRecord | null | undefined, duration: number): LrcRecord | null {
-  const uu = u && !overruns(u, duration) ? u : null; // timed for a longer version than this one
-  return rankOf(uu) < rankOf(l) ? uu as LrcRecord : l || null;
+  const usable = (r: LrcRecord | null | undefined) => (r && !(r.unison && overruns(r, duration)) ? r : null); // (not timed for a longer version than this one)
+  const a = usable(u), b = usable(l);
+  return rankOf(a) < rankOf(b) ? a : b;
 }
 
 /** The page on Unison of the lyrics shown (where they can also be voted on, reported or fixed). */
@@ -193,6 +198,25 @@ export interface UnisonOptions {
 }
 interface Saved { at: number; etag: string; by: 'video' | 'name'; r: LrcRecord }
 type Answer = { same: true } | { data: any; etag: string } | null;
+
+// One credited artist is enough to ask by, so "A, B & C" is asked as "A".
+export function nameToAsk(m: Media) {
+  const lead = cleanText(m.artist).replace(/\s*-\s*topic$/i, '').replace(/vevo$/i, '').trim().split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i)[0];
+  const all = candidates(m.title, m.artist).filter((c) => c.a);
+  return all.filter((c) => norm(c.a) === norm(lead)).pop() || all[0] || null;
+}
+
+/** Done when the song's length is known, or after waitMs. */
+export function lengthKnown(media: Media, signal: AbortSignal, waitMs: number, now: () => number): Promise<void> {
+  return new Promise((resolve) => {
+    const t0 = now();
+    const tick = () => {
+      if (signal.aborted || media.duration > 0 || now() - t0 >= waitMs) { resolve(); return; }
+      (setTimeout(tick, 50) as { unref?: () => void }).unref?.();
+    };
+    tick();
+  });
+}
 
 export class Unison {
   private readonly store: Store;
@@ -229,9 +253,9 @@ export class Unison {
       const r = this.keep(a, 'video', key, saved, null);
       if (r) return r;
     }
-    if (!(live.duration > 0)) await this.waitForLength(live, signal);
+    if (!(live.duration > 0)) await lengthKnown(live, signal, this.durationWaitMs, this.now);
     const duration = live.duration > 0 ? Math.round(live.duration) : 0;
-    const c = duration ? this.nameToAsk(m) : null; // (without the length it could be another version)
+    const c = duration ? nameToAsk(m) : null; // (without the length it could be another version)
     if (!c) return saved ? saved.r : null;
     const a = await this.get({ song: c.t, artist: c.a, duration }, saved && saved.by === 'name' ? saved.etag : '', signal);
     const r = this.keep(a, 'name', key, saved, (x) => scoreResult(x, c, 0) >= 60 && variantOf(x.trackName) === variantOf(c.t));
@@ -248,25 +272,6 @@ export class Unison {
     return r;
   }
 
-  // Unison needs only one credited artist, so "A, B & C" is asked as "A".
-  private nameToAsk(m: Media) {
-    const lead = cleanText(m.artist).replace(/\s*-\s*topic$/i, '').replace(/vevo$/i, '').trim().split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i)[0];
-    const all = candidates(m.title, m.artist).filter((c) => c.a);
-    return all.filter((c) => norm(c.a) === norm(lead)).pop() || all[0] || null;
-  }
-
-  private waitForLength(media: Media, signal: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-      const t0 = this.now();
-      const tick = () => {
-        if (signal.aborted || media.duration > 0 || this.now() - t0 >= this.durationWaitMs) { resolve(); return; }
-        (setTimeout(tick, 50) as { unref?: () => void }).unref?.();
-      };
-      tick();
-    });
-  }
-
-  /** null when Unison has no such lyrics; throws when it can't be asked. */
   private async get(params: Record<string, string | number>, etag: string, signal: AbortSignal): Promise<Answer> {
     if (this.now() < this.pauseUntil) throw new Error('Unison: waiting');
     const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));

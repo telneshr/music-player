@@ -460,6 +460,12 @@ public partial class MainWindow : Window
                 if (System.Text.RegularExpressions.Regex.IsMatch(unisonPage, @"\A(song/[A-Za-z0-9_-]{6,20}(\?variantId=\d{1,12})?|curator/[0-9a-fA-F]{16,128})\z"))
                     OpenInBrowser(new Uri("https://unison.betterlyrics.org/" + unisonPage));
                 return;
+            case "betterLyrics":
+                _ = AskBetterLyrics(id ?? "");
+                return;
+            case "openBetterLyrics":
+                OpenInBrowser(new Uri("https://betterlyrics.org"));
+                return;
             case "setStartup":
                 SetStartup(value != 0);
                 SendStartup();
@@ -504,6 +510,59 @@ public partial class MainWindow : Window
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
                 return;
         }
+    }
+
+    // ---------- lyrics from the Better Lyrics API ----------
+    // It takes requests from apps, and from web pages only at YouTube Music's address, so the app
+    // asks, as itself. Only the song's name, artist, album and length are sent; the lyrics aren't logged.
+    static readonly HttpClient betterLyricsHttp = CreateBetterLyricsHttp();
+
+    static HttpClient CreateBetterLyricsHttp()
+    {
+        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(7), MaxResponseContentBufferSize = 2_000_000 };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("telnes/1.0");
+        return http;
+    }
+
+    async Task AskBetterLyrics(string request)
+    {
+        var at = request.IndexOf('?');
+        if (at is < 1 or > 16) return;
+        var reqId = request[..at];
+        var status = 0;
+        double? retryAfter = null;
+        var body = "";
+        try
+        {
+            var url = BetterLyricsUrl(request[(at + 1)..]);
+            if (url != null)
+            {
+                using var res = await betterLyricsHttp.GetAsync(url);
+                status = (int)res.StatusCode;
+                retryAfter = res.Headers.RetryAfter?.Delta?.TotalSeconds;
+                if (res.IsSuccessStatusCode) body = await res.Content.ReadAsStringAsync();
+            }
+        }
+        catch (Exception ex) { status = 0; body = ""; Log("better lyrics failed: " + ex.GetType().Name); }
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "betterLyricsResult", reqId, status, retryAfter = retryAfter?.ToString(System.Globalization.CultureInfo.InvariantCulture), body }));
+    }
+
+    // Only these four, and rebuilt here: nothing else from the page reaches the address.
+    static Uri? BetterLyricsUrl(string query)
+    {
+        var found = new Dictionary<string, string>();
+        foreach (var part in query.Split('&'))
+        {
+            var eq = part.IndexOf('=');
+            if (eq < 1) return null;
+            var key = part[..eq];
+            if (key is not ("s" or "a" or "al" or "d") || found.ContainsKey(key)) return null;
+            var text = Uri.UnescapeDataString(part[(eq + 1)..].Replace('+', ' '));
+            if (text.Length is 0 or > 300) return null;
+            found[key] = text;
+        }
+        if (!found.ContainsKey("s") || !found.ContainsKey("a") || !found.TryGetValue("d", out var length) || length.Length > 5 || !length.All(char.IsAsciiDigit)) return null;
+        return new Uri("https://api.betterlyrics.org/getLyrics?" + string.Join("&", found.Select(p => p.Key + "=" + Uri.EscapeDataString(p.Value))));
     }
 
     // ---------- reporting wrong lyrics to LRCLIB ----------

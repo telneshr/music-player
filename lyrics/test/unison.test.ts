@@ -7,6 +7,7 @@ import { hasSynced, hasWordTiming } from '../src/record.ts';
 import { buildItems, buildLyrics } from '../src/lyrics.ts';
 import { parseLyricsfile } from '../src/parse.ts';
 import { chooseLyrics, LYRICS_PRIORITY, parseTTML, rankOf, recordOf, Unison } from '../src/unison.ts';
+import { apiRecordOf } from '../src/betterlyrics.ts';
 import { fakeResponse } from '../demo/fake-lrclib.ts';
 import type { FetchLike } from '../src/lrclib.ts';
 import type { LrcRecord, Media } from '../src/types.ts';
@@ -78,10 +79,12 @@ const lrclibFitted: LrcRecord = { ...lrclibLine, id: 4, fit: { from: 1, a: 1, b:
 const uWord = recordOf(answer())!, uWordFew = recordOf(answer({ confidence: 'low' }))!;
 const uLine = recordOf(answer({ syncType: 'linesync' }))!, uLineFew = recordOf(answer({ syncType: 'linesync', confidence: 'low' }))!;
 const uWordFewDetailed = recordOf(answer({ confidence: 'low', lyrics: ttml(P('00:01.000', '00:02.000', span('00:01.000', '00:01.500', 'Paper') + ' <span ttm:role="x-bg">' + span('00:01.500', '00:02.000', 'boats') + '</span>')) }))!;
+const apiMedia = { title: 'Paper Boats', artist: 'Demo Band', duration: 100 } as Media;
+const apiWord = apiRecordOf(WORDS, apiMedia)!, apiLine = apiRecordOf(ttml(P('00:01.000', '00:02.000', 'Paper boats')), apiMedia)!;
 const uPlain = recordOf(answer({ format: 'plain', syncType: 'plain', lyrics: 'Paper boats' }))!;
 
 test('the priority list, best first', () => {
-  const order = [uWord, uWordFewDetailed, lrclibWord, uWordFew, uLine, lrclibLine, uLineFew, lrclibFitted, lrclibPlain, uPlain];
+  const order = [uWord, uWordFewDetailed, apiWord, lrclibWord, uWordFew, uLine, apiLine, lrclibLine, uLineFew, lrclibFitted, lrclibPlain, uPlain];
   assert.equal(order.length, LYRICS_PRIORITY.length, 'every level is covered here');
   assert.deepEqual(order.map(rankOf), order.map((_, i) => i));
   assert.equal(rankOf(null), Infinity);
@@ -182,6 +185,7 @@ function engine(fromUnison: () => Promise<{ status: number; body?: unknown; head
   let lrclibAsked = 0;
   const fetch = (async (url: string) => {
     if (url.includes('unison.betterlyrics.org')) return fakeResponse(await fromUnison());
+    if (url.includes('api.betterlyrics.org')) return fakeResponse({ status: 404, body: {} });
     lrclibAsked++;
     await lrclibGate;
     return fakeResponse(lrclib ? { status: 200, body: url.includes('/search') ? [lrclib] : lrclib } : { status: url.includes('/search') ? 200 : 404, body: url.includes('/search') ? [] : null });
