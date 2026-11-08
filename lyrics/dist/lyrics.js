@@ -3751,12 +3751,15 @@ ${exception.mark.snippet}`;
     const lines = d.format === "ttml" ? parseTTML(d.lyrics, lineOnly) : parseLRC(d.lyrics).map((l) => lineOnly ? { ...l, words: null } : l);
     if (!lines.some((l) => l.text)) return null;
     credit.timing = timingOf(lines);
+    const singers = new Set(lines.map((l) => l.agent).filter((a) => a && a !== "v1000"));
+    credit.detailed = credit.timing === "syllable" || singers.size > 1 || /ttm:role=["']x-bg/.test(d.lyrics);
     return { ...base, lyricsfile: toLyricsfile(lines), hasWordSync: credit.timing !== "line" };
   }
   var uni = (r) => !!r.unison;
   var vetted = (r) => r.unison.confidence !== "low";
   var LYRICS_PRIORITY = [
     ["Unison: timed by word or syllable", (r) => uni(r) && hasWordTiming(r) && vetted(r)],
+    ["Unison: few votes so far, but timed by syllable, or marking the singers or background vocals", (r) => uni(r) && hasWordTiming(r) && !!r.unison.detailed],
     ["LRCLIB: timed by word", (r) => !uni(r) && hasWordTiming(r) && !r.fit],
     ["Unison: timed by word or syllable, few votes so far", (r) => uni(r) && hasWordTiming(r)],
     ["Unison: timed by line", (r) => uni(r) && hasSynced(r) && vetted(r)],
@@ -3766,6 +3769,7 @@ ${exception.mark.snippet}`;
     ["LRCLIB: not timed, or instrumental", (r) => !uni(r) && hasAny(r)],
     ["Unison: not timed", (r) => uni(r) && hasAny(r)]
   ];
+  var FIRST_LRCLIB = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("LRCLIB"));
   function rankOf(r) {
     const i = r ? LYRICS_PRIORITY.findIndex(([, fits]) => fits(r)) : -1;
     return i < 0 ? Infinity : i;
@@ -3793,7 +3797,7 @@ ${exception.mark.snippet}`;
     /** Unison's lyrics for this song, or null. Never fails: without Unison, LRCLIB's answer stands. */
     async find(media, signal) {
       if (!media.title) return null;
-      const m = { ...media }, key = "unison2|" + (m.videoId || norm(m.artist) + "|" + norm(m.title));
+      const m = { ...media }, key = "unison3|" + (m.videoId || norm(m.artist) + "|" + norm(m.title));
       const saved = this.store.get(key);
       if (saved && saved.r) {
         if (this.now() - saved.at > RECHECK_MS) void this.look(m, media, key, saved, new AbortController().signal).catch(() => null);
@@ -5924,7 +5928,7 @@ ${JSON.stringify(lines)}` }] }],
       });
       const first = await Promise.race([fromUnison.then((u2) => ({ u: u2 })), fromLrclib.then(() => null)]);
       let u = first ? first.u : void 0;
-      if (u && rankOf(u) === 0 && chooseLyrics(u, null, this.media.duration) === u) return u;
+      if (u && rankOf(u) < FIRST_LRCLIB && chooseLyrics(u, null, this.media.duration) === u) return u;
       const l = await fromLrclib;
       if (u === void 0) {
         let timer = 0;

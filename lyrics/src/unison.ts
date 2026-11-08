@@ -141,6 +141,8 @@ export function recordOf(d: any): LrcRecord | null {
   const lines = d.format === 'ttml' ? parseTTML(d.lyrics, lineOnly) : parseLRC(d.lyrics).map((l) => (lineOnly ? { ...l, words: null } : l));
   if (!lines.some((l) => l.text)) return null;
   credit.timing = timingOf(lines);
+  const singers = new Set(lines.map((l) => l.agent).filter((a) => a && a !== 'v1000'));
+  credit.detailed = credit.timing === 'syllable' || singers.size > 1 || /ttm:role=["']x-bg/.test(d.lyrics);
   return { ...base, lyricsfile: toLyricsfile(lines), hasWordSync: credit.timing !== 'line' };
 }
 
@@ -150,9 +152,11 @@ const uni = (r: LrcRecord) => !!r.unison;
 const vetted = (r: LrcRecord) => r.unison!.confidence !== 'low'; // 'low': too few people have voted on it yet
 
 /** The order of preference, best first: the finer the timing the better; between sources at the
-    same level, Unison's entries are tied to this very video, unless hardly anyone has checked them. */
+    same level, Unison's entries are tied to this very video, unless hardly anyone has checked them
+    and they have nothing more to offer. */
 export const LYRICS_PRIORITY: readonly [string, (r: LrcRecord) => boolean][] = [
   ['Unison: timed by word or syllable', (r) => uni(r) && hasWordTiming(r) && vetted(r)],
+  ['Unison: few votes so far, but timed by syllable, or marking the singers or background vocals', (r) => uni(r) && hasWordTiming(r) && !!r.unison!.detailed],
   ['LRCLIB: timed by word', (r) => !uni(r) && hasWordTiming(r) && !r.fit],
   ['Unison: timed by word or syllable, few votes so far', (r) => uni(r) && hasWordTiming(r)],
   ['Unison: timed by line', (r) => uni(r) && hasSynced(r) && vetted(r)],
@@ -162,6 +166,8 @@ export const LYRICS_PRIORITY: readonly [string, (r: LrcRecord) => boolean][] = [
   ['LRCLIB: not timed, or instrumental', (r) => !uni(r) && hasAny(r)],
   ['Unison: not timed', (r) => uni(r) && hasAny(r)],
 ];
+/** Unison's answers above this rank needn't wait to hear from LRCLIB. */
+export const FIRST_LRCLIB = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith('LRCLIB'));
 export function rankOf(r: LrcRecord | null | undefined): number {
   const i = r ? LYRICS_PRIORITY.findIndex(([, fits]) => fits(r)) : -1;
   return i < 0 ? Infinity : i;
@@ -207,7 +213,7 @@ export class Unison {
   /** Unison's lyrics for this song, or null. Never fails: without Unison, LRCLIB's answer stands. */
   async find(media: Media, signal: AbortSignal): Promise<LrcRecord | null> {
     if (!media.title) return null;
-    const m = { ...media }, key = 'unison2|' + (m.videoId || norm(m.artist) + '|' + norm(m.title));
+    const m = { ...media }, key = 'unison3|' + (m.videoId || norm(m.artist) + '|' + norm(m.title));
     const saved = this.store.get<Saved>(key);
     if (saved && saved.r) {
       // Shown from here at once; a change on Unison is picked up for the next play.

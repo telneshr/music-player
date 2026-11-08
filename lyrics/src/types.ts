@@ -84,6 +84,8 @@ export interface UnisonCredit {
   key: string;
   confidence: string;
   timing: 'syllable' | 'word' | 'line' | 'plain';
+  /** Finer than plain word timing: split into syllables, several singers marked, or background vocals timed. */
+  detailed?: boolean;
 }
 
 /** An LRCLIB record (as the API returns it), plus what this engine adds to it. */

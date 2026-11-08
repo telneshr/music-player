@@ -77,10 +77,11 @@ const lrclibPlain: LrcRecord = { id: 3, trackName: 'Paper Boats', artistName: 'D
 const lrclibFitted: LrcRecord = { ...lrclibLine, id: 4, fit: { from: 1, a: 1, b: 0, cands: null } };
 const uWord = recordOf(answer())!, uWordFew = recordOf(answer({ confidence: 'low' }))!;
 const uLine = recordOf(answer({ syncType: 'linesync' }))!, uLineFew = recordOf(answer({ syncType: 'linesync', confidence: 'low' }))!;
+const uWordFewDetailed = recordOf(answer({ confidence: 'low', lyrics: ttml(P('00:01.000', '00:02.000', span('00:01.000', '00:01.500', 'Paper') + ' <span ttm:role="x-bg">' + span('00:01.500', '00:02.000', 'boats') + '</span>')) }))!;
 const uPlain = recordOf(answer({ format: 'plain', syncType: 'plain', lyrics: 'Paper boats' }))!;
 
 test('the priority list, best first', () => {
-  const order = [uWord, lrclibWord, uWordFew, uLine, lrclibLine, uLineFew, lrclibFitted, lrclibPlain, uPlain];
+  const order = [uWord, uWordFewDetailed, lrclibWord, uWordFew, uLine, lrclibLine, uLineFew, lrclibFitted, lrclibPlain, uPlain];
   assert.equal(order.length, LYRICS_PRIORITY.length, 'every level is covered here');
   assert.deepEqual(order.map(rankOf), order.map((_, i) => i));
   assert.equal(rankOf(null), Infinity);

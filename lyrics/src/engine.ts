@@ -1,7 +1,7 @@
 /* The lyrics engine: takes the host's song and playback reports, finds the lyrics, keeps the clock,
    and handles translations. It draws nothing itself (see view.ts), so it also runs in tests. */
 import { Lrclib, type FetchLike } from './lrclib.ts';
-import { Unison, chooseLyrics, rankOf } from './unison.ts';
+import { FIRST_LRCLIB, Unison, chooseLyrics, rankOf } from './unison.ts';
 import { Store, type KeyValueStorage } from './cache.ts';
 import { Gemini, trFor } from './gemini.ts';
 import { Finder, ALT_VERSION, cacheKeyOf, type CacheEntry } from './lookup.ts';
@@ -435,7 +435,7 @@ export class LyricsEngine implements LyricsHost {
     const fromLrclib = this.finder.lookup({ title, artist, album: this.media.album }, signal).catch((e) => { failed = true; failure = e; return null; });
     const first = await Promise.race([fromUnison.then((u) => ({ u })), fromLrclib.then(() => null)]);
     let u: LrcRecord | null | undefined = first ? first.u : undefined;
-    if (u && rankOf(u) === 0 && chooseLyrics(u, null, this.media.duration) === u) return u;
+    if (u && rankOf(u) < FIRST_LRCLIB && chooseLyrics(u, null, this.media.duration) === u) return u;
     const l = await fromLrclib;
     if (u === undefined) {
       let timer: ReturnType<typeof setTimeout> | 0 = 0;
