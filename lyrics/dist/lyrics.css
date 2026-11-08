@@ -99,9 +99,9 @@ html.big .lbtns { bottom: 112px; right: 34px; }
 .line.words.active .w { transition: none; }
 .wg { white-space: nowrap; } /* the syllables of one word */
 /* Who the lyrics are from, under the last line. */
-.credit { position: absolute; left: 16px; bottom: 12px; z-index: 2; max-width: calc(100% - 32px); font-size: 12px; font-weight: 500; line-height: 18px; color: #fff; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.credit { position: absolute; right: 16px; bottom: 12px; z-index: 2; max-width: calc(100% - 32px); font-size: 12px; font-weight: 500; line-height: 18px; color: #fff; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .credit:hover, .credit:focus-within { opacity: 1; }
-html.big .credit { bottom: 112px; left: 34px; }
+html.big .credit { bottom: 112px; left: 34px; right: auto; max-width: calc(100% - 280px); } /* the icons have the right-hand corner there */
 .choosing .credit { display: none; }
 .credit-link { all: unset; cursor: pointer; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 /* Background vocals (in parentheses): no word highlight, a little quieter. */
