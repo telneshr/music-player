@@ -6239,10 +6239,12 @@ ${JSON.stringify(lines)}` }] }],
   var SCROLL_STAGGER_MS = 30;
   var SCROLL_LINES = 5;
   var GAP_LEAVES_S = 0.45;
-  var BARS_LEAVE_S = 1.05;
-  var BARS_FALL_PART = 0.6;
+  var BARS_LEAVE_S = 1.4;
+  var BARS_ROUND_UNTIL = 0.3;
+  var BARS_GROW_UNTIL = 0.55;
   var CIRCLE_EM = 0.17;
-  var FALL_EM = 1.5;
+  var CIRCLE_BIG_EM = 0.3;
+  var FALL_EM = 0.72;
   var FALL_STAGGER = 0.35;
   var el = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -7002,22 +7004,27 @@ ${JSON.stringify(lines)}` }] }],
     }
     // The break's bars follow the music, and near its end become circles that fall one after another.
     drawGapBars(gap, parts, t) {
-      const left = gap.end - (t + LINE_LEAD), span = Math.min(BARS_LEAVE_S, (gap.end - gap.t) * 0.45), fall = span * BARS_FALL_PART;
+      const left = gap.end - (t + LINE_LEAD), span = Math.min(BARS_LEAVE_S, (gap.end - gap.t) * 0.5), done = (span - left) / span;
       const ending = left < span && !this.calm.matches;
       const part = (x) => Math.min(1, Math.max(0, x));
+      const smooth = (x) => x * x * (3 - 2 * x);
+      const round = smooth(part(done / BARS_ROUND_UNTIL));
+      const size = CIRCLE_EM + (CIRCLE_BIG_EM - CIRCLE_EM) * smooth(part((done - BARS_ROUND_UNTIL) / (BARS_GROW_UNTIL - BARS_ROUND_UNTIL)));
+      const fall = part((done - BARS_GROW_UNTIL) / (1 - BARS_GROW_UNTIL));
       for (let i = 0; i < GAP_BARS; i++) {
         const b = parts[3 + i], tall = 0.2 + 0.8 * (this.levels[i] || 0);
         if (!ending) {
           if (b.style.height) {
             b.style.height = "";
+            b.style.width = "";
             b.style.opacity = "";
           }
           b.style.transform = `scaleY(${tall.toFixed(3)})`;
           continue;
         }
-        const m = part((span - left) / (span - fall)), round = m * m * (3 - 2 * m);
-        const p = part(part((fall - left) / fall) * (1 + FALL_STAGGER) - FALL_STAGGER * i / (GAP_BARS - 1));
-        b.style.height = (tall + (CIRCLE_EM - tall) * round).toFixed(3) + "em";
+        const p = part(fall * (1 + FALL_STAGGER) - FALL_STAGGER * (GAP_BARS - 1 - i) / (GAP_BARS - 1));
+        b.style.width = size.toFixed(3) + "em";
+        b.style.height = (round < 1 ? tall + (size - tall) * round : size).toFixed(3) + "em";
         b.style.transform = p > 0 ? `translateY(${(FALL_EM * p * p).toFixed(3)}em)` : "none";
         b.style.opacity = (1 - p * p).toFixed(2);
       }
