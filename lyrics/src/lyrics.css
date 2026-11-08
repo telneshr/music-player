@@ -101,21 +101,41 @@ html.big .lbtns { bottom: 112px; right: 34px; }
    transition kept the compositor drawing at the monitor's full rate for the whole song). */
 .line.words.active .w { transition: none; }
 .wg { white-space: nowrap; } /* the syllables of one word */
+/* A held word: each letter carries its own part of the fill, and moves on its own. */
+.w.lettered { white-space: nowrap; }
+.line.words.active .w.lettered { color: inherit; background-image: none; padding: 0; margin: 0; }
+.l { display: inline-block; transform-origin: 50% 90%; transition: transform .45s var(--ease); }
+.line.words.active .l {
+  --x: -20%;
+  color: transparent; transition: none;
+  background-image: linear-gradient(90deg, var(--fill, var(--hi)) calc(var(--x) - var(--h, 14%)), var(--lo) calc(var(--x) + var(--h, 14%)));
+  background-size: 100% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  padding: .06em .16em; margin: -.06em -.16em;
+}
+.w.glow { filter: drop-shadow(0 0 .2em color-mix(in srgb, var(--fill, #fff) calc(var(--g, 0) * 80%), transparent)); }
 /* Who the lyrics are from, under the last line. */
 .credit { position: absolute; right: 16px; bottom: 12px; z-index: 2; max-width: calc(100% - 32px); font-size: 12px; font-weight: 500; line-height: 18px; color: #fff; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .credit:hover, .credit:focus-within { opacity: 1; }
-html.big .credit { bottom: 112px; left: 34px; right: auto; max-width: calc(100% - 280px); } /* the icons have the right-hand corner there */
+html.big .credit { bottom: 112px; left: 34px; right: auto; max-width: calc(100% - 280px); transition: bottom .3s var(--ease), opacity .3s ease; } /* the icons have the right-hand corner there */
+html.big.hidecursor .credit { bottom: 24px; } /* the bar has gone: down into its place */
 .choosing .credit { display: none; }
 .credit-link { all: unset; cursor: pointer; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 /* Background vocals (in parentheses): no word highlight, a little quieter. */
 .line .bgv { display: inline-block; opacity: .55; font-size: .86em; }
 .line .w.bgs { font-size: .86em; }
+/* Timed background vocals, on their own smaller line under the words. */
+.bgline { display: block; margin-top: .2em; font-size: .64em; font-weight: 600; line-height: 1.2; opacity: .6; transition: opacity .6s ease; }
+.line.active .bgline { opacity: 1; }
+.bgline .w.bgs { font-size: 1em; }
 
 /* Translation shown under the sung line. */
 .line .tr {
   display: block; font-size: .46em; font-weight: 500; letter-spacing: 0; line-height: 1.3;
   margin-top: .32em; opacity: .58; color: var(--hi);
+  animation: tr-in .35s var(--ease) backwards;
 }
+@keyframes tr-in { from { opacity: 0; transform: translateY(-.4em); } }
 .line.active .tr { opacity: .7; }
 /* Who sings the next lines, shown small above the line instead of as a lyric. */
 .line .who {
@@ -229,8 +249,22 @@ html.big .credit { bottom: 112px; left: 34px; right: auto; max-width: calc(100% 
 .expl-text { overflow-y: auto; font: 500 15px/1.5 var(--font); user-select: text; cursor: text; }
 .expl.busy .expl-text { opacity: .6; }
 .expl-note { font: 500 11px var(--font); opacity: .45; }
+.expl { animation: expl-in .22s var(--ease); }
+@keyframes expl-in { from { opacity: 0; scale: .97; } }
+/* Full screen: in the middle of the screen, larger, and clear of the bar along the bottom. */
+html.big .expl {
+  top: 50%; bottom: auto; transform: translate(-50%, -50%);
+  gap: 14px; width: min(780px, calc(100% - 68px)); max-height: min(calc(100% - 250px), 640px); padding: 22px 28px 18px; border-radius: 20px;
+  background: color-mix(in srgb, var(--raise, #222226) 80%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(1.3); backdrop-filter: blur(28px) saturate(1.3);
+}
+html.big .expl-title { font-size: 16px; }
+html.big .expl-lines { max-height: 124px; padding-left: 14px; font-size: 17px; line-height: 1.45; opacity: .8; }
+html.big .expl-text { font-size: 19px; line-height: 1.55; }
+html.big .expl-note { font-size: 12px; }
+html.big .lpicker { bottom: 112px; }
 
 @media (prefers-reduced-motion: reduce) {
   .track, .line, .np { transition-duration: .01s !important; }
-  .gap.active { animation: none; }
+  .gap.active, .line .tr, .expl { animation: none; }
 }

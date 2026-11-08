@@ -6231,6 +6231,14 @@ ${JSON.stringify(lines)}` }] }],
   var RETURN_AFTER_MS = 6e3;
   var GAP_BARS = 6;
   var MOST_HELD = 4;
+  var LONG_WORD_S = 1;
+  var MOST_LETTERS = 16;
+  var LETTERS_APART = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Common}]+$/u;
+  var SCROLL_MS = 850;
+  var SCROLL_EASE = "cubic-bezier(.22, .82, .24, 1)";
+  var SCROLL_STAGGER_MS = 30;
+  var SCROLL_LINES = 5;
+  var GAP_LEAVES_S = 0.45;
   var el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -6301,6 +6309,8 @@ ${JSON.stringify(lines)}` }] }],
       this.levels = levels;
     }
     engine;
+    // Windows' "Animation effects" being off stops the movement that isn't needed to follow the song.
+    calm = matchMedia("(prefers-reduced-motion: reduce)");
     constructor(root2, engine) {
       this.root = root2;
       this.engine = engine;
@@ -6509,27 +6519,35 @@ ${JSON.stringify(lines)}` }] }],
         } else if (it.show) {
           n.className = "line words";
           let whole = null;
+          let tail = it.show.length;
+          while (tail > 0 && it.show[tail - 1].bgTimed) tail--;
+          const under = tail > 0 && tail < it.show.length ? el("span", "bgline") : null;
           for (const [j, w] of it.show.entries()) {
+            w.under = !!under && j >= tail;
+            const host = w.under ? under : n;
+            if (whole && whole.parentNode !== host) whole = null;
             const mm = e.shown(w.text).match(/^(\s*)(.*?)(\s*)$/s);
             if (mm[1]) {
-              n.appendChild(document.createTextNode(" "));
+              host.appendChild(document.createTextNode(" "));
               whole = null;
             }
             const next = it.show[j + 1];
             if (!whole && !mm[3] && next && !/^\s/.test(next.text)) {
               whole = el("span", "wg");
-              n.appendChild(whole);
+              host.appendChild(whole);
             }
             if (mm[2]) {
               const s = el("span", w.bg ? "bgv" : w.bgTimed ? "w bgs" : "w", mm[2]);
-              (whole || n).appendChild(s);
+              (whole || host).appendChild(s);
               if (!w.bg) w.el = s;
+              w.letters = it.words && !w.bg && !w.bgTimed && w.end - w.t >= LONG_WORD_S ? this.splitLetters(s, mm[2]) : void 0;
             }
             if (mm[3]) {
-              n.appendChild(document.createTextNode(" "));
+              host.appendChild(document.createTextNode(" "));
               whole = null;
             }
           }
+          if (under) n.appendChild(under);
         } else {
           n.className = "line";
           n.textContent = e.shown(it.text);
@@ -6556,6 +6574,16 @@ ${JSON.stringify(lines)}` }] }],
         this.nodes.push(n);
       }
       this.markLonger();
+    }
+    // Each letter its own element, or undefined if this word's can't be taken apart.
+    splitLetters(word, text) {
+      const nfc = text.normalize("NFC"), chars = Array.from(nfc);
+      if (chars.length > MOST_LETTERS || !new RegExp("\\p{L}", "u").test(nfc) || new RegExp("\\p{M}", "u").test(nfc) || !LETTERS_APART.test(nfc)) return void 0;
+      const letters = chars.map((c) => el("span", "l", c));
+      word.textContent = "";
+      word.classList.add("lettered");
+      word.append(...letters);
+      return letters;
     }
     // Where the lyrics came from, always in view in the corner. Unison asks for this, with the person
     // who submitted them; LRCLIB's uploads carry no name.
@@ -6599,7 +6627,7 @@ ${JSON.stringify(lines)}` }] }],
         } else if (old) old.remove();
       });
     }
-    layoutTo(idx) {
+    layoutTo(idx, staggered = false) {
       this.idx = idx;
       const focus = Math.max(0, idx);
       this.nodes.forEach((n2, i) => {
@@ -6614,18 +6642,45 @@ ${JSON.stringify(lines)}` }] }],
         if (!isActive && n2.classList.contains("beyond") && !n2.querySelector(":scope > .endnote")) op *= 0.55;
         n2.style.opacity = String(op);
         n2.style.filter = !isActive && ad >= 3 && op >= 0.12 ? `blur(${Math.min(2.5, (ad - 2) * 0.9)}px)` : "none";
+        if (!isActive) n2.style.scale = "";
         if (!isActive && n2.classList.contains("words")) {
           for (const s of Array.from(n2.querySelectorAll(".w"))) {
-            s.classList.remove("sung");
+            s.classList.remove("sung", "glow");
             s.style.transform = "";
             s.lwLift = "";
+          }
+          for (const s of Array.from(n2.querySelectorAll(".l"))) {
+            s.style.transform = "";
+            s.lwWave = "";
           }
         }
       });
       const n = this.nodes[focus];
       if (!n) return;
-      this.followY = this.stage.clientHeight * 0.47 - (n.offsetTop + n.offsetHeight / 2);
-      if (!this.free) this.track.style.transform = `translateY(${this.followY}px)`;
+      const y = this.stage.clientHeight * 0.47 - (n.offsetTop + n.offsetHeight / 2), shift = y - this.followY;
+      this.followY = y;
+      if (this.free) return;
+      if (staggered && !this.calm.matches && Math.abs(shift) >= 1) this.scrollInTurn(focus, y, shift);
+      else this.track.style.transform = `translateY(${y}px)`;
+    }
+    // The list as a whole goes to its new place at once, and each line in view starts from where it
+    // was and follows, the lower ones a moment later. A line that comes quickly after the last one
+    // adds to the movement still running ('add'), so nothing jumps.
+    scrollInTurn(focus, y, shift) {
+      this.track.style.transition = "none";
+      this.track.style.transform = `translateY(${y}px)`;
+      void this.track.offsetHeight;
+      this.track.style.transition = "";
+      for (let i = Math.max(0, focus - SCROLL_LINES); i <= Math.min(this.nodes.length - 1, focus + SCROLL_LINES); i++) {
+        const behind = Math.max(0, (shift < 0 ? i - focus : focus - i) + 1);
+        this.nodes[i].animate([{ translate: `0 ${-shift}px` }, { translate: "0 0" }], {
+          duration: SCROLL_MS,
+          delay: behind * SCROLL_STAGGER_MS,
+          easing: SCROLL_EASE,
+          fill: "backwards",
+          composite: "add"
+        });
+      }
     }
     /* ---------- scrolling through the lyrics ---------- */
     startFree(browsing) {
@@ -6858,20 +6913,20 @@ ${JSON.stringify(lines)}` }] }],
     fillGeo(cur) {
       const old = cur.geo;
       if (old && old.key === this.geoKey) return old.ok ? old : null;
-      const ws = (cur.show || []).filter((w) => w.el);
+      const ws = (cur.show || []).filter((w) => w.el && !w.under);
       let ok = ws.length > 0;
       for (let i = 1; i < ws.length && ok; i++) if (ws[i].t < ws[i - 1].t || ws[i].t < ws[i - 1].end - 0.08) ok = false;
       const geo = { key: this.geoKey, ok };
       cur.geo = geo;
       if (!ok) return null;
-      const cs = getComputedStyle(ws[0].el), fs = parseFloat(cs.fontSize) || 40;
-      const pad = parseFloat(cs.paddingLeft) || 0, h = 0.4 * fs;
+      const fs = parseFloat(getComputedStyle(ws[0].el).fontSize) || 40, h = 0.4 * fs;
       const at = /* @__PURE__ */ new Map();
       let L = 0;
       ws.forEach((w, i) => {
+        const pad = parseFloat(getComputedStyle(w.el).paddingLeft) || 0;
         const W = Math.max(1, w.el.offsetWidth), tw = Math.max(1, W - 2 * pad);
         const before = i > 0 && w.t - ws[i - 1].end <= 0.06, after = i < ws.length - 1 && ws[i + 1].t - w.end <= 0.06;
-        at.set(w, { L, W, a: L - (before ? 0 : h), b: L + tw + (after ? 0 : h) });
+        at.set(w, { L, W, a: L - (before ? 0 : h), b: L + tw + (after ? 0 : h), pad });
         w.el.style.setProperty("--h", (100 * h / W).toFixed(1) + "%");
         L += tw + (after ? 0 : 2 * h);
       });
@@ -6890,7 +6945,16 @@ ${JSON.stringify(lines)}` }] }],
           geo.e = geo.edge(t);
         }
         const hp = 100 * h / g.W;
-        return Math.max(-hp - 1, Math.min(100 + hp + 1, 100 * (geo.e - g.L + pad) / g.W));
+        return Math.max(-hp - 1, Math.min(100 + hp + 1, 100 * (geo.e - g.L + g.pad) / g.W));
+      };
+      geo.inWord = (w, t) => {
+        const g = at.get(w);
+        if (!g) return 0;
+        if (geo.t !== t) {
+          geo.t = t;
+          geo.e = geo.edge(t);
+        }
+        return geo.e - g.L;
       };
       return geo;
     }
@@ -6916,7 +6980,7 @@ ${JSON.stringify(lines)}` }] }],
       this.held = held;
       if (idx !== this.idx) {
         if (this.fadeNext || this.idx >= 0 && Math.abs(idx - this.idx) > 2) this.jumpTo();
-        else if (!this.jumping) this.layoutTo(idx);
+        else if (!this.jumping) this.layoutTo(idx, this.idx >= 0);
       } else if (heldChanged && !this.jumping) this.layoutTo(idx);
       for (const i of held) if (m.items[i].show) this.fillWords(m.items[i], t);
       const cur = m.items[idx];
@@ -6927,6 +6991,8 @@ ${JSON.stringify(lines)}` }] }],
         this.nodes[idx].classList.toggle("bars", !!this.levels);
         if (this.levels) for (let i = 0; i < GAP_BARS; i++) parts[3 + i].style.transform = `scaleY(${(0.2 + 0.8 * (this.levels[i] || 0)).toFixed(3)})`;
         else for (let i = 0; i < 3; i++) parts[i].style.opacity = (0.25 + 0.75 * Math.min(1, Math.max(0, p * 3 - i))).toFixed(3);
+        const left = (cur.end - (t + LINE_LEAD)) / GAP_LEAVES_S;
+        this.nodes[idx].style.scale = left < 1 && !this.calm.matches ? Math.max(0.5, 0.5 + 0.5 * left).toFixed(3) : "";
       } else if (cur.show) this.fillWords(cur, t);
     }
     fillWords(item, t) {
@@ -6936,7 +7002,8 @@ ${JSON.stringify(lines)}` }] }],
         if (!s) continue;
         const p = Math.min(1, Math.max(0, (t - w.t) / (w.end - w.t)));
         const sung = p > 0 && t < over + 0.2;
-        s.style.setProperty("--x", (geo ? geo.x(w, t) : p * 128 - 14).toFixed(1) + "%");
+        if (w.letters) this.fillLetters(s, w, t, p, sung, geo);
+        else s.style.setProperty("--x", (geo && !w.under ? geo.x(w, t) : p * 128 - 14).toFixed(1) + "%");
         s.classList.toggle("sung", sung);
         const k = sung ? 1 - Math.pow(1 - Math.min(1, (t - w.t) / 0.45), 3) : 0;
         const lift = k > 0 ? `translateY(${(-0.035 * k).toFixed(4)}em)` : "";
@@ -6945,6 +7012,38 @@ ${JSON.stringify(lines)}` }] }],
           s.style.transform = lift;
         }
       }
+    }
+    lettersOf(w) {
+      const old = w.letterGeo;
+      if (old && old.key === this.geoKey) return old;
+      const ls = w.letters, cs = getComputedStyle(ls[0]), first = ls[0].offsetLeft;
+      const pad = parseFloat(cs.paddingLeft) || 0, h = 0.4 * (parseFloat(cs.fontSize) || 40);
+      const lefts = ls.map((l) => l.offsetLeft - first), widths = ls.map((l) => Math.max(1, l.offsetWidth));
+      ls.forEach((l, i) => l.style.setProperty("--h", (100 * h / widths[i]).toFixed(1) + "%"));
+      const last = ls.length - 1;
+      return w.letterGeo = { key: this.geoKey, pad, h, lefts, widths, total: lefts[last] + widths[last] - 2 * pad };
+    }
+    // A held word: the fill runs through its letters as it does through a word, a wave lifts each letter
+    // as the fill reaches it, and the word glows while it's held.
+    fillLetters(word, w, t, p, sung, geo) {
+      const g = this.lettersOf(w), end = w.end, d = end - w.t, n = w.letters.length;
+      const edge = geo && !w.under ? geo.inWord(w, t) : p * g.total;
+      const moving = sung && !this.calm.matches, reach = Math.max(0.16, Math.min(0.42, d * 0.3));
+      w.letters.forEach((el2, i) => {
+        const l = el2;
+        const hp = 100 * g.h / g.widths[i];
+        l.style.setProperty("--x", Math.max(-hp - 1, Math.min(100 + hp + 1, 100 * (edge - g.lefts[i] + g.pad) / g.widths[i])).toFixed(1) + "%");
+        const u = (t - (w.t + d * (i + 0.5) / n)) / reach, b = moving ? Math.exp(-u * u) : 0;
+        const wave = b > 0.01 ? `translateY(${(-0.06 * b).toFixed(4)}em) scale(${(1 + 0.07 * b).toFixed(3)})` : "";
+        if (l.lwWave !== wave) {
+          l.lwWave = wave;
+          l.style.transform = wave;
+        }
+      });
+      const rise = Math.min(1, Math.max(0, (t - w.t) / 0.25)), fall = Math.min(1, Math.max(0, (end + 0.35 - t) / 0.6));
+      const glow = moving ? rise * fall * Math.min(1, (d - 0.5) / 0.8) : 0;
+      word.classList.toggle("glow", glow > 0.01);
+      if (glow > 0.01) word.style.setProperty("--g", glow.toFixed(2));
     }
     /* ---------- frame loop ---------- */
     // 30 updates a second while music plays, 10 otherwise. In between the page sleeps.

@@ -13,6 +13,12 @@ export interface Word {
   from?: boolean;
   /** Set by the view: the word's element. */
   el?: HTMLElement;
+  /** Set by the view: a word held long enough for its letters to move on their own. */
+  letters?: HTMLElement[];
+  /** Set by the view: where those letters are. */
+  letterGeo?: { key: number; pad: number; h: number; lefts: number[]; widths: number[]; total: number };
+  /** Set by the view: background vocals drawn on their own line, under the main words. */
+  under?: boolean;
 }
 
 /** A parsed line. */
