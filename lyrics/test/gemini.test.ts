@@ -68,6 +68,18 @@ test('a line Gemini says is in the language gets no translation, even reworded, 
   assert.match(prompts[0], /never reword a line that is in English/);
 });
 
+test('a line made of the words of the lines in that language gets no translation, whatever Gemini called it', async () => {
+  const { g } = gemini(() => answer({ language: 'English, Spanish', lines: [
+    { n: 1, language: 'English', translation: '' },
+    { n: 2, language: 'English', translation: '' },
+    { n: 3, language: 'Spanish', translation: 'the moon is singing' },
+    { n: 4, language: 'Spanish', translation: 'the moon is singing' },
+    { n: 5, language: 'Spanish', translation: 'everyone is dancing' }] }));
+  const out = await g.translate(['lift your lamps up to the sky', 'wave your arms up to the sky', 'lift your arms up', 'la luna cantando', 'everybody bailando'], 'English', SONG);
+  assert.ok('t' in out);
+  assert.deepEqual(out.t, { 'la luna cantando': 'the moon is singing', 'everybody bailando': 'everyone is dancing' });
+});
+
 test('a song already in the language asks once and translates nothing', async () => {
   const { g, prompts } = gemini(() => answer({ language: 'English', lines: [{ n: 1, translation: '' }] }));
   const out = await g.translate(['hello there'], 'English', SONG);

@@ -193,7 +193,19 @@ export class Gemini {
     const left = lines.filter((l) => !map.t[l] && !map.already.has(l) && /\p{L}/u.test(l));
     if (left.length && Object.keys(map.t).length) {
       const out3 = await ask(left, TR_MODELS, true);
-      if (out3.data) Object.assign(map.t, build(left, out3.data).t);
+      if (out3.data) {
+        const m3 = build(left, out3.data);
+        Object.assign(map.t, m3.t);
+        m3.already.forEach((l) => map.already.add(l));
+      }
+    }
+    // A model can still slip and give a line in `lang` the translation of some other line. The lines
+    // it did say are in `lang` show this song's words in that language: a line made of those is too.
+    const wordsOf = (l: string) => norm(l).split(' ').filter(Boolean);
+    const known = new Set([...map.already].flatMap(wordsOf));
+    for (const l of Object.keys(map.t)) {
+      const w = wordsOf(l);
+      if (w.length && w.filter((x) => known.has(x)).length >= w.length * 0.8) delete map.t[l];
     }
     return { t: map.t, language: map.language };
   }

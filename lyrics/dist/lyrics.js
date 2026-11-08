@@ -4263,7 +4263,17 @@ The lines to translate:` : "") + `
       const left = lines.filter((l) => !map.t[l] && !map.already.has(l) && new RegExp("\\p{L}", "u").test(l));
       if (left.length && Object.keys(map.t).length) {
         const out3 = await ask(left, TR_MODELS, true);
-        if (out3.data) Object.assign(map.t, build(left, out3.data).t);
+        if (out3.data) {
+          const m3 = build(left, out3.data);
+          Object.assign(map.t, m3.t);
+          m3.already.forEach((l) => map.already.add(l));
+        }
+      }
+      const wordsOf = (l) => norm(l).split(" ").filter(Boolean);
+      const known = new Set([...map.already].flatMap(wordsOf));
+      for (const l of Object.keys(map.t)) {
+        const w = wordsOf(l);
+        if (w.length && w.filter((x) => known.has(x)).length >= w.length * 0.8) delete map.t[l];
       }
       return { t: map.t, language: map.language };
     }
@@ -5621,7 +5631,7 @@ ${JSON.stringify(lines)}` }] }],
   // src/engine.ts
   var LINE_LEAD = 0.15;
   var RETRY_AFTER = [10, 30, 60, 120];
-  var TR_VERSION = 3;
+  var TR_VERSION = 4;
   var PREPARE_AFTER_S = 15;
   var TRANSLATE_AHEAD_S = 60;
   var EXPLAIN_LIMIT_MS2 = 9e4;
@@ -6083,7 +6093,7 @@ ${JSON.stringify(lines)}` }] }],
     // Translations saved by an earlier version (see TR_VERSION) are asked for again.
     savedTr(key = this.key) {
       const map = this.store.get(this.trCacheKey(key));
-      return map && map.v === TR_VERSION && map.t ? map : null;
+      return map && (map.v === TR_VERSION || map.same) && map.t ? map : null;
     }
     // Translations fetched earlier for this song come back without asking Gemini again.
     applyCachedTr() {

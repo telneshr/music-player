@@ -22,7 +22,9 @@ export const LINE_LEAD = 0.15; // lines move into place this much early; the wor
 const RETRY_AFTER = [10, 30, 60, 120];
 // 3: Gemini names each line's language, and lines in the language asked for get no translation, so
 // those saved before (which could reword such lines) are asked for again.
-const TR_VERSION = 3;
+// 4: lines made of the words of the song's lines in that language get none either (a model could give
+// them another line's translation).
+const TR_VERSION = 4;
 // The next song's lyrics are looked up once this one has played this long, so a quick skip costs
 // nothing, and its translation this close to the end, as that's a Gemini request per song.
 const PREPARE_AFTER_S = 15;
@@ -490,7 +492,7 @@ export class LyricsEngine implements LyricsHost {
   // Translations saved by an earlier version (see TR_VERSION) are asked for again.
   private savedTr(key = this.key) {
     const map = this.store.get<{ t: Record<string, string>; v?: number; same?: boolean }>(this.trCacheKey(key));
-    return map && map.v === TR_VERSION && map.t ? map : null;
+    return map && (map.v === TR_VERSION || map.same) && map.t ? map : null; // (a song that needed none has nothing wrong saved)
   }
 
   // Translations fetched earlier for this song come back without asking Gemini again.
