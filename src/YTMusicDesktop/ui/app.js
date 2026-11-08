@@ -143,6 +143,8 @@ let lyricsTrack = null;
 let audioWanted = false;
 let wordTrack = ''; // the LRCLIB upload shown, when it is timed word by word (see the Word Synced label)
 let wordUnison = ''; // or its page on Unison
+let creditPerson = ''; // the page on Unison of who submitted the lyrics shown
+const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
 
 // Sets up the lyrics view once per page it loads. The view can finish loading before this script
 // runs (it loads quickly once cached), so start.js calls this too, and not only the load event:
@@ -187,7 +189,8 @@ function setUpLyricsView() {
     // Only the song's name goes to Genius, and only when the button is pressed.
     api.view.onGenius = (title, artist) => send('openGenius', 0, [artist, title].filter(Boolean).join(' '));
     // Unison's own pages, and only when one of its links is pressed.
-    api.view.onUnison = (page) => send('openUnison', 0, page);
+    api.view.onUnison = openUnisonPage;
+    api.view.onLrclib = (id) => send('openLrclib', 0, String(id));
     api.view.onButtons = () => { showLyricTools(); lyricsOrVis(); };
     if (api.view.useOwnButtons) api.view.useOwnButtons(true);
     api.view.update('buttons');
@@ -195,6 +198,8 @@ function setUpLyricsView() {
     tellUpcomingSong();
   }
 }
+
+function openUnisonPage(page) { send('openUnison', 0, page); }
 
 // Wrong lyrics are reported by the app itself, as LRCLIB doesn't take reports from web pages. Only
 // ever from the lyrics' Report button, after the person confirmed.
@@ -414,13 +419,21 @@ function applyState(s) {
   const wordSynced = !!(lyrics && lyrics.kind === 'synced' && lyrics.items.some((i) => i.words));
   $('wordFlag').hidden = !wordSynced;
   // The upload's page on LRCLIB (only its number goes to the host, and only when the icon is pressed).
-  const credit = wordSynced ? lyrics.credit : null;
-  $('wordFlag').textContent = credit && credit.timing === 'syllable' ? 'Syllable Synced' : 'Word Synced';
+  // Whichever source the song's lyrics came from gets a link and a credit, timed or not.
+  const found = !!lyrics && ['synced', 'plain', 'instrumental'].includes(lyrics.kind);
+  const credit = found ? lyrics.credit : null;
+  setText($('wordFlag'), credit && credit.timing === 'syllable' ? 'Syllable Synced' : 'Word Synced');
   wordUnison = credit ? `song/${credit.video}?variantId=${credit.id}` : '';
-  wordTrack = wordSynced && /^\d{1,12}$/.test(String(lyrics.trackId)) ? String(lyrics.trackId) : '';
-  $('wordLink').hidden = !wordTrack && !wordUnison;
-  $('wordLink').title = wordUnison ? 'Open these lyrics on Unison' : 'Open these lyrics on LRCLIB';
+  wordTrack = found && /^[1-9]\d{0,11}$/.test(String(lyrics.trackId)) ? String(lyrics.trackId) : '';
+  creditPerson = credit && credit.name && credit.key ? `curator/${credit.key}` : '';
+  const source = wordUnison ? 'Unison' : wordTrack ? 'LRCLIB' : '';
+  $('wordLink').hidden = !source;
+  $('wordLink').title = `Open these lyrics on ${source}`;
   $('wordLink').setAttribute('aria-label', $('wordLink').title + ', in your browser');
+  $('lyricsCredit').hidden = !source;
+  setText($('creditSource'), source);
+  $('creditBy').hidden = !creditPerson;
+  setText($('creditName'), creditPerson ? credit.name : '');
   all('[data-art]').forEach((e) => e.classList.toggle('wordsync', wordSynced));
 
   // Audio levels are only read while the lyrics have several timings to choose between.
@@ -430,7 +443,8 @@ function applyState(s) {
     send('audio', wantAudio ? 1 : 0);
   }
 
-  all('[data-title]').forEach((e) => { e.textContent = latinName(s.title) || 'Nothing playing'; });
+  // Only when it changes: this runs many times a second, and rewriting the name clears a highlight on it.
+  all('[data-title]').forEach((e) => setText(e, latinName(s.title) || 'Nothing playing'));
   const artistLine = s.title ? latinName([s.artist, s.album].filter(Boolean).join(' · ')) : 'Pick a song to start';
   const lineItem = s.title ? latinLinks(currentItem()) : null;
   const lineKey = JSON.stringify([artistLine, lineItem && lineItem.artists, lineItem && lineItem.album]);
@@ -1477,10 +1491,13 @@ $('discordForm').addEventListener('submit', (e) => {
   saveDiscord();
 });
 $('discordPortal').addEventListener('click', () => send('openDiscordPortal'));
-$('wordLink').addEventListener('click', () => {
-  if (wordUnison) send('openUnison', 0, wordUnison);
+function openLyricsPage() {
+  if (wordUnison) openUnisonPage(wordUnison);
   else if (wordTrack) send('openLrclib', 0, wordTrack);
-});
+}
+$('wordLink').addEventListener('click', openLyricsPage);
+$('creditSource').addEventListener('click', openLyricsPage);
+$('creditName').addEventListener('click', () => { if (creditPerson) openUnisonPage(creditPerson); });
 $('showHidden').addEventListener('click', () => {
   hiddenPlaylists = [];
   store('hiddenPlaylists', hiddenPlaylists);

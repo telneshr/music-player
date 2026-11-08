@@ -86,6 +86,8 @@ export class LyricsView {
   onGenius: ((title: string, artist: string) => void) | null = null;
   /** Set by the host: opens this page of Unison's (a path such as "song/<video>") in the browser. */
   onUnison: ((page: string) => void) | null = null;
+  /** Set by the host: opens this upload's page on LRCLIB in the browser. */
+  onLrclib: ((id: number) => void) | null = null;
   /** Whenever what the buttons can do might have changed. */
   onButtons: (() => void) | null = null;
   // Six levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
@@ -324,18 +326,20 @@ export class LyricsView {
     this.markLonger();
   }
 
-  // Unison asks to be credited, with the person who submitted the lyrics, under the last line.
+  // Where the lyrics came from, under the last line. Unison asks for this, with the person who
+  // submitted them; LRCLIB's uploads carry no name.
   private addCredit() {
-    const c = this.engine.model.credit;
-    if (!c) return;
-    const link = (text: string, page: string) => {
-      const b = this.button('credit-link', text, () => { if (this.onUnison) this.onUnison(page); });
-      b.title = 'Open on Unison, in your browser';
+    const m = this.engine.model, c = m.credit, id = Number(m.trackId);
+    if (!c && !(id > 0)) return;
+    const link = (text: string, open: () => void) => {
+      const b = this.button('credit-link', text, open);
+      b.title = 'Open in your browser';
       return b;
     };
+    const unison = (page: string) => () => { if (this.onUnison) this.onUnison(page); };
     const box = el('div', 'credit');
-    box.append('Lyrics from ', link('Unison', unisonPage(c)));
-    if (c.name && c.key) box.append(' · submitted by ', link(c.name, unisonCurator(c)));
+    box.append('Lyrics from ', c ? link('Unison', unison(unisonPage(c))) : link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(id); }));
+    if (c && c.name && c.key) box.append(' · submitted by ', link(c.name, unison(unisonCurator(c))));
     this.track.appendChild(box);
   }
 
