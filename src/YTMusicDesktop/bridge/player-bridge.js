@@ -476,6 +476,9 @@
   };
 
   const QUEUE_ADD_LIMIT_MS = 20000;
+  // What YouTube's own buttons do after changing the queue. Otherwise its radio refill replaces the
+  // upcoming songs, and a song just added goes with them.
+  const keepQueueEdits = () => queueStore().dispatch({ type: 'SET_IS_RAAR_ENABLED', payload: false });
 
   const LOCAL_ACTIONS = {
     download: async (q) => {
@@ -495,34 +498,40 @@
         playEndpoint(q.videoId ? { watchEndpoint: { videoId: q.videoId } } : { watchPlaylistEndpoint: { playlistId: q.playlistId } });
         return true;
       }
-      // Asked for "at the end", YouTube sends no song back, so the place is chosen here instead.
       // A bad line can leave this unanswered for minutes. An answer after the limit is ignored, so
       // pressing again after "could not" never adds the song twice.
       const res = await Promise.race([
         waitForNetwork().then((net) => net.fetch('/music/get_queue', {
-          queueContextParams: store.getState().queue.queueContextParams, queueInsertPosition: 'INSERT_AFTER_CURRENT_VIDEO',
+          queueContextParams: store.getState().queue.queueContextParams,
+          queueInsertPosition: q.next ? 'INSERT_AFTER_CURRENT_VIDEO' : 'INSERT_AT_END',
           ...(q.videoId ? { videoIds: [q.videoId] } : { playlistId: q.playlistId }),
         })),
         new Promise((resolve) => setTimeout(resolve, QUEUE_ADD_LIMIT_MS)),
       ]);
       const added = ((res && res.queueDatas) || []).map((d) => d.content).filter(Boolean);
       if (!added.length) return false;
+      // YouTube's server keeps the queue too, and this says which version of it now has the song.
+      if (res.queueContextParams) store.dispatch({ type: 'SET_QUEUE_CONTEXT_PARAMS', payload: res.queueContextParams });
+      keepQueueEdits();
       const now = queueItems(), current = now.findIndex((it) => { const r = renderer(it); return r && r.selected; });
       store.dispatch({ type: 'ADD_ITEMS', payload: {
         nextQueueItemId: store.getState().queue.nextQueueItemId, index: q.next ? current + 1 : now.length,
         items: added, shuffleEnabled: false, shouldAssignIds: true,
       } });
-      return true;
+      return queueItems().length === now.length + added.length; // (never "added" unless it's really there)
     },
     queueMove: async (q) => {
       if (!atIndex(q) || !Number.isInteger(q.to) || q.to < 0 || q.to >= queueItems().length) return false;
       queueStore().dispatch({ type: 'MOVE_ITEM', payload: { fromIndex: q.index, toIndex: q.to } });
+      keepQueueEdits();
       return true;
     },
     queueRemove: async (q) => {
       if (!atIndex(q)) return false;
-      queueStore().dispatch({ type: 'REMOVE_ITEM', payload: q.index });
-      return true;
+      // YouTube's own removal, which tells its server too. A song's id in the queue is its number there.
+      const before = queueItems().length;
+      $('ytmusic-player-queue').queue.removeItem(String(renderer(queueItems()[q.index]).navigationEndpoint.watchEndpoint.index));
+      return queueItems().length === before - 1;
     },
   };
 
