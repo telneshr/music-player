@@ -196,6 +196,7 @@ function setUpLyricsView() {
     api.view.onLrclib = (id) => send('openLrclib', 0, String(id));
     api.view.onBetterLyrics = () => send('openBetterLyrics', 0, '');
     api.view.onButtons = () => { showLyricTools(); lyricsOrVis(); };
+    api.view.onBars = (moving) => Vis.lyricBars(moving);
     if (api.view.useOwnButtons) api.view.useOwnButtons(true);
     api.view.update('buttons');
     if (settings.latinLetters) applyQueue(queueNow);
@@ -1604,7 +1605,7 @@ function showLyricTools() {
 // ---------- messages from the app ----------
 window.chrome.webview.addEventListener('message', (e) => {
   const m = e.data;
-  if (m.type === 'vis') Vis.data(m.b);
+  if (m.type === 'vis') Vis.data(m.b, m.s);
   else if (m.type === 'state') { applyState(m); Eq.check(m.eq); }
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);

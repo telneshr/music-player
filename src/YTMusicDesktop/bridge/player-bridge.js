@@ -594,10 +594,64 @@
 
   // ---------- loudness in the vocal range, so the lyrics can check which timing fits ----------
   // Only levels leave this function. Nothing is recorded, saved or downloaded.
-  const audio = { on: false, ctx: null, analyser: null, element: null, bins: null, from: 0, to: 0, ts: [], es: [], silent: 0, proved: false };
+  const audio = { on: false, ctx: null, analyser: null, source: null, element: null, bins: null, from: 0, to: 0, ts: [], es: [], silent: 0, proved: false };
   // The same levels by frequency for the visualizers, sent only while one is on screen.
   const VIS_BANDS = 32;
   const vis = { fps: 0, at: 0, edges: [] };
+
+  // For the six small bars: each band is filtered out of the sound and measured over all of the time
+  // since the last reading, so a short sound counts the same whenever it falls. (The readings above
+  // are snapshots, which can miss one.) It's connected only while levels are being sent, and only
+  // the six levels leave here.
+  const METER_HZ = [40, 69, 144, 360, 1080, 3900, 14000];
+  const meter = { input: null, taps: [], samples: null, on: false, at: 0, sums: new Float64Array(6), n: 0 };
+
+  const buildMeter = () => {
+    const ctx = audio.ctx;
+    // Room for a tenth of a second, whatever rate the sound card runs at: three readings' worth.
+    const room = Math.min(32768, Math.pow(2, Math.ceil(Math.log2(ctx.sampleRate * 0.1))));
+    meter.input = ctx.createGain();
+    meter.input.channelCount = 1; // (one channel: half the work)
+    meter.input.channelCountMode = 'explicit';
+    meter.taps = METER_HZ.slice(0, 6).map((from, i) => {
+      const above = ctx.createBiquadFilter(), below = ctx.createBiquadFilter(), tap = ctx.createAnalyser();
+      above.type = 'highpass'; above.frequency.value = from; above.Q.value = -3;
+      below.type = 'lowpass'; below.frequency.value = METER_HZ[i + 1]; below.Q.value = -3;
+      tap.fftSize = room;
+      meter.input.connect(above).connect(below).connect(tap);
+      return tap;
+    });
+    meter.samples = new Float32Array(room);
+  };
+
+  const setMeter = (on) => {
+    if (on === meter.on || !audio.source) return;
+    try {
+      if (!meter.input) buildMeter();
+      if (on) {
+        audio.source.connect(meter.input);
+        meter.at = audio.ctx.currentTime;
+        meter.sums.fill(0);
+        meter.n = 0;
+      } else audio.source.disconnect(meter.input);
+      meter.on = on;
+    } catch (err) { meter.on = false; } // (the bars then use the snapshots, as before)
+  };
+
+  // Adds the sound that has played since the last reading.
+  const readMeter = () => {
+    const now = audio.ctx.currentTime, size = meter.samples.length;
+    const fresh = Math.min(size, Math.round((now - meter.at) * audio.ctx.sampleRate));
+    meter.at = now;
+    if (fresh <= 0) return;
+    for (let i = 0; i < 6; i++) {
+      meter.taps[i].getFloatTimeDomainData(meter.samples);
+      let sum = 0;
+      for (let k = size - fresh; k < size; k++) sum += meter.samples[k] * meter.samples[k];
+      meter.sums[i] += sum;
+    }
+    meter.n += fresh;
+  };
 
   const connectAudio = () => {
     const v = video();
@@ -621,8 +675,11 @@
       }
     }
     if (audio.element !== v) {
-      audio.ctx.createMediaElementSource(v).connect(audio.analyser);
+      audio.source = audio.ctx.createMediaElementSource(v);
+      audio.source.connect(audio.analyser);
       audio.element = v;
+      meter.on = false;
+      setMeter(vis.fps > 0);
       audio.proved = false;
       audio.silent = 0;
     }
@@ -695,7 +752,11 @@
       for (let k = from; k < to; k++) sum += Math.pow(10, audio.bins[k] / 20);
       b.push(Math.round(sum / (to - from) * 100000));
     }
-    post({ type: 'vis', b });
+    if (!meter.on || !meter.n) { post({ type: 'vis', b }); return; }
+    const s = Array.from(meter.sums, (sum) => Math.round(Math.sqrt(sum / meter.n) * 100000));
+    meter.sums.fill(0);
+    meter.n = 0;
+    post({ type: 'vis', b, s });
   };
 
   setInterval(() => {
@@ -713,6 +774,7 @@
       location.reload();
       return;
     }
+    if (vis.fps && meter.on) readMeter();
     if (vis.fps) sendVisLevels();
     if (!audio.on) return;
     audio.ts.push(Math.round(songTime(player(), v) * 1000) / 1000);
@@ -724,7 +786,7 @@
 
   const commands = {
     audio: (c) => { audio.on = !!c.value && connectAudio(); },
-    vis: (c) => { vis.fps = c.value > 0 && connectAudio() ? c.value : 0; },
+    vis: (c) => { vis.fps = c.value > 0 && connectAudio() ? c.value : 0; setMeter(vis.fps > 0); },
     eq: (c) => setEq(c.id),
     fetch: (c) => fetchData(JSON.parse(c.id)),
     act: (c) => runAction(JSON.parse(c.id)),

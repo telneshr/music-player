@@ -48,7 +48,14 @@ const CIRCLE_BIG = 1.75; // how many times that it grows to
 const CIRCLE_GONE = 0.25; // and how small it is at the end of its fall
 const CIRCLES_GONE_S = 0.05; // a moment more, so the last circle is drawn fully gone
 const JUMP_EM = 0.34; // how far up a circle jumps before it falls
+const JUMP_START = 0.14; // the part of its flight a circle takes to get up to speed
 const FALL_EM = 0.72; // only this far: from here down is the next line
+// The bars are drawn this often (the circles, which are quicker, every screen frame), each time closer
+// to the music's newest level: quickly on the way up, more gently on the way down.
+const BARS_FPS = 60;
+const BAR_UP_S = 0.02;
+const BAR_DOWN_S = 0.04;
+const BAR_LOW_EM = 0.2; // a bar's height in silence
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
   const e = document.createElement(tag);
@@ -74,8 +81,14 @@ export class LyricsView {
   private held: number[] = [];
   /** The break the song has just come through, whose circles may still be falling. */
   private leavingGap = -1;
-  /** The circles are moving: they're quick, so they're drawn more often than the lines. */
-  private circling = false;
+  /** The break whose bars are on screen. They're drawn in their own loop, more often than the lines. */
+  private barsOf = -1;
+  private barsQueued = false;
+  private barsDrawnAt = 0; // (ms)
+  private barsTime = 0; // the song time they're drawn for
+  private barsTold = false;
+  private readonly barNear = new Float64Array(GAP_BARS); // each bar on its way to its level, in two steps
+  private readonly barShown = new Float64Array(GAP_BARS);
   private readonly np: HTMLElement;
   private readonly npTitle: HTMLElement;
   private readonly npArtist: HTMLElement;
@@ -126,6 +139,8 @@ export class LyricsView {
   onLrclib: ((id: number) => void) | null = null;
   /** Set by the host: opens the Better Lyrics site in the browser. */
   onBetterLyrics: (() => void) | null = null;
+  /** Whenever a break's bars start or stop moving with the music, so the host can send the levels more often meanwhile. */
+  onBars: ((moving: boolean) => void) | null = null;
   /** Whenever what the buttons can do might have changed. */
   onButtons: (() => void) | null = null;
   // Six levels from 0 to 1 while the host has live ones: instrumental breaks then show bars, not dots.
@@ -311,6 +326,7 @@ export class LyricsView {
     this.nodes = [];
     this.idx = -2;
     this.held = [];
+    this.showBars(-1);
     this.track.classList.toggle('plain', m.kind === 'plain');
     this.showCredit();
     const trOn = e.trShown();
@@ -763,7 +779,7 @@ export class LyricsView {
     // the word-by-word fill below still uses the exact time.
     const idx = this.engine.indexAt(t + LINE_LEAD);
     const held: number[] = [];
-    const circlesFall = !!this.levels && !this.calm.matches;
+    const circlesFall = (!!this.levels || this.barsOf === this.leavingGap) && !this.calm.matches;
     for (let i = idx - 1; i >= 0 && i >= idx - MOST_HELD; i--) {
       const until = i === this.leavingGap && circlesFall ? m.items[i].end + BARS_AFTER_S + CIRCLES_GONE_S : m.items[i].until;
       if (until != null && t < until) held.push(i);
@@ -777,51 +793,106 @@ export class LyricsView {
       if (this.fadeNext || (this.idx >= 0 && Math.abs(idx - this.idx) > 2)) this.jumpTo();
       else if (!this.jumping) this.layoutTo(idx, this.idx >= 0);
     } else if (heldChanged && !this.jumping) this.layoutTo(idx);
-    this.circling = false;
+    let bars = -1; // the break whose bars show, if one does
     for (const i of held) {
       if (m.items[i].show) this.fillWords(m.items[i], t);
-      else if (m.items[i].gap) this.drawGapBars(m.items[i], this.nodes[i].children as HTMLCollectionOf<HTMLElement>, t);
+      else if (m.items[i].gap) bars = i;
     }
     const cur = m.items[idx];
-    if (!cur) return;
-    if (cur.gap) {
+    if (cur && cur.gap) {
       const p = (t - cur.t) / Math.max(0.1, cur.end - cur.t);
       const parts = this.nodes[idx].children as HTMLCollectionOf<HTMLElement>;
-      this.nodes[idx].classList.toggle('bars', !!this.levels);
-      if (this.levels) this.drawGapBars(cur, parts, t);
+      // Bars once the music's levels are there. A pause leaves them resting, not changed back to dots.
+      const asBars = !!this.levels || this.barsOf === idx;
+      this.nodes[idx].classList.toggle('bars', asBars);
+      if (asBars) bars = idx;
       else for (let i = 0; i < 3; i++) parts[i].style.opacity = (0.25 + 0.75 * Math.min(1, Math.max(0, p * 3 - i))).toFixed(3);
       const left = (cur.end - (t + LINE_LEAD)) / GAP_LEAVES_S;
-      this.nodes[idx].style.scale = !this.levels && left < 1 && !this.calm.matches ? Math.max(0.5, 0.5 + 0.5 * left).toFixed(3) : '';
-    } else if (cur.show) this.fillWords(cur, t);
+      this.nodes[idx].style.scale = !asBars && left < 1 && !this.calm.matches ? Math.max(0.5, 0.5 + 0.5 * left).toFixed(3) : '';
+    } else if (cur && cur.show) this.fillWords(cur, t);
+    this.showBars(bars);
   }
 
-  // The break's bars follow the music, and near its end become circles that fall one after another.
-  private drawGapBars(gap: Item, parts: HTMLCollectionOf<HTMLElement>, t: number) {
+  /* ---------- an instrumental break's bars ---------- */
+
+  private showBars(i: number) {
+    if (i < 0) {
+      if (this.barsOf >= 0) { this.barsOf = -1; this.tellBars(false); }
+      return;
+    }
+    if (i !== this.barsOf) { this.barsOf = i; this.barsDrawnAt = 0; this.barNear.fill(0); this.barShown.fill(0); }
+    this.queueBars();
+  }
+
+  private queueBars() {
+    if (this.barsQueued) return;
+    this.barsQueued = true;
+    requestAnimationFrame(this.barsFrame);
+  }
+
+  private tellBars(moving: boolean) {
+    if (moving === this.barsTold) return;
+    this.barsTold = moving;
+    if (this.onBars) this.onBars(moving);
+  }
+
+  private readonly barsFrame = (now: number) => {
+    this.barsQueued = false;
+    const m = this.engine.model, i = this.barsOf, gap = i >= 0 && m.kind === 'synced' ? m.items[i] : null, node = this.nodes[i];
+    if (!gap || !gap.gap || !node) { this.showBars(-1); return; }
+    const playing = this.engine.clock.playing;
+    const circles = gap.end + BARS_AFTER_S - this.barsTime < BARS_LEAVE_S && !this.calm.matches;
+    if (playing && !circles && this.barsDrawnAt && now - this.barsDrawnAt < 1000 / BARS_FPS - 3) { this.queueBars(); return; }
+    const dt = this.barsDrawnAt ? Math.min(0.1, (now - this.barsDrawnAt) / 1000) : 0;
+    this.barsDrawnAt = now;
+    // The song's clock is put right now and then, in small jumps while nobody is singing. The bars'
+    // own time runs evenly and only leans towards it, so a correction never shows as a jolt.
+    const t = this.engine.lyricTime(), off = t - this.barsTime;
+    if (!playing || !dt || Math.abs(off) > 0.3) this.barsTime = t;
+    else this.barsTime += dt + Math.max(-0.35 * dt, Math.min(0.35 * dt, off * dt * 4));
+    let moving = false;
+    try { moving = this.drawGapBars(gap, node.children as HTMLCollectionOf<HTMLElement>, this.barsTime, dt); } catch (err) { console.error(err); }
+    this.tellBars(playing && !!this.levels);
+    // Paused, they settle and then nothing runs: the lines' own loop asks again when something changes.
+    if (playing || moving) this.queueBars();
+  };
+
+  // The break's bars follow the music, and near its end become circles that jump and fall one after
+  // another. Says whether a bar is still on its way to its level.
+  private drawGapBars(gap: Item, parts: HTMLCollectionOf<HTMLElement>, t: number, dt: number): boolean {
     const left = gap.end + BARS_AFTER_S - t, done = (BARS_LEAVE_S - left) / BARS_LEAVE_S;
     const ending = left < BARS_LEAVE_S && !this.calm.matches;
-    if (ending && left > 0) this.circling = true;
     const part = (x: number) => Math.min(1, Math.max(0, x));
     const smooth = (x: number) => x * x * (3 - 2 * x);
     const round = smooth(part(done / BARS_ROUND_UNTIL));
     const own = 1 - BARS_ROUND_UNTIL - BARS_TURN;
     const top = 1 / (1 + Math.sqrt(1 + FALL_EM / JUMP_EM));
+    let moving = false;
     for (let i = 0; i < GAP_BARS; i++) {
-      const b = parts[3 + i], tall = 0.2 + 0.8 * (this.levels![i] || 0);
+      const b = parts[3 + i], goal = this.levels ? this.levels[i] || 0 : 0;
+      const k = dt ? 1 - Math.exp(-dt / (goal > this.barShown[i] ? BAR_UP_S : BAR_DOWN_S)) : 0;
+      this.barNear[i] += (goal - this.barNear[i]) * k;
+      this.barShown[i] += (this.barNear[i] - this.barShown[i]) * k;
+      if (Math.abs(goal - this.barShown[i]) > 0.003) moving = true;
+      const tall = BAR_LOW_EM + (1 - BAR_LOW_EM) * this.barShown[i];
       if (!ending) {
-        if (b.style.height) { b.style.height = ''; b.style.opacity = ''; }
-        b.style.transform = `scaleY(${tall.toFixed(3)})`;
+        b.style.height = tall.toFixed(3) + 'em'; // (a real height, not a squashed bar: its ends stay round)
+        if (b.style.transform) { b.style.transform = ''; b.style.opacity = ''; }
         continue;
       }
       const c = part((done - BARS_ROUND_UNTIL - BARS_TURN * (GAP_BARS - 1 - i) / (GAP_BARS - 1)) / own); // the rightmost first
-      const grown = smooth(part(c / CIRCLE_GROW_PART)), p = part((c - CIRCLE_GROW_PART) / (1 - CIRCLE_GROW_PART));
+      const grown = smooth(part(c / CIRCLE_GROW_PART)), flown = part((c - CIRCLE_GROW_PART) / (1 - CIRCLE_GROW_PART));
+      // (It leaves the ground gathering speed over a moment, so even the start of the jump has no jolt.)
+      const p = (flown < JUMP_START ? flown * flown / (2 * JUMP_START) : flown - JUMP_START / 2) / (1 - JUMP_START / 2);
       // One thrown curve, up and then down, with the top of the jump at the part where it starts to shrink.
       const q = part((p - top) / (1 - top));
       const size = p > 0 ? CIRCLE_BIG + (CIRCLE_GONE - CIRCLE_BIG) * smooth(q) : 1 + (CIRCLE_BIG - 1) * grown;
       const y = JUMP_EM * ((p - top) * (p - top) / (top * top) - 1);
-      b.style.height = (tall + (CIRCLE_EM - tall) * round).toFixed(3) + 'em'; // (a real height: a squashed bar wouldn't be round)
-      b.style.transform = `translateY(${(p > 0 ? y : 0).toFixed(3)}em) scale(${size.toFixed(3)})`; // (a scale, so the others stay where they are)
+      b.style.height = (tall + (CIRCLE_EM - tall) * round).toFixed(3) + 'em';
+      b.style.transform = 'translateY(' + (p > 0 ? y : 0).toFixed(3) + 'em) scale(' + size.toFixed(3) + ')'; // (a scale, so the others stay where they are)
       b.style.opacity = (1 - q * q * q).toFixed(2);
     }
+    return moving;
   }
 
   private fillWords(item: Item, t: number) {
@@ -879,7 +950,7 @@ export class LyricsView {
     const frame = (now: number) => {
       this.frameQueued = false;
       const playing = !!this.engine.key && this.engine.clock.playing;
-      const step = 1000 / (playing ? (this.circling ? 60 : 30) : 10);
+      const step = 1000 / (playing ? 30 : 10);
       if (now - this.lastWork < step - 4) { this.queue(step - (now - this.lastWork) - 3, frame); return; }
       this.lastWork = now;
       this.queue(step - 9, frame); // queue the next frame first, so one error can never stop the updates

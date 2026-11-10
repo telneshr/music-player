@@ -159,7 +159,7 @@ html.big.hidecursor .credit { bottom: 24px; } /* the bar has gone: down into its
 /* Bars growing both ways from a middle line, with round ends. */
 .gap.bars { align-items: center; height: 1.5em; gap: .14em; padding: .3em 0; }
 .gap.bars .dot { display: none; }
-.gap.bars .gb { display: block; width: .17em; height: 1em; border-radius: 999px; background: var(--fill, var(--accent)); transform-origin: 50% 50%; transform: scaleY(.2); }
+.gap.bars .gb { display: block; width: .17em; height: .2em; border-radius: 999px; background: var(--fill, var(--accent)); transform-origin: 50% 50%; }
 .gap.active:not(.bars) { animation: breathe 2.4s ease-in-out infinite; }
 /* A break's marks only appear once it has started. */
 .line.gap:not(.active) { opacity: 0 !important; }

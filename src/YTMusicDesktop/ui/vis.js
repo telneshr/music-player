@@ -32,6 +32,50 @@ const Vis = (() => {
     t.value[i] = Math.pow(Math.min(1, Math.max(0, 1 - (top - e) / range)), LEVEL.gamma);
   }
 
+  // ---------- the six bars' levels ----------
+  // The page measures six bands, bass to treble, over all of the time since its last reading. A bar
+  // then moves the way someone listening would expect. While its part of the sound holds steady it
+  // rests low. It jumps when that part gets louder (a beat, an instrument coming in) and sinks when
+  // it gets quieter. All six are smaller in a song's quiet parts, and flat in silence.
+  const BAR = {
+    fall: 0.18, // how much of the way down a level goes in a thirtieth of a second (up is at once)
+    usualUp: 1.5, usualDown: 0.7, usualAtFirst: 0.3, learnS: 2, // seconds for "the usual level" to follow; quicker just after silence
+    firstJump: 0.7, // the first sound after silence counts as this much louder than usual
+    over: 1.2, catchUp: 4, // a level this far above the usual one pulls it up faster, so a loud part after a quiet one keeps its bounce
+    rest: 0.35, up: 0.9, down: 1, // the height at the usual level, and how far louder and quieter move it
+    quietRange: 3.2, peakSink: 0.025, low: 0.3, // this far under the song's loudest, the bars are down to `low` of their size
+    silence: -11.3, silenceOver: 0.8,
+    together: 0.18, // each bar takes this much of all six's movement, so they read as one thing
+  };
+  const six = { env: new Float64Array(6), usual: new Float64Array(6), value: new Float64Array(6), on: false, mute: 0, started: false, loud: 0, peak: -99, since: 0, song: null };
+
+  function followSix(s, dt) {
+    const frames = dt * 30, x = [];
+    let total = 0;
+    for (let g = 0; g < 6; g++) { const a = s[g] / 100000; total += a * a; x.push(Math.log(1e-5 + a)); }
+    const all = Math.log(1e-5 + Math.sqrt(total));
+    // A new song is judged by its own loudness.
+    if (six.song !== state.id) { six.song = state.id; six.peak = -99; }
+    if (!six.started) { six.started = true; six.env.set(x); six.usual.set(x); six.loud = all; }
+    const sounding = all > BAR.silence + BAR.silenceOver;
+    if (sounding && !six.since) for (let g = 0; g < 6; g++) six.usual[g] = Math.max(six.usual[g], x[g] - BAR.firstJump);
+    six.since = sounding ? six.since + dt : 0;
+    const usualUp = BAR.usualAtFirst + (BAR.usualUp - BAR.usualAtFirst) * Math.min(1, six.since / BAR.learnS);
+    six.loud += (all - six.loud) * (1 - Math.pow(1 - (all > six.loud ? 0.35 : 0.08), frames));
+    six.peak = Math.max(six.loud, six.peak - BAR.peakSink * dt);
+    const size = BAR.low + (1 - BAR.low) * Math.min(1, Math.max(0, 1 - (six.peak - six.loud) / BAR.quietRange));
+    let mean = 0;
+    for (let g = 0; g < 6; g++) {
+      const e = six.env[g] = x[g] > six.env[g] ? x[g] : six.env[g] + (x[g] - six.env[g]) * (1 - Math.pow(1 - BAR.fall, frames));
+      const u = six.usual[g] += (e - six.usual[g]) * (1 - Math.exp(-dt / (e > six.usual[g] ? usualUp / (1 + Math.max(0, e - six.usual[g] - BAR.over) * BAR.catchUp) : BAR.usualDown)));
+      const d = e - u;
+      const v = d >= 0 ? BAR.rest + (1 - BAR.rest) * (1 - Math.exp(-d / BAR.up)) : BAR.rest * Math.exp(d / BAR.down);
+      six.value[g] = v * size * Math.min(1, Math.max(0, (e - BAR.silence) / BAR.silenceOver));
+      mean += six.value[g] / 6;
+    }
+    for (let g = 0; g < 6; g++) six.value[g] += (mean - six.value[g]) * BAR.together;
+  }
+
   // ---------- the styles, and the two places they're drawn ----------
   const STYLES = { blob: 'Blob', ring: 'Ring', line: 'Line', particles: 'Particles', bars: 'Bars' };
   const SAYS = {
@@ -90,7 +134,7 @@ const Vis = (() => {
     if (!STYLES[name] || (name === 'blob' && !blobUsable)) return;
     style = name;
     store('visStyle', name);
-    $('visStyle').value = name;
+    markStyle();
     refresh();
   }
 
@@ -142,12 +186,15 @@ const Vis = (() => {
       hslToRgb(hues[2], sat(picked[2]), 0.52),
     ];
     for (const p of [tab, spot]) if (p.shapes) { p.blob.setColours(colours); p.shapes.setColours(colours); }
+    for (const p of previews) p.vis.setColours(colours);
     showCover();
+    showPreviews();
   }
 
   // The ring has the cover in its middle, unless the song's picture is a video's and that's switched off.
   function showCover() {
     tab.shapes.setCover(videoOn && isStill() ? null : coverImg);
+    for (const p of previews) if (p.key === 'ring') p.vis.setCover(coverImg);
     if (spot.shapes) spot.shapes.setCover(null);
   }
   if (coverImg) coverImg.addEventListener('load', showCover);
@@ -177,15 +224,60 @@ const Vis = (() => {
     else if (!on && box) box.remove();
   }
 
+  // ---------- choosing a style in Settings: each one drawn small ----------
+  // They're the real ones on a small canvas. While a song plays and Settings is open they move with it;
+  // otherwise each is given a moment of made-up music and then held still, so it shows itself in action.
+  const previews = [];
+  let previewsOn = false, posing = 0;
+  const previewsShowing = () => current === 'settings';
+
+  function markStyle() {
+    for (const p of previews) {
+      p.tile.setAttribute('aria-checked', String(p.key === style));
+      p.tile.tabIndex = p.key === style ? 0 : -1;
+    }
+  }
+
+  // Two beats: bass that hits and fades, with the higher sounds flickering over it.
+  const POSE_FRAMES = 28;
+  function poseBands(n) {
+    const hit = Math.exp(-(n % 13) / 3.2), b = [], levels = new Float32Array(BANDS);
+    for (let i = 0; i < BANDS; i++) {
+      const wave = 0.5 + 0.5 * Math.sin(i * 0.9 + n * 0.7), part = i < 7 ? hit : 0.45 * hit + 0.55 * wave;
+      b.push(Math.round(100000 * (0.002 + 0.06 * Math.pow(0.88, i) * (0.15 + part))));
+      levels[i] = Math.min(1, 0.2 + 0.8 * (0.45 * hit + 0.55 * wave) * (0.6 + 0.4 * Math.sin(i * 0.37 + 1)));
+    }
+    return { b, levels, loudness: 0.35 + 0.5 * hit };
+  }
+
+  function showPreviews() {
+    const showing = previewsShowing() && document.visibilityState === 'visible';
+    clearInterval(posing);
+    posing = 0;
+    previewsOn = showing && !!state.playing;
+    for (const p of previews) { p.vis.setPlaying(showing); p.vis.show(showing); }
+    if (!showing || previewsOn) return;
+    let n = 0;
+    posing = setInterval(() => {
+      const made = poseBands(n);
+      for (const p of previews) p.vis.hear(made.b, p.key === 'blob' ? made.loudness : made.levels);
+      if (++n < POSE_FRAMES) return;
+      clearInterval(posing);
+      posing = 0;
+      for (const p of previews) p.vis.show(false); // (held as it is: nothing runs after this)
+    }, 33);
+  }
+
   // ---------- levels coming in ----------
   let lastData = 0, sinking = 0, sentFps = 0, available = true, smallOn = stored('smallVis', true);
 
   function draw() {
-    for (let i = 0; i < GROUPS.length; i++) shownBars[i] = bars.value[ORDER[i]];
+    const from = six.on ? six.value : bars.value;
+    for (let i = 0; i < GROUPS.length; i++) shownBars[i] = from[ORDER[i]];
     drawSmall();
   }
 
-  function data(b) {
+  function data(b, s) {
     const now = performance.now(), dt = Math.min(0.2, Math.max(0.01, (now - (lastData || now - 33)) / 1000));
     lastData = now;
     const keep = Math.pow(SETTLE, dt * 30);
@@ -198,6 +290,12 @@ const Vis = (() => {
       for (let i = from; i <= to; i++) sum += settled[i];
       follow(bars, g, sum / (to - from + 1), dt);
     });
+    // The six bars use the page's own six levels. While those stay at nothing although there is
+    // sound, that measuring isn't working, and the bars go by the readings above as they used to.
+    const have = Array.isArray(s) && s.length === 6;
+    six.mute = have && s.every((v) => !v) && b.some((v) => v > 50) ? six.mute + 1 : 0;
+    six.on = have && six.mute <= 60;
+    if (six.on) followSix(s, dt);
     draw();
     // The big ones get the readings as they are: smoothing them first would put them behind the beat.
     const loudness = shownBars.reduce((sum, v) => sum + v, 0) / shownBars.length;
@@ -206,6 +304,7 @@ const Vis = (() => {
       if (style === 'blob' && p.blob.available) p.blob.hear(b, loudness);
       else p.shapes.hear(b, bands.value);
     }
+    if (previewsOn) for (const p of previews) p.vis.hear(b, p.key === 'blob' ? loudness : bands.value);
     const api = lyricsApi();
     if (api) api.view.setLevels(shownBars);
   }
@@ -217,7 +316,7 @@ const Vis = (() => {
     if (api) api.view.setLevels(null);
     sinking = setInterval(() => {
       let top = 0;
-      for (const t of [bands, bars]) for (let i = 0; i < t.value.length; i++) { t.value[i] *= 0.8; top = Math.max(top, t.value[i]); }
+      for (const t of [bands, bars, six]) for (let i = 0; i < t.value.length; i++) { t.value[i] *= 0.8; top = Math.max(top, t.value[i]); }
       draw();
       if (top < 0.01) { clearInterval(sinking); sinking = 0; }
     }, 33);
@@ -225,8 +324,18 @@ const Vis = (() => {
 
   function wantedFps() {
     if (!available || document.visibilityState !== 'visible' || !state.playing) return 0;
-    if (tabShowing() || spotShowing()) return TAB_FPS;
-    return smallOn ? SMALL_FPS : 0;
+    if (tabShowing() || spotShowing() || previewsShowing()) return TAB_FPS;
+    if (!smallOn) return 0;
+    return lyricBars && current === 'playing' ? TAB_FPS : SMALL_FPS;
+  }
+
+  // While an instrumental break's bars are moving in the lyrics, the levels come as often as for the
+  // Visualizer tab: they're large there, and every beat shows.
+  let lyricBars = false;
+  function setLyricBars(on) {
+    if (on === lyricBars) return;
+    lyricBars = on;
+    refresh();
   }
 
   function refresh() {
@@ -246,8 +355,9 @@ const Vis = (() => {
     choose(tab);
     spot.on = spotShowing();
     if (spot.on || spot.shapes) choose(spot.ready());
-    if ((tab.on || spot.on) && !coverHasColours && !coverBusy) setCover(state.art);
+    if ((tab.on || spot.on || previewsShowing()) && !coverHasColours && !coverBusy) setCover(state.art);
     showCover();
+    showPreviews();
   }
 
   // A new song's picture: new colours, and maybe the cover's spot changes.
@@ -272,11 +382,30 @@ const Vis = (() => {
     refresh();
   });
   $('visStyle').replaceChildren(...Object.entries(STYLES).filter(([key]) => key !== 'blob' || blobUsable).map(([key, label]) => {
-    const o = make('option', '', label);
-    o.value = key;
-    return o;
+    const tile = make('button', 'vistile'), view = make('canvas', 'visview');
+    tile.type = 'button';
+    tile.setAttribute('role', 'radio');
+    view.setAttribute('aria-hidden', 'true');
+    tile.append(view, make('span', 'visname', label));
+    tile.title = SAYS[key];
+    tile.addEventListener('click', () => chooseStyle(key));
+    const vis = key === 'blob' ? VisBlob.create(view) : VisShapes.create(view, { compact: true });
+    if (key !== 'blob') vis.setStyle(key);
+    if (colours) vis.setColours(colours);
+    previews.push({ key, tile, vis });
+    return tile;
   }));
-  $('visStyle').addEventListener('change', () => chooseStyle($('visStyle').value));
+  // Arrow keys go from one to the next, choosing it, as in any group where only one can be on.
+  $('visStyle').addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    e.stopPropagation(); // (left and right would otherwise also move through the song)
+    const now = previews.findIndex((p) => p.key === style), next = previews[(now + step + previews.length) % previews.length];
+    chooseStyle(next.key);
+    next.tile.focus();
+  });
+  markStyle();
   $('videoVis').checked = videoOn;
   $('videoVis').addEventListener('change', () => {
     videoOn = $('videoVis').checked;
@@ -292,5 +421,5 @@ const Vis = (() => {
   });
   chooseStyle(style);
 
-  return { data, refresh, markRow, unavailable, setCover: coverChanged };
+  return { data, refresh, markRow, unavailable, setCover: coverChanged, lyricBars: setLyricBars };
 })();

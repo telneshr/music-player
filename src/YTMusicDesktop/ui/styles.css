@@ -351,7 +351,7 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::
 /* ---------- visualizers ---------- */
 /* Six bars from a line through the middle, rounded at both ends. */
 .minibars { display: inline-flex; align-items: center; gap: 1.6px; width: 22px; height: 14px; margin-right: 8px; flex: none; vertical-align: -1px; }
-.minibars i { display: block; flex: 1; height: 100%; border-radius: 999px; background: var(--accent); transform: scaleY(.2); transform-origin: 50% 50%; }
+.minibars i { display: block; flex: 1; height: 100%; border-radius: 999px; background: var(--accent); transform: scaleY(.2); transform-origin: 50% 50%; transition: transform .07s linear; }
 .nosmallvis .minibars, .nosong .minibars { display: none; }
 .nowtitle { display: flex; align-items: center; min-width: 0; }
 .nowtitle [data-title] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -513,7 +513,40 @@ label.setrow { cursor: pointer; }
 .setname { font-size: 15px; font-weight: 600; color: var(--text); }
 .setdesc { max-width: 64ch; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .setdesc:empty { display: none; }
-.setrow > .text { flex: 0 1 320px; width: 320px; }
+.setrow > .text, .setrow > .choice { flex: 0 1 320px; width: 320px; }
+
+/* ---------- choices: drop-downs drawn by the app (choice.js) ---------- */
+.choice { position: relative; width: 100%; max-width: 360px; }
+.editrow .choice { max-width: none; }
+.choice > select { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; padding: 0; opacity: 0; pointer-events: none; }
+.choicebtn { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; height: 44px; padding: 0 10px 0 14px; border: 0; border-radius: 10px; background: var(--raise); color: #fff; font: inherit; text-align: left; cursor: pointer; transition: background-color .15s ease, box-shadow .15s ease; }
+.choicebtn:hover:not(:disabled) { background: color-mix(in srgb, var(--raise) 86%, #fff); }
+.choicebtn[aria-expanded=true] { box-shadow: 0 0 0 2px var(--accent); }
+.choicebtn:disabled { opacity: .5; cursor: default; }
+.choicetext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choicearrow { flex: none; width: 22px; height: 22px; color: var(--muted); transition: rotate .2s var(--ease); }
+.choicebtn[aria-expanded=true] .choicearrow { rotate: 180deg; color: var(--text); }
+.choicelist { position: fixed; inset: auto; margin: 0; padding: 6px; border: 0; border-radius: 14px; background: color-mix(in srgb, var(--raise) 94%, #fff); color: #fff; font: inherit; box-shadow: 0 18px 50px rgba(0, 0, 0, .6), inset 0 0 0 1px rgba(255, 255, 255, .07); overflow-y: auto; overscroll-behavior: contain; transform-origin: top center; }
+.choicelist.up { transform-origin: bottom center; }
+.choicelist:popover-open { animation: choicein .16s var(--ease); }
+.choicelist.up:popover-open { animation-name: choiceinup; }
+.choiceopt { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; padding: 8px 10px 8px 12px; border-radius: 9px; cursor: pointer; }
+.choiceopt.on { background: rgba(255, 255, 255, .09); }
+.choicegroup { padding: 12px 12px 5px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.choicegroup:first-child { padding-top: 6px; }
+.choiceopt[aria-selected=true] { color: var(--accent); font-weight: 600; }
+.choiceoptname { min-width: 0; overflow-wrap: anywhere; }
+.choicecheck { flex: none; width: 20px; height: 20px; visibility: hidden; }
+.choiceopt[aria-selected=true] .choicecheck { visibility: visible; }
+@keyframes choicein { from { opacity: 0; scale: .97; translate: 0 -6px; } }
+@keyframes choiceinup { from { opacity: 0; scale: .97; translate: 0 6px; } }
+
+/* ---------- choosing a visualizer: each one drawn small (vis.js) ---------- */
+.vispick { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 12px; }
+.vistile { display: flex; flex-direction: column; gap: 8px; padding: 6px 6px 9px; border: 2px solid transparent; border-radius: 16px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
+.vistile:hover { background: rgba(255, 255, 255, .06); color: var(--text); }
+.vistile[aria-checked=true] { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.visview { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 10px; background: radial-gradient(120% 120% at 50% 40%, #1b1b21, #0b0b0e); }
 .setrow .themegrid { margin: 0; }
 .unit { display: inline-flex; align-items: center; gap: 10px; flex: none; font-weight: 600; color: var(--muted); }
 .unit .text { width: 116px; }
@@ -595,7 +628,8 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 @media (prefers-reduced-motion: reduce) {
   .ambient, .ambientveil, .toast, .bigbar { transition: none; }
   .ib.dlbusy .ic { animation: none; }
-  .switch, .switch::before { transition: none; }
+  .switch, .switch::before, .choicebtn, .choicearrow, .vistile { transition: none; }
+  .choicelist:popover-open { animation: none; }
   .app, .nav.on .ic, [data-iplay], [data-ipause], .menu, .editor[open], .editor[open]::backdrop, .statbar, .addrow .t2 .ic { animation: none; }
   .nav, .row, .track, .addrow, .menuitem, .btn, .ib, .pb, .chip, .tab, .barnow, .topresult, .few .card, .stylepick, .themepick, .setnav button, .textbtn, .raillist, .homebtn, .back, .statslot, .wordlink, .rowacts, .hide, .cardart { transition: none; }
   .card:hover .cardart, .pb:hover, .raillist:hover, .ib:active, .btn:active, .chip:active, .tab:active, .back:active, .homebtn:active, .pb:active, .nav:active, .raillist:active { translate: none; scale: none; }
