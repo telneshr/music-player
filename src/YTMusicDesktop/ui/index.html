@@ -337,7 +337,7 @@
                 <div class="vispick" id="visStyle" role="radiogroup" aria-labelledby="visStyleName"></div>
               </div>
               <div class="setrow" id="blobPlaceRow">
-                <label class="settext" for="blobPlace"><span class="setname">Where the blob goes in Both</span><span class="setdesc">When full screen shows the lyrics and the visualizer together.</span></label>
+                <label class="settext" for="blobPlace"><span class="setname">Where it goes in Both</span><span class="setdesc">For Blob and Sphere, when full screen shows the lyrics and the visualizer together.</span></label>
                 <select id="blobPlace" class="text">
                   <option value="right">Upper right corner</option>
                   <option value="left">Upper left corner</option>
@@ -452,7 +452,7 @@
         <div class="npart empty" data-noart></div>
         <div class="npart npvis" id="coverVis">
           <canvas class="viscanvas" id="coverBlob" role="img" aria-label="A soft shape moving with the music"></canvas>
-          <canvas class="viscanvas" id="coverShapes" role="img" aria-label="A circle moving with the music"></canvas>
+          <canvas class="viscanvas" id="coverShapes" role="img" aria-label="Bars moving with the music"></canvas>
         </div>
         <div class="npinfo">
           <div class="txt"><span class="t1" data-title>Nothing playing</span><span class="t2" data-artist>Pick a song to start</span></div>
@@ -515,7 +515,7 @@
           </div>
           <div class="pane off" id="visPane">
             <canvas class="viscanvas" id="blobCanvas" role="img" aria-label="A soft shape moving with the music"></canvas>
-            <canvas class="viscanvas" id="visCanvas" role="img" aria-label="A circle moving with the music"></canvas>
+            <canvas class="viscanvas" id="visCanvas" role="img" aria-label="Bars moving with the music"></canvas>
             <p class="note visnote" id="visNote" hidden>The visualizer can't read this song's levels on this PC.</p>
           </div>
         </div>
@@ -650,6 +650,7 @@
 <script src="lists.js"></script>
 <script src="downloads.js"></script>
 <script src="blob.js"></script>
+<script src="sphere.js"></script>
 <script src="shapes.js"></script>
 <script src="vis.js"></script>
 <script src="eq.js"></script>

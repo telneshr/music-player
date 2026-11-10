@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 // Visualizers: the six small bars around the app, the Visualizer tab (which can also fill the screen,
 // or sit behind the lyrics there), and the cover's spot for songs that only have a video. The page
@@ -77,37 +77,45 @@ const Vis = (() => {
   }
 
   // ---------- the styles, and the two places they're drawn ----------
-  const STYLES = { blob: 'Blob', circle: 'Circle', bars: 'Bars' };
+  const STYLES = { blob: 'Blob', sphere: 'Sphere', bars: 'Bars' };
   const SAYS = {
-    blob: 'A soft shape moving with the music', circle: 'The cover in a circle whose edge moves with the music', bars: 'Bars moving with the music',
+    blob: 'A soft shape moving with the music', sphere: 'A ball of glowing dots that swells with the music', bars: 'Bars moving with the music',
   };
 
   // Each place has a canvas for the blob (WebGL) and one for the rest. The cover's spot is only made
   // once a song needs it.
-  function place(blobId, shapesId, compact) {
-    const p = { blobCanvas: $(blobId), shapesCanvas: $(shapesId), blob: null, shapes: null, on: false };
+  function place(blobId, shapesId) {
+    const p = { blobCanvas: $(blobId), shapesCanvas: $(shapesId), sphereCanvas: null, blob: null, sphere: null, shapes: null, drawn: '', on: false };
     p.ready = () => {
       if (!p.shapes) {
+        // (The sphere's canvas is made here, beside the other two and laid out like them.)
+        p.sphereCanvas = p.shapesCanvas.cloneNode(false);
+        p.sphereCanvas.removeAttribute('id');
+        p.sphereCanvas.hidden = true;
+        p.shapesCanvas.after(p.sphereCanvas);
         p.blob = VisBlob.create(p.blobCanvas);
-        p.shapes = VisShapes.create(p.shapesCanvas, { compact });
-        if (colours) { p.blob.setColours(colours); p.shapes.setColours(colours); }
+        p.sphere = VisSphere.create(p.sphereCanvas);
+        p.shapes = VisShapes.create(p.shapesCanvas);
+        if (colours) { p.blob.setColours(colours); p.sphere.setColours(colours); }
       }
       return p;
     };
     return p;
   }
+  // The style that's really drawn in a place: one that can't be drawn there gives way to the next.
+  const drawnIn = (p) => (style === 'blob' && p.blob.available ? 'blob' : style !== 'bars' && p.sphere.available ? 'sphere' : 'bars');
   let colours = null;
-  const tab = place('blobCanvas', 'visCanvas', false).ready();
-  const spot = place('coverBlob', 'coverShapes', true);
-  const blobUsable = tab.blob.available;
-  const coverImg = document.querySelector('.npl img.npart');
+  const tab = place('blobCanvas', 'visCanvas').ready();
+  const spot = place('coverBlob', 'coverShapes');
+  const blobUsable = tab.blob.available, sphereUsable = tab.sphere.available;
+  const usable = (name) => (name === 'blob' ? blobUsable : name === 'sphere' ? sphereUsable : true);
 
   let style = stored('visStyle', 'blob');
-  // (Ring became Circle; Line and Particles are gone, and Circle is the nearest to them.)
-  if (['ring', 'line', 'particles'].includes(style)) style = 'circle';
-  if (!STYLES[style] || (style === 'blob' && !blobUsable)) style = blobUsable ? 'blob' : 'circle';
+  // (Ring, Line, Particles and Circle are gone: the sphere is what came in their place.)
+  if (['ring', 'line', 'particles', 'circle'].includes(style)) style = 'sphere';
+  if (!STYLES[style] || !usable(style)) style = ['blob', 'sphere', 'bars'].find(usable);
   let videoOn = stored('videoVis', false);
-  // Where the blob sits when full screen shows lyrics and the visualizer together.
+  // Where the blob or the sphere sits when full screen shows lyrics and the visualizer together.
   const PLACES = ['right', 'left', 'middle'];
   let blobPlace = stored('blobPlace', 'right');
   if (!PLACES.includes(blobPlace)) blobPlace = 'right';
@@ -117,22 +125,17 @@ const Vis = (() => {
   const spotShowing = () => videoOn && isStill() && current === 'playing' && !document.body.classList.contains('biglyrics');
 
   function choose(p) {
-    const useBlob = style === 'blob' && p.blob.available;
-    const visible = p.on && document.visibilityState === 'visible';
-    p.blobCanvas.hidden = !useBlob;
-    p.shapesCanvas.hidden = useBlob;
-    // A place where the blob can't be drawn shows the circle instead.
-    const drawn = style === 'blob' ? 'circle' : style;
-    p.shapes.setStyle(drawn);
-    p.shapesCanvas.setAttribute('aria-label', SAYS[drawn]);
-    p.blob.setPlaying(!!state.playing);
-    p.shapes.setPlaying(!!state.playing);
-    p.blob.show(useBlob && visible);
-    p.shapes.show(!useBlob && visible);
+    const visible = p.on && document.visibilityState === 'visible', drawn = p.drawn = drawnIn(p);
+    for (const [name, canvas, vis] of [['blob', p.blobCanvas, p.blob], ['sphere', p.sphereCanvas, p.sphere], ['bars', p.shapesCanvas, p.shapes]]) {
+      canvas.hidden = name !== drawn;
+      canvas.setAttribute('aria-label', SAYS[name]);
+      vis.setPlaying(!!state.playing);
+      vis.show(name === drawn && visible);
+    }
   }
 
   function chooseStyle(name) {
-    if (!STYLES[name] || (name === 'blob' && !blobUsable)) return;
+    if (!STYLES[name] || !usable(name)) return;
     style = name;
     store('visStyle', name);
     markStyle();
@@ -186,19 +189,10 @@ const Vis = (() => {
       hslToRgb(hues[1], sat(picked[1]), 0.66),
       hslToRgb(hues[2], sat(picked[2]), 0.52),
     ];
-    for (const p of [tab, spot]) if (p.shapes) { p.blob.setColours(colours); p.shapes.setColours(colours); }
+    for (const p of [tab, spot]) if (p.shapes) { p.blob.setColours(colours); p.sphere.setColours(colours); }
     for (const p of previews) p.vis.setColours(colours);
-    showCover();
     showPreviews();
   }
-
-  // The circle has the cover in its middle, unless the song's picture is a video's and that's switched off.
-  function showCover() {
-    tab.shapes.setCover(videoOn && isStill() ? null : coverImg);
-    for (const p of previews) if (p.key === 'circle') p.vis.setCover(coverImg);
-    if (spot.shapes) spot.shapes.setCover(null);
-  }
-  if (coverImg) coverImg.addEventListener('load', showCover);
 
   // ---------- the small bars ----------
   const small = document.getElementsByClassName('minibars');
@@ -261,7 +255,7 @@ const Vis = (() => {
     let n = 0;
     posing = setInterval(() => {
       const made = poseBands(n);
-      for (const p of previews) p.vis.hear(made.b, p.key === 'blob' ? made.loudness : made.levels);
+      for (const p of previews) p.vis.hear(made.b, p.key === 'bars' ? made.levels : made.loudness);
       if (++n < POSE_FRAMES) return;
       clearInterval(posing);
       posing = 0;
@@ -302,10 +296,11 @@ const Vis = (() => {
     const loudness = shownBars.reduce((sum, v) => sum + v, 0) / shownBars.length;
     for (const p of [tab, spot]) {
       if (!p.on || !p.shapes) continue;
-      if (style === 'blob' && p.blob.available) p.blob.hear(b, loudness);
+      if (p.drawn === 'blob') p.blob.hear(b, loudness);
+      else if (p.drawn === 'sphere') p.sphere.hear(b, loudness);
       else p.shapes.hear(b, bands.value);
     }
-    if (previewsOn) for (const p of previews) p.vis.hear(b, p.key === 'blob' ? loudness : bands.value);
+    if (previewsOn) for (const p of previews) p.vis.hear(b, p.key === 'bars' ? bands.value : loudness);
     const api = lyricsApi();
     if (api) api.view.setLevels(shownBars);
   }
@@ -349,15 +344,15 @@ const Vis = (() => {
     if (fps && sinking) { clearInterval(sinking); sinking = 0; }
     if (!fps) sink();
     document.body.classList.toggle('videovis', videoOn && isStill());
-    const blobDrawn = style === 'blob' && tab.blob.available;
-    document.body.dataset.blobPlace = blobDrawn ? blobPlace : '';
-    $('blobPlaceRow').hidden = !blobDrawn;
+    // The blob and the sphere can sit in a corner when full screen shows them with the lyrics.
+    const placed = drawnIn(tab) !== 'bars';
+    document.body.dataset.blobPlace = placed ? blobPlace : '';
+    $('blobPlaceRow').hidden = !placed;
     tab.on = tabShowing();
     choose(tab);
     spot.on = spotShowing();
     if (spot.on || spot.shapes) choose(spot.ready());
     if ((tab.on || spot.on || previewsShowing()) && !coverHasColours && !coverBusy) setCover(state.art);
-    showCover();
     showPreviews();
   }
 
@@ -382,7 +377,7 @@ const Vis = (() => {
     document.body.classList.toggle('nosmallvis', !smallOn);
     refresh();
   });
-  $('visStyle').replaceChildren(...Object.entries(STYLES).filter(([key]) => key !== 'blob' || blobUsable).map(([key, label]) => {
+  $('visStyle').replaceChildren(...Object.entries(STYLES).filter(([key]) => usable(key)).map(([key, label]) => {
     const tile = make('button', 'vistile'), view = make('canvas', 'visview');
     tile.type = 'button';
     tile.setAttribute('role', 'radio');
@@ -390,8 +385,7 @@ const Vis = (() => {
     tile.append(view, make('span', 'visname', label));
     tile.title = SAYS[key];
     tile.addEventListener('click', () => chooseStyle(key));
-    const vis = key === 'blob' ? VisBlob.create(view) : VisShapes.create(view, { compact: true });
-    if (key !== 'blob') vis.setStyle(key);
+    const vis = key === 'blob' ? VisBlob.create(view) : key === 'sphere' ? VisSphere.create(view) : VisShapes.create(view);
     if (colours) vis.setColours(colours);
     previews.push({ key, tile, vis });
     return tile;
