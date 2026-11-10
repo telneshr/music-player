@@ -1,9 +1,12 @@
 'use strict';
 
-// Ring, Line, Particles and Bars, drawn flat on a canvas in the cover's colours. What moves them is
-// what's heard: each part of the shape listens to its own sounds, kicks set things off (an echo of
-// the ring, a ripple along the line, a burst of light), and springs carry it all, so it moves with
-// the sound and eases back. With no sound it comes to rest, and then nothing runs at all.
+// Circle and Bars, drawn flat on a canvas in the cover's colours.
+// Circle is the kind seen on music channels' videos: the cover in a white circle whose edge is the
+// sound, bass at the bottom and treble up both sides. Behind the white are the same shape in the
+// cover's colours, reaching a little further and falling back more slowly, so colour shows around
+// the white on every hit. The whole circle swells with the bass, and motes drift out from behind it,
+// faster when the music is busier. What moves it is what's heard, and springs carry it, so it eases
+// back; with no sound it comes to rest, and then nothing runs at all.
 const VisShapes = (() => {
   const FRAME_MS = 1000 / 60 - 2; // no faster than this, whatever the monitor's rate
   const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.4 : 1;
@@ -21,7 +24,7 @@ const VisShapes = (() => {
     e.value = Math.min(1, rise / e.loudest);
   }
 
-  // As the small bars hear: each part over its own range, so every part of the shape has its say.
+  // As the small bars used to hear: each part over its own range, so every part of the shape has its say.
   const LEVEL = { rise: 0.6, fall: 0.22, ceilSink: 0.25, floorRise: 0.4, minRange: 2.2, head: 0.3, gamma: 1.2 };
   const tracker = () => ({ env: -9, hi: -9, lo: -12, value: 0 });
   function follow(t, amount, dt) {
@@ -39,8 +42,12 @@ const VisShapes = (() => {
     s.y += s.v * h;
   }
   const PART_SPRING = { reach: 15, damp: 0.5 }, KICK_SPRING = { reach: 17, damp: 0.42 };
-  const KICK_AT = 0.6, KICK_REST_MS = 220, HIGH_AT = 0.55, HIGH_REST_MS = 120;
-  const ECHO_S = 1.1, RIPPLE_S = 1.4, RIPPLE_SPEED = 0.6;
+
+  // The circle's shapes from the back to the white one in front: how much further than the white each
+  // reaches, and how long each takes to fall back (seconds). They all rise together.
+  const LAYERS = [{ reach: 1.3, fall: 0.27 }, { reach: 1.19, fall: 0.18 }, { reach: 1.09, fall: 0.11 }, { reach: 1, fall: 0.05 }];
+  const LAYER_RISE_S = 0.03;
+  const WHITE = [255, 255, 255];
 
   const logOf = (b, from, to) => {
     let sum = 0;
@@ -49,34 +56,34 @@ const VisShapes = (() => {
   };
   const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
 
-  // A smooth path through points: closed for the ring, open for the line.
-  function smooth(g, xs, ys, n, closed) {
-    if (closed) {
-      g.moveTo((xs[n - 1] + xs[0]) / 2, (ys[n - 1] + ys[0]) / 2);
-      for (let i = 0; i < n; i++) { const j = (i + 1) % n; g.quadraticCurveTo(xs[i], ys[i], (xs[i] + xs[j]) / 2, (ys[i] + ys[j]) / 2); }
-      g.closePath();
-    } else {
-      g.moveTo(xs[0], ys[0]);
-      for (let i = 1; i < n - 1; i++) g.quadraticCurveTo(xs[i], ys[i], (xs[i] + xs[i + 1]) / 2, (ys[i] + ys[i + 1]) / 2);
-      g.lineTo(xs[n - 1], ys[n - 1]);
-    }
+  // A smooth closed path through points.
+  function smooth(g, xs, ys, n) {
+    g.moveTo((xs[n - 1] + xs[0]) / 2, (ys[n - 1] + ys[0]) / 2);
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; g.quadraticCurveTo(xs[i], ys[i], (xs[i] + xs[j]) / 2, (ys[i] + ys[j]) / 2); }
+    g.closePath();
   }
 
-  // Seeded, so the dust sits in the same places every time.
+  // Seeded, so the motes start in the same places every time.
   function seeded(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 
   function create(canvas, { compact = false } = {}) {
     const g = canvas.getContext('2d');
-    let style = 'ring', active = false, playing = false, raf = 0, last = 0, lastHeard = 0, fade = 0;
-    const parts = Array.from({ length: PARTS }, () => ({ t: tracker(), s: spring() }));
-    const bassEar = ear(), highEar = ear(), kick = spring();
-    let heard = 0, energy = 0, phase = 0, turn = 0, lastKick = 0, lastHigh = 0, bassWas = 0, highWas = 0;
+    let style = 'circle', active = false, playing = false, raf = 0, last = 0, lastHeard = 0, fade = 0;
+    const parts = Array.from({ length: PARTS }, () => ({ t: tracker(), e: ear(), s: spring() }));
+    const bassEar = ear(), kick = spring();
+    let heard = 0, energy = 0;
     const barLevels = new Float32Array(BANDS), barShown = new Float32Array(BANDS);
-    const echoes = [], ripples = [], sparks = [];
     let cover = null;
     const colours = [[255, 210, 63], [255, 170, 70], [240, 130, 70]];
     const coloursTo = colours.map((c) => [...c]);
-    const N = 128, xs = new Float32Array(N + 1), ys = new Float32Array(N + 1);
+    const N = 128, xs = new Float32Array(N), ys = new Float32Array(N);
+    const layers = LAYERS.map(() => new Float32Array(N)); // how far out each shape is at each point, from 0
+    // Where each point of the edge listens: 0 at the top (treble), 1 at the bottom (bass).
+    const hears = Float32Array.from({ length: N }, (_, j) => 1 - Math.abs(((j / N) * 2 + 1) % 2 - 1));
+    const motes = (() => {
+      const r = seeded(29);
+      return Array.from({ length: compact ? 26 : 84 }, () => ({ a: r() * Math.PI * 2, d: r(), speed: 0.5 + r(), size: 0.6 + 1.2 * r(), alpha: 0.2 + 0.5 * r() }));
+    })();
 
     // A part's level at a point from bass (0) to treble (1), softened with its neighbours.
     function at(f) {
@@ -86,73 +93,42 @@ const VisShapes = (() => {
       return s(i) + (s(i + 1) - s(i)) * (0.5 - 0.5 * Math.cos(Math.PI * t));
     }
 
-    // ---------- moments set off by sounds ----------
-    const dust = (() => {
-      const r = seeded(29), list = [];
-      for (let k = 0; k < (compact ? 46 : 90); k++) list.push({ a: r() * Math.PI * 2, d: 0.2 + Math.pow(r(), 0.7) * 0.75, size: 0.7 + r() * 1.3, c: k % 3, alpha: 0.15 + 0.3 * r() });
-      return list;
-    })();
-    const MAX_SPARKS = compact ? 160 : 320;
-
-    function burst(power) {
-      const count = Math.round(((compact ? 12 : 24) + (compact ? 18 : 40) * power) * (0.5 + 0.5 * CALM));
-      for (let k = 0; k < count; k++) {
-        const a = Math.random() * Math.PI * 2;
-        const f = Math.abs(((a / (Math.PI * 2) + 0.75) % 1) * 2 - 1); // 0 at the top, 1 at the bottom
-        const band = at(1 - f), speed = (0.18 + 0.5 * band) * (0.6 + 0.4 * power) * (0.75 + 0.5 * Math.random()) * CALM;
-        const r0 = 0.17 + 0.03 * Math.random();
-        sparks.push({ x: Math.cos(a) * r0, y: Math.sin(a) * r0, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, age: 0, life: 1 + 0.9 * Math.random(), size: 1.3 + 1.6 * Math.random(), c: Math.round((1 - f) * 2) });
-      }
-      if (sparks.length > MAX_SPARKS) sparks.splice(0, sparks.length - MAX_SPARKS);
-    }
-
-    function twinkle(power) {
-      const count = 3 + Math.round(4 * power);
-      for (let k = 0; k < count; k++) {
-        const a = Math.random() * Math.PI * 2, r0 = 0.12 + 0.05 * Math.random(), speed = (0.08 + 0.16 * Math.random()) * CALM;
-        sparks.push({ x: Math.cos(a) * r0, y: Math.sin(a) * r0, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, age: 0, life: 0.5 + 0.5 * Math.random(), size: 0.8 + 0.8 * Math.random(), c: 2 });
-      }
-      if (sparks.length > MAX_SPARKS) sparks.splice(0, sparks.length - MAX_SPARKS);
-    }
-
-    function onKick(power) {
-      if (style === 'ring') { echoes.push({ age: 0, power }); if (echoes.length > 5) echoes.shift(); }
-      else if (style === 'line') { ripples.push({ age: 0, power }); if (ripples.length > 6) ripples.shift(); }
-      else if (style === 'particles') burst(power);
-    }
-
     // ---------- each frame ----------
     function step(dt, now) {
       const ease = (v, to, tau) => v + (to - v) * (1 - Math.exp(-dt / tau));
       const hearing = playing && now - lastHeard < SILENCE_MS;
       const steps = Math.max(1, Math.ceil(dt / 0.006)), h = dt / steps;
       for (let i = 0; i < steps; i++) {
-        for (const p of parts) pull(p.s, hearing ? p.t.value : 0, PART_SPRING, h);
+        for (const p of parts) pull(p.s, hearing ? p.push : 0, PART_SPRING, h);
         pull(kick, hearing ? bassEar.value : 0, KICK_SPRING, h);
       }
       energy = ease(energy, hearing ? heard : 0, 0.8);
-      // The line's waves travel outward faster when the music is busier; with no sound, nothing moves.
-      phase += dt * (hearing ? 0.5 + 1.6 * energy : 0) * CALM;
-      turn += dt * (hearing ? 0.02 + 0.12 * energy : 0) * CALM;
       fade = ease(fade, 1, 0.3);
       colours.forEach((c, i) => c.forEach((v, k) => { c[k] = ease(v, coloursTo[i][k], 0.8); }));
       for (let i = 0; i < BANDS; i++) barShown[i] = ease(barShown[i], hearing ? barLevels[i] : 0, hearing ? 0.03 : 0.12);
-      for (const e of echoes) e.age += dt;
-      while (echoes.length && echoes[0].age > ECHO_S) echoes.shift();
-      for (const r of ripples) r.age += dt;
-      while (ripples.length && ripples[0].age > RIPPLE_S) ripples.shift();
-      if (style === 'line') settleLine(dt);
-      const drag = Math.exp(-dt * 1.3);
-      for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= drag; s.vy *= drag; s.age += dt; }
-      for (let i = sparks.length - 1; i >= 0; i--) if (sparks[i].age > sparks[i].life) sparks.splice(i, 1);
+      if (style !== 'circle') return;
+      for (let j = 0; j < N; j++) {
+        // (Treble is held back a little, or the top of the circle would be as busy as the bottom.)
+        const want = Math.pow(at(hears[j]), 1.5) * (0.55 + 0.45 * hears[j]);
+        for (let l = 0; l < LAYERS.length; l++) {
+          const to = want * LAYERS[l].reach, v = layers[l][j];
+          layers[l][j] = ease(v, to, to > v ? LAYER_RISE_S : LAYERS[l].fall);
+        }
+      }
+      // The motes drift outward only while there's sound, faster with busier music and on each kick.
+      const drift = hearing ? (0.03 + 0.26 * energy + 0.45 * Math.max(0, kick.y)) * CALM : 0;
+      for (const p of motes) {
+        p.d += p.speed * drift * dt;
+        if (p.d > 1) { p.d -= 1; p.a = Math.random() * Math.PI * 2; }
+      }
     }
 
     function settled(now) {
       if (playing && now - lastHeard < SILENCE_MS) return false;
-      if (fade < 0.995 || echoes.length || ripples.length || sparks.length) return false;
+      if (fade < 0.995) return false;
       if (Math.abs(kick.y) > 0.002 || Math.abs(kick.v) > 0.01 || parts.some((p) => Math.abs(p.s.y) > 0.002 || Math.abs(p.s.v) > 0.01)) return false;
       if (barShown.some((v) => v > 0.004)) return false;
-      if (style === 'line' && !lineResting()) return false;
+      if (style === 'circle' && layers.some((layer) => layer.some((v) => v > 0.002))) return false;
       return colours.every((c, i) => c.every((v, k) => Math.abs(v - coloursTo[i][k]) < 0.5));
     }
 
@@ -168,144 +144,45 @@ const VisShapes = (() => {
       g.restore();
     }
 
-    function drawRing(W, H) {
+    function drawCircle(W, H) {
       const [A, B, C] = colours, cx = W / 2, cy = H / 2, m = Math.min(W, H), k = Math.max(0, kick.y) * CALM;
-      const R0 = m * (compact ? 0.27 : 0.25) * (1 + 0.03 * k), base = R0 * 1.12, push = m * (compact ? 0.15 : 0.13) * CALM;
-      glow(W, H, B, 0.18 + 0.14 * k, 0.3);
-      // Bass at the bottom, treble up both sides to the top.
-      const outline = (scale) => {
+      const base = m * (compact ? 0.29 : 0.25) * (1 + 0.05 * k), push = m * (compact ? 0.19 : 0.18) * CALM;
+      const far = Math.hypot(W, H) / 2;
+      glow(W, H, B, 0.16 + 0.18 * k, 0.3);
+      // Motes, coming out from behind the circle and fading before the edge.
+      for (const p of motes) {
+        const r = base * 0.8 + p.d * (far - base * 0.8), alpha = p.alpha * Math.min(1, p.d * 5) * Math.min(1, (1 - p.d) * 3);
+        if (alpha <= 0.01) continue;
+        g.fillStyle = rgba(WHITE, alpha);
+        g.beginPath();
+        g.arc(cx + Math.cos(p.a) * r, cy + Math.sin(p.a) * r, Math.max(0.6, p.size * m * 0.0026 * (0.6 + 0.8 * p.d)), 0, Math.PI * 2);
+        g.fill();
+      }
+      // The coloured shapes, then the white one over them.
+      const tints = [C, B, A, WHITE];
+      layers.forEach((layer, l) => {
         for (let j = 0; j < N; j++) {
-          const a = (j / N) * Math.PI * 2 - Math.PI / 2, f = Math.abs(((j / N) * 2 + 1) % 2 - 1);
-          const r = (base + m * 0.006 + push * Math.pow(at(1 - f), 1.5) * (1 - 0.45 * (1 - f))) * scale;
+          const a = (j / N) * Math.PI * 2 - Math.PI / 2, r = base + push * layer[j];
           xs[j] = cx + Math.cos(a) * r; ys[j] = cy + Math.sin(a) * r;
         }
-      };
-      const shade = (alpha) => {
-        const l = g.createLinearGradient(cx, cy - base * 1.7, cx, cy + base * 1.7);
-        l.addColorStop(0, rgba(C, alpha)); l.addColorStop(0.5, rgba(B, alpha)); l.addColorStop(1, rgba(A, alpha));
-        return l;
-      };
-      // Earlier kicks, widening and fading.
-      for (const e of echoes) {
-        const t = e.age / ECHO_S;
-        outline(1 + 0.6 * t);
-        g.beginPath(); smooth(g, xs, ys, N, true);
-        g.strokeStyle = shade(Math.pow(1 - t, 2) * 0.4 * e.power * CALM); g.lineWidth = m * 0.004; g.stroke();
-      }
-      outline(1);
-      g.beginPath(); smooth(g, xs, ys, N, true); g.arc(cx, cy, base - m * 0.004, 0, Math.PI * 2, true);
-      g.fillStyle = shade(0.24 + 0.12 * k); g.fill();
-      g.beginPath(); smooth(g, xs, ys, N, true);
-      g.lineJoin = 'round';
-      [[0.02, 0.06], [0.01, 0.13], [0.0038, 0.95]].forEach(([w, a]) => { g.strokeStyle = shade(a); g.lineWidth = m * w; g.stroke(); });
-      // The cover in the middle, round; a soft disc for a song with only a video.
+        g.beginPath(); smooth(g, xs, ys, N);
+        g.fillStyle = rgba(tints[l], tints[l] === WHITE ? 0.97 : 0.92);
+        g.fill();
+      });
+      // The cover in the middle, round, leaving a band of the white; a soft disc for a song with only a video.
+      const R0 = base * 0.94;
       g.save();
       g.beginPath(); g.arc(cx, cy, R0, 0, Math.PI * 2); g.clip();
       if (cover && cover.complete && cover.naturalWidth) {
         const s = Math.min(cover.naturalWidth, cover.naturalHeight);
         g.drawImage(cover, (cover.naturalWidth - s) / 2, (cover.naturalHeight - s) / 2, s, s, cx - R0, cy - R0, R0 * 2, R0 * 2);
       } else {
+        g.fillStyle = '#121216'; g.fillRect(cx - R0, cy - R0, R0 * 2, R0 * 2);
         const d = g.createRadialGradient(cx, cy - R0 * 0.3, 0, cx, cy, R0);
-        d.addColorStop(0, rgba(A, 0.55 + 0.25 * k)); d.addColorStop(1, rgba(C, 0.22));
+        d.addColorStop(0, rgba(A, 0.6 + 0.25 * k)); d.addColorStop(1, rgba(C, 0.25));
         g.fillStyle = d; g.fillRect(cx - R0, cy - R0, R0 * 2, R0 * 2);
       }
       g.restore();
-      g.beginPath(); g.arc(cx, cy, R0, 0, Math.PI * 2); g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = Math.max(1, m * 0.002); g.stroke();
-    }
-
-    // The line: a gentle wave, bass in the middle and treble toward the ends, whose height follows the
-    // music. It eases toward where the music puts it rather than jumping there, and two fainter copies
-    // trail a little behind it. A kick sends one soft swell outward from the middle.
-    const lineNow = new Float32Array(N + 1), lineSoon = new Float32Array(N + 1), lineLater = new Float32Array(N + 1);
-    const LINE_EASE_S = 0.09, LINE_TRAIL_S = 0.14;
-    function lineTarget(u, k) {
-      // Rounded at the very middle, so the two halves meet in a curve rather than a point.
-      const r = Math.sqrt(u * u + 0.0016) - 0.04;
-      const taper = Math.pow(1 - u * u, 1.2) * (0.55 + 0.45 * (1 - u));
-      let d = Math.pow(at(u), 1.2) * taper * (1 + 0.15 * k) * Math.cos(Math.PI * 2 * 1.6 * r - phase);
-      for (const rp of ripples) {
-        const t = rp.age / RIPPLE_S, x = (r - rp.age * RIPPLE_SPEED) / 0.14;
-        d += 0.22 * rp.power * Math.pow(1 - t, 2) * Math.exp(-x * x) * (1 - u);
-      }
-      return d;
-    }
-    function settleLine(dt) {
-      const k = Math.max(0, kick.y) * CALM, now = 1 - Math.exp(-dt / LINE_EASE_S), trail = 1 - Math.exp(-dt / LINE_TRAIL_S);
-      for (let j = 0; j <= N; j++) {
-        lineNow[j] += (lineTarget(Math.abs(j / N - 0.5) * 2, k) - lineNow[j]) * now;
-        lineSoon[j] += (lineNow[j] - lineSoon[j]) * trail;
-        lineLater[j] += (lineSoon[j] - lineLater[j]) * trail;
-      }
-    }
-    const lineResting = () => [lineNow, lineSoon, lineLater].every((l) => l.every((v) => Math.abs(v) < 0.002));
-
-    function drawLine(W, H) {
-      const [A, B, C] = colours, mid = H / 2, m = Math.min(W, H), k = Math.max(0, kick.y) * CALM;
-      const left = W * 0.05, right = W - left, amp = H * (compact ? 0.2 : 0.17) * CALM;
-      glow(W, H, A, 0.08 + 0.06 * k, 0);
-      const place = (line) => { for (let j = 0; j <= N; j++) { xs[j] = left + (right - left) * (j / N); ys[j] = mid - amp * line[j]; } };
-      const shade = (alpha) => {
-        const l = g.createLinearGradient(left, 0, right, 0);
-        l.addColorStop(0, rgba(C, alpha * 0.6)); l.addColorStop(0.3, rgba(B, alpha)); l.addColorStop(0.5, rgba(A, alpha));
-        l.addColorStop(0.7, rgba(B, alpha)); l.addColorStop(1, rgba(C, alpha * 0.6));
-        return l;
-      };
-      g.lineCap = 'round'; g.lineJoin = 'round';
-      [[lineLater, 0.12], [lineSoon, 0.24]].forEach(([line, a]) => {
-        place(line);
-        g.beginPath(); smooth(g, xs, ys, N + 1, false); g.strokeStyle = shade(a); g.lineWidth = m * 0.003; g.stroke();
-      });
-      place(lineNow);
-      g.beginPath(); smooth(g, xs, ys, N + 1, false);
-      [[0.02, 0.05], [0.01, 0.12], [0.0045, 1]].forEach(([w, a]) => { g.strokeStyle = shade(a); g.lineWidth = m * w; g.stroke(); });
-    }
-
-    // Soft dots, drawn once per colour and stamped.
-    const sprites = [0, 1, 2].map(() => document.createElement('canvas'));
-    let spriteKey = '';
-    function refreshSprites() {
-      const key = colours.map((c) => c.map((v) => Math.round(v / 4)).join(',')).join(';');
-      if (key === spriteKey) return;
-      spriteKey = key;
-      sprites.forEach((s, i) => {
-        s.width = s.height = 48;
-        // A bright point with a faint halo, so they read as points of light rather than soft blobs.
-        const sg = s.getContext('2d'), d = sg.createRadialGradient(24, 24, 0, 24, 24, 24);
-        const lit = colours[i].map((v) => v + (255 - v) * 0.55);
-        d.addColorStop(0, rgba(lit, 1)); d.addColorStop(0.1, rgba(lit, 0.95)); d.addColorStop(0.2, rgba(colours[i], 0.5));
-        d.addColorStop(0.45, rgba(colours[i], 0.12)); d.addColorStop(1, rgba(colours[i], 0));
-        sg.clearRect(0, 0, 48, 48); sg.fillStyle = d; sg.fillRect(0, 0, 48, 48);
-      });
-    }
-
-    function drawParticles(W, H) {
-      const [A] = colours, cx = W / 2, cy = H / 2, m = Math.min(W, H), k = Math.max(0, kick.y) * CALM;
-      refreshSprites();
-      const core = g.createRadialGradient(cx, cy, 0, cx, cy, m * (0.24 + 0.06 * k));
-      core.addColorStop(0, rgba(A, 0.26 + 0.3 * k)); core.addColorStop(1, rgba(A, 0));
-      g.fillStyle = core; g.fillRect(0, 0, W, H);
-      g.globalCompositeOperation = 'lighter';
-      // Each dot's sprite reaches four times as far as its bright point; none is ever smaller than a pixel.
-      const unit = m * 0.5, dot = Math.max(1, m * 0.0028) * 4;
-      // Fading out toward the canvas's edges, so nothing is cut off there.
-      const edge = (x, y) => Math.min(1, x / (W * 0.08), (W - x) / (W * 0.08), y / (H * 0.08), (H - y) / (H * 0.08));
-      const stamp = (img, x, y, size, alpha) => {
-        const a = alpha * edge(x, y);
-        if (a <= 0.004) return;
-        g.globalAlpha = a;
-        g.drawImage(img, x - size, y - size, size * 2, size * 2);
-      };
-      // Dust that turns with the music and is pushed out by each kick.
-      for (const d of dust) {
-        const a = d.a + turn, r = d.d * unit * (1 + 0.1 * k);
-        stamp(sprites[d.c], cx + Math.cos(a) * r * (W / m) * 0.9, cy + Math.sin(a) * r, dot * d.size * 0.8, fade * d.alpha * (1 - d.d * 0.6));
-      }
-      for (const s of sparks) {
-        const t = s.age / s.life;
-        stamp(sprites[s.c], cx + s.x * unit * 2, cy + s.y * unit * 2, dot * s.size, fade * Math.pow(1 - t, 1.5) * Math.min(1, s.age / 0.06) * 0.95);
-      }
-      g.globalAlpha = fade;
-      g.globalCompositeOperation = 'source-over';
     }
 
     // Bars from a line through the middle, with the bass at the centre.
@@ -326,7 +203,7 @@ const VisShapes = (() => {
       }
     }
 
-    const DRAW = { ring: drawRing, line: drawLine, particles: drawParticles, bars: drawBars };
+    const DRAW = { circle: drawCircle, bars: drawBars };
 
     function paint() {
       const W = canvas.width, H = canvas.height;
@@ -369,7 +246,7 @@ const VisShapes = (() => {
       setStyle(name) {
         if (!DRAW[name] || name === style) return;
         style = name;
-        echoes.length = 0; ripples.length = 0; sparks.length = 0;
+        for (const layer of layers) layer.fill(0);
         if (active) paint();
         run();
       },
@@ -384,15 +261,18 @@ const VisShapes = (() => {
         const now = performance.now(), dt = Math.min(0.2, Math.max(0.01, (now - (lastHeard || now - 33)) / 1000));
         lastHeard = now;
         let sum = 0;
-        for (let i = 0; i < PARTS; i++) { follow(parts[i].t, (b[2 * i] + b[2 * i + 1]) / 200000, dt); sum += parts[i].t.value; }
+        for (let i = 0; i < PARTS; i++) {
+          const p = parts[i], amount = (b[2 * i] + b[2 * i + 1]) / 200000;
+          follow(p.t, amount, dt);
+          listen(p.e, Math.log(1e-5 + amount), dt);
+          // Mostly what has just got louder there, so a held sound leaves the circle round and each
+          // hit or new note pushes it out; a little of the level itself, so a held sound still shows.
+          p.push = Math.min(1, 0.9 * p.e.value + 0.2 * p.t.value);
+          sum += p.t.value;
+        }
         heard = sum / PARTS;
         if (levels) barLevels.set(levels);
         listen(bassEar, logOf(b, 0, 2), dt);
-        listen(highEar, logOf(b, 22, 31), dt);
-        if (bassEar.value > KICK_AT && bassWas <= KICK_AT && now - lastKick > KICK_REST_MS) { lastKick = now; onKick(bassEar.value); }
-        bassWas = bassEar.value;
-        if (style === 'particles' && highEar.value > HIGH_AT && highWas <= HIGH_AT && now - lastHigh > HIGH_REST_MS) { lastHigh = now; twinkle(highEar.value); }
-        highWas = highEar.value;
         run();
       },
       setPlaying(on) { if (on !== playing) { playing = on; run(); } },

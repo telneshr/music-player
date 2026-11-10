@@ -77,10 +77,9 @@ const Vis = (() => {
   }
 
   // ---------- the styles, and the two places they're drawn ----------
-  const STYLES = { blob: 'Blob', ring: 'Ring', line: 'Line', particles: 'Particles', bars: 'Bars' };
+  const STYLES = { blob: 'Blob', circle: 'Circle', bars: 'Bars' };
   const SAYS = {
-    blob: 'A soft shape moving with the music', ring: 'A ring around the cover moving with the music',
-    line: 'A line rippling with the music', particles: 'Points of light thrown out by the music', bars: 'Bars moving with the music',
+    blob: 'A soft shape moving with the music', circle: 'The cover in a circle whose edge moves with the music', bars: 'Bars moving with the music',
   };
 
   // Each place has a canvas for the blob (WebGL) and one for the rest. The cover's spot is only made
@@ -104,7 +103,9 @@ const Vis = (() => {
   const coverImg = document.querySelector('.npl img.npart');
 
   let style = stored('visStyle', 'blob');
-  if (!STYLES[style] || (style === 'blob' && !blobUsable)) style = blobUsable ? 'blob' : 'ring';
+  // (Ring became Circle; Line and Particles are gone, and Circle is the nearest to them.)
+  if (['ring', 'line', 'particles'].includes(style)) style = 'circle';
+  if (!STYLES[style] || (style === 'blob' && !blobUsable)) style = blobUsable ? 'blob' : 'circle';
   let videoOn = stored('videoVis', false);
   // Where the blob sits when full screen shows lyrics and the visualizer together.
   const PLACES = ['right', 'left', 'middle'];
@@ -120,8 +121,8 @@ const Vis = (() => {
     const visible = p.on && document.visibilityState === 'visible';
     p.blobCanvas.hidden = !useBlob;
     p.shapesCanvas.hidden = useBlob;
-    // A place where the blob can't be drawn shows the ring instead.
-    const drawn = style === 'blob' ? 'ring' : style;
+    // A place where the blob can't be drawn shows the circle instead.
+    const drawn = style === 'blob' ? 'circle' : style;
     p.shapes.setStyle(drawn);
     p.shapesCanvas.setAttribute('aria-label', SAYS[drawn]);
     p.blob.setPlaying(!!state.playing);
@@ -191,10 +192,10 @@ const Vis = (() => {
     showPreviews();
   }
 
-  // The ring has the cover in its middle, unless the song's picture is a video's and that's switched off.
+  // The circle has the cover in its middle, unless the song's picture is a video's and that's switched off.
   function showCover() {
     tab.shapes.setCover(videoOn && isStill() ? null : coverImg);
-    for (const p of previews) if (p.key === 'ring') p.vis.setCover(coverImg);
+    for (const p of previews) if (p.key === 'circle') p.vis.setCover(coverImg);
     if (spot.shapes) spot.shapes.setCover(null);
   }
   if (coverImg) coverImg.addEventListener('load', showCover);
