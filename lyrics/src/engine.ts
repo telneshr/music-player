@@ -26,7 +26,9 @@ const RETRY_AFTER = [10, 30, 60, 120];
 // them another line's translation).
 // 5: Gemini lists a line's words from other languages first, and a line with none gets no translation,
 // even in a verse in another language.
-const TR_VERSION = 5;
+// 6: Gemini is given the song as it's sung, and says what it's about and what its tricky phrases mean
+// before translating, so lines are translated in context.
+const TR_VERSION = 6;
 // The next song's lyrics are looked up once this one has played this long, so a quick skip costs
 // nothing, and its translation this close to the end, as that's a Gemini request per song.
 const PREPARE_AFTER_S = 15;
@@ -528,7 +530,7 @@ export class LyricsEngine implements LyricsHost {
     if (saved && saved.same) { if (!quiet) this.onNotice(`Already in ${lang}`); return null; }
     const lines = saved ? all.filter((l) => !trFor(l, saved, lineLike)) : all;
     if (!lines.length) return saved;
-    const out = await this.gemini.translate(lines, lang, song, all);
+    const out = await this.gemini.translate(lines, lang, song, all, items.filter((it) => it.text).map((it) => it.text as string));
     if ('problem' in out) { if (!ahead) this.onNotice(out.problem); return null; }
     // Even a single line in another language is translated (the rest stays as it is).
     if (!Object.keys(out.t).length) {

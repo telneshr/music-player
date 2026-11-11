@@ -4208,26 +4208,35 @@ Identify the song. Return up to 3 likely matches, best first, as the official so
       this.store.set(ck, { list, at: this.now() });
       return list;
     }
-    /** Translates the lines that aren't in `lang` already, with the whole song (`whole`) for context.
+    /** Translates the lines that aren't in `lang` already. `sung` is the whole song as it's sung, repeats
+        and all, so the model can follow it; `whole` is every line there is to translate.
         Returns { line: translation } (only real translations), the language Gemini says the lines are
-        in, or a problem. Lines are numbered so that a skipped one can't shift the rest onto wrong lines. */
-    async translate(lines, lang, song, whole = lines) {
+        in, or a problem. Lines are numbered so that a skipped one can't shift the rest onto wrong lines.
+        Before any line, the model has to say what the song is about and what its tricky phrases mean:
+        an answer is written from start to finish, so the translations then follow from that. */
+    async translate(lines, lang, song, whole = lines, sung = whole) {
       const ask = (list, models, again = false) => this.call({
         contents: [{ role: "user", parts: [{ text: `Translate the lyrics of the song "${song.title}" by ${song.artist || "unknown artist"} into ${lang}, the way a careful human translator would for someone following along.
-Read the whole song first, to understand its story, who is speaking and any wordplay, and use that for every line: a line's meaning often depends on its neighbours, and a sentence can run across several lines. Translate what a line means rather than word for word, so slang, idioms and wordplay become what they really mean in ${lang}. Stay faithful: don't add, soften or censor anything, and don't shorten a line if that loses meaning. Lines can be in different languages (a verse in one, a chorus or a single line in another).
-First name the language or languages they are in. Then answer with one entry for every number n: the language that line is in, then otherWords, then its translation. otherWords lists the words of that one line that are not ${lang}, judged word by word and not by the lines around it. Any variety or spelling of ${lang} (such as British or American English), slang, contractions and informal spellings are ${lang}, so they aren't listed, and neither are names or sounds like "oh oh". If otherWords is empty the translation is an empty string: never reword a line that is in ${lang}, even in a verse in another language. Don't skip, merge or move lines.
+The whole song comes first, in the order it is sung. Read all of it before translating anything, and use what you know about this song and artist.
+Answer in this order.
+"language": the language or languages the song is in.
+"about": two or three sentences in ${lang} on what the song is about: who is speaking, to whom, what is going on between them, and the tone (angry, teasing, sad, ironic).
+"meanings": the words and phrases a word-for-word translation would get wrong, each with what it means in this song: slang, idioms, wordplay, double meanings, and ordinary words whose sense depends on the situation (a word that can be a quarrel or a payment, a period or a rule). Look for them line by line, and leave out plain contractions and spellings. At most twelve, the ones that matter most.
+"lines": one entry for every number n, with the language that line is in, then otherWords, then its translation.
+Every translation has to fit "about" and "meanings": a word with several senses takes the one that fits the situation, and what a line says is what the speaker means by it there. A sentence can run across several lines: translate it as one sentence and give each line its part. Translate what a line means rather than word for word, in natural ${lang}, so slang, idioms and wordplay become what they really mean. Translate what is said, not a comment on it: slang for a thing becomes the ${lang} word or slang for that same thing. Stay faithful: don't add, soften or censor anything, and don't shorten a line if that loses meaning. Lines can be in different languages (a verse in one, a chorus or a single line in another).
+otherWords lists the words of that one line that are not ${lang}, judged word by word and not by the lines around it. Any variety or spelling of ${lang} (such as British or American English), slang, contractions and informal spellings are ${lang}, so they aren't listed, and neither are names or sounds like "oh oh". If otherWords is empty the translation is an empty string: never reword a line that is in ${lang}, even in a verse in another language. Don't skip, merge or move lines.
 ` + (again ? `These lines came back without a translation before. Translate each one unless it really is already in ${lang}; a line in ${lang} stays an empty string, even if it's spelled another way.
-` : "") + (list.length < whole.length ? `
-The whole song, for context:
-${JSON.stringify(whole)}
+` : "") + `
+The whole song, as it is sung:
+${JSON.stringify(sung)}
 
-The lines to translate:` : "") + `
+The lines to translate:
 ` + JSON.stringify(list.map((text, i) => ({ n: i + 1, text }))) }] }],
         generationConfig: {
           temperature: 0.2,
           maxOutputTokens: 32768,
           responseMimeType: "application/json",
-          responseSchema: { type: "OBJECT", properties: { language: { type: "STRING" }, lines: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, language: { type: "STRING" }, otherWords: { type: "ARRAY", items: { type: "STRING" } }, translation: { type: "STRING" } }, required: ["n", "language", "otherWords", "translation"], propertyOrdering: ["n", "language", "otherWords", "translation"] } } }, required: ["language", "lines"] }
+          responseSchema: { type: "OBJECT", properties: { language: { type: "STRING" }, about: { type: "STRING" }, meanings: { type: "ARRAY", items: { type: "STRING" } }, lines: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, language: { type: "STRING" }, otherWords: { type: "ARRAY", items: { type: "STRING" } }, translation: { type: "STRING" } }, required: ["n", "language", "otherWords", "translation"], propertyOrdering: ["n", "language", "otherWords", "translation"] } } }, required: ["language", "about", "meanings", "lines"], propertyOrdering: ["language", "about", "meanings", "lines"] }
         }
       }, models, TRANSLATE_LIMIT_MS);
       const want = norm(lang).split(" ")[0];
@@ -5632,7 +5641,7 @@ ${JSON.stringify(lines)}` }] }],
   // src/engine.ts
   var LINE_LEAD = 0.15;
   var RETRY_AFTER = [10, 30, 60, 120];
-  var TR_VERSION = 5;
+  var TR_VERSION = 6;
   var PREPARE_AFTER_S = 15;
   var TRANSLATE_AHEAD_S = 60;
   var EXPLAIN_LIMIT_MS2 = 9e4;
@@ -6130,7 +6139,7 @@ ${JSON.stringify(lines)}` }] }],
       }
       const lines = saved ? all.filter((l) => !trFor(l, saved, lineLike)) : all;
       if (!lines.length) return saved;
-      const out = await this.gemini.translate(lines, lang, song, all);
+      const out = await this.gemini.translate(lines, lang, song, all, items.filter((it) => it.text).map((it) => it.text));
       if ("problem" in out) {
         if (!ahead) this.onNotice(out.problem);
         return null;

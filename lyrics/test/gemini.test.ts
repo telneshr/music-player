@@ -11,16 +11,17 @@ const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => ({
 const refused = (status: number, text = '') => ({ ok: false, status, json: async () => ({}), text: async () => text });
 
 function gemini(reply: (prompt: string, model: string, call: number) => unknown) {
-  const prompts: string[] = [], models: string[] = [];
+  const prompts: string[] = [], models: string[] = [], bodies: any[] = [];
   const fetch = (async (url: string, init?: { body?: string }) => {
-    const prompt = JSON.parse(init?.body || '{}').contents[0].parts[0].text as string;
+    const body = JSON.parse(init?.body || '{}'), prompt = body.contents[0].parts[0].text as string;
+    bodies.push(body);
     const model = decodeURIComponent(url.split('/models/')[1].split(':')[0]);
     prompts.push(prompt); models.push(model);
     return reply(prompt, model, prompts.length);
   }) as unknown as FetchLike;
   const g = new Gemini(new Store(new MemoryStorage()), { fetch });
   g.setKey('test-key');
-  return { g, prompts, models };
+  return { g, prompts, models, bodies };
 }
 
 test('a skipped line does not shift the others onto the wrong lines', async () => {
@@ -40,7 +41,7 @@ test('a line left out is asked for again once, with the whole song for context',
   assert.ok('t' in out);
   assert.deepEqual(out.t, { un: 'first' }, 'still nothing the second time: it stays untranslated');
   assert.equal(prompts.length, 2);
-  assert.match(prompts[1], /whole song, for context:\n\["un","deux"\]/);
+  assert.match(prompts[1], /whole song, as it is sung:\n\["un","deux"\]/);
   assert.match(prompts[1], /\[\{"n":1,"text":"deux"\}\]$/);
 });
 
@@ -91,6 +92,16 @@ test('a line with no words from another language gets no translation, whatever i
   assert.deepEqual(out.t, { 'mi deh pon di corner': 'I am over there' });
   assert.equal(prompts.length, 1, 'those lines are not asked for again');
   assert.match(prompts[0], /otherWords lists the words of that one line that are not English/);
+});
+
+test('the song is sent as it is sung, and its story and tricky phrases are asked for before any line', async () => {
+  const { g, prompts, bodies } = gemini(() => answer({ language: 'French', about: 'x', meanings: [], lines: [{ n: 1, language: 'French', otherWords: ['un'], translation: 'one' }, { n: 2, language: 'French', otherWords: ['deux'], translation: 'two' }] }));
+  const out = await g.translate(['un', 'deux'], 'English', SONG, ['un', 'deux'], ['un', 'deux', 'un', 'deux', 'un']);
+  assert.ok('t' in out);
+  assert.deepEqual(out.t, { un: 'one', deux: 'two' });
+  assert.match(prompts[0], /whole song, as it is sung:\n\["un","deux","un","deux","un"\]\n\nThe lines to translate:\n\[\{"n":1,"text":"un"\},\{"n":2,"text":"deux"\}\]$/);
+  const schema = bodies[0].generationConfig.responseSchema;
+  assert.deepEqual(schema.propertyOrdering, ['language', 'about', 'meanings', 'lines'], 'the answer is written in this order');
 });
 
 test('a song already in the language asks once and translates nothing', async () => {
