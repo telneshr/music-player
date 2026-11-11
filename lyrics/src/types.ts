@@ -15,6 +15,8 @@ export interface Word {
   el?: HTMLElement;
   /** Set by the view: a word held long enough for its letters to move on their own. */
   letters?: HTMLElement[];
+  /** Set by the view: the held word this is (part of), and the element that glows for it. */
+  held?: { t: number; end: number; el: HTMLElement; first: Word };
   /** Set by the view: where those letters are. */
   letterGeo?: { key: number; pad: number; h: number; lefts: number[]; widths: number[]; total: number };
   /** Set by the view: background vocals drawn on their own line, under the main words. */

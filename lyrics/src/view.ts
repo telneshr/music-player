@@ -3,6 +3,7 @@ import { LINE_LEAD, type LyricsEngine } from './engine.ts';
 import { unisonCurator, unisonPage } from './unison.ts';
 import type { Item, Word } from './types.ts';
 import { candidates } from './match.ts';
+import { heldWords } from './held.ts';
 
 // Duets: soft tints so it's clear who sings (warm gold, sky blue, mint, pink).
 const SINGER_COLOURS = ['hsla(40, 95%, 80%, 1)', 'hsla(200, 95%, 80%, 1)', 'hsla(155, 70%, 78%, 1)', 'hsla(325, 85%, 84%, 1)'];
@@ -23,10 +24,10 @@ const RETURN_AFTER_MS = 6000;
 // Bars shown in an instrumental break while the visualizer has levels (as many as the app's small bars).
 const GAP_BARS = 6;
 const MOST_HELD = 4; // how many lines back one can still be being sung
-// A word held this long gets the letter wave and the glow. Only with real word timing: a guessed
-// length says nothing about how long the singer holds it.
-const LONG_WORD_S = 1;
-const MOST_LETTERS = 16;
+// A held word gets the letter wave and the glow (held.ts says which are). Only with real word timing:
+// a guessed length says nothing about how long the singer holds it.
+// The most letters of one taken apart: in one timed piece, and in a word timed in syllables.
+const MOST_LETTERS = 16, MOST_LETTERS_SPLIT = 24;
 // Scripts whose letters stand alone: splitting joined-up writing would break its shapes.
 const LETTERS_APART = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Common}]+$/u;
 // A new line: the lines go up one after another, each a moment behind the one above.
@@ -354,7 +355,9 @@ export class LyricsView {
         let tail = it.show.length;
         while (tail > 0 && it.show[tail - 1].bgTimed) tail--;
         const under = tail > 0 && tail < it.show.length ? el('span', 'bgline') : null;
+        const shownText: string[] = [], groups: (HTMLElement | null)[] = [];
         for (const [j, w] of it.show.entries()) {
+          w.letters = undefined; w.held = undefined;
           w.under = !!under && j >= tail;
           const host = w.under ? under! : n;
           if (whole && whole.parentNode !== host) whole = null;
@@ -368,11 +371,21 @@ export class LyricsView {
             const s = el('span', w.bg ? 'bgv' : w.bgTimed ? 'w bgs' : 'w', mm[2]);
             (whole || host).appendChild(s);
             if (!w.bg) w.el = s;
-            w.letters = it.words && !w.bg && !w.bgTimed && (w.end as number) - w.t >= LONG_WORD_S ? this.splitLetters(s, mm[2]) : undefined;
+            shownText[j] = mm[2]; groups[j] = whole;
           }
           if (mm[3]) { host.appendChild(document.createTextNode(' ')); whole = null; }
         }
         if (under) n.appendChild(under);
+        // Held words: their letters move on their own. One timed in syllables is taken apart as a whole.
+        if (it.words) heldWords(it.show).forEach((h, j) => {
+          if (!h || h.from !== j) return;
+          const ws = it.show!.slice(h.from, h.to + 1), texts = ws.map((_, k) => shownText[h.from + k]);
+          const box = ws.length > 1 ? groups[h.from] : ws[0].el;
+          if (!box || ws.some((w, k) => !w.el || !texts[k] || groups[h.from + k] !== groups[h.from]) || !this.lettersApart(texts)) return;
+          const held = { t: h.t, end: h.end, el: box, first: ws[0] };
+          ws.forEach((w, k) => { w.letters = this.splitLetters(w.el!, texts[k]); w.held = held; });
+          if (ws.length > 1) box.classList.add('held');
+        });
       } else {
         n.className = 'line';
         n.textContent = e.shown(it.text);
@@ -398,11 +411,15 @@ export class LyricsView {
     this.markLonger();
   }
 
-  // Each letter its own element, or undefined if this word's can't be taken apart.
-  private splitLetters(word: HTMLElement, text: string): HTMLElement[] | undefined {
-    const nfc = text.normalize('NFC'), chars = Array.from(nfc);
-    if (chars.length > MOST_LETTERS || !/\p{L}/u.test(nfc) || /\p{M}/u.test(nfc) || !LETTERS_APART.test(nfc)) return undefined;
-    const letters = chars.map((c) => el('span', 'l', c));
+  // Can this word (its timed pieces) be taken apart into letters?
+  private lettersApart(pieces: string[]): boolean {
+    const nfc = pieces.join('').normalize('NFC'), most = pieces.length > 1 ? MOST_LETTERS_SPLIT : MOST_LETTERS;
+    return Array.from(nfc).length <= most && /\p{L}/u.test(nfc) && !/\p{M}/u.test(nfc) && LETTERS_APART.test(nfc);
+  }
+
+  // Each letter its own element.
+  private splitLetters(word: HTMLElement, text: string): HTMLElement[] {
+    const letters = Array.from(text.normalize('NFC')).map((c) => el('span', 'l', c));
     word.textContent = '';
     word.classList.add('lettered');
     word.append(...letters);
@@ -466,6 +483,7 @@ export class LyricsView {
       if (!isActive) n.style.scale = '';
       if (!isActive && n.classList.contains('words')) {
         for (const s of Array.from(n.querySelectorAll('.w')) as (HTMLElement & { lwLift?: string })[]) { s.classList.remove('sung', 'glow'); s.style.transform = ''; s.lwLift = ''; }
+        for (const s of Array.from(n.querySelectorAll('.wg.glow'))) s.classList.remove('glow');
         for (const s of Array.from(n.querySelectorAll('.l')) as (HTMLElement & { lwWave?: string })[]) { s.style.transform = ''; s.lwWave = ''; }
       }
     });
@@ -902,7 +920,7 @@ export class LyricsView {
       if (!s) continue;
       const p = Math.min(1, Math.max(0, (t - w.t) / ((w.end as number) - w.t)));
       const sung = p > 0 && t < over + 0.2;
-      if (w.letters) this.fillLetters(s, w, t, p, sung, geo);
+      if (w.letters) this.fillLetters(w, t, p, sung, t < over + 0.2, geo);
       else s.style.setProperty('--x', (geo && !w.under ? geo.x!(w, t) : p * 128 - 14).toFixed(1) + '%');
       s.classList.toggle('sung', sung);
       // The lift: 0.45 s, easing out (it eases back down by CSS once the line is done).
@@ -924,11 +942,13 @@ export class LyricsView {
   }
 
   // A held word: the fill runs through its letters as it does through a word, a wave lifts each letter
-  // as the fill reaches it, and the word glows while it's held.
-  private fillLetters(word: HTMLElement, w: Word, t: number, p: number, sung: boolean, geo: Geo | null) {
-    const g = this.lettersOf(w), end = w.end as number, d = end - w.t, n = w.letters!.length;
+  // as the fill reaches it, and the word glows while it's held. Timed in syllables, each syllable's
+  // letters go at that syllable's time, and the wave and the glow are the whole word's.
+  private fillLetters(w: Word, t: number, p: number, sung: boolean, lineOn: boolean, geo: Geo | null) {
+    const g = this.lettersOf(w), d = (w.end as number) - w.t, n = w.letters!.length;
+    const held = w.held!, whole = held.end - held.t;
     const edge = geo && !w.under ? geo.inWord!(w, t) : p * g.total;
-    const moving = sung && !this.calm.matches, reach = Math.max(0.16, Math.min(0.42, d * 0.3));
+    const moving = sung && !this.calm.matches, reach = Math.max(0.16, Math.min(0.42, whole * 0.3));
     w.letters!.forEach((el2, i) => {
       const l = el2 as HTMLElement & { lwWave?: string };
       const hp = 100 * g.h / g.widths[i];
@@ -937,10 +957,11 @@ export class LyricsView {
       const wave = b > 0.01 ? `translateY(${(-0.06 * b).toFixed(4)}em) scale(${(1 + 0.07 * b).toFixed(3)})` : '';
       if (l.lwWave !== wave) { l.lwWave = wave; l.style.transform = wave; }
     });
-    const rise = Math.min(1, Math.max(0, (t - w.t) / 0.25)), fall = Math.min(1, Math.max(0, (end + 0.35 - t) / 0.6));
-    const glow = moving ? rise * fall * Math.min(1, (d - 0.5) / 0.8) : 0;
-    word.classList.toggle('glow', glow > 0.01);
-    if (glow > 0.01) word.style.setProperty('--g', glow.toFixed(2));
+    if (held.first !== w) return; // (the glow is set once for the word)
+    const rise = Math.min(1, Math.max(0, (t - held.t) / 0.25)), fall = Math.min(1, Math.max(0, (held.end + 0.35 - t) / 0.6));
+    const glow = lineOn && t > held.t && !this.calm.matches ? rise * fall * Math.min(1, (whole - 0.5) / 0.8) : 0;
+    held.el.classList.toggle('glow', glow > 0.01);
+    if (glow > 0.01) held.el.style.setProperty('--g', glow.toFixed(2));
   }
 
   /* ---------- frame loop ---------- */

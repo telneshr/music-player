@@ -6236,13 +6236,49 @@ ${JSON.stringify(lines)}` }] }],
     }
   };
 
+  // src/held.ts
+  var LONG_WORD_S = 1;
+  var HELD_SHORT_S = 0.75;
+  var HELD_SYLLABLE_S = 0.6;
+  var SYLLABLE_GAP_S = 0.35;
+  var isHeld = (d, syl) => d >= LONG_WORD_S || d >= HELD_SHORT_S && d / Math.max(1, syl) >= HELD_SYLLABLE_S;
+  function heldWords(ws) {
+    const out = ws.map(() => void 0);
+    const ok = (w) => !w.bg && !w.bgTimed && w.end != null && w.end > w.t && w.text.trim() !== "";
+    const own = (i) => {
+      const w = ws[i];
+      return ok(w) && isHeld(w.end - w.t, syllables(w.text));
+    };
+    for (let i = 0; i < ws.length; ) {
+      let j = i;
+      while (j + 1 < ws.length && !/\s$/.test(ws[j].text) && !/^\s/.test(ws[j + 1].text)) j++;
+      let whole = j > i;
+      for (let k = i; k <= j && whole; k++) {
+        if (!ok(ws[k]) || k > i && (ws[k].t < ws[k - 1].t || ws[k].t - ws[k - 1].end > SYLLABLE_GAP_S)) whole = false;
+      }
+      if (whole) {
+        const t = ws[i].t, end = ws[j].end;
+        let any = isHeld(end - t, Math.max(j - i + 1, syllables(ws.slice(i, j + 1).map((w) => w.text).join(""))));
+        for (let k = i; k <= j && !any; k++) any = own(k);
+        if (any) {
+          const h = { t, end, from: i, to: j };
+          for (let k = i; k <= j; k++) out[k] = h;
+        }
+      } else {
+        for (let k = i; k <= j; k++) if (own(k)) out[k] = { t: ws[k].t, end: ws[k].end, from: k, to: k };
+      }
+      i = j + 1;
+    }
+    return out;
+  }
+
   // src/view.ts
   var SINGER_COLOURS = ["hsla(40, 95%, 80%, 1)", "hsla(200, 95%, 80%, 1)", "hsla(155, 70%, 78%, 1)", "hsla(325, 85%, 84%, 1)"];
   var RETURN_AFTER_MS = 6e3;
   var GAP_BARS = 6;
   var MOST_HELD = 4;
-  var LONG_WORD_S = 1;
   var MOST_LETTERS = 16;
+  var MOST_LETTERS_SPLIT = 24;
   var LETTERS_APART = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Common}]+$/u;
   var SCROLL_MS = 850;
   var SCROLL_EASE = "cubic-bezier(.22, .82, .24, 1)";
@@ -6564,7 +6600,10 @@ ${JSON.stringify(lines)}` }] }],
           let tail = it.show.length;
           while (tail > 0 && it.show[tail - 1].bgTimed) tail--;
           const under = tail > 0 && tail < it.show.length ? el("span", "bgline") : null;
+          const shownText = [], groups = [];
           for (const [j, w] of it.show.entries()) {
+            w.letters = void 0;
+            w.held = void 0;
             w.under = !!under && j >= tail;
             const host = w.under ? under : n;
             if (whole && whole.parentNode !== host) whole = null;
@@ -6582,7 +6621,8 @@ ${JSON.stringify(lines)}` }] }],
               const s = el("span", w.bg ? "bgv" : w.bgTimed ? "w bgs" : "w", mm[2]);
               (whole || host).appendChild(s);
               if (!w.bg) w.el = s;
-              w.letters = it.words && !w.bg && !w.bgTimed && w.end - w.t >= LONG_WORD_S ? this.splitLetters(s, mm[2]) : void 0;
+              shownText[j] = mm[2];
+              groups[j] = whole;
             }
             if (mm[3]) {
               host.appendChild(document.createTextNode(" "));
@@ -6590,6 +6630,18 @@ ${JSON.stringify(lines)}` }] }],
             }
           }
           if (under) n.appendChild(under);
+          if (it.words) heldWords(it.show).forEach((h, j) => {
+            if (!h || h.from !== j) return;
+            const ws = it.show.slice(h.from, h.to + 1), texts = ws.map((_, k) => shownText[h.from + k]);
+            const box = ws.length > 1 ? groups[h.from] : ws[0].el;
+            if (!box || ws.some((w, k) => !w.el || !texts[k] || groups[h.from + k] !== groups[h.from]) || !this.lettersApart(texts)) return;
+            const held = { t: h.t, end: h.end, el: box, first: ws[0] };
+            ws.forEach((w, k) => {
+              w.letters = this.splitLetters(w.el, texts[k]);
+              w.held = held;
+            });
+            if (ws.length > 1) box.classList.add("held");
+          });
         } else {
           n.className = "line";
           n.textContent = e.shown(it.text);
@@ -6617,11 +6669,14 @@ ${JSON.stringify(lines)}` }] }],
       }
       this.markLonger();
     }
-    // Each letter its own element, or undefined if this word's can't be taken apart.
+    // Can this word (its timed pieces) be taken apart into letters?
+    lettersApart(pieces) {
+      const nfc = pieces.join("").normalize("NFC"), most = pieces.length > 1 ? MOST_LETTERS_SPLIT : MOST_LETTERS;
+      return Array.from(nfc).length <= most && new RegExp("\\p{L}", "u").test(nfc) && !new RegExp("\\p{M}", "u").test(nfc) && LETTERS_APART.test(nfc);
+    }
+    // Each letter its own element.
     splitLetters(word, text) {
-      const nfc = text.normalize("NFC"), chars = Array.from(nfc);
-      if (chars.length > MOST_LETTERS || !new RegExp("\\p{L}", "u").test(nfc) || new RegExp("\\p{M}", "u").test(nfc) || !LETTERS_APART.test(nfc)) return void 0;
-      const letters = chars.map((c) => el("span", "l", c));
+      const letters = Array.from(text.normalize("NFC")).map((c) => el("span", "l", c));
       word.textContent = "";
       word.classList.add("lettered");
       word.append(...letters);
@@ -6691,6 +6746,7 @@ ${JSON.stringify(lines)}` }] }],
             s.style.transform = "";
             s.lwLift = "";
           }
+          for (const s of Array.from(n2.querySelectorAll(".wg.glow"))) s.classList.remove("glow");
           for (const s of Array.from(n2.querySelectorAll(".l"))) {
             s.style.transform = "";
             s.lwWave = "";
@@ -7144,7 +7200,7 @@ ${JSON.stringify(lines)}` }] }],
         if (!s) continue;
         const p = Math.min(1, Math.max(0, (t - w.t) / (w.end - w.t)));
         const sung = p > 0 && t < over + 0.2;
-        if (w.letters) this.fillLetters(s, w, t, p, sung, geo);
+        if (w.letters) this.fillLetters(w, t, p, sung, t < over + 0.2, geo);
         else s.style.setProperty("--x", (geo && !w.under ? geo.x(w, t) : p * 128 - 14).toFixed(1) + "%");
         s.classList.toggle("sung", sung);
         const k = sung ? 1 - Math.pow(1 - Math.min(1, (t - w.t) / 0.45), 3) : 0;
@@ -7166,11 +7222,13 @@ ${JSON.stringify(lines)}` }] }],
       return w.letterGeo = { key: this.geoKey, pad, h, lefts, widths, total: lefts[last] + widths[last] - 2 * pad };
     }
     // A held word: the fill runs through its letters as it does through a word, a wave lifts each letter
-    // as the fill reaches it, and the word glows while it's held.
-    fillLetters(word, w, t, p, sung, geo) {
-      const g = this.lettersOf(w), end = w.end, d = end - w.t, n = w.letters.length;
+    // as the fill reaches it, and the word glows while it's held. Timed in syllables, each syllable's
+    // letters go at that syllable's time, and the wave and the glow are the whole word's.
+    fillLetters(w, t, p, sung, lineOn, geo) {
+      const g = this.lettersOf(w), d = w.end - w.t, n = w.letters.length;
+      const held = w.held, whole = held.end - held.t;
       const edge = geo && !w.under ? geo.inWord(w, t) : p * g.total;
-      const moving = sung && !this.calm.matches, reach = Math.max(0.16, Math.min(0.42, d * 0.3));
+      const moving = sung && !this.calm.matches, reach = Math.max(0.16, Math.min(0.42, whole * 0.3));
       w.letters.forEach((el2, i) => {
         const l = el2;
         const hp = 100 * g.h / g.widths[i];
@@ -7182,10 +7240,11 @@ ${JSON.stringify(lines)}` }] }],
           l.style.transform = wave;
         }
       });
-      const rise = Math.min(1, Math.max(0, (t - w.t) / 0.25)), fall = Math.min(1, Math.max(0, (end + 0.35 - t) / 0.6));
-      const glow = moving ? rise * fall * Math.min(1, (d - 0.5) / 0.8) : 0;
-      word.classList.toggle("glow", glow > 0.01);
-      if (glow > 0.01) word.style.setProperty("--g", glow.toFixed(2));
+      if (held.first !== w) return;
+      const rise = Math.min(1, Math.max(0, (t - held.t) / 0.25)), fall = Math.min(1, Math.max(0, (held.end + 0.35 - t) / 0.6));
+      const glow = lineOn && t > held.t && !this.calm.matches ? rise * fall * Math.min(1, (whole - 0.5) / 0.8) : 0;
+      held.el.classList.toggle("glow", glow > 0.01);
+      if (glow > 0.01) held.el.style.setProperty("--g", glow.toFixed(2));
     }
     /* ---------- frame loop ---------- */
     // 30 updates a second while music plays, 10 otherwise. In between the page sleeps.
