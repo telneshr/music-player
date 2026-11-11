@@ -395,7 +395,7 @@ function fillLinked(el, text, item) {
 }
 
 function explicitMark() {
-  const mark = make('span', 'explicit', 'E');
+  const mark = make('span', 'explicit'); // (the letter is drawn by the style sheet)
   mark.setAttribute('role', 'img');
   mark.setAttribute('aria-label', 'Explicit');
   mark.title = 'Explicit';

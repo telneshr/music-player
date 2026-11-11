@@ -111,7 +111,9 @@ h1, h2, p { margin: 0; }
 .t2 { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .t2.wrap { white-space: normal; }
 /* YouTube's mark for explicit songs, at the start of the line under the title. */
-.explicit { display: inline-grid; place-items: center; width: 1.2em; height: 1.2em; margin-right: .45em; border-radius: .24em; background: var(--muted); color: var(--bg); font-size: .88em; font-weight: 800; line-height: 1; vertical-align: -.14em; user-select: none; }
+/* One size wherever it is, and centred on the capital letters of the name beside it: its own text size is the line's, so the lift can be worked out from that. */
+.explicit { display: inline-block; position: relative; width: 14px; height: 14px; margin-right: 6px; border-radius: 3px; background: var(--muted); vertical-align: calc(.36em - 7px); user-select: none; }
+.explicit::before { content: 'E'; position: absolute; inset: 0; display: grid; place-items: center; color: var(--bg); font-size: 10px; font-weight: 800; line-height: 1; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 26px 20px; }
 .cardwrap { position: relative; min-width: 0; }
