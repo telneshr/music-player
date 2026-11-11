@@ -366,6 +366,7 @@ function currentItem() {
   return {
     id: state.id, title: state.title, subtitle: state.artist,
     artists: (q && q.artists) || saved.artists || [], album: (q && q.album) || saved.albumLink || null,
+    explicit: !!(q && q.explicit),
   };
 }
 
@@ -389,6 +390,16 @@ function fillLinked(el, text, item) {
   });
   if (rest) parts.push(rest);
   el.replaceChildren(...parts);
+  // YouTube's "explicit" mark goes first on the line, where a long title can't push it out of sight.
+  if (item && item.explicit) el.prepend(explicitMark());
+}
+
+function explicitMark() {
+  const mark = make('span', 'explicit', 'E');
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', 'Explicit');
+  mark.title = 'Explicit';
+  return mark;
 }
 
 const linkItem = (link, subtitle = '') => ({ title: link.name, subtitle, art: '', endpoint: { browseEndpoint: { browseId: link.browseId } } });
@@ -467,8 +478,8 @@ function applyState(s) {
   // Only when it changes: this runs many times a second, and rewriting the name clears a highlight on it.
   all('[data-title]').forEach((e) => setText(e, latinName(s.title) || 'Nothing playing'));
   const artistLine = s.title ? latinName([s.artist, s.album].filter(Boolean).join(' · ')) : 'Pick a song to start';
-  const lineItem = s.title ? latinLinks(currentItem()) : null;
-  const lineKey = JSON.stringify([artistLine, lineItem && lineItem.artists, lineItem && lineItem.album]);
+  const nowItem = s.title ? currentItem() : null, lineItem = nowItem ? { ...latinLinks(nowItem), explicit: nowItem.explicit } : null;
+  const lineKey = JSON.stringify([artistLine, lineItem && lineItem.artists, lineItem && lineItem.album, lineItem && lineItem.explicit]);
   if (lineKey !== artistLineKey) {
     artistLineKey = lineKey;
     all('[data-artist]').forEach((e) => fillLinked(e, artistLine, lineItem));
@@ -573,7 +584,7 @@ async function queueAct(query, failure, success) {
 }
 
 function queueRow(t, at) {
-  const item = { id: t.id, title: latinName(t.title), subtitle: latinName(t.artist), time: t.time, art: t.art, ...latinLinks(t) };
+  const item = { id: t.id, title: latinName(t.title), subtitle: latinName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
   const wrap = make('div', 'queuerow');
   const row = songRow(item, () => send('jump', t.index, t.id), t.selected ? { current: true } : {
     top: [
@@ -616,7 +627,7 @@ function queueRow(t, at) {
 
 // A song Autoplay would add. Pressing it plays it, and YouTube moves it into the queue.
 function autoRow(t) {
-  const item = { id: t.id, title: latinName(t.title), subtitle: latinName(t.artist), time: t.time, art: t.art, ...latinLinks(t) };
+  const item = { id: t.id, title: latinName(t.title), subtitle: latinName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
   const wrap = make('div', 'queuerow');
   wrap.append(songRow(item, () => send('jumpAuto', t.index, t.id), {}));
   return wrap;

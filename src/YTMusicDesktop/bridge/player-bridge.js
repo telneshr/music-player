@@ -9,6 +9,12 @@
   const video = () => $('video');
   const text = (r) => (r && (r.simpleText || (r.runs || []).map((x) => x.text).join(''))) || '';
 
+  // YouTube's own mark on explicit songs and albums, the same in every language.
+  const isExplicit = (r) => [...(r.badges || []), ...(r.subtitleBadges || [])].some((b) => {
+    const icon = b && b.musicInlineBadgeRenderer && b.musicInlineBadgeRenderer.icon;
+    return !!icon && icon.iconType === 'MUSIC_EXPLICIT_BADGE';
+  });
+
   const renderer = (it) => it && (it.playlistPanelVideoRenderer
     || (it.playlistPanelVideoWrapperRenderer && it.playlistPanelVideoWrapperRenderer.primaryRenderer
       && it.playlistPanelVideoWrapperRenderer.primaryRenderer.playlistPanelVideoRenderer));
@@ -127,7 +133,7 @@
     const r = renderer(it);
     return r && {
       index, id: r.videoId || '', title: text(r.title), artist: text(r.shortBylineText),
-      time: text(r.lengthText), art: lastThumb(r.thumbnail), selected: !!r.selected,
+      time: text(r.lengthText), art: lastThumb(r.thumbnail), selected: !!r.selected, explicit: isExplicit(r),
       ...linksOf((r.longBylineText && r.longBylineText.runs) || (r.shortBylineText && r.shortBylineText.runs)),
     };
   };
@@ -243,6 +249,7 @@
     const config = song && song.watchEndpointMusicSupportedConfigs && song.watchEndpointMusicSupportedConfigs.watchEndpointMusicConfig;
     const type = config && config.musicVideoType;
     item.isVideo = !!type && type !== 'MUSIC_VIDEO_TYPE_ATV';
+    item.explicit = isExplicit(two || row);
     if (withLess) Object.assign(item, lessOfThis(two || row));
     return item;
   };
