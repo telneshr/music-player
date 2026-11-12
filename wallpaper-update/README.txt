@@ -153,8 +153,27 @@ stats / night, Advanced): tick "Show ... settings" to open a section.
 - Experimental auto-sync: listens to the audio levels and fine-tunes lyrics
   whose timestamps are a bit off (max 0.6 s, only when three checks agree).
   Remembers what it learns per song.
-- Design: "Default", "telnes" (all black, telnes logo in the top left, clock in
-  the logo's script, yellow details) or "Minimal" (no card, just a quiet title line).
+- Design: "Default", "telnes", "telnes black" (all black, telnes logo in the top
+  left, clock in the logo's script, yellow details: what "telnes" used to be) or
+  "Minimal" (no card, just a quiet title line).
+- The "telnes" design looks like the telnes app's full screen, without its bar at the
+  bottom; the card stays in its corner, and the logo and the script clock stay too:
+  - the app's dark grey, with the cover blurred wide and dimmed behind everything,
+    darker towards the bottom. It stands still (no drift, no swell with the bass),
+    and it's used whatever "Background" says;
+  - the app's font, Manrope (unless you choose another font), at the app's sizes, in
+    a wider column; lines further away fade and blur in the app's steps;
+  - the sung words, the break's bars and the card's details in the cover's own
+    colour: its most colourful part, made light enough to read (telnes yellow when
+    the cover is black, white or grey, or there is none). Duet colours still win;
+  - instrumental breaks as in the app: six round bars growing both ways from the
+    middle, shown only once the break has started, leaving as circles that jump
+    and fall one after another while the next line begins;
+  - the app's visualizer in the top right corner, where its full screen has it:
+    the Sphere (a ball of dots that swells with the music) or the Blob, in the
+    cover's colours ("Visualizer in the top right corner": Sphere, Blob or None).
+    They are the app's own files (vis-sphere.js, vis-blob.js). In silence or
+    paused they come to rest and nothing runs.
 - Background: blurred album art, cover colours (a soft moving gradient made from
   the cover's main colours) or a solid colour.
 - Font: System (Segoe UI), Inter, Manrope, Montserrat, Nunito, Comfortaa,

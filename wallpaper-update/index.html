@@ -94,9 +94,36 @@
     opacity: 0; transition: opacity 1.2s ease; pointer-events: none; display: none;
   }
   body.telnes #brand { display: block; opacity: .9; }
-  body.telnes, body.telnes #bg { background: #000; }
-  body.telnes .art, body.telnes #tint, body.telnes #vignette, body.telnes #pulse, body.telnes #grain, body.telnes #grad { display: none; }
+  body.telnes:not(.app), body.telnes:not(.app) #bg { background: #000; }
+  body.telnes:not(.app) .art, body.telnes:not(.app) #tint, body.telnes:not(.app) #vignette, body.telnes:not(.app) #pulse, body.telnes:not(.app) #grain, body.telnes:not(.app) #grad { display: none; }
   body.telnes { --accent: #ffd23f; --pill-edge: rgba(255, 210, 63, .55); }
+
+  /* ---------- "telnes" design, as the telnes app's full screen looks ----------
+     (body.app: the telnes design; "telnes (black)" is the earlier all-black one.)
+     The app's room colour, the cover blurred and dimmed behind everything and darker towards the
+     bottom (it stands still, as in the app), Manrope, the sung words in the cover's own colour,
+     the app's sizes, and its visualizer in the top right corner. The card stays where it is. */
+  body.app, body.app #bg { background: #121212; }
+  body.app #tint, body.app #pulse, body.app #grain, body.app #grad { display: none; }
+  body.app .art { display: block; inset: -14%; filter: blur(90px) saturate(1.9) brightness(.42); transition: opacity .6s ease; }
+  body.app .art.pre { filter: none; }
+  body.app .art.on { opacity: 1; }
+  body.app #vignette { background: linear-gradient(180deg, rgba(18, 18, 18, .38), rgba(18, 18, 18, .78)); }
+  body.app #track { width: min(86vw, 1350px); }
+  body.app .line { font-size: calc(min(6vw, 7.2vh, 56px) * 1.7 * var(--scale)); }
+  body.app .line.long { font-size: calc(min(6vw, 7.2vh, 56px) * 1.7 * var(--scale) * 0.84); }
+  /* A duet: each singer on their own side, leaving the other's side a little room. */
+  body.app .line.side-left { padding-right: 10%; }
+  body.app .line.side-right { padding-left: 10%; }
+  /* A break: bars growing both ways from a middle line, with round ends, in the sung words' colour.
+     They only appear once the break has started, and leave as circles (see gapBarsFrame). */
+  body.app .gap.bars { align-items: center; height: 1.5em; gap: .14em; padding: .3em 0; }
+  body.app .gap.bars .gb { width: .17em; height: .2em; border-radius: 999px; background: var(--fill, var(--accent)); transform: none; transform-origin: 50% 50%; will-change: transform, height; }
+  body.app .line.gap:not(.active):not(.leaving) { opacity: 0 !important; }
+  body.app .line.gap.leaving { opacity: 1 !important; transform: scale(1); filter: none !important; }
+  /* The visualizer (the app's Sphere or Blob), where the app's full screen has it. */
+  .vis { position: fixed; top: 3vh; right: 2vw; width: min(34vh, 26vw); height: min(34vh, 26vw); opacity: 0; transition: opacity .9s ease; pointer-events: none; }
+  .vis.on { opacity: .95; }
   body.telnes #brand { transform-origin: 0 0; will-change: scale; }
   body.telnes #clock { font-family: 'telnes script', var(--font); font-weight: 700; letter-spacing: 0; font-variant-numeric: normal; font-size: calc(min(12.5vw, 22vh) * var(--scale)); line-height: 1.05; }
 
@@ -138,7 +165,7 @@
     will-change: opacity, transform;
   }
   body.left .line { transform-origin: left center; }
-  .line.active { opacity: 1; transform: scale(1); }
+  .line.active { opacity: 1; transform: scale(1); color: var(--fill, var(--hi)); } /* (--fill: the sung colour, where a design has one) */
   .line.long { font-size: calc(min(4.1vw, 7.2vh) * var(--scale) * 0.84); } /* very long lines stay at two lines */
   .line.far { visibility: hidden; }
 
@@ -146,7 +173,7 @@
   .line.words.active .w {
     --x: -20%;
     color: transparent;
-    background-image: linear-gradient(90deg, var(--hi) calc(var(--x) - var(--h, 14%)), var(--lo) calc(var(--x) + var(--h, 14%)));
+    background-image: linear-gradient(90deg, var(--fill, var(--hi)) calc(var(--x) - var(--h, 14%)), var(--lo) calc(var(--x) + var(--h, 14%)));
     background-size: 100% 100%;
     -webkit-background-clip: text; background-clip: text;
     /* room inside the clipped box for descenders, accents and letters that reach past their box
@@ -170,12 +197,12 @@
   .line.words.active .l {
     --x: -20%;
     color: transparent; transition: none;
-    background-image: linear-gradient(90deg, var(--hi) calc(var(--x) - var(--h, 14%)), var(--lo) calc(var(--x) + var(--h, 14%)));
+    background-image: linear-gradient(90deg, var(--fill, var(--hi)) calc(var(--x) - var(--h, 14%)), var(--lo) calc(var(--x) + var(--h, 14%)));
     background-size: 100% 100%;
     -webkit-background-clip: text; background-clip: text;
     padding: .06em .16em; margin: -.06em -.16em;
   }
-  .w.glow, .wg.glow { filter: drop-shadow(0 0 .2em color-mix(in srgb, var(--hi, #fff) calc(var(--g, 0) * 80%), transparent)); }
+  .w.glow, .wg.glow { filter: drop-shadow(0 0 .2em color-mix(in srgb, var(--fill, var(--hi, #fff)) calc(var(--g, 0) * 80%), transparent)); }
   /* A duet timed with its singers marked (Unison): the first on the left, the second on the right. */
   .line.side-left { text-align: left; transform-origin: left center; }
   .line.side-right { text-align: right; transform-origin: right center; }
@@ -434,6 +461,8 @@
     <div id="grain"></div>
   </div>
 
+  <canvas class="vis" id="visSphere"></canvas>
+  <canvas class="vis" id="visBlob"></canvas>
   <img id="brand" src="telnes-logo.svg" alt="">
   <main id="stage"><div id="track"></div></main>
 
@@ -470,6 +499,8 @@
 
 <script src="js-yaml.min.js"></script>
 <script src="lyrics-sources.js"></script>
+<script src="vis-sphere.js"></script>
+<script src="vis-blob.js"></script>
 <script>
 (() => {
 'use strict';
@@ -482,7 +513,8 @@ const settings = {
   textsize: 100,      // %
   align: 'center',
   background: 'album',
-  design: 'default',  // 'default' | 'telnes' (all black with the telnes logo) | 'minimal' (no card)
+  design: 'default',  // 'default' | 'telnes' (as the telnes app's full screen looks, with the logo) | 'telnesblack' (all black with the logo) | 'minimal' (no card)
+  cornervis: 'sphere', // telnes design: the app's visualizer in the top right corner: 'sphere' | 'blob' | 'off'
   font: 'system',     // see FONTS
   singercolors: true, // tint duet lines by singer when the lyrics name who sings
   nightdim: 0,        // % darker during the night hours (0 = off)
@@ -526,7 +558,7 @@ const els = {
   np: $('np'), npArt: $('npArt'), npSvc: $('npSvc'), npBadge: $('npBadge'), npViz: $('npViz'), bg: $('bg'), swell: $('swell'), pulse: $('pulse'), eqBars: [...document.querySelectorAll('#eq i')], npTitle: $('npTitle'), npArtist: $('npArtist'),
   npFill: $('npFill'), npCur: $('npCur'), npDur: $('npDur'), npStatus: $('npStatus'),
   grad: $('grad'), blobs: [...document.querySelectorAll('#grad i')], mini: $('mini'), trbtn: $('trbtn'), trlabel: $('trlabel'),
-  toast: $('toast'), stats: $('stats'), crSrc: $('crSrc'), crBy: $('crBy'), rpbtn: $('rpbtn'), confirm: $('confirm'), rpYes: $('rpYes'), rpNo: $('rpNo'), nVal: $('nVal'), nEarlier: $('nEarlier'), nLater: $('nLater'), brand: $('brand'),
+  toast: $('toast'), stats: $('stats'), visSphere: $('visSphere'), visBlob: $('visBlob'), crSrc: $('crSrc'), crBy: $('crBy'), rpbtn: $('rpbtn'), confirm: $('confirm'), rpYes: $('rpYes'), rpNo: $('rpNo'), nVal: $('nVal'), nEarlier: $('nEarlier'), nLater: $('nLater'), brand: $('brand'),
 };
 
 // Fonts bundled in fonts/ (all with Latin, Latin Extended, Cyrillic and Greek letters except where
@@ -539,12 +571,17 @@ const FONTS = {
   mono: ['LW JetBrains Mono', 0.82], comfortaa: ['LW Comfortaa', 0.93],
 };
 let fontShown = '';
+// The two telnes designs: the one that looks like the app's full screen, and the all-black one.
+const appLook = () => settings.design === 'telnes';
+const telnesLook = () => settings.design === 'telnes' || settings.design === 'telnesblack';
 function applyFont() {
-  const f = FONTS[settings.font] || FONTS.system;
+  // The app's own font, Manrope, in its design, unless another one was chosen.
+  const own = appLook() && settings.font === 'system';
+  const name = own ? 'manrope' : settings.font, f = FONTS[name] || FONTS.system;
   root.setProperty('--font', f[0] ? `"${f[0]}", ${SYSTEM_FONT}` : SYSTEM_FONT);
-  root.setProperty('--scale', settings.textsize / 100 * f[1]);
-  if (!f[0] || fontShown === settings.font) return;
-  fontShown = settings.font;
+  root.setProperty('--scale', settings.textsize / 100 * (own ? 1 : f[1])); // (the app's sizes are for Manrope as it is)
+  if (!f[0] || fontShown === name) return;
+  fontShown = name;
   // The font file loads on first use: lay the lines out again once it's there (sizes change).
   const relayout = () => { fitCard(); if (lyr.items.length) renderLyrics(); if (lyr.idx >= -1) layoutTo(lyr.idx); };
   try { Promise.all(['600', '700', '800'].map((w) => document.fonts.load(`${w} 40px "${f[0]}"`, 'Aašж'))).then(relayout, () => {}); } catch { /* no font loading API */ }
@@ -560,10 +597,12 @@ function applySettings() {
   document.body.classList.toggle('left', settings.align === 'left');
   document.body.classList.toggle('solid', settings.background === 'solid');
   document.body.classList.toggle('gradient', settings.background === 'gradient');
-  document.body.classList.toggle('telnes', settings.design === 'telnes');
+  document.body.classList.toggle('telnes', telnesLook());
+  document.body.classList.toggle('app', appLook());
   document.body.classList.toggle('minimal', settings.design === 'minimal');
   els.chip.classList.toggle('clickfix', settings.clickfix);
-  if (settings.design === 'telnes' && !lastThumb && media.key && !media.video) showNeutral(); // the "t" tile
+  applyCoverLook();
+  if (telnesLook() && !lastThumb && media.key && !media.video) showNeutral(); // the "t" tile
   artRefresh();
   if (lyr.items.length) renderLyrics();
   if (lyr.idx >= -1) layoutTo(lyr.idx);
@@ -2949,6 +2988,7 @@ function renderLyrics() {
     if (it.side && lyr.kind !== 'plain') el.classList.add('side-' + it.side);
     if (settings.singercolors && it.sc != null && it.sc >= 0 && !it.gap) {
       el.style.setProperty('--hi', SINGER_COLOURS[it.sc]);
+      el.style.setProperty('--fill', SINGER_COLOURS[it.sc]);
       el.style.setProperty('--lo', SINGER_COLOURS[it.sc].replace('1)', '.34)'));
     }
     if (it.who && !it.gap) {
@@ -3054,13 +3094,14 @@ function layoutTo(idx) {
     let op;
     if (isActive) op = 1;
     else if (idx < 0 && d === 0) op = 0.55;
+    else if (appLook()) op = Math.max(0, (d < 0 ? 0.42 : 0.52) - (ad - 1) * 0.08); // (the app's own steps)
     else op = Math.max(0, (d < 0 ? 0.30 : 0.38) - (ad - 1) * 0.07);
     if (settings.design === 'minimal' && ad > 2) op = 0; // minimal: only the lines right around the sung one
     if (!isActive && el.classList.contains('beyond') && !el.querySelector(':scope > .endnote')) op *= 0.55; // only in the longer version (its first line, with the label, as usual)
     el.style.opacity = op;
     if (!isActive) el.style.scale = '';
     // (Each blurred line costs the GPU a pass every frame: the faintest, hardly visible, aren't blurred.)
-    el.style.filter = settings.softfocus && ad >= 2 && op >= 0.12 ? `blur(${Math.min(4, (ad - 1) * 1.3)}px)` : 'none';
+    el.style.filter = !settings.softfocus || op < 0.12 ? 'none' : appLook() ? (!isActive && ad >= 3 ? `blur(${Math.min(2.5, (ad - 2) * 0.9)}px)` : 'none') : ad >= 2 ? `blur(${Math.min(4, (ad - 1) * 1.3)}px)` : 'none';
     if (!isActive && el.classList.contains('words')) {
       for (const s of el.querySelectorAll('.w')) { s.classList.remove('sung', 'glow'); s.style.transform = ''; s.lwLift = ''; }
       for (const s of el.querySelectorAll('.l')) { s.style.transform = ''; s.lwWave = ''; }
@@ -3158,6 +3199,7 @@ function tickLyrics(t) {
     return;
   }
   if (lyr.kind !== 'synced' || !lyr.items.length) return;
+  if (gapBars.node && !gapBars.raf) gapBars.raf = requestAnimationFrame(gapBarsFrame); // (a break's bars on their way out)
   // Lines start moving into place slightly early so they're settled when singing starts;
   // the word-by-word fill below still uses the exact time.
   let idx = findIndex(t + LINE_LEAD);
@@ -3170,7 +3212,8 @@ function tickLyrics(t) {
   if (cur.gap) {
     const p = (t - cur.t) / Math.max(0.1, cur.end - cur.t);
     const node = lyr.nodes[idx];
-    if (node.classList.contains('bars')) {
+    if (node.classList.contains('bars') && appLook()) gapBarsShow(node, cur); // the app's bars, drawn at their own pace
+    else if (node.classList.contains('bars')) {
       // Brighter as the vocals come back; the bars themselves move with the music.
       node.style.opacity = (0.4 + 0.55 * Math.min(1, Math.max(0, p))).toFixed(3);
       vizBars(node.children);
@@ -3193,6 +3236,70 @@ function tickLyrics(t) {
       if (w.el.lwLift !== lift) { w.el.lwLift = lift; w.el.style.transform = lift; }
     }
   }
+}
+
+/* ---------- a break's bars, the app's way (telnes design) ----------
+   Six bars following the music, growing both ways from a middle line. Near the break's end they
+   become circles that jump up and fall away one after another, the rightmost first, still going
+   for a moment after the next line has started (as a line can still be sung when the next one
+   starts). Drawn at the screen's own pace while a break shows, so they move evenly; nothing runs
+   otherwise. The numbers are the app's. */
+const GB = { LEAVE_S: 1.3, AFTER_S: 0.75, ROUND_UNTIL: 0.22, TURN: 0.4, GROW_PART: 0.32, BIG: 1.75, GONE: 0.25,
+  JUMP_EM: 0.34, JUMP_START: 0.14, FALL_EM: 0.72, UP_S: 0.02, DOWN_S: 0.04, LOW_EM: 0.2, CIRCLE_EM: 0.17 };
+const gapBars = { node: null, gap: null, raf: 0, last: 0, near: new Float32Array(6), shown: new Float32Array(6) };
+function gapBarsShow(node, gap) {
+  if (gapBars.node !== node) {
+    gapBarsEnd();
+    gapBars.node = node; gapBars.gap = gap; gapBars.last = 0;
+    gapBars.near.fill(0); gapBars.shown.fill(0);
+    node.classList.add('leaving'); // (stays in view until its circles have gone, also once the next line is the sung one)
+  }
+  if (!gapBars.raf) gapBars.raf = requestAnimationFrame(gapBarsFrame);
+}
+function gapBarsEnd() {
+  const n = gapBars.node;
+  if (n) { n.classList.remove('leaving'); for (const b of n.children) { b.style.height = ''; b.style.transform = ''; b.style.opacity = ''; } }
+  gapBars.node = null; gapBars.gap = null;
+  if (gapBars.raf) { cancelAnimationFrame(gapBars.raf); gapBars.raf = 0; }
+}
+function gapBarsFrame(now) {
+  const g = gapBars, node = g.node, gap = g.gap;
+  g.raf = 0;
+  if (!node) return;
+  const t = lyricTime(now);
+  if (!node.isConnected || !appLook() || lyr.kind !== 'synced' || t < gap.t - 0.3 || t >= gap.end + GB.AFTER_S) { gapBarsEnd(); return; }
+  const dt = g.last ? Math.min(0.05, Math.max(0, (now - g.last) / 1000)) : 0;
+  g.last = now;
+  const left = gap.end + GB.AFTER_S - t, done = (GB.LEAVE_S - left) / GB.LEAVE_S, ending = left < GB.LEAVE_S;
+  const part = (x) => Math.min(1, Math.max(0, x)), smooth = (x) => x * x * (3 - 2 * x);
+  const round = smooth(part(done / GB.ROUND_UNTIL)), own = 1 - GB.ROUND_UNTIL - GB.TURN;
+  const top = 1 / (1 + Math.sqrt(1 + GB.FALL_EM / GB.JUMP_EM));
+  const live = vizLive(), bars = node.children, n = bars.length;
+  for (let i = 0; i < n; i++) {
+    const b = bars[i], goal = live ? groupLevel(BAR_ORDER[i % BAR_ORDER.length]) : 0;
+    const k = dt ? 1 - Math.exp(-dt / (goal > g.shown[i] ? GB.UP_S : GB.DOWN_S)) : 0;
+    g.near[i] += (goal - g.near[i]) * k;
+    g.shown[i] += (g.near[i] - g.shown[i]) * k;
+    const tall = GB.LOW_EM + (1 - GB.LOW_EM) * g.shown[i];
+    if (!ending) {
+      b.style.height = tall.toFixed(3) + 'em'; // (a real height, not a squashed bar: its ends stay round)
+      if (b.style.transform) { b.style.transform = ''; b.style.opacity = ''; }
+      continue;
+    }
+    const c = part((done - GB.ROUND_UNTIL - GB.TURN * (n - 1 - i) / Math.max(1, n - 1)) / own); // the rightmost first
+    const grown = smooth(part(c / GB.GROW_PART)), flown = part((c - GB.GROW_PART) / (1 - GB.GROW_PART));
+    // (It leaves the ground gathering speed over a moment, so even the start of the jump has no jolt.)
+    const p = (flown < GB.JUMP_START ? flown * flown / (2 * GB.JUMP_START) : flown - GB.JUMP_START / 2) / (1 - GB.JUMP_START / 2);
+    // One thrown curve, up and then down, with the top of the jump at the part where it starts to shrink.
+    const q = part((p - top) / (1 - top));
+    const size = p > 0 ? GB.BIG + (GB.GONE - GB.BIG) * smooth(q) : 1 + (GB.BIG - 1) * grown;
+    const y = GB.JUMP_EM * ((p - top) * (p - top) / (top * top) - 1);
+    b.style.height = (tall + (GB.CIRCLE_EM - tall) * round).toFixed(3) + 'em';
+    b.style.transform = 'translateY(' + (p > 0 ? y : 0).toFixed(3) + 'em) scale(' + size.toFixed(3) + ')'; // (a scale, so the others stay where they are)
+    b.style.opacity = (1 - q * q * q).toFixed(2);
+  }
+  // Paused (the song, or the wallpaper): they stay as they are; the lyrics' own update carries on from here.
+  if (clk.playing && !paused) g.raf = requestAnimationFrame(gapBarsFrame);
 }
 
 /* ---------- background / chip / clock ---------- */
@@ -3239,19 +3346,21 @@ function loadImg(src) {
     im.src = src;
   });
 }
-async function renderArt(src, colors) {
+// The app's own background (its full screen): the cover blurred wide, strong in colour and dim.
+const APP_ART = { blur: 90, saturate: 1.9, bright: 0.42, layer: 1.28 };
+async function renderArt(src, colors, as = null) {
   const img = await loadImg(src);
   if (!img || !img.naturalWidth) return null;
   const N = 256;
   const c = document.createElement('canvas'); c.width = c.height = N;
   const g = c.getContext('2d');
-  const layer = Math.max(window.innerWidth, window.innerHeight) * 1.36; // .art is 136% of the screen
-  const r = settings.blur * N / layer, pad = Math.ceil(r * 3);
+  const layer = Math.max(window.innerWidth, window.innerHeight) * (as ? as.layer : 1.36); // .art is 136% of the screen (128% in the app's look)
+  const r = (as ? as.blur : settings.blur) * N / layer, pad = Math.ceil(r * 3);
   const sq = Math.min(img.naturalWidth, img.naturalHeight);
-  g.filter = `blur(${r.toFixed(2)}px) saturate(1.35)`;
+  g.filter = as ? `blur(${r.toFixed(2)}px) saturate(${as.saturate}) brightness(${as.bright})` : `blur(${r.toFixed(2)}px) saturate(1.35)`;
   g.drawImage(img, (img.naturalWidth - sq) / 2, (img.naturalHeight - sq) / 2, sq, sq, -pad, -pad, N + 2 * pad, N + 2 * pad);
   g.filter = 'none';
-  const c1 = cssColor(colors && colors.primaryColor), c2 = cssColor(colors && colors.secondaryColor);
+  const c1 = as ? '' : cssColor(colors && colors.primaryColor), c2 = cssColor(colors && colors.secondaryColor); // (the app's look has no tint)
   if (c1) {
     g.globalCompositeOperation = 'soft-light'; g.globalAlpha = 0.55;
     for (const [x, y, col] of [[0.2, 0.25, c1], [0.8, 0.8, c2 || c1]]) {
@@ -3268,7 +3377,9 @@ async function renderArt(src, colors) {
 async function showArt(src) {
   const seq = ++art.seq; art.src = src;
   let url = null;
-  if (settings.background === 'album' && settings.design !== 'telnes' && settings.blur >= 20) url = await renderArt(src, art.colors);
+  coverLook(src); // (the sung colour and the visualizer's colours come from the cover)
+  if (appLook()) url = await renderArt(src, null, APP_ART); // the app's background, whatever "Background" says
+  else if (settings.background === 'album' && !telnesLook() && settings.blur >= 20) url = await renderArt(src, art.colors);
   if (seq !== art.seq) { if (url) URL.revokeObjectURL(url); return; }
   const back = artFront === els.artA ? els.artB : els.artA;
   const old = back.dataset.url;
@@ -3282,6 +3393,111 @@ async function showArt(src) {
   artFront = back;
   els.tint.classList.toggle('on', !art.pre && !!cssColor(art.colors && art.colors.primaryColor) && !(pausedLong || !media.key));
   gradientFrom(src, art.colors);
+}
+
+/* ---------- the cover's colours (telnes design) ----------
+   As in the app with "colour from the cover": the most colourful part of the cover, made light
+   enough to read, is the colour of the sung words, the break's bars and the card's details; and up
+   to three of the cover's colours go to the visualizer. A cover that's black, white or grey leaves
+   telnes yellow. Worked out once per cover, from a 48-pixel copy of it. */
+const TELNES_YELLOW = '#ffd23f';
+const look = { src: '', seq: 0, accent: '', colours: null };
+// The colours of a cover, strongest first (the app's coverHues).
+function coverHues(pixels) {
+  const hues = new Array(24).fill(0), sat = new Array(24).fill(0);
+  let total = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const r = pixels[i] / 255, g = pixels[i + 1] / 255, b = pixels[i + 2] / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
+    if (d < 0.08 || l < 0.1 || l > 0.94) continue;
+    const s = d / (1 - Math.abs(2 * l - 1));
+    if (s < 0.25) continue;
+    const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    const bucket = Math.floor(h * 4) % 24, weight = s * s * (1 - Math.abs(2 * l - 1));
+    hues[bucket] += weight; sat[bucket] += s * weight; total += weight;
+  }
+  if (total < 12) return []; // mostly black, white or grey: nothing to take a colour from
+  return hues.map((weight, i) => ({ hue: i * 15 + 7, sat: weight ? sat[i] / weight * 100 : 0, weight }))
+    .filter((c) => c.weight > 0).sort((a, b) => b.weight - a.weight);
+}
+function hslRgb(h, s, l) {
+  const f = (n) => { const k = (n + h / 30) % 12, a = s * Math.min(l, 1 - l); return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return [f(0), f(8), f(4)];
+}
+// Up to three colours for the visualizer: the cover's, or neighbours of its one colour (yellows only
+// go toward orange: their other neighbour is a sickly green).
+function visColours(found) {
+  const far = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b)) >= 30;
+  const picked = [];
+  for (const c of found) if (picked.length < 3 && c.weight >= found[0].weight * 0.1 && picked.every((p) => far(p.hue, c.hue))) picked.push(c);
+  const first = picked[0] || { hue: 47, sat: 78 }; // (telnes yellow)
+  const yellow = first.hue >= 30 && first.hue <= 100;
+  const hues = [first.hue, picked[1] ? picked[1].hue : first.hue + (yellow ? -16 : 26), picked[2] ? picked[2].hue : first.hue - (yellow ? 34 : 30)].map((h) => (h + 360) % 360);
+  const sat = (c) => Math.max(0.62, Math.min(0.9, (c ? c.sat : first.sat) / 100));
+  return [hslRgb(hues[0], sat(picked[0]), 0.6), hslRgb(hues[1], sat(picked[1]), 0.66), hslRgb(hues[2], sat(picked[2]), 0.52)];
+}
+async function coverLook(src) {
+  if (src === look.src) return;
+  look.src = src;
+  const seq = ++look.seq;
+  let found = [];
+  const img = src ? await loadImg(src) : null;
+  if (seq !== look.seq) return;
+  if (img && img.naturalWidth) {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 48;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0, 48, 48);
+      found = coverHues(g.getImageData(0, 0, 48, 48).data);
+    } catch { found = []; } // a picture that can't be read back: telnes yellow
+  }
+  look.accent = found.length ? `hsl(${found[0].hue} ${Math.round(Math.max(68, Math.min(92, found[0].sat)))}% 70%)` : '';
+  look.colours = visColours(found);
+  applyCoverLook();
+}
+function applyCoverLook() {
+  const b = document.body.style, on = appLook(), accent = (on && look.accent) || '';
+  // (Without a colour of the cover's, the design's own yellow stands, from the style sheet.)
+  if (on) b.setProperty('--fill', accent || TELNES_YELLOW); else b.removeProperty('--fill');
+  if (accent) { b.setProperty('--accent', accent); b.setProperty('--pill-edge', `color-mix(in srgb, ${accent} 55%, transparent)`); }
+  else { b.removeProperty('--accent'); b.removeProperty('--pill-edge'); }
+  if (corner.vis && look.colours) corner.vis.setColours(look.colours);
+}
+
+/* ---------- the visualizer in the corner (telnes design) ----------
+   The app's Sphere or Blob (its own files, vis-sphere.js and vis-blob.js), where the app's full
+   screen has it when it shows the lyrics and the visualizer together: top right. It moves only
+   with the music Wallpaper Engine hears; in silence, or paused, it comes to rest and nothing runs. */
+const corner = { kind: '', vis: null, made: {} };
+function cornerVis(showLyrics) {
+  const want = appLook() && showLyrics && !paused ? settings.cornervis : 'off';
+  const kind = want === 'sphere' && typeof VisSphere !== 'undefined' ? 'sphere' : want === 'blob' && typeof VisBlob !== 'undefined' ? 'blob' : '';
+  if (kind !== corner.kind) {
+    if (corner.vis) corner.vis.show(false);
+    els.visSphere.classList.toggle('on', kind === 'sphere');
+    els.visBlob.classList.toggle('on', kind === 'blob');
+    corner.kind = kind;
+    corner.vis = null;
+    if (kind) {
+      try { corner.vis = corner.made[kind] || (corner.made[kind] = kind === 'sphere' ? VisSphere.create(els.visSphere) : VisBlob.create(els.visBlob)); } catch { corner.vis = null; }
+      // (A computer that can't draw it: the corner stays empty.)
+      if (corner.vis && !corner.vis.available) { corner.vis = null; els.visSphere.classList.remove('on'); els.visBlob.classList.remove('on'); }
+      if (corner.vis && look.colours) corner.vis.setColours(look.colours);
+    }
+  }
+  if (corner.vis) { corner.vis.setPlaying(!!media.playing); corner.vis.show(true); }
+}
+// What the visualizer hears: Wallpaper Engine's 64 bands as the app's 32 (bass first), and how
+// loud it is overall (the six bars' levels, as in the app).
+const cornerBands = new Float32Array(32);
+function cornerHear(sound) {
+  if (!corner.vis) return;
+  let loud = 0;
+  if (sound) {
+    for (let i = 0; i < 32; i++) cornerBands[i] = (viz.raw[2 * i] + viz.raw[2 * i + 1]) / 2 / Math.max(0.06, viz.peak) * 100000;
+    for (let g = 0; g < 6; g++) loud += viz.bar[g] / 6;
+  } else cornerBands.fill(0);
+  corner.vis.hear(cornerBands, loud);
 }
 // Settings changed (blur, background, design...): redraw the current picture.
 function artRefresh() {
@@ -3345,7 +3561,7 @@ function paletteOf(img) {
   return { pal, base: hsl(main.h, mono ? 0.05 : Math.min(0.5, main.s * 0.8), 0.07) };
 }
 async function gradientFrom(src, colors) {
-  if (settings.background !== 'gradient' || settings.design === 'telnes') return;
+  if (settings.background !== 'gradient' || telnesLook()) return;
   const seq = ++gradState.seq;
   let p = null;
   if (src) { const img = await loadImg(src); if (img) p = paletteOf(img); }
@@ -3376,6 +3592,7 @@ function clearArt() {
   els.artA.classList.remove('on'); els.artB.classList.remove('on'); els.tint.classList.remove('on');
   els.thumb.style.backgroundImage = ''; els.npArt.style.backgroundImage = ''; lastThumb = '';
   art.src = ''; art.seq++;
+  coverLook('');
 }
 
 // Status line text; the word "LRCLIB" becomes a small raised pill with LRCLIB's own icon.
@@ -3548,6 +3765,7 @@ function updateView() {
   }
   updateTranslateButton(showLyrics);
   showCredit(showLyrics);
+  cornerVis(showLyrics);
   // (Better Lyrics' answers have no page to report them on.)
   els.rpbtn.classList.toggle('on', showLyrics && !!lyr.trackId && !(lyr.credit && lyr.credit.api));
   if (!showLyrics) els.confirm.classList.remove('on');
@@ -4599,9 +4817,10 @@ function hueOf(str) { let h = 0; for (const ch of str) h = (h * 31 + ch.codePoin
 function showNeutral() {
   els.artA.classList.remove('on'); els.artB.classList.remove('on'); els.tint.classList.remove('on');
   lastThumb = ''; art.src = ''; art.seq++;
+  coverLook(''); // (no cover: the design's own colour)
   const h = hueOf(media.artist + media.title);
   // telnes design: the yellow "t" tile instead of a plain gradient.
-  const g = settings.design === 'telnes' ? 'url("telnes-icon.svg")' : `linear-gradient(135deg, hsl(${h} 18% 30%), hsl(${(h + 45) % 360} 18% 13%))`;
+  const g = telnesLook() ? 'url("telnes-icon.svg")' : `linear-gradient(135deg, hsl(${h} 18% 30%), hsl(${(h + 45) % 360} 18% 13%))`;
   els.thumb.style.backgroundImage = g; els.npArt.style.backgroundImage = g;
   gradientFrom('', null);
 }
@@ -4838,7 +5057,7 @@ window.wallpaperPropertyListener = {
     num('offset'); num('nightdim'); num('nightfrom'); num('nightto'); num('textsize'); num('blur'); num('brightness'); num('vizbg');
     bool('vizbars'); bool('vizring'); bool('vizpulse'); bool('heldwords'); bool('stats'); bool('credit'); bool('moresources'); bool('transbtn'); bool('clickfix'); bool('helper');
     str('cyrillic'); str('translang');
-    str('align'); str('design'); str('font'); str('background'); str('wordmode'); str('nolyrics'); str('covers'); str('translations'); str('videos'); str('geminikey'); str('geminimodel');
+    str('align'); str('design'); str('cornervis'); str('font'); str('background'); str('wordmode'); str('nolyrics'); str('covers'); str('translations'); str('videos'); str('geminikey'); str('geminimodel');
     bool('softfocus'); bool('singercolors'); bool('showclock'); bool('clock24'); bool('showtrack'); bool('autosync');
     if (p.geminikey || p.geminimodel) { aiCooldownUntil = 0; aiModel = null; aiProblem = ''; }
     if (p.bgcolor) settings.bgcolor = String(p.bgcolor.value).split(' ').map(Number);
@@ -5058,6 +5277,7 @@ function vizUpdate(a) {
     for (let g = 0; g < viz.bar.length; g++) viz.bar[g] *= 0.8;
   }
   audioHealth(mx > 0);
+  cornerHear(mx > 0);
   if (diagOn()) {
     // 8 coarse bands (raw levels), enough to find vocal and beat onsets offline.
     const g = [0, 3, 6, 10, 16, 24, 34, 46, 64], out = [Date.now() - diag.t0];
@@ -5120,7 +5340,8 @@ function vizTick() {
   const op = (0.14 * k * viz.bg).toFixed(3);
   // The picture drifts very slowly (scale, a few degrees, a little sideways: 80 s each way) and
   // swells gently with the bass; one transform, set only at the loop's pace.
-  const tf = driftTransform(now / 1000, 1 + 0.02 * k * viz.bg);
+  // (In the telnes design the picture stands still, as in the app.)
+  const tf = appLook() ? 'none' : driftTransform(now / 1000, 1 + 0.02 * k * viz.bg);
   if (viz.swellTf !== tf) { viz.swellTf = tf; els.swell.style.transform = tf; }
   if (els.pulse.style.opacity !== op) els.pulse.style.opacity = op;
 
@@ -5143,7 +5364,7 @@ function vizTick() {
   vizRing(settings.vizring && els.np.classList.contains('on') && !els.np.classList.contains('video'), live);
 
   // 5. telnes design: the logo breathes very slightly with the music (slow in, slower out).
-  if (settings.design === 'telnes') {
+  if (telnesLook()) {
     const tgt = live ? viz.bass : 0;
     viz.brand += (tgt - viz.brand) * (1 - Math.exp(-dt / (tgt > viz.brand ? 0.35 : 1.1)));
     const sc = (1 + 0.014 * viz.brand).toFixed(4);
