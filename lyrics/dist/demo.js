@@ -4933,6 +4933,23 @@ ${JSON.stringify(lines)}` }] }],
       const named = toks.filter((x) => names.has(x));
       return new Set(named).size === named.length;
     };
+    const whoIn = (label) => [...new Set(norm(label).split(" ").filter((x) => names.has(x)))].sort().join(" ");
+    const labels = /* @__PURE__ */ new Set();
+    for (const l of lines) {
+      const txt = (l.text || "").trim();
+      if (!txt) continue;
+      if (SECTION.test(txt)) {
+        const named = txt.match(/:\s*([^\]\)]+)[\]\)]?$/);
+        if (named && isLabel(named[1])) labels.add(whoIn(named[1]));
+        continue;
+      }
+      const lead = txt.match(/^([^:]{2,40}):\s+(.+)$/);
+      if (isLabel(txt)) labels.add(whoIn(txt));
+      else if (lead && isLabel(lead[1])) labels.add(whoIn(lead[1]));
+    }
+    const bareNames = labels.size >= 2 && !(r && r.unison);
+    const MARKED = /^[\[\(]|[\]\)]:?$|:$/;
+    const labelLine = (l, txt) => isLabel(txt) && (MARKED.test(txt) || bareNames && !(l.words && l.words.length));
     const order = [];
     const colourOf = (label) => {
       const who2 = [...new Set(norm(label).split(" ").filter((x) => names.has(x)))];
@@ -4956,7 +4973,7 @@ ${JSON.stringify(lines)}` }] }],
         } else sc = null;
         continue;
       }
-      if (txt && isLabel(txt)) {
+      if (txt && labelLine(l, txt)) {
         who = txt.replace(/^[\[\(]\s*|\s*[\]\)]:?$|\s*:$/g, "");
         sc = colourOf(who);
         continue;

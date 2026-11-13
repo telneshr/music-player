@@ -32,6 +32,9 @@ HOW IT WORKS
   page in your browser (the helper does it; without the helper the address is shown
   instead). The flag button on Unison's lyrics opens
   their page, where they can be reported, voted on or fixed.
+  Lyrics from LRCLIB get the same line, "Lyrics from LRCLIB", and a click on the name
+  opens that upload's page on lrclib.net. This one can be turned off ("Show "Lyrics
+  from LRCLIB" under the card"); Unison and Better Lyrics are always named.
 - Timed by syllable: the syllables of a word fill one after another and stay together
   when a line wraps. A duet timed with its singers marked shows the first singer's
   lines on the left and the second's on the right.
@@ -141,6 +144,11 @@ HOW IT WORKS
   colour (gold, blue, mint, pink) until the next label; lines for both stay white.
   A name said twice ("Shakira, Shakira") is sung, not a label, and colours are
   only used when at least two singers are named.
+  A name on a line of its own, with nothing marking it ("Ana", not "[Ana]" or
+  "Ana:"), is a label only where the song names two or more singers that way.
+  Otherwise it is an artist calling out their own name, and it stays a sung line;
+  so does any such name in lyrics timed word by word, or from Unison or Better
+  Lyrics (they mark their singers themselves).
 - Songs with real word-by-word timing get a card border in the colours of
   LRCLIB's "Word Synced" label.
 - Instrumental breaks show the moving bars, even when LRCLIB doesn't mark them.
@@ -183,6 +191,11 @@ stats / night, Advanced): tick "Show ... settings" to open a section.
     cover's colours ("Visualizer in the top right corner": Sphere, Blob or None).
     They are the app's own files (vis-sphere.js, vis-blob.js). In silence or
     paused they come to rest and nothing runs.
+    On a screen where the lyrics' column would reach the visualizer (1920 x 1080,
+    for one), the column is narrower, by the same on both sides so the words stay
+    in the middle, and the letters a little smaller so a line holds as many. On a
+    wide screen nothing changes. The telnes app's full screen does the same;
+  - lines scrolling down past the card fade out before they reach it.
 - Background: blurred album art, cover colours (a soft moving gradient made from
   the cover's main colours) or a solid colour.
 - Font: System (Segoe UI), Inter, Manrope, Montserrat, Nunito, Comfortaa,
@@ -204,6 +217,10 @@ stats / night, Advanced): tick "Show ... settings" to open a section.
   telnes app's request). A line with no word from another language is left alone.
   Translations saved before this are asked for once more, the first time you
   translate that song again.
+- Genius button (between the flag and Translate, the telnes app's icon for it): looks
+  the song up on genius.com in your browser, by artist and title, for what the lyrics
+  mean. It needs the background helper (which opens the page), so it only shows
+  while the helper runs. Can be turned off ("Genius button on the wallpaper").
 - Timing buttons in the card (off by default): "earlier" / "later" move this
   song's lyrics by 0.25 s; remembered per song.
 - Listening stats on the clock screen (off by default), counted on this PC only:
@@ -227,8 +244,10 @@ BACKGROUND HELPER (optional, in the "helper" folder)
 - It also asks the Better Lyrics API for a song's lyrics when the wallpaper looks for
   them (that API answers apps, not web pages; only the song's name, artist, album and
   length are sent, and nothing is kept or logged), and opens the page of the lyrics
-  shown when you click their credit: only a song's or a submitter's page on
-  unison.betterlyrics.org, or betterlyrics.org, whatever it is asked.
+  shown when you click their credit, or the Genius search: only a song's or a
+  submitter's page on unison.betterlyrics.org, betterlyrics.org, an upload's page
+  on lrclib.net (lrclib.net/tracks/ and a number) or a search on genius.com,
+  whatever it is asked.
   To try the request by hand: lyrics-helper.exe --ask "s=Song&a=Artist&d=200" in a
   terminal with "| more" after it (it says how the API answered, never the lyrics).
   The PowerShell version (used only when the exe is missing) doesn't do these two.

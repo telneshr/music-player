@@ -347,6 +347,7 @@ const Vis = (() => {
     // The blob and the sphere can sit in a corner when full screen shows them with the lyrics.
     const placed = drawnIn(tab) !== 'bars';
     document.body.dataset.blobPlace = placed ? blobPlace : '';
+    showVisCorner(); // (the lyrics keep clear of that corner)
     $('blobPlaceRow').hidden = !placed;
     tab.on = tabShowing();
     choose(tab);

@@ -297,15 +297,22 @@
         "value": true,
         "condition": "seclyrics.value == true"
       },
-      "translang": {
+      "geniusbtn": {
         "order": 19,
+        "text": "Genius button on the wallpaper (looks the song up in your browser)",
+        "type": "bool",
+        "value": true,
+        "condition": "seclyrics.value == true"
+      },
+      "translang": {
+        "order": 20,
         "text": "Translate into (language)",
         "type": "textinput",
         "value": "English",
         "condition": "seclyrics.value == true && transbtn.value == true"
       },
       "offset": {
-        "order": 20,
+        "order": 21,
         "text": "Sync offset (ms, + = lyrics earlier)",
         "type": "slider",
         "min": -3000,
@@ -318,27 +325,27 @@
         "condition": "seclyrics.value == true"
       },
       "autosync": {
-        "order": 21,
+        "order": 22,
         "text": "Experimental: auto-sync using the audio",
         "type": "bool",
         "value": false,
         "condition": "seclyrics.value == true"
       },
       "clickfix": {
-        "order": 22,
+        "order": 23,
         "text": "Timing buttons in the card (move a song's lyrics earlier or later)",
         "type": "bool",
         "value": false,
         "condition": "seclyrics.value == true"
       },
       "secviz": {
-        "order": 23,
+        "order": 24,
         "type": "bool",
         "value": false,
         "text": "Show visual effect settings"
       },
       "vizbg": {
-        "order": 24,
+        "order": 25,
         "text": "Background reacts to the bass",
         "type": "slider",
         "min": 0,
@@ -350,55 +357,55 @@
         "condition": "secviz.value == true"
       },
       "vizbars": {
-        "order": 25,
+        "order": 26,
         "text": "Live bars (now-playing card and instrumental breaks)",
         "type": "bool",
         "value": true,
         "condition": "secviz.value == true"
       },
       "vizring": {
-        "order": 26,
+        "order": 27,
         "text": "Spectrum around the cover (songs without lyrics)",
         "type": "bool",
         "value": true,
         "condition": "secviz.value == true"
       },
       "vizpulse": {
-        "order": 27,
+        "order": 28,
         "text": "Current line pulses gently on the beat",
         "type": "bool",
         "value": true,
         "condition": "secviz.value == true"
       },
       "heldwords": {
-        "order": 28,
+        "order": 29,
         "text": "Held words: letters rise one after another, with a glow",
         "type": "bool",
         "value": true,
         "condition": "secviz.value == true"
       },
       "secnp": {
-        "order": 29,
+        "order": 30,
         "type": "bool",
         "value": false,
         "text": "Show now-playing settings"
       },
       "showtrack": {
-        "order": 30,
+        "order": 31,
         "text": "Show now playing",
         "type": "bool",
         "value": true,
         "condition": "secnp.value == true"
       },
-      "credit": {
-        "order": 31,
-        "text": "Show where the lyrics are from in the card (\"Lyrics from LRCLIB\")",
+      "lrccredit": {
+        "order": 32,
+        "text": "Show \"Lyrics from LRCLIB\" under the card (Unison and Better Lyrics are always named)",
         "type": "bool",
         "value": true,
         "condition": "secnp.value == true"
       },
       "covers": {
-        "order": 32,
+        "order": 33,
         "text": "Album covers",
         "type": "combo",
         "value": "best",
@@ -415,7 +422,7 @@
         "condition": "secnp.value == true"
       },
       "nolyrics": {
-        "order": 33,
+        "order": 34,
         "text": "Songs without lyrics",
         "type": "combo",
         "value": "nowplaying",
@@ -432,7 +439,7 @@
         "condition": "secnp.value == true"
       },
       "videos": {
-        "order": 34,
+        "order": 35,
         "text": "Videos (Netflix, Prime Video, ...)",
         "type": "combo",
         "value": "service",
@@ -449,34 +456,34 @@
         "condition": "secnp.value == true"
       },
       "secidle": {
-        "order": 35,
+        "order": 36,
         "type": "bool",
         "value": false,
         "text": "Show clock, stats and night settings"
       },
       "showclock": {
-        "order": 36,
+        "order": 37,
         "text": "Show the clock when nothing plays",
         "type": "bool",
         "value": true,
         "condition": "secidle.value == true"
       },
       "clock24": {
-        "order": 37,
+        "order": 38,
         "text": "24-hour clock",
         "type": "bool",
         "value": true,
         "condition": "secidle.value == true && showclock.value == true"
       },
       "stats": {
-        "order": 38,
+        "order": 39,
         "text": "Listening stats on the clock screen",
         "type": "bool",
         "value": false,
         "condition": "secidle.value == true && showclock.value == true"
       },
       "nightdim": {
-        "order": 39,
+        "order": 40,
         "type": "slider",
         "value": 0,
         "min": 0,
@@ -489,7 +496,7 @@
         "condition": "secidle.value == true"
       },
       "nightfrom": {
-        "order": 40,
+        "order": 41,
         "type": "slider",
         "value": 23,
         "min": 0,
@@ -502,7 +509,7 @@
         "condition": "secidle.value == true && nightdim.value > 0"
       },
       "nightto": {
-        "order": 41,
+        "order": 42,
         "type": "slider",
         "value": 7,
         "min": 0,
@@ -515,27 +522,27 @@
         "condition": "secidle.value == true && nightdim.value > 0"
       },
       "secadv": {
-        "order": 42,
+        "order": 43,
         "type": "bool",
         "value": false,
         "text": "Show advanced settings"
       },
       "helper": {
-        "order": 43,
+        "order": 44,
         "text": "Background helper (exact timing, browser icon; see the helper folder)",
         "type": "bool",
         "value": true,
         "condition": "secadv.value == true"
       },
       "geminikey": {
-        "order": 44,
+        "order": 45,
         "text": "Gemini API key (optional, better song matching)",
         "type": "textinput",
         "value": "",
         "condition": "secadv.value == true"
       },
       "geminimodel": {
-        "order": 45,
+        "order": 46,
         "text": "Gemini model (optional, leave empty for automatic)",
         "type": "textinput",
         "value": "",

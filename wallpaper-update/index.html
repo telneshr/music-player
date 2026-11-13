@@ -109,9 +109,23 @@
   body.app .art.pre { filter: none; }
   body.app .art.on { opacity: 1; }
   body.app #vignette { background: linear-gradient(180deg, rgba(18, 18, 18, .38), rgba(18, 18, 18, .78)); }
-  body.app #track { width: min(86vw, 1350px); }
-  body.app .line { font-size: calc(min(6vw, 7.2vh, 56px) * 1.7 * var(--scale)); }
-  body.app .line.long { font-size: calc(min(6vw, 7.2vh, 56px) * 1.7 * var(--scale) * 0.84); }
+  body.app { --col: min(86vw, 1350px); }
+  /* With the visualizer in its corner, the column stays clear of it, as far in on the other side so
+     the words stay in the middle, and the letters come down with it so a line still holds as
+     many (the visualizer: 2vw from the edge, min(34vh, 26vw) across, its shape about nine tenths
+     of that). On a wide screen nothing changes. The telnes app's full screen does the same. */
+  body.app.hasvis { --col: min(86vw, 1350px, calc(100vw - 2 * (3.5vw + .9 * min(34vh, 26vw)))); }
+  body.app #track { width: var(--col); }
+  body.app .line { font-size: calc(min(6vw, 7.2vh, 56px, max(var(--col) / 22.4, .75 * min(6vw, 7.2vh, 56px))) * 1.7 * var(--scale)); }
+  body.app .line.long { font-size: calc(min(6vw, 7.2vh, 56px, max(var(--col) / 22.4, .75 * min(6vw, 7.2vh, 56px))) * 1.7 * var(--scale) * 0.84); }
+  body.app .line.plain-line { font-size: calc(min(2.6vw, 4.6vh) * var(--scale)); }
+  /* The card's corner: lines scrolling down past it fade out before they reach it (the card's
+     right edge and top are measured: see cardCorner). */
+  body.app.hascard #stage {
+    -webkit-mask-image: linear-gradient(180deg, transparent 4%, #000 26%, #000 74%, transparent 96%), linear-gradient(90deg, transparent var(--card-r, 0px), #000 calc(var(--card-r, 0px) + 2.5vw)), linear-gradient(0deg, transparent var(--card-t, 0px), #000 calc(var(--card-t, 0px) + 5vh));
+            mask-image: linear-gradient(180deg, transparent 4%, #000 26%, #000 74%, transparent 96%), linear-gradient(90deg, transparent var(--card-r, 0px), #000 calc(var(--card-r, 0px) + 2.5vw)), linear-gradient(0deg, transparent var(--card-t, 0px), #000 calc(var(--card-t, 0px) + 5vh));
+    -webkit-mask-composite: source-in, source-over, source-over; mask-composite: intersect, add, add;
+  }
   /* A duet: each singer on their own side, leaving the other's side a little room. */
   body.app .line.side-left { padding-right: 10%; }
   body.app .line.side-right { padding-left: 10%; }
@@ -505,6 +519,7 @@
   <div id="actions">
   <div id="confirm"><span>Report these lyrics as wrong to LRCLIB?</span><button class="btn danger" id="rpYes" type="button">Report</button><button class="btn" id="rpNo" type="button">Cancel</button></div>
   <button class="btn tool" id="rpbtn" type="button" title="Report wrong lyrics" aria-label="Report wrong lyrics"><svg viewBox="0 -960 960 960" fill="currentColor"><path d="M280-400v240q0 17-11.5 28.5T240-120q-17 0-28.5-11.5T200-160v-600q0-17 11.5-28.5T240-800h287q14 0 25 9t14 23l10 48h184q17 0 28.5 11.5T800-680v320q0 17-11.5 28.5T760-320H553q-14 0-25-9t-14-23l-10-48H280Zm306 0h134v-240H543q-14 0-25-9t-14-23l-10-48H280v240h257q14 0 25 9t14 23l10 48Zm-86-160Z"/></svg></button>
+  <button class="btn tool" id="gnbtn" type="button" title="Look this song up on Genius, in your browser" aria-label="Look this song up on Genius, in your browser"><svg viewBox="0 -960 960 960" fill="currentColor"><path d="M80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q127 0 226.5 70T851-629q7 17 .5 34T828-572q-16 5-30.5-3T777-599q-24-60-69-106t-108-71v16q0 33-23.5 56.5T520-680h-80v80q0 17-11.5 28.5T400-560h-80v80h40q17 0 28.5 11.5T400-440v80h-40L168-552q-3 18-5.5 36t-2.5 36q0 122 80.5 213T443-162q16 2 26.5 13.5T480-120q0 17-11.5 28.5T441-82Q288-97 184-210T80-480Zm736 352L716-228q-21 12-45 20t-51 8q-75 0-127.5-52.5T440-380q0-75 52.5-127.5T620-560q75 0 127.5 52.5T800-380q0 27-8 51t-20 45l100 100q11 11 11 28t-11 28q-11 11-28 11t-28-11ZM691-309q29-29 29-71t-29-71q-29-29-71-29t-71 29q-29 29-29 71t29 71q29 29 71 29t71-29Z"/></svg></button>
   <button class="btn tool" id="trbtn" type="button" title="Translate" aria-label="Translate"><svg viewBox="0 -960 960 960" fill="currentColor"><path d="m603-202-34 97q-4 11-14 18t-22 7q-20 0-32.5-16.5T496-133l152-402q5-11 15-18t22-7h30q12 0 22 7t15 18l152 403q8 19-4 35.5T868-80q-13 0-22.5-7T831-106l-34-96H603ZM362-401 188-228q-11 11-27.5 11.5T132-228q-11-11-11-28t11-28l174-174q-35-35-63.5-80T190-640h84q20 39 40 68t48 58q33-33 68.5-92.5T484-720H80q-17 0-28.5-11.5T40-760q0-17 11.5-28.5T80-800h240v-40q0-17 11.5-28.5T360-880q17 0 28.5 11.5T400-840v40h240q17 0 28.5 11.5T680-760q0 17-11.5 28.5T640-720h-76q-21 72-63 148t-83 116l96 98-30 82-122-125Zm266 129h144l-72-204-72 204Z"/></svg></button>
   </div>
   <div id="toast"></div>
@@ -554,7 +569,8 @@ const settings = {
   heldwords: true,        // a word the singer holds: its letters rise one after another and it glows
   cyrillic: 'original',   // 'original' | 'latin': show Cyrillic lyrics and titles in Latin letters
   stats: false,           // listening stats on the clock screen
-  credit: true,           // "Lyrics from LRCLIB" in the now-playing card
+  lrccredit: true,        // "Lyrics from LRCLIB" under the card (Unison's and Better Lyrics' credit always shows)
+  geniusbtn: true,        // Genius button in the bottom-right corner: a search for the song, in the browser
   moresources: true,      // also ask Unison and the Better Lyrics API (timed by word or syllable more often)
   transbtn: true,         // translate button in the bottom-right corner (on-wallpaper)
   translang: 'English',   // language the translate button translates into
@@ -570,7 +586,7 @@ const els = {
   artA: $('artA'), artB: $('artB'), tint: $('tint'),
   np: $('np'), npArt: $('npArt'), npSvc: $('npSvc'), npBadge: $('npBadge'), npViz: $('npViz'), bg: $('bg'), swell: $('swell'), pulse: $('pulse'), eqBars: [...document.querySelectorAll('#eq i')], npTitle: $('npTitle'), npArtist: $('npArtist'),
   npFill: $('npFill'), npCur: $('npCur'), npDur: $('npDur'), npStatus: $('npStatus'),
-  grad: $('grad'), blobs: [...document.querySelectorAll('#grad i')], mini: $('mini'), trbtn: $('trbtn'), credit: $('credit'), crBySpan: $('crBySpan'),
+  grad: $('grad'), blobs: [...document.querySelectorAll('#grad i')], mini: $('mini'), trbtn: $('trbtn'), gnbtn: $('gnbtn'), credit: $('credit'), crBySpan: $('crBySpan'),
   toast: $('toast'), stats: $('stats'), visSphere: $('visSphere'), visBlob: $('visBlob'), crSrc: $('crSrc'), crBy: $('crBy'), rpbtn: $('rpbtn'), confirm: $('confirm'), rpYes: $('rpYes'), rpNo: $('rpNo'), nVal: $('nVal'), nEarlier: $('nEarlier'), nLater: $('nLater'), brand: $('brand'),
 };
 
@@ -614,6 +630,7 @@ function applySettings() {
   document.body.classList.toggle('app', appLook());
   document.body.classList.toggle('minimal', settings.design === 'minimal');
   els.chip.classList.toggle('clickfix', settings.clickfix);
+  roomForVis();
   applyCoverLook();
   if (telnesLook() && !lastThumb && media.key && !media.video) showNeutral(); // the "t" tile
   artRefresh();
@@ -1159,6 +1176,28 @@ function singerLabels(lines, r) {
     const named = toks.filter((x) => names.has(x));
     return new Set(named).size === named.length;
   };
+  // A bare name on a line of its own (no brackets, no colon) can just as well be sung: an artist
+  // calling out their own name ("Macklemore" in Can't Hold Us). It only counts as a label where
+  // the lyrics name their singers anyway (two or more different labels in the song), never with
+  // real word timing (a label has no words to time), and never in lyrics from Unison or Better
+  // Lyrics, which mark their singers themselves.
+  const whoIn = (label) => [...new Set(norm(label).split(' ').filter((x) => names.has(x)))].sort().join(' ');
+  const labels = new Set();
+  for (const l of lines) {
+    const txt = (l.text || '').trim();
+    if (!txt) continue;
+    if (SECTION.test(txt)) {
+      const named = txt.match(/:\s*([^\]\)]+)[\]\)]?$/);
+      if (named && isLabel(named[1])) labels.add(whoIn(named[1]));
+      continue;
+    }
+    const lead = txt.match(/^([^:]{2,40}):\s+(.+)$/);
+    if (isLabel(txt)) labels.add(whoIn(txt));
+    else if (lead && isLabel(lead[1])) labels.add(whoIn(lead[1]));
+  }
+  const bareNames = labels.size >= 2 && !(r && r.unison);
+  const MARKED = /^[\[\(]|[\]\)]:?$|:$/;
+  const labelLine = (l, txt) => isLabel(txt) && (MARKED.test(txt) || (bareNames && !(l.words && l.words.length)));
   // Singer colours: each named singer gets a colour (in order of appearance) that carries on to
   // the following lines until the next label; lines for several singers at once stay white.
   const order = [];
@@ -1177,7 +1216,7 @@ function singerLabels(lines, r) {
       if (named && isLabel(named[1])) { who = named[1].trim(); sc = colourOf(who); } else sc = null;
       continue;
     }
-    if (txt && isLabel(txt)) { who = txt.replace(/^[\[\(]\s*|\s*[\]\)]:?$|\s*:$/g, ''); sc = colourOf(who); continue; }
+    if (txt && labelLine(l, txt)) { who = txt.replace(/^[\[\(]\s*|\s*[\]\)]:?$|\s*:$/g, ''); sc = colourOf(who); continue; }
     const m = txt.match(/^([^:]{2,40}):\s+(.+)$/);
     if (m && isLabel(m[1])) { sc = colourOf(m[1]); out.push({ ...l, text: cleanText(m[2]), words: null, who: m[1].trim(), sc }); who = ''; continue; }
     if (txt && who) { out.push({ ...l, who, sc }); who = ''; continue; }
@@ -3539,10 +3578,24 @@ function applyCoverLook() {
    The app's Sphere or Blob (its own files, vis-sphere.js and vis-blob.js), where the app's full
    screen has it when it shows the lyrics and the visualizer together: top right. It moves only
    with the music Wallpaper Engine hears; in silence, or paused, it comes to rest and nothing runs. */
-const corner = { kind: '', vis: null, made: {} };
+const corner = { kind: '', vis: null, made: {}, cant: {} };
+// Which one the settings ask for ('' for none, or where its file is missing).
+function visWanted() {
+  const want = appLook() ? settings.cornervis : 'off';
+  return want === 'sphere' && typeof VisSphere !== 'undefined' ? 'sphere' : want === 'blob' && typeof VisBlob !== 'undefined' ? 'blob' : '';
+}
+// The lyrics' column leaves the visualizer's corner free (body.hasvis, see the style sheet). It
+// goes by the setting, not by whether the visualizer shows this moment, so the lines don't
+// change size when the music pauses.
+function roomForVis() {
+  const kind = visWanted(), on = !!kind && !corner.cant[kind];
+  if (document.body.classList.contains('hasvis') === on) return;
+  document.body.classList.toggle('hasvis', on);
+  lyr.geoKey = (lyr.geoKey || 0) + 1;
+  if (lyr.kind === 'synced' && lyr.idx >= -1) layoutTo(lyr.idx);
+}
 function cornerVis(showLyrics) {
-  const want = appLook() && showLyrics && !paused ? settings.cornervis : 'off';
-  const kind = want === 'sphere' && typeof VisSphere !== 'undefined' ? 'sphere' : want === 'blob' && typeof VisBlob !== 'undefined' ? 'blob' : '';
+  const kind = showLyrics && !paused ? visWanted() : '';
   if (kind !== corner.kind) {
     if (corner.vis) corner.vis.show(false);
     els.visSphere.classList.toggle('on', kind === 'sphere');
@@ -3553,6 +3606,7 @@ function cornerVis(showLyrics) {
       try { corner.vis = corner.made[kind] || (corner.made[kind] = kind === 'sphere' ? VisSphere.create(els.visSphere) : VisBlob.create(els.visBlob)); } catch { corner.vis = null; }
       // (A computer that can't draw it: the corner stays empty.)
       if (corner.vis && !corner.vis.available) { corner.vis = null; els.visSphere.classList.remove('on'); els.visBlob.classList.remove('on'); }
+      if (!corner.vis) { corner.cant[kind] = true; roomForVis(); }
       if (corner.vis && look.colours) corner.vis.setColours(look.colours);
     }
   }
@@ -3772,6 +3826,19 @@ function fitCardNow() {
 }
 new MutationObserver(fitCard).observe(els.chip, { childList: true, characterData: true, subtree: true, attributeFilter: ['class'] });
 addEventListener('resize', fitCard);
+
+// Where the card's corner is (telnes design), for the lyrics to fade out before it: its right
+// edge from the left of the screen and its top from the bottom (body.hascard, see the style sheet).
+function cardCorner() {
+  const on = appLook() && els.chip.classList.contains('on') && els.chip.offsetWidth > 0;
+  document.body.classList.toggle('hascard', on);
+  if (!on) return;
+  const b = document.body.style;
+  b.setProperty('--card-r', Math.round(els.chip.offsetLeft + els.chip.offsetWidth) + 'px');
+  b.setProperty('--card-t', Math.round(innerHeight - els.chip.offsetTop) + 'px');
+}
+try { new ResizeObserver(cardCorner).observe(els.chip); } catch { /* measured on every view change instead */ }
+addEventListener('resize', cardCorner);
 try { document.fonts.ready.then(fitCard); document.fonts.addEventListener('loadingdone', fitCard); } catch { /* no font events */ }
 
 let pausedLong = false;
@@ -3816,11 +3883,12 @@ function updateView() {
   els.chip.classList.toggle('on', hasTrack && settings.showtrack && !pausedLong && !showNP);
   els.chip.classList.toggle('playing', media.playing);
   els.chip.classList.toggle('wordsync', lyr.kind === 'synced' && lyr.hasWords);
+  cardCorner();
   setTitle(els.ct, disp(media.title));
   setArtist(els.cat, disp(media.artist));
   // The status line; when there's nothing to report, a small "Lyrics from LRCLIB" credit.
-  // (Unison's and Better Lyrics' credit has its own line under the card: see showCredit.)
-  const st = statusText() || (settings.credit && lyr.kind === 'synced' && !lyr.credit ? 'Lyrics from LRCLIB' : '');
+  // (Where the lyrics are from has its own line under the card: see showCredit.)
+  const st = statusText();
   setStatus(els.cs, st);
   els.cs.classList.toggle('on', !!st);
   // Minimal design: one quiet line instead of the card.
@@ -3835,6 +3903,8 @@ function updateView() {
     }
   }
   updateTranslateButton(showLyrics);
+  // Genius: for any song (most of all one without lyrics here), while the helper can open the page.
+  els.gnbtn.classList.toggle('on', settings.geniusbtn && hasTrack && !pausedLong && !isVideo && !briefLoad && helper.enabled && helper.ok && !!helper.cfg);
   showCredit(showLyrics);
   cornerVis(showLyrics);
   // (Better Lyrics' answers have no page to report them on.)
@@ -4207,35 +4277,51 @@ async function reportLyrics() {
    settings), written as the app's full screen writes it: "Lyrics from Unison · submitted by ...",
    the names as links. A click opens that page in the browser: the background helper does it, and
    only ever these pages (a wallpaper can't open a browser itself). Without the helper, the address
-   is shown instead. Better Lyrics' answers name nobody: their credit links to the project. */
+   is shown instead. Better Lyrics' answers name nobody: their credit links to the project.
+   LRCLIB's uploads carry no name either: "Lyrics from LRCLIB", linked to the upload's page there
+   (as the app has it; this one can be turned off). */
+const lrclibTrack = () => (!lyr.credit && /^[1-9]\d{0,11}$/.test(String(lyr.trackId)) ? String(lyr.trackId) : '');
 function showCredit(showLyrics) {
   const c = showLyrics ? lyr.credit : null, by = !!(c && !c.api && c.name && c.key);
-  const key = c ? (c.api ? 'api' : 'u|' + c.id + '|' + c.name) : '';
+  const lrc = showLyrics && settings.lrccredit ? lrclibTrack() : '';
+  const key = c ? (c.api ? 'api' : 'u|' + c.id + '|' + c.name) : lrc ? 'lrclib' : '';
   // (Left as it was while it fades out, so the line doesn't empty before it has gone.)
-  if (c && els.credit.dataset.k !== key) {
+  if (key && els.credit.dataset.k !== key) {
     els.credit.dataset.k = key;
-    els.crSrc.textContent = c.api ? 'Better Lyrics' : 'Unison';
+    els.crSrc.textContent = !c ? 'LRCLIB' : c.api ? 'Better Lyrics' : 'Unison';
     els.crBy.textContent = by ? disp(c.name) : '';
     els.crBySpan.style.display = by ? '' : 'none';
-    els.crSrc.title = 'Open ' + (c.api ? 'betterlyrics.org' : 'these lyrics on Unison');
+    els.crSrc.title = 'Open ' + (!c ? 'these lyrics on LRCLIB' : c.api ? 'betterlyrics.org' : 'these lyrics on Unison');
     els.crBy.title = by ? 'Open this person’s page on Unison' : '';
   }
-  els.credit.classList.toggle('on', !!c);
+  els.credit.classList.toggle('on', !!key);
 }
-function openPage(url) {
+function openPage(url, short) {
   guardAsync(async () => {
     let ok = false;
     if (helper.enabled && helper.ok && helper.cfg) {
       try { const res = await helperFetch('/open?to=' + encodeURIComponent(url), 'POST'); const j = res && res.ok ? await res.json() : null; ok = !!(j && j.ok); } catch { ok = false; }
     }
-    // (No helper, or an older one: the address, to open by hand.)
-    toast(ok ? 'Opened in your browser' : url.replace(/^https:\/\//, ''), ok ? 1800 : 7000);
+    // (No helper, or an older one: the address, to open by hand; for a long one, just the site.)
+    toast(ok ? 'Opened in your browser' : short ? 'Couldn’t open ' + short : url.replace(/^https:\/\//, ''), ok ? 1800 : 7000);
   });
 }
 els.crSrc.addEventListener('click', (ev) => {
   ev.stopPropagation();
-  const c = lyr.credit;
+  const c = lyr.credit, lrc = lrclibTrack();
   if (c && SRC) openPage(c.api ? 'https://betterlyrics.org' : SRC.UNISON_SITE + '/' + SRC.unisonPage(c));
+  else if (lrc) openPage('https://lrclib.net/tracks/' + lrc); // (only the upload's number is passed)
+});
+// Genius: its own search page for this song, in the browser (the helper opens it, and only that
+// page). Only the song's name and artist go there, cleaned up as for the lyrics search, and only
+// when the button is pressed.
+els.gnbtn.addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  if (!media.key) return;
+  const c = candidates(media.title, media.artist)[0];
+  const words = [c ? c.a : media.artist, c ? c.t : media.title].filter(Boolean).join(' ').slice(0, 100).trim();
+  // (Every character but letters, digits and - _ . ~ percent-encoded: that is all the helper lets through.)
+  if (words) openPage('https://genius.com/search?q=' + encodeURIComponent(words).replace(/[!'()*]/g, (ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase()), 'genius.com');
 });
 els.crBy.addEventListener('click', (ev) => {
   ev.stopPropagation();
@@ -5128,7 +5214,7 @@ window.wallpaperPropertyListener = {
     const bool = (k) => { if (p[k]) settings[k] = !!p[k].value; };
     const str = (k) => { if (p[k]) settings[k] = String(p[k].value); };
     num('offset'); num('nightdim'); num('nightfrom'); num('nightto'); num('textsize'); num('blur'); num('brightness'); num('vizbg');
-    bool('vizbars'); bool('vizring'); bool('vizpulse'); bool('heldwords'); bool('stats'); bool('credit'); bool('moresources'); bool('transbtn'); bool('clickfix'); bool('helper');
+    bool('vizbars'); bool('vizring'); bool('vizpulse'); bool('heldwords'); bool('stats'); bool('lrccredit'); bool('geniusbtn'); bool('moresources'); bool('transbtn'); bool('clickfix'); bool('helper');
     str('cyrillic'); str('translang');
     str('align'); str('design'); str('cornervis'); str('font'); str('background'); str('wordmode'); str('nolyrics'); str('covers'); str('translations'); str('videos'); str('geminikey'); str('geminimodel');
     bool('softfocus'); bool('singercolors'); bool('showclock'); bool('clock24'); bool('showtrack'); bool('autosync');

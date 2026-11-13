@@ -136,6 +136,27 @@ test('singer labels: a line naming the singers becomes a label, colours only for
   assert.equal(twice[0].text, 'Ana, Ana');
 });
 
+test('singer labels: an artist calling out their own name is a sung line, not a label', () => {
+  const media = { title: 'Made Up Song', artist: 'Ana & Marko' };
+  const texts = (out: { text: string; who?: string }[]) => out.map((l) => [l.text, l.who || '']);
+  // The only name in the song, bare: sung.
+  const called = singerLabels([{ t: 1, text: 'a line' }, { t: 2, text: 'Ana' }, { t: 3, text: 'another line' }], null, media);
+  assert.deepEqual(texts(called), [['a line', ''], ['Ana', ''], ['another line', '']]);
+  // Marked as a label, it is one even alone.
+  const marked = singerLabels([{ t: 1, text: '[Ana]' }, { t: 2, text: 'her line' }], null, media);
+  assert.deepEqual(texts(marked), [['her line', 'Ana']]);
+  // With word timing a bare name is sung, even where the song has labels.
+  const timed = singerLabels([
+    { t: 1, text: '[Marko]' }, { t: 2, text: 'his line' },
+    { t: 3, text: 'Ana', words: [{ t: 3, end: 3.6, text: 'Ana' }] }, { t: 4, text: 'a line' },
+  ], null, media);
+  assert.deepEqual(texts(timed), [['his line', 'Marko'], ['Ana', ''], ['a line', '']]);
+  // Lyrics from Unison or Better Lyrics mark their singers themselves: a bare name there is sung.
+  const record = { unison: { id: 0, video: '', name: '', key: '', confidence: 'high', timing: 'line', api: true } } as never;
+  const theirs = singerLabels([{ t: 1, text: 'Ana' }, { t: 2, text: 'a line' }, { t: 3, text: 'Marko' }, { t: 4, text: 'a line' }], record, media);
+  assert.deepEqual(texts(theirs), [['Ana', ''], ['a line', ''], ['Marko', ''], ['a line', '']]);
+});
+
 test('sections an upload left out are filled in from the complete text, marked as not timed', () => {
   const all = placeholderLines(12);
   const T = times(12, 10, 4);

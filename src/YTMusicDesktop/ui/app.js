@@ -167,6 +167,7 @@ function setUpLyricsView() {
   style.setProperty('--fill', getComputedStyle(document.documentElement).getPropertyValue('--accent'));
   style.setProperty('--raise', getComputedStyle(document.documentElement).getPropertyValue('--raise'));
   if (bigLyrics) style.setProperty('--scale', BIG_SCALE);
+  showVisCorner();
   style.setProperty('--font', 'Manrope, "Segoe UI", sans-serif');
   const fonts = doc.createElement('link');
   fonts.rel = 'stylesheet';
@@ -1838,6 +1839,18 @@ function showBigMode() {
     b.setAttribute('aria-pressed', String(on));
   });
   Vis.refresh();
+  showVisCorner();
+}
+// Full screen with the visualizer in an upper corner: the lyrics are told, and keep their column
+// clear of it (see the lyrics' styles). Also called by the visualizer when its place changes.
+function showVisCorner() {
+  const doc = lyricsFrame.contentDocument;
+  if (!doc || !doc.documentElement) return;
+  const on = document.body.classList.contains('bigboth') && ['left', 'right'].includes(document.body.dataset.blobPlace);
+  if (doc.documentElement.classList.contains('viscorner') === on) return;
+  doc.documentElement.classList.toggle('viscorner', on);
+  // (The lines are measured again at their new width.)
+  if (lyricsFrame.contentWindow) lyricsFrame.contentWindow.dispatchEvent(new Event('resize'));
 }
 all('[data-big-mode]').forEach((b) => b.addEventListener('click', () => setBigMode(b.dataset.bigMode)));
 

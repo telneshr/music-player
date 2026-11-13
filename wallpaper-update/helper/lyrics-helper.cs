@@ -333,11 +333,14 @@ static class LyricsHelper
     }
 
     // ---------- the lyrics' own page, opened in the browser ----------
-    // Only these pages, whatever is asked: a song or a submitter on Unison, and Better Lyrics' front page.
-    static readonly Regex OpenOk = new Regex(@"^https://(unison\.betterlyrics\.org/(song/[A-Za-z0-9_-]{6,20}(\?variantId=[0-9]{1,12})?|curator/[A-Za-z0-9_.~%-]{1,120})|betterlyrics\.org/?)$");
+    // Only these pages, whatever is asked: a song or a submitter on Unison, Better Lyrics' front page,
+    // one upload's page on LRCLIB (by its number), and Genius's own search page (the song's name as
+    // the search words, percent-encoded).
+    const int OpenMost = 1100;
+    static readonly Regex OpenOk = new Regex(@"^https://(unison\.betterlyrics\.org/(song/[A-Za-z0-9_-]{6,20}(\?variantId=[0-9]{1,12})?|curator/[A-Za-z0-9_.~%-]{1,120})|betterlyrics\.org/?|lrclib\.net/tracks/[1-9][0-9]{0,11}|genius\.com/search\?q=[A-Za-z0-9_.~%-]{1,1000})\z");
     static bool OpenPage(string to)
     {
-        if (to == null || to.Length > 200 || !OpenOk.IsMatch(to)) return false;
+        if (to == null || to.Length > OpenMost || !OpenOk.IsMatch(to)) return false;
         try { Process.Start(to); return true; } catch { return false; }
     }
 
@@ -550,7 +553,7 @@ static class LyricsHelper
         if (args.Length == 2 && args[0] == "--open-check")
         {
             // Would this page be opened? (Nothing is opened.)
-            Console.WriteLine(args[1].Length <= 200 && OpenOk.IsMatch(args[1]) ? "allowed" : "refused");
+            Console.WriteLine(args[1].Length <= OpenMost && OpenOk.IsMatch(args[1]) ? "allowed" : "refused");
             return 0;
         }
         int port = 47613;

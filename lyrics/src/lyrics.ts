@@ -31,6 +31,28 @@ export function singerLabels(lines: Line[], r: LrcRecord | null, media: Pick<Med
     const named = toks.filter((x) => names.has(x));
     return new Set(named).size === named.length;
   };
+  // A bare name on a line of its own (no brackets, no colon) can just as well be sung: an artist
+  // calling out their own name. It only counts as a label where the lyrics name their singers
+  // anyway (two or more different labels in the song), never with real word timing (a label has
+  // no words to time), and never in lyrics from Unison or Better Lyrics, which mark their singers
+  // themselves.
+  const whoIn = (label: string) => [...new Set(norm(label).split(' ').filter((x) => names.has(x)))].sort().join(' ');
+  const labels = new Set<string>();
+  for (const l of lines) {
+    const txt = (l.text || '').trim();
+    if (!txt) continue;
+    if (SECTION.test(txt)) {
+      const named = txt.match(/:\s*([^\]\)]+)[\]\)]?$/);
+      if (named && isLabel(named[1])) labels.add(whoIn(named[1]));
+      continue;
+    }
+    const lead = txt.match(/^([^:]{2,40}):\s+(.+)$/);
+    if (isLabel(txt)) labels.add(whoIn(txt));
+    else if (lead && isLabel(lead[1])) labels.add(whoIn(lead[1]));
+  }
+  const bareNames = labels.size >= 2 && !(r && r.unison);
+  const MARKED = /^[\[\(]|[\]\)]:?$|:$/;
+  const labelLine = (l: Line, txt: string) => isLabel(txt) && (MARKED.test(txt) || (bareNames && !(l.words && l.words.length)));
   // Singer colours: each named singer gets a colour (in order of appearance) that carries on to
   // the following lines until the next label; lines for several singers at once stay white.
   const order: string[] = [];
@@ -49,7 +71,7 @@ export function singerLabels(lines: Line[], r: LrcRecord | null, media: Pick<Med
       if (named && isLabel(named[1])) { who = named[1].trim(); sc = colourOf(who); } else sc = null;
       continue;
     }
-    if (txt && isLabel(txt)) { who = txt.replace(/^[\[\(]\s*|\s*[\]\)]:?$|\s*:$/g, ''); sc = colourOf(who); continue; }
+    if (txt && labelLine(l, txt)) { who = txt.replace(/^[\[\(]\s*|\s*[\]\)]:?$|\s*:$/g, ''); sc = colourOf(who); continue; }
     const m = txt.match(/^([^:]{2,40}):\s+(.+)$/);
     if (m && isLabel(m[1])) { sc = colourOf(m[1]); out.push({ ...l, text: cleanText(m[2]), words: null, who: m[1].trim(), sc }); who = ''; continue; }
     if (txt && who) { out.push({ ...l, who, sc }); who = ''; continue; }

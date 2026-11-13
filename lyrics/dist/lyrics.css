@@ -79,6 +79,16 @@ html, body {
 .line.side-right { text-align: right; transform-origin: right center; padding-left: 10%; }
 .line.seekable { cursor: pointer; }
 .line.seekable:not(.active):hover { opacity: .85 !important; filter: none !important; }
+/* Full screen with the visualizer in an upper corner (the host says so): the column stays clear of
+   it, as far in on the other side so the words stay in the middle, and the letters come down with
+   it so a line still holds as many. (The visualizer: 2vw from the edge, min(34vh, 26vw) across,
+   its shape about nine tenths of that.) On a wide screen nothing changes; in a small window the
+   letters stop at three quarters of their size and lines wrap more instead. */
+html.big.viscorner { --col: min(86vw, 1350px, calc(100vw - 2 * (3.5vw + .9 * min(34vh, 26vw)))); }
+html.big.viscorner .track { width: var(--col); }
+html.big.viscorner .line { font-size: calc(min(6vw, 7.2vh, 56px, max(var(--col) / 22.4, .75 * min(6vw, 7.2vh, 56px))) * var(--scale)); }
+html.big.viscorner .line.long { font-size: calc(min(6vw, 7.2vh, 56px, max(var(--col) / 22.4, .75 * min(6vw, 7.2vh, 56px))) * var(--scale) * 0.84); }
+html.big.viscorner .line.plain-line { font-size: calc(min(4vw, 4.6vh, 30px) * var(--scale)); }
 html.hidecursor, html.hidecursor * { cursor: none !important; }
 html.big .lbtns { bottom: 112px; right: 34px; }
 .np { pointer-events: none; }
