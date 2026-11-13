@@ -59,8 +59,10 @@ h1, h2, p { margin: 0; }
 
 .views { position: relative; grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; }
 .view { position: absolute; inset: 0; }
-/* The lyrics measure their lines, so a screen that is not showing stays laid out. */
-.view.off, .pane.off { visibility: hidden; }
+/* The lyrics measure their lines, so a screen that is not showing stays laid out. Fully clear too:
+   a part of it caught moving (the song's name when the song changes) could otherwise be drawn
+   through the screen in front, as Home's song name was over the cover. */
+.view.off, .pane.off { visibility: hidden; opacity: 0; }
 .view.scroll { padding: 12px 28px 40px 12px; }
 .scroll { overflow-y: auto; }
 

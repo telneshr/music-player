@@ -24,12 +24,14 @@ const Motion = (() => {
     }));
   }
 
-  // The playing song's cover and name, when the song changes.
+  // The playing song's cover and name, when the song changes: only where they can be seen. (Moving
+  // them on a screen that isn't showing could draw them through the one in front.)
+  const shown = (e) => !e.closest('.view.off, .pane.off');
   function cover(imgs) {
-    imgs.forEach((img) => play(img, [{ opacity: .35, scale: .97 }, { opacity: 1, scale: 1 }], { duration: 460 }));
+    imgs.filter(shown).forEach((img) => play(img, [{ opacity: .35, scale: .97 }, { opacity: 1, scale: 1 }], { duration: 460 }));
   }
   function song() {
-    document.querySelectorAll('[data-title], [data-artist]').forEach((e) => play(e, [{ opacity: 0, translate: '0 5px' }, { opacity: 1, translate: '0 0' }], { duration: 340 }));
+    [...document.querySelectorAll('[data-title], [data-artist]')].filter(shown).forEach((e) => play(e, [{ opacity: 0, translate: '0 5px' }, { opacity: 1, translate: '0 0' }], { duration: 340 }));
   }
 
   // A small bounce on the button just pressed.
