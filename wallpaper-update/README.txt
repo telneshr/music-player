@@ -39,6 +39,14 @@ HOW IT WORKS
   word timing only) is filled letter by letter: each letter rises a little as the fill
   reaches it, and the word glows softly while it's held. A word timed in syllables
   counts as a whole. Can be turned off ("Held words").
+- A line still being sung when the next one starts (a held note, a second voice)
+  stays lit beside the new line, and its words go on filling, until its own timing
+  ends (as in the telnes app).
+- Timed backing parts in brackets at the end of a line are shown smaller on a line
+  of their own under it, filling on their own (as in the telnes app). Brackets
+  elsewhere in a line, or with guessed word times, stay in the line as before.
+- A new line: the lines move up one after another, each a moment behind the one
+  above, instead of all as one block (as in the telnes app).
 - The version name in a title's brackets counts: "La La La (Brasil 2014)" gets
   the "(Brasil 2014)" uploads (Spanish and Portuguese), not "(Brazil 2014)"
   (English) or plain "La La La" (another text). Uploads with another version's

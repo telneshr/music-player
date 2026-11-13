@@ -187,6 +187,10 @@
   /* Background vocals (in parentheses): no word highlight, a little quieter. */
   .line .bgv { display: inline-block; opacity: .55; font-size: .86em; }
   .line .w.bgs { font-size: .86em; }
+  /* Timed background vocals at the end of a line, on their own smaller line under the words. */
+  .bgline { display: block; margin-top: .2em; font-size: .64em; font-weight: 600; line-height: 1.2; opacity: .6; transition: opacity .6s ease; }
+  .line.active .bgline { opacity: 1; }
+  .bgline .w.bgs { font-size: 1em; }
   /* Timing by syllable: the syllables of one word stay together when the line wraps. */
   .wg { white-space: nowrap; }
   .wg.held { display: inline-block; } /* (one box, so it can glow as one) */
@@ -213,7 +217,9 @@
   .line .tr {
     display: block; font-size: .46em; font-weight: 500; letter-spacing: 0; line-height: 1.3;
     margin-top: .32em; opacity: .58; color: var(--hi);
+    animation: tr-in .35s var(--ease) backwards; /* (it comes in from the line, as in the app) */
   }
+  @keyframes tr-in { from { opacity: 0; transform: translateY(-.4em); } }
   .line.active .tr { opacity: .7; }
   /* Who sings the next lines ("Stojan i Sandra"), shown small above the line instead of as a lyric. */
   .line .who {
@@ -939,10 +945,13 @@ const lyr = {
   hasWords: false,
   idx: -2,
   nodes: [],
+  held: [],         // earlier lines still being sung, which stay lit beside the current one
+  followY: 0,       // where the lines are, for the scroll from line to line
   source: '',
 };
 
 const GAP_MIN = 5;   // seconds of silence before showing the "•••" indicator
+const HOLD_MIN = 0.1, HOLD_MAX = 15; // a line still sung after the next one starts: see buildItems
 
 function cleanText(s) { return String(s ?? '').replace(/\s+/g, ' ').trim(); }
 
@@ -1462,12 +1471,18 @@ function buildItems(lines, duration) {
       const sungEnd = Math.max(l.t + Math.max(2.5, syl * rate * 1.5 + 0.8), lastWord);
       if (nextT - sungEnd >= GAP_MIN + 1) { end = sungEnd; openGap = true; }
     }
+    // A line sung on after the next one starts (a held note, a second voice) stays lit for as long
+    // as its own timing says, unless that's so little it wouldn't show, or so much it's surely a
+    // mistake (as in the telnes app).
+    const ownEnd = Math.max(l.end ?? 0, ...(l.words || []).map((w) => w.end ?? 0));
+    const until = next && next.text !== '' && ownEnd - nextT >= HOLD_MIN ? Math.min(ownEnd, nextT + HOLD_MAX) : undefined;
+    const sungTo = until ?? end;
     let words = null;
     if (l.words && l.words.length) {
       words = l.words.map((w, j) => {
         const nw = l.words[j + 1];
-        let we = w.end != null && w.end > w.t ? w.end : (nw ? nw.t : end);
-        if (!nw && we - w.t > 2.5) we = w.t + Math.min(2.5, Math.max(0.4, end - w.t));
+        let we = w.end != null && w.end > w.t ? w.end : (nw ? nw.t : sungTo);
+        if (!nw && we - w.t > 2.5) we = w.t + Math.min(2.5, Math.max(0.4, sungTo - w.t));
         return { t: w.t, end: Math.max(we, w.t + 0.05), text: w.text };
       });
       // Real word timing covers background vocals too: they keep the highlight, just a little smaller.
@@ -1477,15 +1492,15 @@ function buildItems(lines, duration) {
     const span = l.end == null ? repeatSpan(l) : Infinity;
     const est = words || l.fill ? null : l.borrowed && l.borrowed.length === (l.text.match(/\S+\s*/g) || []).length
       ? l.borrowed.map((w, j, a) => {
-        if (w.bg) return { t: w.t, end: Math.max(w.t + 0.1, Math.min(end, w.end)), text: w.text, bg: true };
+        if (w.bg) return { t: w.t, end: Math.max(w.t + 0.1, Math.min(sungTo, w.end)), text: w.text, bg: true };
         const nx = a.slice(j + 1).find((x) => !x.bg);
-        return { t: w.t, end: nx ? nx.t : Math.min(end, w.t + Math.max(0.4, syllables(w.text, lang) * rate + 0.3)), text: w.text };
+        return { t: w.t, end: nx ? nx.t : Math.min(sungTo, w.t + Math.max(0.4, syllables(w.text, lang) * rate + 0.3)), text: w.text };
       })
-      : estimateWords(l.text, l.t, span < end - l.t - 0.3 ? l.t + span : end, lineRate.get(l) || rate, lang);
+      : estimateWords(l.text, l.t, span < end - l.t - 0.3 ? l.t + span : sungTo, lineRate.get(l) || rate, lang);
     // Parentheses that open the line (and aren't all of it) keep the highlight, a little smaller.
     const ws = words || est, lp = ws ? leadingParens(ws.map((w) => w.text)) : 0;
     if (lp && lp < ws.length) for (let j = 0; j < lp; j++) if (!ws[j].bg) ws[j].bgTimed = true;
-    items.push({ t: l.t, end, side: sideOf(l), text: l.text, tr: l.tr || '', who: l.who || '', sc: l.sc ?? null, fill: !!l.fill, words, est });
+    items.push({ t: l.t, end, until, side: sideOf(l), text: l.text, tr: l.tr || '', who: l.who || '', sc: l.sc ?? null, fill: !!l.fill, words, est });
     if (l.end != null && next && next.t - l.end >= GAP_MIN && next.text !== '') {
       items.push({ t: l.end, end: next.t, gap: true });
     } else if (openGap) {
@@ -2940,6 +2955,7 @@ function renderLyrics() {
   track.textContent = '';
   lyr.nodes = [];
   lyr.idx = -2;
+  lyr.held = [];
   track.classList.toggle('plain', lyr.kind === 'plain');
   if (trShown()) applyCachedTr();
   const mode = settings.wordmode;
@@ -2960,22 +2976,32 @@ function renderLyrics() {
     } else if (it.show) {
       el.className = 'line words';
       let whole = null;
+      // Timed background vocals (in parentheses) at the end of a line go on their own smaller line
+      // under it, as in the telnes app.
+      let tail = it.show.length;
+      while (tail > 0 && it.show[tail - 1].bgTimed) tail--;
+      let under = null;
+      if (tail > 0 && tail < it.show.length) { under = document.createElement('span'); under.className = 'bgline'; }
       const shownText = [], groups = [];
       it.show.forEach((w, j) => {
         w.el = undefined; w.letters = undefined; w.held = undefined; w.letterGeo = undefined;
+        w.under = !!under && j >= tail;
+        const host = w.under ? under : el;
+        if (whole && whole.parentNode !== host) whole = null;
         const m = disp(w.text).match(/^(\s*)(.*?)(\s*)$/s);
-        if (m[1]) { el.appendChild(document.createTextNode(' ')); whole = null; }
+        if (m[1]) { host.appendChild(document.createTextNode(' ')); whole = null; }
         // Timed by syllable: the syllables of one word (no space between them) stay together when the line wraps.
         const next = it.show[j + 1];
-        if (!whole && !m[3] && next && !/^\s/.test(next.text)) { whole = document.createElement('span'); whole.className = 'wg'; el.appendChild(whole); }
+        if (!whole && !m[3] && next && !/^\s/.test(next.text)) { whole = document.createElement('span'); whole.className = 'wg'; host.appendChild(whole); }
         // Background vocals (in parentheses) aren't highlighted: shown as they are, a little quieter.
         if (m[2]) {
-          const s = document.createElement('span'); s.className = w.bg ? 'bgv' : w.bgTimed ? 'w bgs' : 'w'; s.textContent = m[2]; (whole || el).appendChild(s);
+          const s = document.createElement('span'); s.className = w.bg ? 'bgv' : w.bgTimed ? 'w bgs' : 'w'; s.textContent = m[2]; (whole || host).appendChild(s);
           if (!w.bg) w.el = s;
           shownText[j] = m[2]; groups[j] = whole;
         }
-        if (m[3]) { el.appendChild(document.createTextNode(' ')); whole = null; }
+        if (m[3]) { host.appendChild(document.createTextNode(' ')); whole = null; }
       });
+      if (under) el.appendChild(under);
       // Held words (real word timing only: a guessed length says nothing about how long the singer
       // holds a word): their letters move on their own. One timed in syllables is taken apart as a whole.
       if (it.words && it.show === it.words && SRC && settings.heldwords) SRC.heldWords(it.show).forEach((h, j) => {
@@ -3089,13 +3115,19 @@ function findIndex(t) {
   return ans;
 }
 
-function layoutTo(idx) {
+// A new line: the lines go up one after another, each a moment behind the one above (as in the
+// telnes app).
+const SCROLL_MS = 850, SCROLL_EASE = 'cubic-bezier(.22, .82, .24, 1)', SCROLL_STAGGER_MS = 30;
+const SCROLL_LINES = 5; // this far either side of the sung line; the rest can't be seen
+const MOST_HELD = 4; // how many lines back one can still be being sung
+function layoutTo(idx, staggered = false) {
   lyr.idx = idx;
-  const focus = Math.max(0, idx);
+  const focus = Math.max(0, idx), held = lyr.held || [];
   lyr.nodes.forEach((el, i) => {
     const d = i - focus;
     const ad = Math.abs(d);
-    const isActive = idx >= 0 && d === 0;
+    // (An earlier line still being sung stays lit beside the current one.)
+    const isActive = idx >= 0 && (d === 0 || held.includes(i));
     el.classList.toggle('active', isActive);
     el.classList.toggle('far', ad > 5);
     let op;
@@ -3117,8 +3149,26 @@ function layoutTo(idx) {
   });
   const el = lyr.nodes[focus];
   if (!el) return;
-  const y = window.innerHeight * 0.47 - (el.offsetTop + el.offsetHeight / 2);
-  els.track.style.transform = `translateY(${y}px)`;
+  const y = window.innerHeight * 0.47 - (el.offsetTop + el.offsetHeight / 2), shift = y - lyr.followY;
+  lyr.followY = y;
+  if (staggered && Math.abs(shift) >= 1) scrollInTurn(focus, y, shift);
+  else els.track.style.transform = `translateY(${y}px)`;
+}
+// The list as a whole goes to its new place at once, and each line in view starts from where it
+// was and follows, the lower ones a moment later. A line that comes quickly after the last one
+// adds to the movement still running ('add'), so nothing jumps.
+function scrollInTurn(focus, y, shift) {
+  const track = els.track;
+  track.style.transition = 'none';
+  track.style.transform = `translateY(${y}px)`;
+  void track.offsetHeight; // apply the new position before turning the animation back on
+  track.style.transition = '';
+  for (let i = Math.max(0, focus - SCROLL_LINES); i <= Math.min(lyr.nodes.length - 1, focus + SCROLL_LINES); i++) {
+    const behind = Math.max(0, (shift < 0 ? i - focus : focus - i) + 1); // (going back a line, the upper ones follow)
+    lyr.nodes[i].animate([{ translate: `0 ${-shift}px` }, { translate: '0 0' }], {
+      duration: SCROLL_MS, delay: behind * SCROLL_STAGGER_MS, easing: SCROLL_EASE, fill: 'backwards', composite: 'add',
+    });
+  }
 }
 
 const LINE_LEAD = 0.15; // seconds
@@ -3154,7 +3204,7 @@ function jumpTo(idx) {
 // per line, along the words as if they stood in one row.
 function fillGeo(cur) {
   if (cur.geo && cur.geo.key === lyr.geoKey) return cur.geo.ok ? cur.geo : null;
-  const ws = cur.show.filter((w) => w.el);
+  const ws = cur.show.filter((w) => w.el && !w.under); // (the smaller line under it fills on its own)
   let ok = ws.length > 0;
   for (let i = 1; i < ws.length && ok; i++) if (ws[i].t < ws[i - 1].t || ws[i].t < ws[i - 1].end - 0.08) ok = false; // overlapping (background) words
   const geo = { key: lyr.geoKey, ok };
@@ -3210,10 +3260,17 @@ function tickLyrics(t) {
   // Lines start moving into place slightly early so they're settled when singing starts;
   // the word-by-word fill below still uses the exact time.
   let idx = findIndex(t + LINE_LEAD);
+  // Earlier lines still being sung (a held note, a second voice): they stay lit beside the current
+  // one, and their words go on filling.
+  const held = [];
+  for (let i = idx - 1; i >= 0 && i >= idx - MOST_HELD; i--) { const u = lyr.items[i].until; if (u != null && t < u) held.push(i); }
+  const heldChanged = held.join() !== (lyr.held || []).join();
+  lyr.held = held;
   if (idx !== lyr.idx) {
     if (lyr.fadeNext || (lyr.idx >= 0 && Math.abs(idx - lyr.idx) > 2)) jumpTo(idx);
-    else if (!lyr.jumping) layoutTo(idx);
-  }
+    else if (!lyr.jumping) layoutTo(idx, lyr.idx >= 0);
+  } else if (heldChanged && !lyr.jumping) layoutTo(idx);
+  for (const i of held) if (lyr.items[i].show) fillWords(lyr.items[i], t);
   const cur = lyr.items[idx];
   if (!cur) return;
   if (cur.gap) {
@@ -3227,21 +3284,28 @@ function tickLyrics(t) {
     } else {
       const dots = node.children;
       for (let i = 0; i < 3; i++) dots[i].style.opacity = (0.25 + 0.75 * Math.min(1, Math.max(0, p * 3 - i))).toFixed(3);
+      // (The dots shrink away just before the singing, as in the app.)
+      const left = (cur.end - (t + LINE_LEAD)) / GAP_LEAVES_S;
+      node.style.scale = left < 1 ? Math.max(0.5, 0.5 + 0.5 * left).toFixed(3) : '';
     }
-  } else if (cur.show) {
-    const geo = fillGeo(cur);
-    for (const w of cur.show) {
-      if (!w.el) continue;
-      const p = Math.min(1, Math.max(0, (t - w.t) / (w.end - w.t)));
-      const sung = p > 0 && t < cur.end + 0.2;
-      if (w.letters) fillLetters(w, t, p, sung, t < cur.end + 0.2, geo);
-      else w.el.style.setProperty('--x', (geo ? geo.x(w, t) : p * 128 - 14).toFixed(1) + '%');
-      w.el.classList.toggle('sung', sung);
-      // The lift: 0.45 s, easing out (it eases back down by CSS once the line is done).
-      const k = sung ? 1 - Math.pow(1 - Math.min(1, (t - w.t) / 0.45), 3) : 0;
-      const lift = k > 0 ? `translateY(${(-0.035 * k).toFixed(4)}em)` : '';
-      if (w.el.lwLift !== lift) { w.el.lwLift = lift; w.el.style.transform = lift; }
-    }
+  } else if (cur.show) fillWords(cur, t);
+}
+const GAP_LEAVES_S = 0.45; // an instrumental break's dots shrink away this long before the singing
+// The word-by-word fill of one line (the sung one, or an earlier one still being sung).
+function fillWords(item, t) {
+  const geo = fillGeo(item), over = item.until ?? item.end;
+  for (const w of item.show) {
+    if (!w.el) continue;
+    const p = Math.min(1, Math.max(0, (t - w.t) / (w.end - w.t)));
+    const sung = p > 0 && t < over + 0.2;
+    const own = geo && !w.under ? geo : null; // (the smaller line under the words fills word by word, on its own)
+    if (w.letters) fillLetters(w, t, p, sung, t < over + 0.2, own);
+    else w.el.style.setProperty('--x', (own ? own.x(w, t) : p * 128 - 14).toFixed(1) + '%');
+    w.el.classList.toggle('sung', sung);
+    // The lift: 0.45 s, easing out (it eases back down by CSS once the line is done).
+    const k = sung ? 1 - Math.pow(1 - Math.min(1, (t - w.t) / 0.45), 3) : 0;
+    const lift = k > 0 ? `translateY(${(-0.035 * k).toFixed(4)}em)` : '';
+    if (w.el.lwLift !== lift) { w.el.lwLift = lift; w.el.style.transform = lift; }
   }
 }
 
@@ -5516,21 +5580,22 @@ if (!inWE) {
     // Original placeholder text with word timing, served in Lyricsfile format.
     const demoLines = [
       [2.0, 'Streetlights hum a quiet tune'],
-      [5.4, 'Painting gold across the room'],
-      [8.8, 'Every window keeps a spark'],
+      [5.4, 'Painting gold across the room (the room)'], // (a backing part: smaller, under the line)
+      [8.8, 'Every window keeps a spark', 13.6],         // (its last word held on after the next line starts)
       [12.2, 'Holding time against the dark'],
       [20.5, 'Turn it up and let it ring'],
       [23.9, 'Every word is everything'],
       [27.3, 'Hold the line and fade away'],
     ];
     let y = 'version: "1.0"\nmetadata:\n  title: Demo Song\n  artist: Lyrics Wallpaper\n  instrumental: false\nlines:\n';
-    demoLines.forEach(([t, text], i) => {
+    demoLines.forEach(([t, text, heldTo], i) => {
       const words = text.split(' ');
       const end = (demoLines[i + 1] ? Math.min(demoLines[i + 1][0], t + 3.2) : t + 3.2);
       const per = (end - t - 0.3) / words.length;
-      y += `  - text: "${text}"\n    start_ms: ${Math.round(t * 1000)}\n    end_ms: ${Math.round(end * 1000)}\n    words:\n`;
+      y += `  - text: "${text}"\n    start_ms: ${Math.round(t * 1000)}\n    end_ms: ${Math.round((heldTo || end) * 1000)}\n    words:\n`;
       words.forEach((w, j) => {
-        y += `      - text: "${w}${j < words.length - 1 ? ' ' : ''}"\n        start_ms: ${Math.round((t + j * per) * 1000)}\n        end_ms: ${Math.round((t + (j + 1) * per) * 1000)}\n`;
+        const last = j === words.length - 1;
+        y += `      - text: "${w}${last ? '' : ' '}"\n        start_ms: ${Math.round((t + j * per) * 1000)}\n        end_ms: ${Math.round((last && heldTo ? heldTo : t + (j + 1) * per) * 1000)}\n`;
       });
     });
     const demo = { trackName: 'Demo Song', artistName: 'Lyrics Wallpaper', duration: 34, lyricsfile: y };
