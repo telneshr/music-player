@@ -20,12 +20,12 @@ $backupRoot = Join-Path $env:LOCALAPPDATA 'telnes-wallpaper-backup'
 $files = @('index.html', 'README.txt', 'project.json', 'helper\lyrics-helper.cs')
 $added = @('lyrics-sources.js', 'vis-sphere.js', 'vis-blob.js')
 $helperSource = 'helper\lyrics-helper.cs'
-# The live files this version was made from (2026-11-12, after the first update). If one has changed
+# The live files this version was made from (2026-11-13, after the second update). If one has changed
 # since, installing would overwrite that change, so the install stops instead (-Force goes ahead).
 $madeFrom = @{
-  'index.html'              = '9F314850C640CD41643AA155DBB9E3B37F0C906A4DAFD57B20F36F122229472F'
-  'README.txt'              = 'FC17056B931D3719E3ED2D5C2AE74D518B1800BF88AD78191592EE9B00BE700C'
-  'project.json'            = 'A4208B626C019EA047885209C27464BDABDBC2AF617382B86023B6AE23CBBC50'
+  'index.html'              = '594DCC224F8A4C22FFB4A39CEF80F1158855B17A2FFC5E53FBEEF95A773E269D'
+  'README.txt'              = '2C3ED75542539DF72B596DDFB2E6DB6B80273FF7C1237116A2A51F35828E71D6'
+  'project.json'            = '71E5D94EFC7B8AFBEBABDF9EA943581C901483F6CA39F8A6748E25A3B3582E3B'
   'helper\lyrics-helper.cs' = 'EDF9BD24CC5763A0D407DDCAC01A43A80A9BFD8D6061492EBD09DE4F2A8DCC44'
 }
 

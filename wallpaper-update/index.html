@@ -400,27 +400,37 @@
   .btn:active { transform: scale(.96); }
   #actions {
     position: fixed; right: max(14px, 1.1vw); bottom: calc(4.6vh + max(12px, 1vw));
-    display: flex; align-items: center; gap: .55em; font-size: calc(min(.9vw, 1.6vh));
+    display: flex; align-items: center; gap: 8px; font-size: calc(min(.9vw, 1.6vh));
   }
-  #trbtn { padding: .65em 1.05em .65em .85em; font-weight: 600; opacity: 0; visibility: hidden; }
-  /* Where the lyrics shown come from (Unison, with the person who timed them, or Better Lyrics):
-     always in view while they're shown, and a click opens their page. */
-  .btn.credit {
-    display: none; padding: .55em .95em; font-weight: 500; font-size: .92em; color: rgba(255,255,255,.7);
-    max-width: 22em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  /* The lyrics' buttons, as the telnes app's full screen has them: round, icon only, the same
+     quiet glass for each (report wrong lyrics, translate). One that isn't offered takes no room. */
+  .tool {
+    --tool: clamp(36px, 2.92vh, 48px);
+    width: var(--tool); height: var(--tool); padding: 0; justify-content: center; border-radius: 50%; flex: none;
+    color: #d9d9dd; background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.16);
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+    opacity: 0; visibility: hidden; margin-left: calc(-1 * (var(--tool) + 8px));
+    transition: background .25s ease, color .25s ease, opacity .6s ease, visibility 0s .6s, margin .6s var(--ease), transform .2s ease;
   }
-  .btn.credit.on { display: inline-block; opacity: .8; }
-  .btn.credit b { font-weight: 650; color: rgba(255,255,255,.9); }
-  /* Report wrong lyrics: a flag (Material Symbols "flag") on a small red island. */
-  #rpbtn {
-    width: 2.55em; height: 2.55em; padding: 0; justify-content: center; border-radius: 50%;
-    background: rgba(220, 38, 38, .78); border-color: rgba(255, 255, 255, .18); color: #fff;
-    opacity: 0; visibility: hidden;
+  .tool.on { opacity: 1; visibility: visible; margin-left: 0; transition: background .25s ease, color .25s ease, opacity .6s ease, margin .6s var(--ease), transform .2s ease; }
+  .tool:hover { background: rgba(255,255,255,.14); color: #fff; }
+  .tool svg { width: 52%; height: 52%; display: block; }
+  #rpbtn:hover { background: rgba(255, 92, 92, .24); }
+  /* Where the lyrics shown come from (Unison, with the person who submitted them, or Better
+     Lyrics), written as the app's full screen writes it: one quiet line with the names as links.
+     The app has it above its bar; here it sits under the card. Always in view while such lyrics
+     are shown, and a click on a name opens its page. */
+  #credit {
+    position: fixed; left: calc(max(14px, 1.1vw) + 10px); top: calc(100% - 4.6vh - max(12px, 1vw) + 3px);
+    max-width: 60vw; font-size: max(12px, .84vh); font-weight: 500; line-height: 1.4; color: #fff;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    opacity: 0; visibility: hidden; transition: opacity .6s ease, visibility 0s .6s;
   }
-  #rpbtn:hover { background: rgba(239, 68, 68, .92); }
-  #rpbtn.on { opacity: .8; visibility: visible; }
-  #rpbtn svg { width: 1.2em; height: 1.2em; display: block; }
+  #credit.on { opacity: .6; visibility: visible; transition: opacity .6s ease; }
+  #credit.on:hover { opacity: 1; }
+  #credit button { all: unset; pointer-events: auto; cursor: pointer; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
   #confirm {
+    font-size: max(14px, 1vh); /* (in scale with the round buttons it belongs to) */
     position: absolute; right: 0; bottom: calc(100% + .7em); display: none; align-items: center; gap: .6em;
     padding: .55em .6em .55em 1em; border-radius: 999px; white-space: nowrap;
     background: rgba(20,20,24,.86); border: 1px solid rgba(255,255,255,.12); color: rgba(255,255,255,.88);
@@ -429,11 +439,9 @@
   #confirm.on { display: flex; }
   #confirm .btn { padding: .35em .85em; font-weight: 600; }
   #confirm .danger { background: rgba(220, 38, 38, .85); color: #fff; }
-  #trbtn.on { opacity: .8; visibility: visible; }
-  #trbtn.active { background: rgba(255,255,255,.18); color: #fff; }
-  #trbtn svg { width: 1.25em; height: 1.25em; display: block; }
-  #trbtn.busy svg { animation: spin 1s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  /* (Translation showing: the accent, as a pressed button in the app. Translating: dimmed.) */
+  #trbtn.active { color: var(--fill, var(--accent)); background: color-mix(in srgb, var(--fill, var(--accent)) 22%, transparent); }
+  #trbtn.busy { opacity: .5; cursor: progress; }
   #nudge { display: none; align-items: center; gap: .35em; margin-top: .3em; font-size: .86em; color: rgba(255,255,255,.55); }
   #chip.clickfix #nudge { display: flex; }
   #nudge .btn { padding: .15em .6em; font-size: .95em; }
@@ -487,12 +495,11 @@
   </div>
 
   <div id="mini"></div>
+  <div id="credit">Lyrics from <button id="crSrc" type="button"></button><span id="crBySpan"> · submitted by <button id="crBy" type="button"></button></span></div>
   <div id="actions">
-  <button class="btn credit" id="crSrc" type="button"></button>
-  <button class="btn credit" id="crBy" type="button"></button>
   <div id="confirm"><span>Report these lyrics as wrong to LRCLIB?</span><button class="btn danger" id="rpYes" type="button">Report</button><button class="btn" id="rpNo" type="button">Cancel</button></div>
-  <button class="btn" id="rpbtn" type="button" title="Report wrong lyrics"><svg viewBox="0 -960 960 960" fill="currentColor"><path d="M280-400v240q0 17-11.5 28.5T240-120q-17 0-28.5-11.5T200-160v-600q0-17 11.5-28.5T240-800h287q14 0 25 9t14 23l10 48h184q17 0 28.5 11.5T800-680v320q0 17-11.5 28.5T760-320H553q-14 0-25-9t-14-23l-10-48H280Z"/></svg></button>
-  <button class="btn" id="trbtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.3 6.4-3.9 9M12 3C9.4 5.6 8.1 8.6 8.1 12s1.3 6.4 3.9 9"/></svg><span id="trlabel">Translate</span></button>
+  <button class="btn tool" id="rpbtn" type="button" title="Report wrong lyrics" aria-label="Report wrong lyrics"><svg viewBox="0 -960 960 960" fill="currentColor"><path d="M280-400v240q0 17-11.5 28.5T240-120q-17 0-28.5-11.5T200-160v-600q0-17 11.5-28.5T240-800h287q14 0 25 9t14 23l10 48h184q17 0 28.5 11.5T800-680v320q0 17-11.5 28.5T760-320H553q-14 0-25-9t-14-23l-10-48H280Zm306 0h134v-240H543q-14 0-25-9t-14-23l-10-48H280v240h257q14 0 25 9t14 23l10 48Zm-86-160Z"/></svg></button>
+  <button class="btn tool" id="trbtn" type="button" title="Translate" aria-label="Translate"><svg viewBox="0 -960 960 960" fill="currentColor"><path d="m603-202-34 97q-4 11-14 18t-22 7q-20 0-32.5-16.5T496-133l152-402q5-11 15-18t22-7h30q12 0 22 7t15 18l152 403q8 19-4 35.5T868-80q-13 0-22.5-7T831-106l-34-96H603ZM362-401 188-228q-11 11-27.5 11.5T132-228q-11-11-11-28t11-28l174-174q-35-35-63.5-80T190-640h84q20 39 40 68t48 58q33-33 68.5-92.5T484-720H80q-17 0-28.5-11.5T40-760q0-17 11.5-28.5T80-800h240v-40q0-17 11.5-28.5T360-880q17 0 28.5 11.5T400-840v40h240q17 0 28.5 11.5T680-760q0 17-11.5 28.5T640-720h-76q-21 72-63 148t-83 116l96 98-30 82-122-125Zm266 129h144l-72-204-72 204Z"/></svg></button>
   </div>
   <div id="toast"></div>
   <div id="night"></div>
@@ -557,7 +564,7 @@ const els = {
   artA: $('artA'), artB: $('artB'), tint: $('tint'),
   np: $('np'), npArt: $('npArt'), npSvc: $('npSvc'), npBadge: $('npBadge'), npViz: $('npViz'), bg: $('bg'), swell: $('swell'), pulse: $('pulse'), eqBars: [...document.querySelectorAll('#eq i')], npTitle: $('npTitle'), npArtist: $('npArtist'),
   npFill: $('npFill'), npCur: $('npCur'), npDur: $('npDur'), npStatus: $('npStatus'),
-  grad: $('grad'), blobs: [...document.querySelectorAll('#grad i')], mini: $('mini'), trbtn: $('trbtn'), trlabel: $('trlabel'),
+  grad: $('grad'), blobs: [...document.querySelectorAll('#grad i')], mini: $('mini'), trbtn: $('trbtn'), credit: $('credit'), crBySpan: $('crBySpan'),
   toast: $('toast'), stats: $('stats'), visSphere: $('visSphere'), visBlob: $('visBlob'), crSrc: $('crSrc'), crBy: $('crBy'), rpbtn: $('rpbtn'), confirm: $('confirm'), rpYes: $('rpYes'), rpNo: $('rpNo'), nVal: $('nVal'), nEarlier: $('nEarlier'), nLater: $('nLater'), brand: $('brand'),
 };
 
@@ -3617,7 +3624,6 @@ function setStatus(el, text) {
 }
 // (With the other two sources asked as well, "on LRCLIB" would say too little.)
 const noLyricsText = () => (sources && settings.moresources ? 'No lyrics found' : 'No lyrics on LRCLIB') + (aiProblem ? ' · ' + aiProblem : '');
-const sourceName = () => (lyr.credit ? (lyr.credit.api ? 'Better Lyrics' : 'Unison') : 'LRCLIB');
 function statusText() {
   switch (lyr.kind) {
     case 'loading': return 'Finding lyrics…';
@@ -3749,7 +3755,8 @@ function updateView() {
   setTitle(els.ct, disp(media.title));
   setArtist(els.cat, disp(media.artist));
   // The status line; when there's nothing to report, a small "Lyrics from LRCLIB" credit.
-  const st = statusText() || (settings.credit && lyr.kind === 'synced' ? 'Lyrics from ' + sourceName() : '');
+  // (Unison's and Better Lyrics' credit has its own line under the card: see showCredit.)
+  const st = statusText() || (settings.credit && lyr.kind === 'synced' && !lyr.credit ? 'Lyrics from LRCLIB' : '');
   setStatus(els.cs, st);
   els.cs.classList.toggle('on', !!st);
   // Minimal design: one quiet line instead of the card.
@@ -3935,8 +3942,9 @@ function updateTranslateButton(showLyrics) {
   const showing = trShown() && (hasBuiltinTr() || hasAiTr());
   els.trbtn.classList.toggle('active', showing && !tr.busy);
   els.trbtn.classList.toggle('busy', tr.busy);
-  const label = tr.busy ? 'Translating…' : showing ? 'Original' : 'Translate';
-  if (els.trlabel.textContent !== label) els.trlabel.textContent = label;
+  // (Icon only, as in the app: what a click does is the button's name.)
+  const label = tr.busy ? 'Translating…' : showing ? 'Show the original' : 'Translate';
+  if (els.trbtn.title !== label) { els.trbtn.title = label; els.trbtn.setAttribute('aria-label', label); }
 }
 async function geminiJSON(body, preferModels) {
   const key = settings.geminikey.trim();
@@ -4092,6 +4100,7 @@ els.rpbtn.addEventListener('click', (ev) => {
   els.confirm.firstElementChild.textContent = lyr.credit ? 'These lyrics are from Unison. Report or fix them on their page?'
     : lyr.fit ? 'This timing was fitted here. Show the words unsynced?' : 'Report these lyrics as wrong to LRCLIB?';
   els.rpYes.textContent = lyr.credit ? 'Open page' : lyr.fit ? 'Unsynced' : 'Report';
+  els.rpYes.classList.toggle('danger', !lyr.credit && !lyr.fit); // red only for a real report
   els.confirm.classList.toggle('on');
   clearTimeout(confirmTimer);
   confirmTimer = setTimeout(() => els.confirm.classList.remove('on'), 8000);
@@ -4130,24 +4139,24 @@ async function reportLyrics() {
 
 /* ---------- credit: where the lyrics shown come from ----------
    Unison asks an app showing its lyrics to credit it and the person who submitted them, both linked.
-   So while such lyrics are shown, two small buttons sit left of the others in the corner (whatever
-   the card's settings): "Lyrics from Unison" and "submitted by ...". A click opens that page in
-   the browser: the background helper does it, and only ever these pages (a wallpaper can't open a
-   browser itself). Without the helper, the address is shown instead. Better Lyrics' answers name
-   nobody: their credit links to the project. */
+   So while such lyrics are shown, one quiet line sits under the card (whatever the card's
+   settings), written as the app's full screen writes it: "Lyrics from Unison · submitted by ...",
+   the names as links. A click opens that page in the browser: the background helper does it, and
+   only ever these pages (a wallpaper can't open a browser itself). Without the helper, the address
+   is shown instead. Better Lyrics' answers name nobody: their credit links to the project. */
 function showCredit(showLyrics) {
   const c = showLyrics ? lyr.credit : null, by = !!(c && !c.api && c.name && c.key);
   const key = c ? (c.api ? 'api' : 'u|' + c.id + '|' + c.name) : '';
-  if (els.crSrc.dataset.k !== key) {
-    els.crSrc.dataset.k = key;
-    const fill = (el, lead, name) => { el.textContent = ''; if (!name) return; el.append(lead); const b = document.createElement('b'); b.textContent = name; el.appendChild(b); };
-    fill(els.crSrc, 'Lyrics from ', c ? (c.api ? 'Better Lyrics' : 'Unison') : '');
-    fill(els.crBy, 'submitted by ', by ? disp(c.name) : '');
-    els.crSrc.title = c ? 'Open ' + (c.api ? 'betterlyrics.org' : 'these lyrics on Unison') : '';
+  // (Left as it was while it fades out, so the line doesn't empty before it has gone.)
+  if (c && els.credit.dataset.k !== key) {
+    els.credit.dataset.k = key;
+    els.crSrc.textContent = c.api ? 'Better Lyrics' : 'Unison';
+    els.crBy.textContent = by ? disp(c.name) : '';
+    els.crBySpan.style.display = by ? '' : 'none';
+    els.crSrc.title = 'Open ' + (c.api ? 'betterlyrics.org' : 'these lyrics on Unison');
     els.crBy.title = by ? 'Open this person’s page on Unison' : '';
   }
-  els.crSrc.classList.toggle('on', !!c);
-  els.crBy.classList.toggle('on', by);
+  els.credit.classList.toggle('on', !!c);
 }
 function openPage(url) {
   guardAsync(async () => {

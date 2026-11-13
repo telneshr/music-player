@@ -26,10 +26,11 @@ HOW IT WORKS
   are sent. Can be turned off ("Also look for lyrics on Unison and Better Lyrics").
   The Better Lyrics API only answers apps, not web pages, so the background helper asks
   it for the wallpaper: without the helper running, only Unison and LRCLIB are asked.
-- Where lyrics from Unison or Better Lyrics are shown, two small buttons in the bottom
-  right say so: "Lyrics from Unison" and "submitted by ..." (Unison asks for both, as
-  links). A click opens that page in your browser (the helper does it; without the
-  helper the address is shown instead). The flag button on Unison's lyrics opens
+- Where lyrics from Unison or Better Lyrics are shown, a quiet line under the card says
+  so, written as the telnes app's full screen writes it: "Lyrics from Unison,
+  submitted by ..." (Unison asks for both, as links). A click on a name opens that
+  page in your browser (the helper does it; without the helper the address is shown
+  instead). The flag button on Unison's lyrics opens
   their page, where they can be reported, voted on or fixed.
 - Timed by syllable: the syllables of a word fill one after another and stay together
   when a line wraps. A duet timed with its singers marked shows the first singer's
@@ -184,10 +185,12 @@ stats / night, Advanced): tick "Show ... settings" to open a section.
 - Night dimming (off by default): darkens everything by the chosen % between the
   chosen hours (e.g. 23 to 7), fading in and out over 1.5 minutes.
 - Colour duet lines by singer (on by default).
-- Translate button (bottom right): shows the translation included in the lyrics,
-  or asks Gemini (your key) for one, in the language you set. Every line in any
-  other language is translated, even if it's only one line of the song. Click
-  again for the original. Translations are remembered per song.
+- Translate button (bottom right, a round icon as in the telnes app's full screen):
+  shows the translation included in the lyrics, or asks Gemini (your key) for one,
+  in the language you set. Every line in any other language is translated, even if
+  it's only one line of the song. Click again for the original (the button is tinted
+  while a translation shows, and dimmed while one is being made). Translations are
+  remembered per song.
   Gemini is given the whole song in the order it's sung, and first says what the song
   is about and what its tricky phrases mean, so lines are translated in context (the
   telnes app's request). A line with no word from another language is left alone.
@@ -198,7 +201,7 @@ stats / night, Advanced): tick "Show ... settings" to open a section.
 - Listening stats on the clock screen (off by default), counted on this PC only:
   today, and the last 7 days. Saved lyrics are kept for the 300 most recently
   played songs, so local storage never fills up.
-- Wrong lyrics: the red flag button (left of Translate) reports them to LRCLIB after
+- Wrong lyrics: the flag button (left of Translate) reports them to LRCLIB after
   you confirm (sent by the background helper) and hides them for the rest of that
   play; next time the song is looked up fresh. On a fitted timing (see above) it
   offers the words unsynced instead, and nothing is sent to LRCLIB.
