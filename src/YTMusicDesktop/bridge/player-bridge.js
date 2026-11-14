@@ -120,6 +120,7 @@
       volume: p && p.getVolume ? p.getVolume() : 100,
       liked: !!(like && like.getAttribute('like-status') === 'LIKE'),
       eq: eq.key,
+      at: Date.now(), // when the position was read (it can reach the interface a moment later)
     });
   };
 

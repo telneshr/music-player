@@ -19,7 +19,9 @@ const state = { pos: 0, dur: 0, playing: false, at: 0, seeking: false, art: '' }
 let words = [], offset = 0, names = null;
 
 function applyState(s) {
-  state.pos = s.pos; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
+  // (When the page read the position: under load the report can arrive a moment later.)
+  const age = s.playing && s.at > 0 ? Math.max(0, Math.min(3, (Date.now() - s.at) / 1000)) : 0;
+  state.pos = s.pos + age; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
   const shown = names && names.from === s.title ? names : s;
   $('title').textContent = shown.title || 'Nothing playing';
   $('artist').textContent = s.title ? shown.artist : '';
@@ -67,18 +69,28 @@ function applyLine(m) {
   $('next').textContent = m.next || '';
 }
 
-function tick() {
+// The words fill 30 times a second while it plays (as in the lyrics), and the time and the seek bar
+// change only when the second does: nothing is redrawn on the frames in between.
+let tickShown = '', lastFill = 0;
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (now - lastFill < 30) return;
+  lastFill = now;
   const pos = state.playing ? state.pos + (performance.now() - state.at) / 1000 : state.pos;
   const shown = state.dur ? Math.min(pos, state.dur) : pos;
-  if (!state.seeking) $('seek').value = Math.floor(shown);
-  $('seek').style.setProperty('--p', (Number($('seek').value) / Number($('seek').max) * 100) + '%');
-  $('pos').textContent = fmt(shown);
+  const key = [Math.floor(shown), state.dur, state.seeking].join('|');
+  if (key !== tickShown) {
+    tickShown = key;
+    if (!state.seeking) $('seek').value = Math.floor(shown);
+    $('seek').style.setProperty('--p', (Number($('seek').value) / Number($('seek').max) * 100) + '%');
+    $('pos').textContent = fmt(shown);
+  }
   const t = pos + offset;
   for (const w of words) {
     const p = w.end > w.t ? (t - w.t) / (w.end - w.t) : (t >= w.t ? 1 : 0);
-    w.span.style.setProperty('--x', Math.max(-14, Math.min(114, p * 128 - 14)).toFixed(1) + '%');
+    const x = Math.max(-14, Math.min(114, p * 128 - 14)).toFixed(1) + '%';
+    if (w.x !== x) { w.x = x; w.span.style.setProperty('--x', x); }
   }
-  requestAnimationFrame(tick);
 }
 
 window.chrome.webview.addEventListener('message', (e) => {

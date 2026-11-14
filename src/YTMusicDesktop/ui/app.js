@@ -407,6 +407,9 @@ const linkItem = (link, subtitle = '') => ({ title: link.name, subtitle, art: ''
 
 // ---------- what is playing ----------
 let artistLineKey = '';
+// How long ago (seconds) the page read the position it reports, while playing; at most 3 s.
+const reportAge = (s) => (s.playing && s.at > 0 && parkedAt == null ? Math.max(0, Math.min(3, (Date.now() - s.at) / 1000)) : 0);
+
 function applyState(s) {
   // YouTube's own pick when the page opens can be a different song from the one last played here.
   // Only something actually started replaces the song waiting to continue.
@@ -421,6 +424,10 @@ function applyState(s) {
     s = resumeState(s);
   }
   if (parkedAt != null) s = { ...s, pos: parkedAt };
+  // The position as it is now: the page says when it read it, and under load (a game running) the
+  // report can take a moment to get here. Without this the lyrics and the time would run behind.
+  const age = reportAge(s);
+  if (age) s = { ...s, pos: s.pos + age };
   const playingChanged = s.playing !== state.playing;
   state.pos = s.pos; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
   state.title = s.title; state.artist = s.artist; state.volume = s.volume;
@@ -526,8 +533,40 @@ function refreshAmbient() {
   const src = settings.room === 'off' ? '' : own || (current === 'playing' || settings.room === 'all' ? state.art : '');
   const ambient = $('ambient');
   // Remembers what was asked for, as a saved cover may be what's showing.
-  if (src && ambient.asked !== src) { ambient.asked = src; Motion.room(ambient, src); }
+  if (src && ambient.asked !== src) {
+    ambient.asked = src;
+    roomPicture(src).then((pre) => { if (ambient.asked === src) Motion.room(ambient, pre || src, !!pre); });
+  }
   ambient.classList.toggle('on', !!src);
+}
+
+// The room's picture: the cover blurred once into a small picture, strong in colour and dim, which
+// the window only stretches. Blurring the screen-sized cover itself had to be redone around anything
+// that moved over it (the lyrics, the visualizer), many times a second. (If the cover can't be read
+// back, it's blurred the old way.) Its look is the style sheet's for .ambient: blur 90px on a layer
+// 128% of the window, saturate 1.9, brightness 0.42.
+const ROOM = { blur: 90, saturate: 1.9, bright: 0.42, layer: 1.28, size: 256 };
+function roomPicture(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    if (/^https?:/.test(src)) img.crossOrigin = 'anonymous';
+    img.onerror = () => resolve(null);
+    img.onload = () => {
+      try {
+        const N = ROOM.size, c = document.createElement('canvas');
+        c.width = c.height = N;
+        const g = c.getContext('2d');
+        const layer = Math.max(innerWidth, innerHeight, 800) * ROOM.layer;
+        const r = ROOM.blur * N / layer, pad = Math.ceil(r * 3), sq = Math.min(img.naturalWidth, img.naturalHeight);
+        if (!sq) { resolve(null); return; }
+        g.filter = `blur(${r.toFixed(2)}px) saturate(${ROOM.saturate}) brightness(${ROOM.bright})`;
+        // Drawn a little larger than the canvas, so its edges don't fade to nothing.
+        g.drawImage(img, (img.naturalWidth - sq) / 2, (img.naturalHeight - sq) / 2, sq, sq, -pad, -pad, N + 2 * pad, N + 2 * pad);
+        resolve(c.toDataURL('image/png'));
+      } catch { resolve(null); } // a cover that can't be read back
+    };
+    img.src = src;
+  });
 }
 
 let shuffleAsked = 0;
@@ -657,12 +696,20 @@ function removeFromQueue(t, wrap) {
 }
 
 // Position reports can arrive slowly while hidden, so the display keeps counting between them.
+// The time and the seek bars move once a second, so they're redrawn only when the second changes
+// (redrawing them on every frame kept the whole window drawing, which a game then has to share).
+let tickShown = '';
 function tick() {
   const pos = state.playing ? state.pos + (performance.now() - state.at) / 1000 : state.pos;
   const shown = state.dur ? Math.min(pos, state.dur) : pos;
-  all('[data-seek]').forEach((e) => { if (!state.seeking) e.value = Math.floor(shown); fillSlider(e); });
-  all('[data-pos]').forEach((e) => { e.textContent = fmt(shown); });
-  requestAnimationFrame(tick);
+  const key = [Math.floor(shown), state.dur, state.seeking].join('|');
+  if (key !== tickShown) {
+    tickShown = key;
+    all('[data-seek]').forEach((e) => { if (!state.seeking) e.value = Math.floor(shown); fillSlider(e); });
+    all('[data-pos]').forEach((e) => { e.textContent = fmt(shown); });
+  }
+  // Just after the next second starts, and at least 5 times a second to catch a seek or a pause.
+  setTimeout(tick, state.playing ? Math.max(16, Math.min(200, (1 - (shown % 1)) * 1000 + 8)) : 200);
 }
 
 // ---------- screens ----------

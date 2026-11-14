@@ -38,9 +38,11 @@ const Motion = (() => {
   const pop = (el) => play(el, [{ scale: 1 }, { scale: 1.24, offset: .4 }, { scale: 1 }], { duration: 320 });
 
   // The room's colour: the new cover fades in over the old one instead of replacing it at once.
-  function room(img, src) {
+  // (pre: the picture is already blurred, so the style sheet's blur is left off it.)
+  function room(img, src, pre = false) {
+    const asked = img.asked; // (what the room was asked to show: src may be its blurred picture)
     const had = img.classList.contains('on') && img.getAttribute('src');
-    if (calm.matches || !had) { img.src = src; return; }
+    if (calm.matches || !had) { img.classList.toggle('pre', pre); img.src = src; return; }
     document.querySelectorAll('.ambientold').forEach((e) => e.remove());
     const old = img.cloneNode();
     old.removeAttribute('id');
@@ -49,7 +51,8 @@ const Motion = (() => {
     const next = new Image();
     next.src = src;
     const show = () => {
-      if (img.asked !== src) { old.remove(); return; }
+      if (img.asked !== asked) { old.remove(); return; }
+      img.classList.toggle('pre', pre);
       img.src = src;
       const a = play(img, FADE, { duration: 1000, easing: 'ease' });
       a.onfinish = a.oncancel = () => old.remove();

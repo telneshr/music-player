@@ -258,6 +258,7 @@ select.text { cursor: pointer; }
 .bar { z-index: 1; }
 .ambient { position: absolute; inset: -14%; width: 128%; height: 128%; max-width: none; object-fit: cover; opacity: 0; filter: blur(90px) saturate(1.9) brightness(.42); transition: opacity .6s ease; pointer-events: none; }
 .ambient.on { opacity: 1; }
+.ambient.pre { filter: none; } /* already blurred, coloured and dimmed: see roomPicture */
 .ambientveil { position: absolute; inset: 0; opacity: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 38%, transparent), color-mix(in srgb, var(--bg) 78%, transparent)); transition: opacity .6s ease; pointer-events: none; }
 .ambient.on + .ambientveil { opacity: 1; }
 
