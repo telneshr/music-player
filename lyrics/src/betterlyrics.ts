@@ -37,7 +37,10 @@ export interface BetterLyricsOptions {
   /** How long to wait for the song's length before giving up on asking (ms). */
   durationWaitMs?: number;
 }
-interface Saved { at: number; r: LrcRecord | null }
+// (v: how the answer was looked for. A song not found before asking again without the album, below,
+// is asked again now instead of waiting out its day.)
+interface Saved { at: number; r: LrcRecord | null; v?: number }
+const LOOK_VERSION = 2;
 
 export class BetterLyricsApi {
   private readonly store: Store;
@@ -63,7 +66,7 @@ export class BetterLyricsApi {
     if (!media.title || !media.artist) return null;
     const m = { ...media }, key = 'betterapi|' + (m.videoId || norm(m.artist) + '|' + norm(m.title));
     const saved = this.store.get<Saved>(key);
-    if (saved && this.now() - saved.at < (saved.r ? KEEP_MS : MISS_MS)) return saved.r;
+    if (saved && (saved.r || saved.v === LOOK_VERSION) && this.now() - saved.at < (saved.r ? KEEP_MS : MISS_MS)) return saved.r;
     try {
       return await this.look(m, media, key, signal, saved);
     } catch {
@@ -78,7 +81,16 @@ export class BetterLyricsApi {
     const c = duration && !signal.aborted ? nameToAsk(m) : null; // (without the length it could be another version)
     if (!c) return saved ? saved.r : null;
     const params: Record<string, string> = { s: c.t, a: c.a, d: String(duration) };
-    if (m.album) params.al = m.album;
+    // The album as the player names it can lead the API to another entry of the same song: one it
+    // hasn't got ready (401), or one with the words but no timing. Then it's asked once more without
+    // the album, which finds the song by name, artist and length alone.
+    let r = await this.ask(m.album ? { ...params, al: m.album } : params, m, duration, signal);
+    if (!r && m.album && !signal.aborted && this.now() >= this.pauseUntil) r = await this.ask(params, m, duration, signal);
+    this.store.set(key, { at: this.now(), r, v: LOOK_VERSION } satisfies Saved);
+    return r;
+  }
+
+  private async ask(params: Record<string, string>, m: Media, duration: number, signal: AbortSignal): Promise<LrcRecord | null> {
     const ctl = new AbortController(), stop = () => ctl.abort();
     signal.addEventListener('abort', stop, { once: true });
     const timer = setTimeout(stop, TIMEOUT_MS);
@@ -91,9 +103,7 @@ export class BetterLyricsApi {
       const missing = res.status === 401 || res.status === 403 || res.status === 404;
       if (!res.ok && !missing) throw new Error('Better Lyrics HTTP ' + res.status);
       const body = missing ? null : await res.json() as { ttml?: unknown } | null;
-      const r = body && typeof body.ttml === 'string' ? apiRecordOf(body.ttml, { ...m, duration }) : null;
-      this.store.set(key, { at: this.now(), r } satisfies Saved);
-      return r;
+      return body && typeof body.ttml === 'string' ? apiRecordOf(body.ttml, { ...m, duration }) : null;
     } finally {
       clearTimeout(timer);
       signal.removeEventListener('abort', stop);

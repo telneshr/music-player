@@ -1601,7 +1601,10 @@ async function viaHelper(url, init) {
     if (init && init.signal) init.signal.removeEventListener('abort', stop);
   }
 }
-const sources = SRC ? SRC.create(store) : null;
+// (The song's length can reach the wallpaper a few seconds late, and both are asked by length: they
+// wait up to 8 s for it. Nothing waits on them: lyrics from LRCLIB show meanwhile, and are replaced
+// if theirs are better.)
+const sources = SRC ? SRC.create(store, { durationWaitMs: 8000 }) : null;
 if (sources) sources.betterApi.useFetch(viaHelper);
 // Saved lyrics are kept for the most recently played songs only (about 6 KB each), so local
 // storage never fills up. Settings-like entries (timing nudges, stats, translations) stay.

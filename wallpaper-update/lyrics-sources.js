@@ -631,6 +631,7 @@
       unison: credit
     };
   }
+  var LOOK_VERSION = 2;
   var BetterLyricsApi = class {
     store;
     fetchFn;
@@ -654,7 +655,7 @@
       if (!media.title || !media.artist) return null;
       const m = { ...media }, key = "betterapi|" + (m.videoId || norm(m.artist) + "|" + norm(m.title));
       const saved = this.store.get(key);
-      if (saved && this.now() - saved.at < (saved.r ? KEEP_MS : MISS_MS)) return saved.r;
+      if (saved && (saved.r || saved.v === LOOK_VERSION) && this.now() - saved.at < (saved.r ? KEEP_MS : MISS_MS)) return saved.r;
       try {
         return await this.look(m, media, key, signal, saved);
       } catch {
@@ -668,7 +669,12 @@
       const c = duration && !signal.aborted ? nameToAsk(m) : null;
       if (!c) return saved ? saved.r : null;
       const params = { s: c.t, a: c.a, d: String(duration) };
-      if (m.album) params.al = m.album;
+      let r = await this.ask(m.album ? { ...params, al: m.album } : params, m, duration, signal);
+      if (!r && m.album && !signal.aborted && this.now() >= this.pauseUntil) r = await this.ask(params, m, duration, signal);
+      this.store.set(key, { at: this.now(), r, v: LOOK_VERSION });
+      return r;
+    }
+    async ask(params, m, duration, signal) {
       const ctl = new AbortController(), stop = () => ctl.abort();
       signal.addEventListener("abort", stop, { once: true });
       const timer = setTimeout(stop, TIMEOUT_MS2);
@@ -681,9 +687,7 @@
         const missing = res.status === 401 || res.status === 403 || res.status === 404;
         if (!res.ok && !missing) throw new Error("Better Lyrics HTTP " + res.status);
         const body = missing ? null : await res.json();
-        const r = body && typeof body.ttml === "string" ? apiRecordOf(body.ttml, { ...m, duration }) : null;
-        this.store.set(key, { at: this.now(), r });
-        return r;
+        return body && typeof body.ttml === "string" ? apiRecordOf(body.ttml, { ...m, duration }) : null;
       } finally {
         clearTimeout(timer);
         signal.removeEventListener("abort", stop);

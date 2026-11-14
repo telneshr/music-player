@@ -54,14 +54,41 @@ for (const status of [401, 403, 404]) {
     let t = 1000;
     const { urls, api } = asking(() => ({ status, body: {} }), { now: () => t });
     assert.equal(await api.find(media(), signal), null);
+    assert.equal(urls.length, 2, 'with the album, then without it');
     t += 60 * 60 * 1000;
     assert.equal(await api.find(media(), signal), null);
-    assert.equal(urls.length, 1);
+    assert.equal(urls.length, 2);
     t += 24 * 60 * 60 * 1000;
     await api.find(media(), signal);
-    assert.equal(urls.length, 2);
+    assert.equal(urls.length, 4);
   });
 }
+
+test('when the album leads to untimed words, or to nothing, it asks again without the album', async () => {
+  const UNTIMED = '<tt><body><div><p>Paper boats</p></div></body></tt>';
+  const { urls, api } = asking(() => (urls.length === 1 ? { status: 200, body: { ttml: UNTIMED } } : ttmlAnswer));
+  const r = await api.find(media(), signal);
+  assert.ok(r && hasWordTiming(r));
+  assert.deepEqual(urls.map((u) => new URL(u).searchParams.get('al')), ['Harbour', null]);
+  // Found with the album straight away: asked once.
+  const once = asking(() => ttmlAnswer);
+  assert.ok(await once.api.find(media(), signal));
+  assert.equal(once.urls.length, 1);
+  // No album to leave out: asked once.
+  const bare = asking(() => ({ status: 404, body: {} }));
+  assert.equal(await bare.api.find(media({ album: '' }), signal), null);
+  assert.equal(bare.urls.length, 1);
+});
+
+test('a song not found before this way of asking is asked again at once', async () => {
+  const storage = new MemoryStorage(), store = new Store(storage);
+  store.set('betterapi|abcdefghijk', { at: Date.now(), r: null });
+  const urls: string[] = [];
+  const fetch = (async (url: string) => { urls.push(url); return fakeResponse(ttmlAnswer); }) as unknown as FetchLike;
+  const api = new BetterLyricsApi(store, { fetch, durationWaitMs: 0 });
+  assert.ok(await api.find(media(), signal));
+  assert.equal(urls.length, 1);
+});
 
 test('told to slow down, it waits as long as it was told', async () => {
   let t = 1000;

@@ -20,13 +20,13 @@ $backupRoot = Join-Path $env:LOCALAPPDATA 'telnes-wallpaper-backup'
 $files = @('index.html', 'README.txt', 'project.json', 'helper\lyrics-helper.cs')
 $added = @('lyrics-sources.js', 'vis-sphere.js', 'vis-blob.js')
 $helperSource = 'helper\lyrics-helper.cs'
-# The live files this version was made from (2026-11-13, after the fourth update). If one has changed
+# The live files this version was made from (2026-11-14, after the fifth update). If one has changed
 # since, installing would overwrite that change, so the install stops instead (-Force goes ahead).
 $madeFrom = @{
-  'index.html'              = '8BDCF87E8DF4B6155C6A1F4DAEA43E0707D80B918961234DA2C16369E84BFD5E'
-  'README.txt'              = '3AE05B4DC495C115590DDE2FB6BB7DFE22D2C3B3CF3B77E1FEACDA1185BA7005'
-  'project.json'            = '71E5D94EFC7B8AFBEBABDF9EA943581C901483F6CA39F8A6748E25A3B3582E3B'
-  'helper\lyrics-helper.cs' = 'EDF9BD24CC5763A0D407DDCAC01A43A80A9BFD8D6061492EBD09DE4F2A8DCC44'
+  'index.html'              = 'ACD69E6491F7AF5116918400A9FFB4BA27C928DE6031DDB7F4688D2F56B4D03B'
+  'README.txt'              = '7768B75B079A69607E242A18C728FB8A456DF5180DF664E82043E6B4DA8150BD'
+  'project.json'            = 'BD284734CE582F1B9547BC4FA30F9E9B23EE1FB5D1440ED70746E5D8D73E194B'
+  'helper\lyrics-helper.cs' = 'BBE4164F3365BDBD73B0602C72E5D39BCDD99CE7C33D016773EE042591926C46'
 }
 
 if (-not (Test-Path (Join-Path $Wallpaper 'index.html'))) { throw "No wallpaper found at $Wallpaper" }
