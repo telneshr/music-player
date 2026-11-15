@@ -433,6 +433,14 @@
                 <span class="settext"><span class="setname">Start with Windows</span><span class="setdesc">It starts in the tray.</span></span>
                 <input class="switch" id="startup" type="checkbox">
               </label>
+              <div class="setrow">
+                <label class="settext" for="drawMode"><span class="setname">Lighter drawing during games</span><span class="setdesc">A game can keep the graphics card so busy that lyrics and the visualizer fall behind. This puts the app's screens together on the processor instead. Switching takes a second, and the music keeps playing.</span><span class="setdesc" id="drawModeNow"></span></label>
+                <select id="drawMode" class="text">
+                  <option value="off">Off</option>
+                  <option value="auto">When a game is running</option>
+                  <option value="on">Always</option>
+                </select>
+              </div>
             </div>
           </section>
 

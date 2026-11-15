@@ -70,7 +70,7 @@ public sealed class MiniWindow : Window
     }
 
     bool closingForGood;
-    public void CloseForGood() { closingForGood = true; Close(); }
+    public void CloseForGood() { closingForGood = true; web.Dispose(); Close(); }
 
     async Task Start()
     {
@@ -91,6 +91,12 @@ public sealed class MiniWindow : Window
     }
 
     public void Post(string json) => web.CoreWebView2?.PostWebMessageAsJson(json);
+
+    public void ShowQuietly()
+    {
+        ShowActivated = false;
+        Show();
+    }
 
     public void Open()
     {

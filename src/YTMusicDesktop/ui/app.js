@@ -1568,6 +1568,7 @@ $('offset').addEventListener('change', () => {
   applyLyricsOptions();
 });
 $('startup').addEventListener('change', () => send('setStartup', $('startup').checked ? 1 : 0));
+$('drawMode').addEventListener('change', () => send('setDrawMode', 0, $('drawMode').value));
 const saveDiscord = () => send('setDiscord', 0, JSON.stringify({ enabled: $('discordOn').checked, appId: $('discordId').value.trim() }));
 $('discordOn').addEventListener('change', saveDiscord);
 $('discordForm').addEventListener('submit', (e) => {
@@ -1662,6 +1663,33 @@ function showLyricTools() {
 }
 
 // ---------- messages from the app ----------
+// ---------- lighter drawing during games ----------
+// The app switches by starting the interface again, while the music plays on. It asks first where
+// you are (see the app's LightDrawing.cs), and the new interface goes back there.
+function placeForSwitch() {
+  if (lastSong) store('lastSong', lastSong);
+  return JSON.stringify({
+    view: current, item: openItemOf(current), scroll: $('view-' + current).scrollTop,
+    tab: visTab, big: bigLyrics, stats: Stats.handOver(),
+  });
+}
+
+function restorePlace(text) {
+  let p;
+  try { p = JSON.parse(text); } catch { return; }
+  if (!p || typeof p !== 'object') return;
+  if (p.stats) Stats.takeOver(p.stats);
+  if (p.tab && TABS[p.tab]) showTab(p.tab);
+  if (p.big) { setBigLyrics(true); return; }
+  const scroll = Number(p.scroll) || 0;
+  if (p.view === 'detail' && p.item) { rememberScreen(); fillDetail(p.item, scroll); }
+  else if (p.view === 'artist' && p.item) { rememberScreen(); fillArtist(p.item, scroll); }
+  else if (typeof p.view === 'string' && $('view-' + p.view) && p.view !== 'detail' && p.view !== 'artist') {
+    showView(p.view);
+    $('view-' + p.view).scrollTop = scroll;
+  }
+}
+
 window.chrome.webview.addEventListener('message', (e) => {
   const m = e.data;
   if (m.type === 'vis') Vis.data(m.b, m.s);
@@ -1670,6 +1698,11 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
+  else if (m.type === 'drawMode') {
+    $('drawMode').value = m.mode;
+    $('drawModeNow').textContent = m.mode === 'auto' ? (m.light ? 'On now: a game is running.' : 'Off now: no game is running.') : '';
+  }
+  else if (m.type === 'restorePlace') restorePlace(m.place);
   else if (m.type === 'discord') {
     $('discordOn').checked = m.enabled;
     if (document.activeElement !== $('discordId')) $('discordId').value = m.appId;

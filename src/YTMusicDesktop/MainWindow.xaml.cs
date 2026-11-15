@@ -32,8 +32,19 @@ public partial class MainWindow : Window
     record WindowPlace(double Left, double Top, double Width, double Height, bool Maximized);
 
     readonly bool testLog;
-    readonly string dataDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YTMusicDesktop");
+    readonly string dataDir = DataDir();
+    static string DataDir()
+    {
+#if DEBUG
+        // A graphics test runs apart from the real app, with its own (signed-out) browser data.
+        if (GfxTest != null) return Path.Combine(Path.GetTempPath(), "telnes-gfx");
+#endif
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YTMusicDesktop");
+    }
+#if DEBUG
+    // "--gfx <browser switches>": the test copy started with other graphics settings, to compare them.
+    static readonly string? GfxTest = Environment.GetCommandLineArgs().SkipWhile(a => a != "--gfx").Skip(1).FirstOrDefault();
+#endif
     readonly string logFile, placeFile;
     readonly Forms.NotifyIcon tray;
     bool quitting, uiReady, signedIn, hasSong, keysHeld, pageOpen = true;
@@ -84,28 +95,21 @@ public partial class MainWindow : Window
     {
         // The page starts songs because of clicks made in the interface, which it cannot see.
         // The app reports to Windows' media controls itself (see StartMediaControls), not the page.
-        var browserArgs = "--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling"
+        var hadData = Directory.Exists(Path.Combine(dataDir, "WebView2"));
+        baseArgs = "--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling"
             + " --disable-background-timer-throttling --disable-renderer-backgrounding";
 #if DEBUG
         // Cuts the test copy off from the internet, to see how it behaves without any.
-        if (Environment.GetCommandLineArgs().Contains("--offline")) browserArgs += " --proxy-server=http://127.0.0.1:9";
+        if (Environment.GetCommandLineArgs().Contains("--offline")) baseArgs += " --proxy-server=http://127.0.0.1:9";
+        if (GfxTest != null) baseArgs += " " + GfxTest;
 #endif
-        var options = new CoreWebView2EnvironmentOptions(browserArgs);
-        var env = environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"), options);
+        // The YouTube page has this browser to itself; the interface has its own (see LightDrawing.cs).
+        var env = environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"), new CoreWebView2EnvironmentOptions(baseArgs));
         await Player.EnsureCoreWebView2Async(env);
-        await Ui.EnsureCoreWebView2Async(env);
         Log("webview2 " + env.BrowserVersionString);
 
-        foreach (var core in new[] { Player.CoreWebView2, Ui.CoreWebView2 })
-        {
-            core.Settings.AreHostObjectsAllowed = false;
-            core.Settings.AreDevToolsEnabled = false;
-            core.Settings.IsPasswordAutosaveEnabled = false;
-            core.Settings.IsGeneralAutofillEnabled = false;
-            core.DownloadStarting += (_, e) => { e.Cancel = true; Log("download blocked"); };
-        }
-
         var player = Player.CoreWebView2;
+        SetUpCore(player);
         player.NavigationStarting += OnPlayerNavigationStarting;
         player.NewWindowRequested += OnPlayerNewWindowRequested;
         player.PermissionRequested += OnPermissionRequested;
@@ -113,26 +117,23 @@ public partial class MainWindow : Window
         await player.AddScriptToExecuteOnDocumentCreatedAsync(
             File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "bridge", "player-bridge.js")));
 
-        var ui = Ui.CoreWebView2;
-        ui.Settings.AreDefaultContextMenusEnabled = false;
-        ui.Settings.AreBrowserAcceleratorKeysEnabled = false;
-        // The interface's top bar stands in for the title bar: see TopBar.cs.
-        ui.Settings.IsNonClientRegionSupportEnabled = true;
-        ui.SetVirtualHostNameToFolderMapping(UiHost, Path.Combine(AppContext.BaseDirectory, "ui"),
-            CoreWebView2HostResourceAccessKind.DenyCors);
-        ui.NavigationStarting += OnUiNavigationStarting;
-        ui.NewWindowRequested += (_, e) => e.Handled = true;
-        ui.WebMessageReceived += OnUiMessage;
-
-        ui.Navigate($"https://{UiHost}/index.html");
+        LoadDrawMode();
+        uiLight = drawMode == "on";
+        if (!hadData) MarkMoved();
+        var moving = File.Exists(MovedFile) ? null : await ReadOldUiData(env);
+        await StartUi(moving);
         player.Navigate(Home);
         ShowPage(true);
+#if DEBUG
+        if (GfxTest != null) { signedIn = true; ShowPage(false); }
+#endif
 
 #if DEBUG
-        if (probeDir != null) { _ = RunProbe(probeDir); return; }
+        if (probeDir != null) { _ = RunProbe(probeDir); if (GfxTest == null || !Environment.GetCommandLineArgs().Contains("--full")) return; }
 #endif
         StartMediaControls();
         StartDiscord();
+        StartGameWatch();
         HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnWindowMessage);
         if (Environment.GetCommandLineArgs().Contains("--shots")) _ = TakeScreenshots();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -312,7 +313,8 @@ public partial class MainWindow : Window
             Player.HorizontalAlignment = HorizontalAlignment.Left;
             Player.Margin = new Thickness(-(width + 200), 0, 0, 0);
         }
-        Ui.Visibility = open ? Visibility.Hidden : Visibility.Visible;
+        // (While the interface starts again, it stays hidden until it's ready: see LightDrawing.cs.)
+        Ui.Visibility = open || switching ? Visibility.Hidden : Visibility.Visible;
         // Keys must reach what's on screen, not the page that just moved away. Only if the app is
         // what you're using: starting up in the background must not take the keyboard from anything.
         if (!open && IsActive) Ui.Focus();
@@ -348,6 +350,9 @@ public partial class MainWindow : Window
         {
             if (!stateKnown) { stateKnown = true; UpdateOwnBar(); }
             var now = root.GetProperty("signedIn").GetBoolean();
+#if DEBUG
+            if (GfxTest != null) now = true; // (the interface must show, though nobody is signed in there)
+#endif
             if (now != signedIn)
             {
                 Log("signedIn " + now);
@@ -406,6 +411,7 @@ public partial class MainWindow : Window
         }
         else return;
 
+        if (type is "state" or "queue" or "downloads") lastFromPage[type] = json;
         if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(json);
     }
 
@@ -422,10 +428,15 @@ public partial class MainWindow : Window
         {
             case "ready":
                 uiReady = true;
+                if (switching) AfterSwitch();
                 UpdateOwnBar();
                 SendGeminiKey();
                 SendStartup();
                 SendDiscord();
+                SendDrawMode();
+                return;
+            case "setDrawMode":
+                SetDrawMode(id);
                 return;
             case "openMini":
                 OpenMini();
@@ -636,10 +647,12 @@ public partial class MainWindow : Window
     }
 
     // ---------- mini player ----------
-    void OpenMini()
+    void OpenMini(bool quietly = false)
     {
-        if (environment == null) return;
-        mini ??= new MiniWindow(environment, dataDir, UiHost, OnMiniMessage);
+        if (uiEnvironment == null) return;
+        mini ??= new MiniWindow(uiEnvironment, dataDir, UiHost, OnMiniMessage);
+        // Back after the interface started again: it mustn't take the keyboard from a game.
+        if (quietly) { mini.ShowQuietly(); return; }
         mini.Open();
         Hide();
     }

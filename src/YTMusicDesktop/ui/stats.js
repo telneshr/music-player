@@ -61,6 +61,21 @@ const Stats = (() => {
     if (dirty && now - savedAt > SAVE_EVERY) save();
   }
 
+  // The interface is about to start again (see placeForSwitch): what's counted so far is saved, and the
+  // song playing now carries on where it was, so it isn't counted twice.
+  function handOver() {
+    save();
+    return { id: lastId, pos: lastPos, session, counted };
+  }
+  function takeOver(h) {
+    if (!h || typeof h.id !== 'string' || (lastId && lastId !== h.id)) return;
+    lastId = h.id;
+    lastPos = Number(h.pos) || 0;
+    session = Number(h.session) || 0;
+    counted = !!h.counted;
+    lastAt = 0;
+  }
+
   function summary(days) {
     const perSong = new Map();
     const bars = [];
@@ -204,5 +219,5 @@ const Stats = (() => {
   }));
   window.addEventListener('beforeunload', save);
 
-  return { note, render, save };
+  return { note, render, save, handOver, takeOver };
 })();
