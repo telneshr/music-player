@@ -34,6 +34,13 @@ test('titles are cleaned into candidates', () => {
   assert.ok(c.some((x) => x.t === 'Lantern Song' && x.a === 'Demo Band'), JSON.stringify(c));
 });
 
+test("a video's name after a dash is left out", () => {
+  const c = candidates('Demo Band - Lantern Song - Official Music Video - Harbour Festival 2023 (Demo)', 'Demo Band');
+  assert.ok(c.some((x) => x.t === 'Lantern Song' && x.a === 'Demo Band'), JSON.stringify(c));
+  // A dash that's part of the song's name stays.
+  assert.ok(candidates('Lantern Song - Night Version', 'Demo Band').some((x) => x.t === 'Lantern Song - Night Version'));
+});
+
 test('the version name in brackets counts', () => {
   assert.equal(versionTag('Lantern Song (Costa 2014) [feat. X] (Official Video)'), 'costa 2014');
   assert.equal(tagMatch('Lantern Song (Costa 2014)', 'Lantern Song (Costa 2014)'), 1);

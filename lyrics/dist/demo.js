@@ -3520,6 +3520,7 @@ ${exception.mark.snippet}`;
   }
 
   // src/match.ts
+  var VIDEO_TAIL = /\s+[-–—]\s+(?:official\b|(?:music|lyrics?)\s*video\b|video\s*(?:oficial|ufficiale|officiel)\b|(?:official\s*)?audio\b|lyrics?\b|visuali[sz]er\b).*$/i;
   function candidates(title, artist) {
     const list = [];
     const add = (t, a) => {
@@ -3536,7 +3537,9 @@ ${exception.mark.snippet}`;
     add(t2, a0);
     const firstArtist = a0.split(/\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\band\b)\s*/i)[0];
     add(t2, firstArtist);
-    const dash = t2.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+    const t3 = t2.replace(VIDEO_TAIL, "").trim();
+    add(t3, a0);
+    const dash = t3.match(/^(.+?)\s+[-–—]\s+(.+)$/);
     if (dash) {
       add(dash[2], dash[1]);
       add(dash[2].replace(FEAT, ""), dash[1].split(/\s*(?:,|&|feat\.?|ft\.?)\s*/i)[0]);
@@ -3904,7 +3907,7 @@ ${exception.mark.snippet}`;
       unison: credit
     };
   }
-  var LOOK_VERSION = 2;
+  var LOOK_VERSION = 3;
   var BetterLyricsApi = class {
     store;
     fetchFn;
@@ -3942,8 +3945,10 @@ ${exception.mark.snippet}`;
       const c = duration && !signal.aborted ? nameToAsk(m) : null;
       if (!c) return saved ? saved.r : null;
       const params = { s: c.t, a: c.a, d: String(duration) };
+      const more = () => !r && !signal.aborted && this.now() >= this.pauseUntil;
       let r = await this.ask(m.album ? { ...params, al: m.album } : params, m, duration, signal);
-      if (!r && m.album && !signal.aborted && this.now() >= this.pauseUntil) r = await this.ask(params, m, duration, signal);
+      if (more() && m.album) r = await this.ask(params, m, duration, signal);
+      if (more() && norm(m.album) !== norm(c.t)) r = await this.ask({ ...params, al: c.t }, m, duration, signal);
       this.store.set(key, { at: this.now(), r, v: LOOK_VERSION });
       return r;
     }

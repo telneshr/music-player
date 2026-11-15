@@ -37,10 +37,10 @@ export interface BetterLyricsOptions {
   /** How long to wait for the song's length before giving up on asking (ms). */
   durationWaitMs?: number;
 }
-// (v: how the answer was looked for. A song not found before asking again without the album, below,
-// is asked again now instead of waiting out its day.)
+// (v: how the answer was looked for. A song not found before the way of asking changed, below, is
+// asked again now instead of waiting out its day.)
 interface Saved { at: number; r: LrcRecord | null; v?: number }
-const LOOK_VERSION = 2;
+const LOOK_VERSION = 3;
 
 export class BetterLyricsApi {
   private readonly store: Store;
@@ -84,8 +84,12 @@ export class BetterLyricsApi {
     // The album as the player names it can lead the API to another entry of the same song: one it
     // hasn't got ready (401), or one with the words but no timing. Then it's asked once more without
     // the album, which finds the song by name, artist and length alone.
+    // Last, the song's own name as the album: a single is usually named after its song, and a music
+    // video comes with no album at all.
+    const more = () => !r && !signal.aborted && this.now() >= this.pauseUntil;
     let r = await this.ask(m.album ? { ...params, al: m.album } : params, m, duration, signal);
-    if (!r && m.album && !signal.aborted && this.now() >= this.pauseUntil) r = await this.ask(params, m, duration, signal);
+    if (more() && m.album) r = await this.ask(params, m, duration, signal);
+    if (more() && norm(m.album) !== norm(c.t)) r = await this.ask({ ...params, al: c.t }, m, duration, signal);
     this.store.set(key, { at: this.now(), r, v: LOOK_VERSION } satisfies Saved);
     return r;
   }

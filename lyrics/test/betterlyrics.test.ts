@@ -54,13 +54,13 @@ for (const status of [401, 403, 404]) {
     let t = 1000;
     const { urls, api } = asking(() => ({ status, body: {} }), { now: () => t });
     assert.equal(await api.find(media(), signal), null);
-    assert.equal(urls.length, 2, 'with the album, then without it');
+    assert.equal(urls.length, 3, "with the album, without it, then with the song's name as the album");
     t += 60 * 60 * 1000;
     assert.equal(await api.find(media(), signal), null);
-    assert.equal(urls.length, 2);
+    assert.equal(urls.length, 3);
     t += 24 * 60 * 60 * 1000;
     await api.find(media(), signal);
-    assert.equal(urls.length, 4);
+    assert.equal(urls.length, 6);
   });
 }
 
@@ -74,10 +74,21 @@ test('when the album leads to untimed words, or to nothing, it asks again withou
   const once = asking(() => ttmlAnswer);
   assert.ok(await once.api.find(media(), signal));
   assert.equal(once.urls.length, 1);
-  // No album to leave out: asked once.
+  // No album to leave out: asked without one, then with the song's name as the album.
   const bare = asking(() => ({ status: 404, body: {} }));
   assert.equal(await bare.api.find(media({ album: '' }), signal), null);
-  assert.equal(bare.urls.length, 1);
+  assert.deepEqual(bare.urls.map((u) => new URL(u).searchParams.get('al')), [null, 'Paper Boats']);
+  // The album already is the song's name: not asked that way twice.
+  const single = asking(() => ({ status: 404, body: {} }));
+  assert.equal(await single.api.find(media({ album: 'Paper Boats' }), signal), null);
+  assert.deepEqual(single.urls.map((u) => new URL(u).searchParams.get('al')), ['Paper Boats', null]);
+});
+
+test('a music video, with no album, finds the single it was ready under', async () => {
+  const { urls, api } = asking(() => (new URL(urls[urls.length - 1]).searchParams.get('al') === 'Paper Boats' ? ttmlAnswer : { status: 401, body: {} }));
+  const r = await api.find(media({ title: 'Demo Band - Paper Boats - Official Music Video - Harbour Festival 2023 (Demo)', album: '' }), signal);
+  assert.ok(r && hasWordTiming(r));
+  assert.deepEqual(urls.map((u) => [new URL(u).searchParams.get('s'), new URL(u).searchParams.get('al')]), [['Paper Boats', null], ['Paper Boats', 'Paper Boats']]);
 });
 
 test('a song not found before this way of asking is asked again at once', async () => {

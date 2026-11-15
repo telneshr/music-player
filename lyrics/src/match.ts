@@ -8,6 +8,8 @@ export interface Cand { t: string; a: string; ai?: boolean }
 
 // The names to search with: as given, cleaned of "(Official Video)" and the like, without featured
 // artists, the first artist only, and "Artist - Title" titles split.
+const VIDEO_TAIL = /\s+[-–—]\s+(?:official\b|(?:music|lyrics?)\s*video\b|video\s*(?:oficial|ufficiale|officiel)\b|(?:official\s*)?audio\b|lyrics?\b|visuali[sz]er\b).*$/i;
+
 export function candidates(title: string, artist: string): Cand[] {
   const list: Cand[] = [];
   const add = (t: string, a: string) => {
@@ -23,8 +25,11 @@ export function candidates(title: string, artist: string): Cand[] {
   add(t2, a0);
   const firstArtist = a0.split(/\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\band\b)\s*/i)[0];
   add(t2, firstArtist);
+  // "Song - Official Music Video - Some Contest 2023": after the dash comes the video's name, not the song's.
+  const t3 = t2.replace(VIDEO_TAIL, '').trim();
+  add(t3, a0);
   // "Artist - Title" titles (YouTube & co.)
-  const dash = t2.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  const dash = t3.match(/^(.+?)\s+[-–—]\s+(.+)$/);
   if (dash) { add(dash[2], dash[1]); add(dash[2].replace(FEAT, ''), dash[1].split(/\s*(?:,|&|feat\.?|ft\.?)\s*/i)[0]); }
   return list;
 }
