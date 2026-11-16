@@ -3226,6 +3226,7 @@ ${exception.mark.snippet}`;
     const missing = (xs, ys) => xs.filter((x) => ys.some((y) => lineLike(x, y) >= 0.8)).length < 2;
     return missing(A.slice(-4), B) && missing(B.slice(-4), A) || missing(A.slice(0, 4), B) && missing(B.slice(0, 4), A);
   }
+  var asLineTimed = (x) => x.syncedLyrics ? { ...x, lyricsfile: null, hasWordSync: false } : x;
   function closeTiming(a, b) {
     const o = textOffset(a, b);
     return !!o && Math.abs(o.med) <= 0.6 && o.mad <= 0.35 && o.bad <= 0.1;
@@ -4338,6 +4339,7 @@ ${JSON.stringify(lines)}` }] }],
   var MISS_TTL = 6 * 3600 * 1e3;
   var MISS_VERSION = 2;
   var SPLIT_VERSION = 1;
+  var WORD_VERSION = 1;
   var WEEK = 7 * 864e5;
   var cacheKeyOf = (artist, title) => norm(artist) + "|" + norm(title);
   function lyricsfileNeeded(r) {
@@ -4398,7 +4400,7 @@ ${JSON.stringify(lines)}` }] }],
       const slim = slimOf(r);
       if (alts && alts.length) slim.alts = alts.map(slimOf);
       slim.altv = ALT_VERSION;
-      this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0, ws: SPLIT_VERSION });
+      this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0, ws: SPLIT_VERSION, wv: WORD_VERSION });
       return slim;
     }
     // Is this upload's length clearly different from the song playing (when we know it)?
@@ -4451,6 +4453,13 @@ ${JSON.stringify(lines)}` }] }],
         const old = cached.r;
         return again(() => {
           store.set(cacheKey, { ...cached, ws: SPLIT_VERSION });
+          return old;
+        });
+      }
+      if (cached && cached.hit && cached.r && hasSynced(cached.r) && !hasWordTiming(cached.r) && !cached.r.fit && !cached.r.picked && cached.wv !== WORD_VERSION) {
+        const old = cached.r;
+        return again(() => {
+          store.set(cacheKey, { ...cached, wv: WORD_VERSION });
           return old;
         });
       }
@@ -4511,7 +4520,9 @@ ${JSON.stringify(lines)}` }] }],
       const upgrade = async (r2, c) => {
         if (!r2 || hasWordTiming(r2)) return r2;
         const ref = media.duration || r2.duration || 0;
-        const fits = (x) => hasWordTiming(x) && !(ref && x.duration && Math.abs(x.duration - ref) > 3) && scoreResult(x, c, ref) >= 60 && !otherRecording(r2, x);
+        const lengthFits = (x) => !(ref && x.duration && Math.abs(x.duration - ref) > 3);
+        const sameTiming = (x) => closeTiming(r2, asLineTimed(x)) && !overruns(x, media.duration);
+        const fits = (x) => hasWordTiming(x) && !otherRecording(r2, x) && (lengthFits(x) ? scoreResult(x, c, ref) >= 60 : sameTiming(x) && scoreResult(x, c, 0) >= 60);
         try {
           const s = await api2("search", { track_name: searchTitle(r2.trackName || c.t), artist_name: r2.artistName || c.a });
           const better = Array.isArray(s) ? s.filter(fits) : [];
@@ -4841,9 +4852,11 @@ ${JSON.stringify(lines)}` }] }],
       alts = alts.map((a) => lineConsensus(a, reps.filter((x) => x.id !== a.id)));
       if (!hasWordTiming(primary)) {
         const pp = primary;
-        const w = alts.find((a) => hasWordTiming(a) && closeTiming(pp, a));
+        const agrees = (a) => hasWordTiming(a) && (closeTiming(pp, a) || closeTiming(pp, asLineTimed(a)));
+        const w = alts.find(agrees) || res.find((a) => a.id !== pp.id && !otherRecording(pp, a) && !otherVersion(a) && !overruns(a, ref) && variantOf(a.trackName) === variantOf(r.trackName) && scoreResult(songPart(a), c, 0) >= 60 && agrees(a));
         if (w) {
-          const o = textOffset(w, primary), sh = ((primary.votes || 1) > (w.votes || 1) || w.bulk) && Math.abs(o.med) >= 0.1 ? Math.round(o.med * 100) / 100 : 0;
+          const o = textOffset(w, primary) || textOffset(asLineTimed(w), primary);
+          const sh = o && ((primary.votes || 1) > (w.votes || 1) || w.bulk) && Math.abs(o.med) >= 0.1 ? Math.round(o.med * 100) / 100 : 0;
           const old = { ...primary };
           delete old.fam;
           delete old.full;
@@ -5528,7 +5541,7 @@ ${JSON.stringify(lines)}` }] }],
       saved.picked = true;
       saved.altv = ALT_VERSION;
       const D = this.d.media.duration;
-      this.d.store.set(this.key, { hit: true, at: this.d.now(), r: saved, durFor: D > 0 ? Math.round(D) : 0, ws: SPLIT_VERSION });
+      this.d.store.set(this.key, { hit: true, at: this.d.now(), r: saved, durFor: D > 0 ? Math.round(D) : 0, ws: SPLIT_VERSION, wv: WORD_VERSION });
       this.list = null;
     }
   };

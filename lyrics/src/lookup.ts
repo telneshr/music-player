@@ -9,7 +9,7 @@ import { hasAny, hasSynced, hasWordTiming, otherRecording } from './record.ts';
 import { FILLER, MESSY, NOISE, norm, searchTitle, tagMatch, taggedTitle, variantOf, versionTag } from './text.ts';
 import { splitTranslations } from './parse.ts';
 import {
-  borrowWordTimes, closeTiming, copyOf, fitOtherVersion, fitRecord, isWordSplit, lineConsensus, lineTimes, manyShortLines, otherEnds,
+  asLineTimed, borrowWordTimes, closeTiming, copyOf, fitOtherVersion, fitRecord, isWordSplit, lineConsensus, lineTimes, manyShortLines, otherEnds,
   overruns, textOffset, timedLines, timingEnd, timingsAgree, translationsFrom,
 } from './timing.ts';
 import type { LrcRecord, Media } from './types.ts';
@@ -23,9 +23,12 @@ const MISS_VERSION = 2;
 // Raised when telling word-by-word uploads from songs with many one-word lines changes: such songs
 // saved before had every other upload set aside, so no other timing to compare, and are looked up again.
 export const SPLIT_VERSION = 1;
+// Raised when word timing can be found in more places (another length of the same recording):
+// songs saved with line timing only are looked up once more.
+export const WORD_VERSION = 1;
 const WEEK = 7 * 86400000;
 
-export interface CacheEntry { hit: boolean; at: number; r?: LrcRecord; durFor?: number; ai?: boolean; mv?: number; ws?: number }
+export interface CacheEntry { hit: boolean; at: number; r?: LrcRecord; durFor?: number; ai?: boolean; mv?: number; ws?: number; wv?: number }
 
 export interface FinderDeps {
   lrclib: Lrclib;
@@ -93,7 +96,7 @@ export class Finder {
     const slim = slimOf(r);
     if (alts && alts.length) slim.alts = alts.map(slimOf);
     slim.altv = ALT_VERSION;
-    this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0, ws: SPLIT_VERSION } satisfies CacheEntry);
+    this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0, ws: SPLIT_VERSION, wv: WORD_VERSION } satisfies CacheEntry);
     return slim;
   }
   // Is this upload's length clearly different from the song playing (when we know it)?
@@ -134,6 +137,11 @@ export class Finder {
         cached.ws !== SPLIT_VERSION && manyShortLines(cached.r)) {
       const old = cached.r;
       return again(() => { store.set(cacheKey, { ...cached, ws: SPLIT_VERSION }); return old; });
+    }
+    if (cached && cached.hit && cached.r && hasSynced(cached.r) && !hasWordTiming(cached.r) && !cached.r.fit && !cached.r.picked &&
+        cached.wv !== WORD_VERSION) {
+      const old = cached.r;
+      return again(() => { store.set(cacheKey, { ...cached, wv: WORD_VERSION }); return old; });
     }
     // Only unsynced words were found (or another version's timing, fitted): look again after an update
     // and otherwise once a week, as timed uploads keep being added to LRCLIB. If that fails, keep these.
@@ -194,7 +202,12 @@ export class Finder {
     const upgrade = async (r: LrcRecord | null, c: Cand): Promise<LrcRecord | null> => {
       if (!r || hasWordTiming(r)) return r;
       const ref = media.duration || r.duration || 0;
-      const fits = (x: LrcRecord) => hasWordTiming(x) && !(ref && x.duration && Math.abs(x.duration - ref) > 3) && scoreResult(x, c, ref) >= 60 && !otherRecording(r, x);
+      const lengthFits = (x: LrcRecord) => !(ref && x.duration && Math.abs(x.duration - ref) > 3);
+      // Another length can still be this recording: YouTube's entry can run on past the song (a
+      // video's ending, a silence), or be cut short of it. Its lines then fall where ours do.
+      const sameTiming = (x: LrcRecord) => closeTiming(r, asLineTimed(x)) && !overruns(x, media.duration);
+      const fits = (x: LrcRecord) => hasWordTiming(x) && !otherRecording(r, x) &&
+        (lengthFits(x) ? scoreResult(x, c, ref) >= 60 : sameTiming(x) && scoreResult(x, c, 0) >= 60);
       // Only a nicety: if LRCLIB is too busy to answer this, show what we have.
       try {
         const s = await api('search', { track_name: searchTitle(r.trackName || c.t), artist_name: r.artistName || c.a });
@@ -503,12 +516,16 @@ export class Finder {
     // Real word-by-word timing beats estimated word times: when the timing chosen has only line starts
     // and an upload timed word by word agrees with it to about half a second, show that one (moved onto
     // the chosen line starts when those are better backed: more uploads, or the word timing is only a
-    // bulk copy).
+    // bulk copy). Also an upload of another length, when it's this recording: YouTube's entry can run
+    // on past the song (a video's ending, a silence), and then the song's own uploads are shorter.
     if (!hasWordTiming(primary)) {
       const pp = primary;
-      const w = alts.find((a) => hasWordTiming(a) && closeTiming(pp, a));
+      const agrees = (a: LrcRecord) => hasWordTiming(a) && (closeTiming(pp, a) || closeTiming(pp, asLineTimed(a)));
+      const w = alts.find(agrees) || res.find((a) => a.id !== pp.id && !otherRecording(pp, a) && !otherVersion(a) && !overruns(a, ref) &&
+        variantOf(a.trackName) === variantOf(r.trackName) && scoreResult(songPart(a), c, 0) >= 60 && agrees(a));
       if (w) {
-        const o = textOffset(w, primary)!, sh = ((primary.votes || 1) > (w.votes || 1) || w.bulk) && Math.abs(o.med) >= 0.1 ? Math.round(o.med * 100) / 100 : 0;
+        const o = textOffset(w, primary) || textOffset(asLineTimed(w), primary);
+        const sh = o && ((primary.votes || 1) > (w.votes || 1) || w.bulk) && Math.abs(o.med) >= 0.1 ? Math.round(o.med * 100) / 100 : 0;
         const old = { ...primary }; delete old.fam; delete old.full;
         alts = [old, ...alts.filter((a) => a !== w)];
         primary = { ...w, fam: 1, votes: Math.max(primary.votes || 1, w.votes || 1), bulk: undefined };

@@ -112,6 +112,9 @@ export function otherEnds(a: LrcRecord, b: LrcRecord): boolean {
   const missing = (xs: string[], ys: string[]) => xs.filter((x) => ys.some((y) => lineLike(x, y) >= 0.8)).length < 2;
   return (missing(A.slice(-4), B) && missing(B.slice(-4), A)) || (missing(A.slice(0, 4), B) && missing(B.slice(0, 4), A));
 }
+// An upload by its line timing alone: word timing can join short lines into longer ones, and then
+// doesn't compare line for line with other uploads.
+export const asLineTimed = (x: LrcRecord): LrcRecord => (x.syncedLyrics ? { ...x, lyricsfile: null, hasWordSync: false } : x);
 // Two timings of the same recording that agree to about half a second, hardly a line further off.
 export function closeTiming(a: LrcRecord, b: LrcRecord): boolean {
   const o = textOffset(a, b);

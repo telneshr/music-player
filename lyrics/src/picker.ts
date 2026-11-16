@@ -4,7 +4,7 @@
    fits best. The choice is remembered. Only loudness levels are used: no audio is kept. */
 import { fitRecord, closeTiming, lineTimes, lrcOf, textOffset, timedLines, timingEnd } from './timing.ts';
 import { hasWordTiming } from './record.ts';
-import { ALT_VERSION, SPLIT_VERSION, slimOf, type CacheEntry } from './lookup.ts';
+import { ALT_VERSION, SPLIT_VERSION, WORD_VERSION, slimOf, type CacheEntry } from './lookup.ts';
 import { lowerBound } from './text.ts';
 import { parseLRC } from './parse.ts';
 import type { Store } from './cache.ts';
@@ -174,7 +174,7 @@ export class VersionPicker {
     const saved = slimOf(chosen);
     saved.alts = others.map(slimOf); saved.picked = true; saved.altv = ALT_VERSION;
     const D = this.d.media.duration;
-    this.d.store.set(this.key, { hit: true, at: this.d.now(), r: saved, durFor: D > 0 ? Math.round(D) : 0, ws: SPLIT_VERSION } satisfies CacheEntry);
+    this.d.store.set(this.key, { hit: true, at: this.d.now(), r: saved, durFor: D > 0 ? Math.round(D) : 0, ws: SPLIT_VERSION, wv: WORD_VERSION } satisfies CacheEntry);
     this.list = null;
   }
 }

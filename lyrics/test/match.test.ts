@@ -2,7 +2,7 @@
    from another version, the song's length. All against a fake LRCLIB with made-up uploads. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Finder, cacheKeyOf } from '../src/lookup.ts';
+import { Finder, cacheKeyOf, ALT_VERSION, SPLIT_VERSION } from '../src/lookup.ts';
 import { Lrclib } from '../src/lrclib.ts';
 import { MemoryStorage, Store } from '../src/cache.ts';
 import { candidates, scoreResult, pick } from '../src/match.ts';
@@ -151,6 +151,37 @@ test('word timing the search leaves out is still found through the exact match',
   const r = await new Finder({ lrclib, store: new Store(new MemoryStorage()), media, durationWaitMs: 0 }).lookup({ title: media.title, artist: media.artist, album: '' }, new AbortController().signal);
   assert.equal(r!.id, wordTimed.id);
   assert.ok(hasWordTiming(r!));
+});
+
+test('word timing from an upload of another length, when its lines fall where this one\'s do', async () => {
+  const words = placeholderLines(16);
+  const T = times(16, 10); // the last line well before either end
+  // YouTube's entry runs 19 s past the song; the word-timed upload is the song alone, and its word
+  // timing joins the lines in pairs.
+  const lineOnly = synced('Lantern Song', ARTIST, 262, words, T);
+  const paired = words.flatMap((x, i): [number, string][] => (i % 2 ? [] : [[T[i] + 0.2, x + ' ' + (words[i + 1] || '')]]));
+  const wordTimed = synced('Lantern Song', ARTIST, 243, words, T.map((t) => t + 0.2), {
+    hasWordSync: true, lyricsfile: toLyricsfile(paired, 'Lantern Song', ARTIST),
+  });
+  // Many copies of the long entry's line timing, as on a popular song.
+  const copies = [1, 2, 3, 4, 5].map(() => synced('Lantern Song', ARTIST, 262, words, T));
+  const store = new Store(new MemoryStorage());
+  for (const uploads of [[lineOnly, wordTimed], [lineOnly, ...copies, wordTimed]]) {
+    const { r } = await find(uploads, { title: 'Lantern Song', duration: 262 }, new Store(new MemoryStorage()));
+    assert.equal(r!.id, wordTimed.id, uploads.length + ' uploads');
+    assert.ok(hasWordTiming(r!));
+  }
+  // Saved before with the line timing alone, it's looked up once more.
+  const key = cacheKeyOf(ARTIST, 'Lantern Song');
+  store.set(key, { hit: true, at: Date.now(), r: { ...lineOnly, altv: ALT_VERSION }, durFor: 262, ws: SPLIT_VERSION });
+  const again = await find([lineOnly, wordTimed], { title: 'Lantern Song', duration: 262 }, store);
+  assert.equal(again.r!.id, wordTimed.id);
+  // Timed differently (another mix, say): the line timing for this length stays.
+  const elsewhere = synced('Lantern Song', ARTIST, 243, words, T.map((t) => t - 6), {
+    hasWordSync: true, lyricsfile: toLyricsfile(words.map((x, i): [number, string] => [T[i] - 6, x]), 'Lantern Song', ARTIST),
+  });
+  const other = await find([lineOnly, elsewhere], { title: 'Lantern Song', duration: 262 });
+  assert.equal(other.r!.id, lineOnly.id);
 });
 
 test('timing fitted from another version: only unsynced words for this length', async () => {
