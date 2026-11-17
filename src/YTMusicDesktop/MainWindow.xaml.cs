@@ -881,7 +881,7 @@ public partial class MainWindow : Window
     {
         try { discordSettings = JsonSerializer.Deserialize<DiscordSettings>(File.ReadAllText(DiscordFile)) ?? discordSettings; }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
-        discord = new DiscordPresence((_) => Dispatcher.BeginInvoke(SendDiscord));
+        discord = new DiscordPresence((_) => Dispatcher.BeginInvoke(SendDiscord), Path.Combine(dataDir, "discord-worked.txt"));
         discord.Configure(discordSettings.Enabled, discordSettings.AppId);
     }
 

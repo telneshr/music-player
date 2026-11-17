@@ -13,11 +13,14 @@ public sealed class DiscordPresence : IDisposable
     public record Song(string Title, string Artist, string Album, string Art, bool Playing, double Position, double Duration);
 
     const int OpHandshake = 0, OpFrame = 1, OpClose = 2;
-    const int MinSendGapMs = 5000, RetryConnectMs = 15000;
+    const int MinSendGapMs = 5000, RetryConnectMs = 15000, LongestWaitMs = 300000;
+    const int InvalidClientId = 4000;
+    internal static string PipePrefix = "discord-ipc-"; // a test points this at a stand-in
 
     readonly object gate = new();
     readonly CancellationTokenSource stop = new();
     readonly Action<string> onStatus;
+    readonly string? workedFile;
     bool enabled;
     string appId = "";
     Song? song;
@@ -26,12 +29,19 @@ public sealed class DiscordPresence : IDisposable
     NamedPipeClientStream? pipe;
     string connectedId = "", sentKey = "";
     long sentStart;
-    bool rejected;
+    // Discord also turns an ID away when it can't reach its servers to check it, so a refusal is
+    // never final: telnes keeps asking, less and less often. Only an ID that has never worked is
+    // reported as wrong. The last ID Discord took is remembered in workedFile.
+    string workedId = "";
+    int refusals;
     DateTime nextConnect = DateTime.MinValue, lastSend = DateTime.MinValue;
 
-    public DiscordPresence(Action<string> onStatus)
+    public DiscordPresence(Action<string> onStatus, string? workedFile = null)
     {
         this.onStatus = onStatus;
+        this.workedFile = workedFile;
+        try { if (workedFile != null && File.Exists(workedFile)) workedId = File.ReadAllText(workedFile).Trim(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         _ = Task.Run(Run);
     }
 
@@ -40,7 +50,7 @@ public sealed class DiscordPresence : IDisposable
         lock (gate)
         {
             this.enabled = enabled;
-            if (this.appId != appId) { rejected = false; nextConnect = DateTime.MinValue; }
+            if (this.appId != appId) { refusals = 0; nextConnect = DateTime.MinValue; }
             this.appId = appId;
         }
     }
@@ -86,7 +96,6 @@ public sealed class DiscordPresence : IDisposable
             return;
         }
         if (pipe != null && connectedId != id) Disconnect();
-        if (rejected) { SetStatus("Discord didn't accept this application ID."); return; }
         if (pipe == null || !pipe.IsConnected)
         {
             if (DateTime.UtcNow < nextConnect) return;
@@ -113,24 +122,25 @@ public sealed class DiscordPresence : IDisposable
     {
         for (var i = 0; i < 10; i++)
         {
-            var client = new NamedPipeClientStream(".", "discord-ipc-" + i, PipeDirection.InOut, PipeOptions.Asynchronous);
+            var client = new NamedPipeClientStream(".", PipePrefix + i, PipeDirection.InOut, PipeOptions.Asynchronous);
             try
             {
                 await client.ConnectAsync(200, stop.Token);
                 await Write(client, OpHandshake, JsonSerializer.Serialize(new { v = 1, client_id = id }));
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
                 timeout.CancelAfter(4000);
-                var (op, _) = await Read(client, timeout.Token);
+                var (op, body) = await Read(client, timeout.Token);
                 if (op == OpClose)
                 {
                     client.Dispose();
-                    rejected = true;
-                    SetStatus("Discord didn't accept this application ID.");
+                    Refused(id, body);
                     return false;
                 }
                 pipe = client;
                 connectedId = id;
                 sentKey = "";
+                refusals = 0;
+                Remember(id);
                 _ = Task.Run(() => Listen(client));
                 SetStatus("Connected to Discord.");
                 return true;
@@ -144,22 +154,55 @@ public sealed class DiscordPresence : IDisposable
         return false;
     }
 
-    // Discord's replies aren't needed, but reading them shows when it closes or refuses the ID.
+    void Refused(string id, string body)
+    {
+        refusals++;
+        var wait = Math.Min((long)RetryConnectMs << Math.Min(refusals - 1, 5), LongestWaitMs);
+        nextConnect = DateTime.UtcNow.AddMilliseconds(wait);
+        var badId = CloseCode(body) == InvalidClientId && id != workedId && refusals >= 2;
+        SetStatus(badId
+            ? "Discord didn't accept this application ID."
+            : "Discord couldn't confirm the application ID, probably a connection problem. Trying again…");
+    }
+
+    static int CloseCode(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("code", out var c) && c.TryGetInt32(out var n) ? n : 0;
+        }
+        catch (JsonException) { return 0; }
+    }
+
+    void Remember(string id)
+    {
+        if (id == workedId) return;
+        workedId = id;
+        try { if (workedFile != null) File.WriteAllText(workedFile, id); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    // Discord's replies aren't needed, but reading them shows when it closes the connection.
+    // Discord closes it when its own connection drops, so telnes connects again shortly after.
     async Task Listen(NamedPipeClientStream client)
     {
+        var closed = false;
         try
         {
             while (!stop.IsCancellationRequested)
             {
                 var (op, _) = await Read(client, stop.Token);
-                if (op == OpClose) { rejected = true; break; }
+                if (op == OpClose) { closed = true; break; }
             }
         }
         catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException) { }
         if (pipe == client)
         {
             Disconnect();
-            if (!stop.IsCancellationRequested && !rejected) SetStatus("Discord isn't running. It'll connect when Discord opens.");
+            if (stop.IsCancellationRequested) return;
+            nextConnect = DateTime.UtcNow.AddMilliseconds(RetryConnectMs);
+            SetStatus(closed ? "Lost the connection to Discord. Trying again…" : "Discord isn't running. It'll connect when Discord opens.");
         }
     }
 
