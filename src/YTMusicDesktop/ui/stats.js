@@ -169,7 +169,7 @@ const Stats = (() => {
     if (!on) { body.replaceChildren(make('p', 'note', 'Stats are turned off in Settings.')); return; }
     const sum = summary(period);
     if (!sum.songs.length) {
-      body.replaceChildren(make('p', 'note', 'Nothing counted for this period yet. Songs show up here once you\'ve listened for 30 seconds.'));
+      body.replaceChildren(emptyState('Nothing counted yet', 'Songs show up here once you\'ve listened to them for 30 seconds.'));
       return;
     }
     const figures = make('div', 'statfigs');

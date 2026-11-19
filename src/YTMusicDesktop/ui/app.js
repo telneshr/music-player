@@ -121,6 +121,19 @@ const make = (tag, cls, text) => {
   if (text != null) e.textContent = text;
   return e;
 };
+// An empty screen: a row of halftone dots, what this place is for, and at most one thing to do.
+const emptyState = (title, text, action) => {
+  const box = make('div', 'empty');
+  box.append(make('span', 'emptydots'), make('p', 'emptytitle', title));
+  if (text) box.append(make('p', 'emptytext', text));
+  if (action) {
+    const b = make('button', 'btn', action.label);
+    b.type = 'button';
+    b.addEventListener('click', action.run);
+    box.append(b);
+  }
+  return box;
+};
 
 const state = { pos: 0, dur: 0, playing: false, at: 0, seeking: false, volumeHeld: false, art: '', id: '' };
 
@@ -374,6 +387,8 @@ function currentItem() {
 // A line of text with the names in it that open a page. Rows are buttons themselves, so the name
 // takes the click for itself; the row's menu reaches the same pages from the keyboard.
 function fillLinked(el, text, item) {
+  // YouTube joins its parts with "•"; telnes uses one quieter mark everywhere.
+  text = (text || '').replace(/\s*•\s*/g, ' · ');
   const links = [
     ...((item && item.artists) || []).map((a) => ({ name: a.name, open: () => openArtist(linkItem(a)) })),
     ...(item && item.album ? [{ name: item.album.name, open: () => openDetail(linkItem(item.album, 'Album')) }] : []),
@@ -493,7 +508,7 @@ function applyState(s) {
     all('[data-artist]').forEach((e) => fillLinked(e, artistLine, lineItem));
   }
   document.title = s.title ? s.title + ' · telnes' : 'telnes';
-  $('heroLabel').textContent = s.playing ? 'Now playing' : s.title ? 'Pick up where you left off' : 'Nothing playing yet';
+  $('heroLabel').textContent = s.playing ? 'Now playing' : s.title ? 'Pick up where you left off' : '';
 
   const art = safeArt(s.art);
   if (art !== state.art) {
@@ -815,7 +830,7 @@ function applyData(m) {
     const items = m.shelves.flatMap((s) => s.items).slice(0, req.options.limit);
     m.shelves = items.length ? [{ title: '', items, more: '' }] : [];
   }
-  if (!m.shelves.length) { req.target.replaceChildren(make('p', 'note', 'Nothing here.')); }
+  if (!m.shelves.length) req.target.replaceChildren(req.options.empty ? emptyState(...req.options.empty) : make('p', 'note', 'Nothing here.'));
   else if (req.options.search) req.target.replaceChildren(renderSearch(m.shelves, req.path, m.bestSong));
   else if (req.options.home) renderHome(m.shelves, req);
   else req.target.replaceChildren(...m.shelves.map((s) => renderShelf(s, req.options, req.path)));
@@ -940,15 +955,19 @@ function trackRow(item, number, fallbackArt, options) {
   if (item.id) { row.dataset.dl = item.id; Downloads.markRow(row); }
   if (item.id && item.id === state.id) row.classList.add('current');
   row.addEventListener('click', () => openItem(item));
-  const img = make('img', 'thumb small');
-  img.alt = '';
-  img.loading = 'lazy';
-  setCover(img, safeArt(item.art) || fallbackArt, 140);
+  // An album's songs all share its cover, already shown big above them, so they go without.
+  const img = options && options.noThumbs ? null : make('img', 'thumb small');
+  if (img) {
+    img.alt = '';
+    img.loading = 'lazy';
+    setCover(img, safeArt(item.art) || fallbackArt, 140);
+  } else row.classList.add('nothumb');
   // YouTube runs these together: "Song • Artist • Album • 3:21 • 56M plays". Each gets its own column.
   const parts = (item.subtitle || '').split(/\s*[·•]\s*/).filter(Boolean);
   const take = (pattern) => { const i = parts.findIndex((p) => pattern.test(p)); return i < 0 ? '' : parts.splice(i, 1)[0]; };
   const length = item.time || take(/^\d+:\d\d(:\d\d)?$/);
-  const plays = take(/\d.*\s*(plays?|views?)$/i);
+  // A year goes in the same column as plays, so the "All" list's columns line up.
+  const plays = take(/\d.*\s*(plays?|views?)$/i) || take(/^\d{4}$/);
   const type = /^(song|video|album|single|ep|artist|playlist)$/i.test(parts[0] || '') ? parts.shift() : '';
   const txt = make('span', 'txt');
   const sub = make('span', 't2'), albumCol = make('span', 't2 album');
@@ -957,7 +976,7 @@ function trackRow(item, number, fallbackArt, options) {
   txt.append(make('span', 't1', item.title), sub);
   if (number == null) row.classList.add('nonum');
   else row.append(make('span', 'num', String(number)));
-  row.append(img, txt, albumCol);
+  row.append(...(img ? [img] : []), txt, albumCol);
   if (number == null) row.append(make('span', 't2 plays', plays));
   row.append(make('span', 't2 len', length));
   if (row.classList.contains('current')) Vis.markRow(row, true);
@@ -1129,7 +1148,10 @@ function renderSearch(shelves, path, bestSong) {
   const found = shelves.flatMap((s) => s.items);
   // YouTube's best match can be a song's video: the song itself goes first, not the songs after it.
   const lead = bestSong && found[0] && isSongOf(bestSong, found[0]) ? [bestSong] : [];
-  const items = songsFirst([...lead, ...found.filter((i) => !lead.some((l) => l.id === i.id))]);
+  // YouTube's own top card (an artist or album) comes first; an artist also listed below isn't repeated.
+  const seen = new Set();
+  const once = (i) => { const key = i.id || browseIdOf(i); if (!key) return true; if (seen.has(key)) return false; seen.add(key); return true; };
+  const items = songsFirst([...lead, ...found.filter((i) => !lead.some((l) => l.id === i.id))]).filter(once);
   const [top, ...rest] = items;
   const words = plainWords(lastQuery);
   const isRelated = (i) => {
@@ -1147,7 +1169,9 @@ function renderSearch(shelves, path, bestSong) {
   img.alt = '';
   setItemCover(img, top, 680);
   if (isArtistItem(top)) img.classList.add('round');
-  best.append(make('span', 'lab', 'Top result'), img, make('span', 'toptitle', top.title), make('span', 't2 wrap', top.subtitle || ''));
+  const topSub = make('span', 't2 wrap');
+  fillLinked(topSub, top.subtitle || '', top);
+  best.append(make('span', 'lab', 'Top result'), img, make('span', 'toptitle', top.title), topSub);
 
   // YouTube pads short result lists with loosely related songs: those go under their own heading.
   const list = make('div', 'tracks');
@@ -1367,7 +1391,7 @@ function fillDetail(item, scrollTo = 0) {
   $('detailCover').hidden = !id.startsWith('VL') || !!item.notYours;
   $('detailCover').onclick = () => Covers.open(id, item.title);
   $('detailTitle').textContent = item.title;
-  $('detailSub').textContent = item.subtitle || '';
+  showDetailSub(item);
   $('detailBtns').hidden = true;
   $('detailFilterBox').hidden = true;
   $('detailFilter').value = '';
@@ -1388,7 +1412,9 @@ function fillDetail(item, scrollTo = 0) {
         $('detailArt').hidden = false;
         setItemCover($('detailArt'), item, 680);
       }
-      if (!item.subtitle && header.subtitle) { item.subtitle = header.subtitle; $('detailSub').textContent = header.subtitle; }
+      if (!item.subtitle && header.subtitle) item.subtitle = header.subtitle;
+      if (!(item.artists || []).length && (header.artists || []).length) item.artists = header.artists;
+      showDetailSub(item);
     }
     const shown = shelves.reduce((sum, s) => sum + s.items.length, 0);
     $('detailFilterBox').hidden = shown < 12 && !shelves.some((s) => s.more);
@@ -1414,7 +1440,16 @@ function fillDetail(item, scrollTo = 0) {
     const withList = songs.find((s) => s.playlistId);
     const playlistId = withList ? withList.playlistId : browseId.replace(/^VL/, '');
     $('detailShuffle').onclick = () => shufflePlaylist(playlistId);
-  }, { tracks: true, art: item.art, playlistId: playlistKey, scrollTo });
+  }, { tracks: true, art: item.art, playlistId: playlistKey, scrollTo, noThumbs: browseId.startsWith('MPRE') });
+}
+
+// The line under an album's or playlist's name, with the artist's name opening the artist.
+// An album page's own line leaves the artist out ("Album • 2019"), so it's put back after the type.
+function showDetailSub(item) {
+  const parts = (item.subtitle || '').split(/\s*[·•]\s*/).filter(Boolean);
+  const names = (item.artists || []).map((a) => a.name).filter((n) => n && !parts.some((p) => p.includes(n)));
+  if (names.length) parts.splice(/^(album|single|ep|playlist)$/i.test(parts[0] || '') ? 1 : 0, 0, names.join(', '));
+  fillLinked($('detailSub'), parts.join(' · '), { artists: item.artists });
 }
 
 // Filters what's loaded. Rows that don't match leave the list short, which brings the "load more"
@@ -1480,11 +1515,14 @@ function afterPlaylistGone() {
 let libraryLoaded = false;
 function loadLibrary() {
   libraryLoaded = true;
-  load({ kind: 'playlists' }, $('libPlaylists'), null, { library: true });
+  load({ kind: 'playlists' }, $('libPlaylists'), null, {
+    library: true,
+    empty: ['No playlists yet', 'Playlists you make or save on YouTube Music show up here.', { label: 'Search for music', run: () => $('q').focus() }],
+  });
   // Sections only appear when they have something in them.
   load({ kind: 'albums' }, $('libAlbums'), (shelves) => { $('libAlbumsWrap').hidden = !shelves.length; }, { library: true });
   loadHistory();
-  load({ kind: 'liked' }, $('libLiked'), null, { tracks: true });
+  load({ kind: 'liked' }, $('libLiked'), null, { tracks: true, empty: ['No liked songs yet', 'Press the heart on a song to keep it here.'] });
   showHiddenNote();
 }
 
@@ -1824,7 +1862,7 @@ const runSearch = () => {
   if (!query) { showSearchStart(); return; }
   delete $('searchBody').dataset.start;
   store('recentSearches', [query, ...stored('recentSearches', []).filter((q) => q !== query)].slice(0, MAX_RECENT));
-  if (query) load({ kind: 'search', query, filter: searchFilter }, $('searchBody'), null, { search: true });
+  if (query) load({ kind: 'search', query, filter: searchFilter }, $('searchBody'), null, { search: true, empty: ['No results', 'Try another spelling, or fewer words.'] });
 };
 $('searchForm').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
 all('.chip[data-filter]').forEach((c) => c.addEventListener('click', () => {

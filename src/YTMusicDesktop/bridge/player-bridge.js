@@ -255,6 +255,17 @@
     return item;
   };
 
+  // Only a card that opens a page: a song's card already leads the songs listed under it.
+  const cardItem = (c) => {
+    const endpoint = c && safeEndpoint(c.onTap || (c.title && c.title.runs && c.title.runs[0] && c.title.runs[0].navigationEndpoint));
+    if (!endpoint || !endpoint.browseEndpoint || !text(c.title)) return null;
+    const thumb = c.thumbnail && c.thumbnail.musicThumbnailRenderer;
+    return {
+      title: text(c.title), subtitle: text(c.subtitle), art: lastThumb(thumb && thumb.thumbnail), endpoint, play: null,
+      ...linksOf(c.subtitle && c.subtitle.runs), id: '', playlistId: '', isVideo: false, explicit: false,
+    };
+  };
+
   const isItem = (o) => !!(o && (o.musicTwoRowItemRenderer || o.musicResponsiveListItemRenderer));
 
   // The heading of a list: on the object holding it, or one level down in its header.
@@ -302,6 +313,9 @@
         o.forEach((x) => walk(x, parent));
         return;
       }
+      // A search's top card: an artist, album or playlist, with its best songs under it.
+      const card = cardItem(o.musicCardShelfRenderer);
+      if (card) shelves.push({ title: '', items: [card], more: '', seeAll: null });
       for (const k of Object.keys(o)) walk(o[k], o);
     };
     walk(root, null);
@@ -399,6 +413,8 @@
       subtitle: text(r.subtitle) || text(r.monthlyListenerCount) || text(sub && sub.subscriberCountText),
       about: text((about && about.description) || r.description),
       play: button(r.playButton), radio: button(r.startRadioButton),
+      // An album page names its artist above the title, a link of its own.
+      artists: linksOf([...((r.straplineTextOne && r.straplineTextOne.runs) || []), ...((r.subtitle && r.subtitle.runs) || [])]).artists,
     };
   };
 

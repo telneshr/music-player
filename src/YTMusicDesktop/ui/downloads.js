@@ -153,7 +153,7 @@ const Downloads = (() => {
       rows.append(...library.map(downloadedRow));
       parts.push(rows);
     }
-    if (!parts.length) parts.push(make('p', 'note', 'Nothing downloaded yet. Right-click a song, or press the download button on an album or playlist.'));
+    if (!parts.length) parts.push(emptyState('Nothing downloaded yet', 'Right-click a song, or press the download button on an album or playlist.'));
     body.replaceChildren(...parts);
     $('dlActions').hidden = !library.length;
     $('view-downloads').scrollTop = scroll;
