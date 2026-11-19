@@ -104,8 +104,17 @@ public partial class MainWindow : Window
         if (GfxTest != null) baseArgs += " " + GfxTest;
 #endif
         // The YouTube page has this browser to itself; the interface has its own (see LightDrawing.cs).
-        var env = environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"), new CoreWebView2EnvironmentOptions(baseArgs));
-        await Player.EnsureCoreWebView2Async(env);
+        CoreWebView2Environment env;
+        try
+        {
+            env = environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"), new CoreWebView2EnvironmentOptions(baseArgs));
+            await Player.EnsureCoreWebView2Async(env);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            ExplainMissingWebView2();
+            return;
+        }
         Log("webview2 " + env.BrowserVersionString);
 
         var player = Player.CoreWebView2;
@@ -996,6 +1005,25 @@ public partial class MainWindow : Window
         if (quitting) return;
         e.Cancel = true;
         Hide();
+    }
+
+    // Without Microsoft's WebView2 Runtime there's nothing to show, so say what's missing instead of
+    // closing without a word. It can disappear when apps that share it, like Teams, are removed.
+    void ExplainMissingWebView2()
+    {
+        Log("webview2 runtime missing");
+#if DEBUG
+        if (probeDir != null) { Quit(); return; } // the off-screen test copy never pops up a message
+#endif
+        var answer = System.Windows.MessageBox.Show(this,
+            "telnes can't start because Microsoft's WebView2 Runtime is missing from this PC. telnes uses it to show YouTube Music and its own screens. "
+            + "It sometimes gets removed together with apps like Microsoft Teams.\n\n"
+            + "Open Microsoft's WebView2 page now? Download the \"Evergreen Bootstrapper\" there, run it, then start telnes again. "
+            + "Your sign-in and settings are kept.",
+            "telnes", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.Yes);
+        if (answer == MessageBoxResult.Yes)
+            Process.Start(new ProcessStartInfo("https://developer.microsoft.com/microsoft-edge/webview2/") { UseShellExecute = true });
+        Quit();
     }
 
     void Quit()
