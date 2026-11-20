@@ -44,6 +44,9 @@ const GAP_LEAVES_S = 0.45; // an instrumental break's dots shrink away this long
 // getting smaller as it goes, the next one starting before the last has finished. All this takes
 // this long, and it ends after the next line has started, like a line that's still being sung.
 const BARS_LEAVE_S = 1.3;
+// A line this short with a break on both sides: the first break's bars stay over it, the words
+// coming in under them, and then go on as the next break's bars (see staysOver).
+const SHORT_LINE_S = 8;
 const BARS_AFTER_S = 0.75; // how long after the singing starts the last circle has gone
 const BARS_ROUND_UNTIL = 0.22; // the part of that time spent becoming circles
 const BARS_TURN = 0.4; // and the part between the first circle's start and the last one's
@@ -805,7 +808,8 @@ export class LyricsView {
     const held: number[] = [];
     const circlesFall = (!!this.levels || this.barsOf === this.leavingGap) && !this.calm.matches;
     for (let i = idx - 1; i >= 0 && i >= idx - MOST_HELD; i--) {
-      const until = i === this.leavingGap && circlesFall ? m.items[i].end + BARS_AFTER_S + CIRCLES_GONE_S : m.items[i].until;
+      const until = this.staysOver(i) ? m.items[i + 2].t - LINE_LEAD
+        : i === this.leavingGap && circlesFall ? m.items[i].end + BARS_AFTER_S + CIRCLES_GONE_S : m.items[i].until;
       if (until != null && t < until) held.push(i);
     }
     // (Only a break the song has just played through: going to the line after one starts no circles.)
@@ -839,12 +843,26 @@ export class LyricsView {
 
   /* ---------- an instrumental break's bars ---------- */
 
+  // A break followed by one short line and then another break, shown as bars: its bars stay where
+  // they are over the line (no circles leaving) until the next break's bars take over.
+  private staysOver(i: number): boolean {
+    const m = this.engine.model;
+    if (m.kind !== 'synced') return false;
+    const a = m.items[i], line = m.items[i + 1], b = m.items[i + 2];
+    return !!a && !!a.gap && !!line && !line.gap && !!b && !!b.gap && line.end - line.t <= SHORT_LINE_S
+      && (!!this.levels || this.barsOf === i);
+  }
+
   private showBars(i: number) {
     if (i < 0) {
       if (this.barsOf >= 0) { this.barsOf = -1; this.tellBars(false); }
       return;
     }
-    if (i !== this.barsOf) { this.barsOf = i; this.barsDrawnAt = 0; this.barNear.fill(0); this.barShown.fill(0); }
+    if (i !== this.barsOf) {
+      // (Straight from one break's bars to the next's, over a short line: they carry on where they were.)
+      if (this.barsOf < 0) { this.barNear.fill(0); this.barShown.fill(0); }
+      this.barsOf = i; this.barsDrawnAt = 0;
+    }
     this.queueBars();
   }
 
@@ -865,7 +883,8 @@ export class LyricsView {
     const m = this.engine.model, i = this.barsOf, gap = i >= 0 && m.kind === 'synced' ? m.items[i] : null, node = this.nodes[i];
     if (!gap || !gap.gap || !node) { this.showBars(-1); return; }
     const playing = this.engine.clock.playing;
-    const circles = gap.end + BARS_AFTER_S - this.barsTime < BARS_LEAVE_S && !this.calm.matches;
+    const stays = this.staysOver(i);
+    const circles = !stays && gap.end + BARS_AFTER_S - this.barsTime < BARS_LEAVE_S && !this.calm.matches;
     if (playing && !circles && this.barsDrawnAt && now - this.barsDrawnAt < 1000 / BARS_FPS - 3) { this.queueBars(); return; }
     const dt = this.barsDrawnAt ? Math.min(0.1, (now - this.barsDrawnAt) / 1000) : 0;
     this.barsDrawnAt = now;
@@ -875,7 +894,7 @@ export class LyricsView {
     if (!playing || !dt || Math.abs(off) > 0.3) this.barsTime = t;
     else this.barsTime += dt + Math.max(-0.35 * dt, Math.min(0.35 * dt, off * dt * 4));
     let moving = false;
-    try { moving = this.drawGapBars(gap, node.children as HTMLCollectionOf<HTMLElement>, this.barsTime, dt); } catch (err) { console.error(err); }
+    try { moving = this.drawGapBars(gap, node.children as HTMLCollectionOf<HTMLElement>, this.barsTime, dt, stays); } catch (err) { console.error(err); }
     this.tellBars(playing && !!this.levels);
     // Paused, they settle and then nothing runs: the lines' own loop asks again when something changes.
     if (playing || moving) this.queueBars();
@@ -883,9 +902,9 @@ export class LyricsView {
 
   // The break's bars follow the music, and near its end become circles that jump and fall one after
   // another. Says whether a bar is still on its way to its level.
-  private drawGapBars(gap: Item, parts: HTMLCollectionOf<HTMLElement>, t: number, dt: number): boolean {
+  private drawGapBars(gap: Item, parts: HTMLCollectionOf<HTMLElement>, t: number, dt: number, stays = false): boolean {
     const left = gap.end + BARS_AFTER_S - t, done = (BARS_LEAVE_S - left) / BARS_LEAVE_S;
-    const ending = left < BARS_LEAVE_S && !this.calm.matches;
+    const ending = !stays && left < BARS_LEAVE_S && !this.calm.matches;
     const part = (x: number) => Math.min(1, Math.max(0, x));
     const smooth = (x: number) => x * x * (3 - 2 * x);
     const round = smooth(part(done / BARS_ROUND_UNTIL));

@@ -119,6 +119,9 @@ public partial class MainWindow
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.IsPasswordAutosaveEnabled = false;
         core.Settings.IsGeneralAutofillEnabled = false;
+        // No link address in the bottom corner: the YouTube page sits off the window's edge, often on
+        // another screen, and its address bubble showed there with nothing else of telnes.
+        core.Settings.IsStatusBarEnabled = false;
         core.DownloadStarting += (_, e) => { e.Cancel = true; Log("download blocked"); };
     }
 

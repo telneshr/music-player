@@ -6327,6 +6327,7 @@ ${JSON.stringify(lines)}` }] }],
   var SCROLL_LINES = 5;
   var GAP_LEAVES_S = 0.45;
   var BARS_LEAVE_S = 1.3;
+  var SHORT_LINE_S = 8;
   var BARS_AFTER_S = 0.75;
   var BARS_ROUND_UNTIL = 0.22;
   var BARS_TURN = 0.4;
@@ -7113,7 +7114,7 @@ ${JSON.stringify(lines)}` }] }],
       const held = [];
       const circlesFall = (!!this.levels || this.barsOf === this.leavingGap) && !this.calm.matches;
       for (let i = idx - 1; i >= 0 && i >= idx - MOST_HELD; i--) {
-        const until = i === this.leavingGap && circlesFall ? m.items[i].end + BARS_AFTER_S + CIRCLES_GONE_S : m.items[i].until;
+        const until = this.staysOver(i) ? m.items[i + 2].t - LINE_LEAD : i === this.leavingGap && circlesFall ? m.items[i].end + BARS_AFTER_S + CIRCLES_GONE_S : m.items[i].until;
         if (until != null && t < until) held.push(i);
       }
       if (m.items[idx]?.gap) this.leavingGap = idx;
@@ -7143,6 +7144,14 @@ ${JSON.stringify(lines)}` }] }],
       this.showBars(bars);
     }
     /* ---------- an instrumental break's bars ---------- */
+    // A break followed by one short line and then another break, shown as bars: its bars stay where
+    // they are over the line (no circles leaving) until the next break's bars take over.
+    staysOver(i) {
+      const m = this.engine.model;
+      if (m.kind !== "synced") return false;
+      const a = m.items[i], line = m.items[i + 1], b = m.items[i + 2];
+      return !!a && !!a.gap && !!line && !line.gap && !!b && !!b.gap && line.end - line.t <= SHORT_LINE_S && (!!this.levels || this.barsOf === i);
+    }
     showBars(i) {
       if (i < 0) {
         if (this.barsOf >= 0) {
@@ -7152,10 +7161,12 @@ ${JSON.stringify(lines)}` }] }],
         return;
       }
       if (i !== this.barsOf) {
+        if (this.barsOf < 0) {
+          this.barNear.fill(0);
+          this.barShown.fill(0);
+        }
         this.barsOf = i;
         this.barsDrawnAt = 0;
-        this.barNear.fill(0);
-        this.barShown.fill(0);
       }
       this.queueBars();
     }
@@ -7177,7 +7188,8 @@ ${JSON.stringify(lines)}` }] }],
         return;
       }
       const playing = this.engine.clock.playing;
-      const circles = gap.end + BARS_AFTER_S - this.barsTime < BARS_LEAVE_S && !this.calm.matches;
+      const stays = this.staysOver(i);
+      const circles = !stays && gap.end + BARS_AFTER_S - this.barsTime < BARS_LEAVE_S && !this.calm.matches;
       if (playing && !circles && this.barsDrawnAt && now - this.barsDrawnAt < 1e3 / BARS_FPS - 3) {
         this.queueBars();
         return;
@@ -7189,7 +7201,7 @@ ${JSON.stringify(lines)}` }] }],
       else this.barsTime += dt + Math.max(-0.35 * dt, Math.min(0.35 * dt, off * dt * 4));
       let moving = false;
       try {
-        moving = this.drawGapBars(gap, node.children, this.barsTime, dt);
+        moving = this.drawGapBars(gap, node.children, this.barsTime, dt, stays);
       } catch (err) {
         console.error(err);
       }
@@ -7198,9 +7210,9 @@ ${JSON.stringify(lines)}` }] }],
     };
     // The break's bars follow the music, and near its end become circles that jump and fall one after
     // another. Says whether a bar is still on its way to its level.
-    drawGapBars(gap, parts, t, dt) {
+    drawGapBars(gap, parts, t, dt, stays = false) {
       const left = gap.end + BARS_AFTER_S - t, done = (BARS_LEAVE_S - left) / BARS_LEAVE_S;
-      const ending = left < BARS_LEAVE_S && !this.calm.matches;
+      const ending = !stays && left < BARS_LEAVE_S && !this.calm.matches;
       const part = (x) => Math.min(1, Math.max(0, x));
       const smooth = (x) => x * x * (3 - 2 * x);
       const round = smooth(part(done / BARS_ROUND_UNTIL));

@@ -104,6 +104,17 @@ export interface DemoSong {
   records: LrcRecord[];
 }
 
+/* 7. Two instrumental breaks with one short line between them (the bars stay over it). */
+export const TWO_BREAKS: [number, string][] = [
+  [2.0, 'Count the lights along the station'],
+  [5.5, 'Every window passing slow'],
+  [9.0, ''],
+  [17.0, 'Only one line in between'],
+  [20.5, ''],
+  [28.0, 'Then the singing comes back home'],
+  [31.5, 'And the night is short and low'],
+];
+
 export const DEMO_SONGS: DemoSong[] = [
   {
     id: 'lanterns', title: 'Paper Lanterns', artist: 'The Placeholders', album: 'Demo Tapes', duration: 36,
@@ -152,6 +163,14 @@ export const DEMO_SONGS: DemoSong[] = [
     id: 'interlude', title: 'Interlude for Nobody', artist: 'Demo Avenue', album: '', duration: 30,
     note: 'Instrumental.',
     records: [{ id: 601, trackName: 'Interlude for Nobody', artistName: 'Demo Avenue', duration: 30, instrumental: true, plainLyrics: null, syncedLyrics: null, lyricsfile: null }],
+  },
+  {
+    id: 'twobreaks', title: 'Two Breaks', artist: 'Demo Avenue', album: 'Demo Tapes', duration: 36,
+    note: 'A short line between two instrumental breaks.',
+    records: [{
+      id: 701, trackName: 'Two Breaks', artistName: 'Demo Avenue', albumName: 'Demo Tapes', duration: 36, instrumental: false,
+      plainLyrics: toPlain(TWO_BREAKS.filter(([, x]) => x)), syncedLyrics: toLRC(TWO_BREAKS), lyricsfile: null,
+    }],
   },
   {
     id: 'missing', title: 'A Song Nobody Uploaded', artist: 'Nobody Yet', album: '', duration: 30,
