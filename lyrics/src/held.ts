@@ -5,8 +5,8 @@ import { syllables } from './estimate.ts';
 // A word held this long gets the letter wave and the glow.
 export const LONG_WORD_S = 1;
 // A shorter one does too when it's held for its size: this long, with this much for every syllable
-// ("me" drawn out over most of a second is held; "beautiful" sung in the same time isn't).
-const HELD_SHORT_S = 0.75, HELD_SYLLABLE_S = 0.6;
+// ("me" drawn out over half a second is held; "beautiful" sung in most of a second isn't).
+const HELD_SHORT_S = 0.55, HELD_SYLLABLE_S = 0.45;
 // Syllables further apart than this aren't one held word: the singer stopped in between.
 const SYLLABLE_GAP_S = 0.35;
 

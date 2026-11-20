@@ -33,3 +33,8 @@ test('background vocals are never held words', () => {
   const out = heldWords([{ text: 'stay ', t: 0, end: 1.2 }, { text: '(stay)', t: 1.2, end: 2.6, bgTimed: true }]);
   assert.deepEqual(out.map((h) => !!h), [true, false]);
 });
+
+test('a one-syllable word held over half a second counts', () => {
+  assert.deepEqual(held(['stay ', 0, 0.6], ['here', 0.6, 0.9]), [true, false]);
+  assert.deepEqual(held(['stay ', 0, 0.45]), [false]);
+});

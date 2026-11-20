@@ -165,6 +165,7 @@ const setText = (e, text) => { if (e.textContent !== text) e.textContent = text;
 // runs (it loads quickly once cached), so start.js calls this too, and not only the load event:
 // missed, the view stayed opaque with its own buttons, over the tabs' icons.
 let lyricsSetUpFor = null;
+let lightDrawing = false; // the interface is drawing lighter (a game is running)
 lyricsFrame.addEventListener('load', setUpLyricsView);
 function setUpLyricsView() {
   const doc = lyricsFrame.contentDocument;
@@ -180,6 +181,7 @@ function setUpLyricsView() {
   style.setProperty('--fill', getComputedStyle(document.documentElement).getPropertyValue('--accent'));
   style.setProperty('--raise', getComputedStyle(document.documentElement).getPropertyValue('--raise'));
   if (bigLyrics) style.setProperty('--scale', BIG_SCALE);
+  doc.documentElement.classList.toggle('light', lightDrawing);
   showVisCorner();
   style.setProperty('--font', 'Manrope, "Segoe UI", sans-serif');
   const fonts = doc.createElement('link');
@@ -1739,6 +1741,10 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'drawMode') {
     $('drawMode').value = m.mode;
     $('drawModeNow').textContent = m.mode === 'auto' ? (m.light ? 'On now: a game is running.' : 'Off now: no game is running.') : '';
+    // (The lyrics blur fewer lines while drawing lighter.)
+    lightDrawing = !!m.light;
+    const doc = lyricsFrame.contentDocument;
+    if (doc && doc.documentElement) doc.documentElement.classList.toggle('light', lightDrawing);
   }
   else if (m.type === 'restorePlace') restorePlace(m.place);
   else if (m.type === 'discord') {

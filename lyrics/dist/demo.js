@@ -6277,8 +6277,8 @@ ${JSON.stringify(lines)}` }] }],
 
   // src/held.ts
   var LONG_WORD_S = 1;
-  var HELD_SHORT_S = 0.75;
-  var HELD_SYLLABLE_S = 0.6;
+  var HELD_SHORT_S = 0.55;
+  var HELD_SYLLABLE_S = 0.45;
   var SYLLABLE_GAP_S = 0.35;
   var isHeld = (d, syl) => d >= LONG_WORD_S || d >= HELD_SHORT_S && d / Math.max(1, syl) >= HELD_SYLLABLE_S;
   function heldWords(ws) {
@@ -6319,9 +6319,11 @@ ${JSON.stringify(lines)}` }] }],
   var MOST_LETTERS = 16;
   var MOST_LETTERS_SPLIT = 24;
   var LETTERS_APART = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Common}]+$/u;
-  var SCROLL_MS = 850;
-  var SCROLL_EASE = "cubic-bezier(.22, .82, .24, 1)";
-  var SCROLL_STAGGER_MS = 30;
+  var SCROLL_MS = 1e3;
+  var SCROLL_EASE = "cubic-bezier(.3, .72, .2, 1)";
+  var SCROLL_STAGGER_MS = 40;
+  var BLUR_EM = 0.016;
+  var MOST_BLUR_EM = 0.075;
   var SCROLL_LINES = 5;
   var GAP_LEAVES_S = 0.45;
   var BARS_LEAVE_S = 1.3;
@@ -6765,7 +6767,7 @@ ${JSON.stringify(lines)}` }] }],
     }
     layoutTo(idx, staggered = false) {
       this.idx = idx;
-      const focus = Math.max(0, idx);
+      const focus = Math.max(0, idx), light = document.documentElement.classList.contains("light");
       this.nodes.forEach((n2, i) => {
         const d = i - focus, ad = Math.abs(d);
         const isActive = idx >= 0 && (d === 0 || this.held.includes(i));
@@ -6777,7 +6779,7 @@ ${JSON.stringify(lines)}` }] }],
         else op = Math.max(0, (d < 0 ? 0.42 : 0.52) - (ad - 1) * 0.08);
         if (!isActive && n2.classList.contains("beyond") && !n2.querySelector(":scope > .endnote")) op *= 0.55;
         n2.style.opacity = String(op);
-        n2.style.filter = !isActive && ad >= 3 && op >= 0.12 ? `blur(${Math.min(2.5, (ad - 2) * 0.9)}px)` : "none";
+        n2.style.filter = isActive || op < 0.12 ? "none" : light ? ad >= 3 ? `blur(${Math.min(2.5, (ad - 2) * 0.9)}px)` : "none" : `blur(${Math.min(MOST_BLUR_EM, ad * BLUR_EM).toFixed(3)}em)`;
         if (!isActive) n2.style.scale = "";
         if (!isActive && n2.classList.contains("words")) {
           for (const s of Array.from(n2.querySelectorAll(".w"))) {
@@ -7281,7 +7283,7 @@ ${JSON.stringify(lines)}` }] }],
       });
       if (held.first !== w) return;
       const rise = Math.min(1, Math.max(0, (t - held.t) / 0.25)), fall = Math.min(1, Math.max(0, (held.end + 0.35 - t) / 0.6));
-      const glow = lineOn && t > held.t && !this.calm.matches ? rise * fall * Math.min(1, (whole - 0.5) / 0.8) : 0;
+      const glow = lineOn && t > held.t && !this.calm.matches ? rise * fall * Math.min(1, (whole - 0.3) / 0.6) : 0;
       held.el.classList.toggle("glow", glow > 0.01);
       if (glow > 0.01) held.el.style.setProperty("--g", glow.toFixed(2));
     }

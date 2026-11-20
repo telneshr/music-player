@@ -49,7 +49,7 @@ html, body {
 .track {
   width: min(86%, 1350px); /* long lines wrap into two balanced lines instead of spanning the view */
   transform: translateY(50vh);
-  transition: transform .85s var(--ease), opacity .25s ease;
+  transition: transform 1s cubic-bezier(.3, .72, .2, 1), opacity .25s ease;
   will-change: transform;
 }
 /* Big jumps (a seek, another timing version): fade instead of scrolling past many lines. */
@@ -67,7 +67,7 @@ html, body {
   opacity: .3;
   transform: scale(.88);
   transform-origin: center center;
-  transition: opacity .7s var(--ease), transform .85s var(--ease), filter .7s ease;
+  transition: opacity .8s ease, transform 1s cubic-bezier(.3, .72, .2, 1), filter .8s ease, color .5s ease;
   text-wrap: balance;
   will-change: opacity, transform;
 }
@@ -96,7 +96,7 @@ html.big .lbtns { bottom: 112px; right: 34px; }
 .lyrics-root.has-lyrics .np { background: none; }
 .lyrics-root.has-lyrics .np-title, .lyrics-root.has-lyrics .np-artist { display: none; }
 
-.w { display: inline-block; transition: transform .45s var(--ease); }
+.w { display: inline-block; transition: transform .45s var(--ease), filter .5s ease; } /* (a glow fades out with its line) */
 .line.words.active .w {
   --x: -20%;
   color: transparent;
@@ -109,9 +109,9 @@ html.big .lbtns { bottom: 112px; right: 34px; }
 }
 /* The sung word's small lift is set by the 30-a-second update, not by a CSS transition (a
    transition kept the compositor drawing at the monitor's full rate for the whole song). */
-.line.words.active .w { transition: none; }
+.line.words.active .w, .line.words.active .wg { transition: none; }
 .wg { white-space: nowrap; } /* the syllables of one word */
-.wg.held { display: inline-block; } /* (one box, so it can glow as one) */
+.wg.held { display: inline-block; transition: filter .5s ease; } /* (one box, so it can glow as one) */
 /* A held word: each letter carries its own part of the fill, and moves on its own. */
 .w.lettered { white-space: nowrap; }
 .line.words.active .w.lettered { color: inherit; background-image: none; padding: 0; margin: 0; }

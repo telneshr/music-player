@@ -31,9 +31,13 @@ const MOST_LETTERS = 16, MOST_LETTERS_SPLIT = 24;
 // Scripts whose letters stand alone: splitting joined-up writing would break its shapes.
 const LETTERS_APART = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Common}]+$/u;
 // A new line: the lines go up one after another, each a moment behind the one above.
-const SCROLL_MS = 850;
-const SCROLL_EASE = 'cubic-bezier(.22, .82, .24, 1)';
-const SCROLL_STAGGER_MS = 30;
+// (A long, soft ease: the lines glide into place rather than jump and settle.)
+const SCROLL_MS = 1000;
+const SCROLL_EASE = 'cubic-bezier(.3, .72, .2, 1)';
+const SCROLL_STAGGER_MS = 40;
+// The lines around the sung one go out of focus, more the further away they are (in em, so they look
+// the same at any size). Drawing lighter during a game, fewer lines and less: blurring is slow there.
+const BLUR_EM = 0.016, MOST_BLUR_EM = 0.075;
 const SCROLL_LINES = 5; // this far either side of the sung line; the rest can't be seen
 const GAP_LEAVES_S = 0.45; // an instrumental break's dots shrink away this long before the singing
 // Its bars end by turning into circles. Then, from right to left, each circle grows, jumps up and falls,
@@ -466,7 +470,7 @@ export class LyricsView {
 
   private layoutTo(idx: number, staggered = false) {
     this.idx = idx;
-    const focus = Math.max(0, idx);
+    const focus = Math.max(0, idx), light = document.documentElement.classList.contains('light');
     this.nodes.forEach((n, i) => {
       const d = i - focus, ad = Math.abs(d);
       const isActive = idx >= 0 && (d === 0 || this.held.includes(i));
@@ -478,8 +482,10 @@ export class LyricsView {
       else op = Math.max(0, (d < 0 ? 0.42 : 0.52) - (ad - 1) * 0.08);
       if (!isActive && n.classList.contains('beyond') && !n.querySelector(':scope > .endnote')) op *= 0.55;
       n.style.opacity = String(op);
-      // (Each blurred line costs the GPU a pass every frame: the faintest, hardly visible, aren't blurred.)
-      n.style.filter = !isActive && ad >= 3 && op >= 0.12 ? `blur(${Math.min(2.5, (ad - 2) * 0.9)}px)` : 'none';
+      // (Each blurred line costs a pass every frame: the faintest, hardly visible, aren't blurred.)
+      n.style.filter = isActive || op < 0.12 ? 'none'
+        : light ? (ad >= 3 ? `blur(${Math.min(2.5, (ad - 2) * 0.9)}px)` : 'none')
+        : `blur(${Math.min(MOST_BLUR_EM, ad * BLUR_EM).toFixed(3)}em)`;
       if (!isActive) n.style.scale = '';
       if (!isActive && n.classList.contains('words')) {
         for (const s of Array.from(n.querySelectorAll('.w')) as (HTMLElement & { lwLift?: string })[]) { s.classList.remove('sung', 'glow'); s.style.transform = ''; s.lwLift = ''; }
@@ -959,7 +965,7 @@ export class LyricsView {
     });
     if (held.first !== w) return; // (the glow is set once for the word)
     const rise = Math.min(1, Math.max(0, (t - held.t) / 0.25)), fall = Math.min(1, Math.max(0, (held.end + 0.35 - t) / 0.6));
-    const glow = lineOn && t > held.t && !this.calm.matches ? rise * fall * Math.min(1, (whole - 0.5) / 0.8) : 0;
+    const glow = lineOn && t > held.t && !this.calm.matches ? rise * fall * Math.min(1, (whole - 0.3) / 0.6) : 0;
     held.el.classList.toggle('glow', glow > 0.01);
     if (glow > 0.01) held.el.style.setProperty('--g', glow.toFixed(2));
   }
