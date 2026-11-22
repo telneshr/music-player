@@ -3,7 +3,7 @@
    storage, never logged. */
 import type { FetchLike } from './lrclib.ts';
 import type { Store } from './cache.ts';
-import { cleanText, norm, sameLine } from './text.ts';
+import { cleanText, norm, plainlyNotIn, sameLine } from './text.ts';
 
 export const AI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
 export const AI_BIG_MODELS = ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-pro-latest'];
@@ -170,7 +170,8 @@ export class Gemini {
         `otherWords lists the words of that one line that are not ` +
         `${lang}, judged word by word and not by the lines around it. Any variety or spelling of ${lang} (such as British ` +
         `or American English), slang, contractions and informal spellings are ${lang}, so they aren't listed, and neither ` +
-        `are names or sounds like "oh oh". If otherWords is empty the translation is an empty string: never reword a line ` +
+        `are names or sounds like "oh oh". A line that is mostly names still has its other words listed and translated. ` +
+        `If otherWords is empty the translation is an empty string: never reword a line ` +
         `that is in ${lang}, even in a verse in another language. Don't skip, merge or move lines.\n` +
         (again ? `These lines came back without a translation before. Translate each one unless it really is already in ${lang}; a line in ${lang} stays an empty string, even if it's spelled another way.\n` : '') +
         `\nThe whole song, as it is sung:\n${JSON.stringify(sung)}\n\nThe lines to translate:\n` +
@@ -185,6 +186,8 @@ export class Gemini {
       const parts = String(name || '').split(/,|\/|&|\band\b|\bor\b/i).map((p) => norm(p).split(' ')[0]).filter(Boolean);
       return parts.length > 0 && parts.every((p) => p === want);
     };
+    // A line spelt with letters `lang` doesn't have is never taken as in `lang`, whatever the model said.
+    const foreign = (l: string) => plainlyNotIn(lang, l, `${song.title} ${song.artist}`);
     const build = (list: string[], data: any) => {
       const m = { t: {} as Record<string, string>, language: String((data && data.language) || ''), already: new Set<string>() };
       for (const e of data && Array.isArray(data.lines) ? data.lines : []) {
@@ -193,8 +196,13 @@ export class Gemini {
         // No word from another language means the line is in `lang`, whatever its verse was called.
         // (Only words really in the line count.)
         const other = Array.isArray(e.otherWords) ? e.otherWords.filter((w: unknown) => norm(w) && norm(l).includes(norm(w))) : null;
-        if (inLang(e.language) || (other && !other.length)) { m.already.add(l); continue; }
         const x = cleanText(e.translation || '');
+        if (inLang(e.language) || (other && !other.length)) {
+          // Plainly another language: keep an answer if there is one, else it's asked for again.
+          if (foreign(l) && x && !sameLine(l, x)) m.t[l] = x;
+          else if (!foreign(l)) m.already.add(l);
+          continue;
+        }
         if (x && !sameLine(l, x)) m.t[l] = x; // the line handed back, or respelled, isn't a translation
       }
       return m;
@@ -219,13 +227,19 @@ export class Gemini {
         m3.already.forEach((l) => map.already.add(l));
       }
     }
+    // A line plainly in another language that still has none gets one try with a fuller model.
+    const stubborn = lines.filter((l) => !map.t[l] && foreign(l));
+    if (stubborn.length && Object.keys(map.t).length) {
+      const out4 = await ask(stubborn, AI_BIG_MODELS, true);
+      if (out4.data) Object.assign(map.t, build(stubborn, out4.data).t);
+    }
     // A model can still slip and give a line in `lang` the translation of some other line. The lines
     // it did say are in `lang` show this song's words in that language: a line made of those is too.
     const wordsOf = (l: string) => norm(l).split(' ').filter(Boolean);
     const known = new Set([...map.already].flatMap(wordsOf));
     for (const l of Object.keys(map.t)) {
       const w = wordsOf(l);
-      if (w.length && w.filter((x) => known.has(x)).length >= w.length * 0.8) delete map.t[l];
+      if (w.length && !foreign(l) && w.filter((x) => known.has(x)).length >= w.length * 0.8) delete map.t[l];
     }
     return { t: map.t, language: map.language };
   }

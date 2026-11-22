@@ -37,3 +37,12 @@ test('text in another alphabet is noticed, so the button only shows when it woul
   assert.equal(hasOtherLetters('Život bez straha'), false);
   assert.equal(hasOtherLetters(undefined), false);
 });
+
+test('a line is plainly not English only by letters English lacks, and not by names', async () => {
+  const { plainlyNotIn } = await import('../src/text.ts');
+  assert.equal(plainlyNotIn('English', 'Tää on Mikko'), true);
+  assert.equal(plainlyNotIn('English', 'a café for Zoë and Chloé'), false, 'é is borrowed; ë stays allowed too');
+  assert.equal(plainlyNotIn('English', 'Pörrö is here', 'Made Up Pörrö'), false);
+  assert.equal(plainlyNotIn('English', 'привет'), true);
+  assert.equal(plainlyNotIn('Finnish', 'Tää on Mikko'), false, 'only known for English');
+});

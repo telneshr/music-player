@@ -234,6 +234,13 @@
     }
     return lo;
   }
+  var NOT_ENGLISH = /[äöüåøæßčćžšđłńśźżőűğışñõãœ\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Devanagari}]/iu;
+  function plainlyNotIn(lang, line, names = "") {
+    if (norm(lang).split(" ")[0] !== "english") return false;
+    const words = (s) => s.toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(Boolean);
+    const skip = new Set(words(names));
+    return words(line).some((w) => !skip.has(w) && NOT_ENGLISH.test(w));
+  }
 
   // src/record.ts
   function hasSynced(r) {
@@ -4234,7 +4241,7 @@ Answer in this order.
 "meanings": the words and phrases a word-for-word translation would get wrong, each with what it means in this song: slang, idioms, wordplay, double meanings, and ordinary words whose sense depends on the situation (a word that can be a quarrel or a payment, a period or a rule). Look for them line by line, and leave out plain contractions and spellings. At most twelve, the ones that matter most.
 "lines": one entry for every number n, with the language that line is in, then otherWords, then its translation.
 Every translation has to fit "about" and "meanings": a word with several senses takes the one that fits the situation, and what a line says is what the speaker means by it there. A sentence can run across several lines: translate it as one sentence and give each line its part. Translate what a line means rather than word for word, in natural ${lang}, so slang, idioms and wordplay become what they really mean. Translate what is said, not a comment on it: slang for a thing becomes the ${lang} word or slang for that same thing. Stay faithful: don't add, soften or censor anything, and don't shorten a line if that loses meaning. Lines can be in different languages (a verse in one, a chorus or a single line in another).
-otherWords lists the words of that one line that are not ${lang}, judged word by word and not by the lines around it. Any variety or spelling of ${lang} (such as British or American English), slang, contractions and informal spellings are ${lang}, so they aren't listed, and neither are names or sounds like "oh oh". If otherWords is empty the translation is an empty string: never reword a line that is in ${lang}, even in a verse in another language. Don't skip, merge or move lines.
+otherWords lists the words of that one line that are not ${lang}, judged word by word and not by the lines around it. Any variety or spelling of ${lang} (such as British or American English), slang, contractions and informal spellings are ${lang}, so they aren't listed, and neither are names or sounds like "oh oh". A line that is mostly names still has its other words listed and translated. If otherWords is empty the translation is an empty string: never reword a line that is in ${lang}, even in a verse in another language. Don't skip, merge or move lines.
 ` + (again ? `These lines came back without a translation before. Translate each one unless it really is already in ${lang}; a line in ${lang} stays an empty string, even if it's spelled another way.
 ` : "") + `
 The whole song, as it is sung:
@@ -4254,17 +4261,19 @@ The lines to translate:
         const parts = String(name || "").split(/,|\/|&|\band\b|\bor\b/i).map((p) => norm(p).split(" ")[0]).filter(Boolean);
         return parts.length > 0 && parts.every((p) => p === want);
       };
+      const foreign = (l) => plainlyNotIn(lang, l, `${song.title} ${song.artist}`);
       const build = (list, data) => {
         const m = { t: {}, language: String(data && data.language || ""), already: /* @__PURE__ */ new Set() };
         for (const e of data && Array.isArray(data.lines) ? data.lines : []) {
           const l = e && list[Number(e.n) - 1];
           if (!l) continue;
           const other = Array.isArray(e.otherWords) ? e.otherWords.filter((w) => norm(w) && norm(l).includes(norm(w))) : null;
+          const x = cleanText(e.translation || "");
           if (inLang(e.language) || other && !other.length) {
-            m.already.add(l);
+            if (foreign(l) && x && !sameLine(l, x)) m.t[l] = x;
+            else if (!foreign(l)) m.already.add(l);
             continue;
           }
-          const x = cleanText(e.translation || "");
           if (x && !sameLine(l, x)) m.t[l] = x;
         }
         return m;
@@ -4289,11 +4298,16 @@ The lines to translate:
           m3.already.forEach((l) => map.already.add(l));
         }
       }
+      const stubborn = lines.filter((l) => !map.t[l] && foreign(l));
+      if (stubborn.length && Object.keys(map.t).length) {
+        const out4 = await ask(stubborn, AI_BIG_MODELS, true);
+        if (out4.data) Object.assign(map.t, build(stubborn, out4.data).t);
+      }
       const wordsOf = (l) => norm(l).split(" ").filter(Boolean);
       const known = new Set([...map.already].flatMap(wordsOf));
       for (const l of Object.keys(map.t)) {
         const w = wordsOf(l);
-        if (w.length && w.filter((x) => known.has(x)).length >= w.length * 0.8) delete map.t[l];
+        if (w.length && !foreign(l) && w.filter((x) => known.has(x)).length >= w.length * 0.8) delete map.t[l];
       }
       return { t: map.t, language: map.language };
     }
@@ -5680,7 +5694,8 @@ ${JSON.stringify(lines)}` }] }],
   // src/engine.ts
   var LINE_LEAD = 0.15;
   var RETRY_AFTER = [10, 30, 60, 120];
-  var TR_VERSION = 6;
+  var TR_VERSION = 7;
+  var OLDEST_TR = 6;
   var PREPARE_AFTER_S = 15;
   var TRANSLATE_AHEAD_S = 60;
   var EXPLAIN_LIMIT_MS2 = 9e4;
@@ -6142,21 +6157,25 @@ ${JSON.stringify(lines)}` }] }],
     // Translations saved by an earlier version (see TR_VERSION) are asked for again.
     savedTr(key = this.key) {
       const map = this.store.get(this.trCacheKey(key));
-      return map && (map.v === TR_VERSION || map.same) && map.t ? map : null;
+      return map && ((map.v || 0) >= OLDEST_TR || map.same) && map.t ? map : null;
     }
     // Translations fetched earlier for this song come back without asking Gemini again.
     applyCachedTr() {
       if (!this.key || this.hasAiTr() || !this.trShown()) return;
       const map = this.savedTr();
       if (!map) return;
-      let missing = 0;
+      let missing = 0, olderMissed = false;
+      const lang = this.options.translateTo || "English", names = `${this.media.title} ${this.media.artist}`;
       for (const it of this.textItems()) {
         if (!it.text || useful(it.text, it.tr)) continue;
         const x = trFor(it.text, map, lineLike);
         if (x) it.aiTr = x;
-        else missing++;
+        else {
+          missing++;
+          if ((map.v || 0) < 7 && !map.same && plainlyNotIn(lang, it.text, names)) olderMissed = true;
+        }
       }
-      if (this.tr.key === this.key && this.tr.on && missing > 0 && this.trFill !== this.model) {
+      if ((this.tr.key === this.key && this.tr.on || olderMissed) && missing > 0 && this.trFill !== this.model) {
         this.trFill = this.model;
         const song = this.key;
         void this.aiTranslate(true).then((ok) => {
@@ -6186,6 +6205,7 @@ ${JSON.stringify(lines)}` }] }],
       if (!Object.keys(out.t).length) {
         const same = norm(out.language).split(" ").includes(norm(lang).split(" ")[0]);
         if (same && !saved) this.store.set(ck, { t: {}, at: this.now(), language: out.language, v: TR_VERSION, same: true });
+        if (saved && (saved.v || 0) < TR_VERSION) this.store.set(ck, { ...saved, v: TR_VERSION });
         if (!quiet) this.onNotice(same ? `Already in ${lang}` : `Gemini couldn’t translate this ${out.language ? out.language + " " : ""}song`);
         return null;
       }

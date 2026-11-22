@@ -133,3 +133,16 @@ export function dedupeArtists(s: unknown): string {
   }
   return out || cleanText(s);
 }
+
+// Letters English doesn't use, and scripts other than Latin. (Not é, è, ï or ç: English borrows those.)
+const NOT_ENGLISH = /[äöüåøæßčćžšđłńśźżőűğışñõãœ\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Devanagari}]/iu;
+
+/** Is the line plainly not in `lang`, by its spelling alone? Only known for English: a word spelt with
+    letters English doesn't have isn't English. Words of `names` (the song's title and artist) are
+    names and don't count. A model can take a line that's mostly names for English; this can't. */
+export function plainlyNotIn(lang: string, line: string, names = ''): boolean {
+  if (norm(lang).split(' ')[0] !== 'english') return false;
+  const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(Boolean);
+  const skip = new Set(words(names));
+  return words(line).some((w) => !skip.has(w) && NOT_ENGLISH.test(w));
+}

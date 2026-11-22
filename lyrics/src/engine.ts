@@ -11,7 +11,7 @@ import { PlaybackClock } from './clock.ts';
 import { VersionPicker } from './picker.ts';
 import { hasSynced } from './record.ts';
 import { hasOtherLetters, toLatin } from './latin.ts';
-import { cleanText, lineLike, norm, sameLine } from './text.ts';
+import { cleanText, lineLike, norm, plainlyNotIn, sameLine } from './text.ts';
 import type { LyricsHost, LyricsOptions, PlaybackInfo, TrackInfo } from './host.ts';
 import type { LrcRecord, LyricsModel, Media } from './types.ts';
 
@@ -28,7 +28,11 @@ const RETRY_AFTER = [10, 30, 60, 120];
 // even in a verse in another language.
 // 6: Gemini is given the song as it's sung, and says what it's about and what its tricky phrases mean
 // before translating, so lines are translated in context.
-const TR_VERSION = 6;
+// 7: a line spelt with letters English doesn't have is never taken as English (a model could, for a
+// line that's mostly names). Version 6 translations are kept; a song of theirs missing such a line
+// asks for the missing lines once.
+const TR_VERSION = 7;
+const OLDEST_TR = 6;
 // The next song's lyrics are looked up once this one has played this long, so a quick skip costs
 // nothing, and its translation this close to the end, as that's a Gemini request per song.
 const PREPARE_AFTER_S = 15;
@@ -496,7 +500,7 @@ export class LyricsEngine implements LyricsHost {
   // Translations saved by an earlier version (see TR_VERSION) are asked for again.
   private savedTr(key = this.key) {
     const map = this.store.get<{ t: Record<string, string>; v?: number; same?: boolean }>(this.trCacheKey(key));
-    return map && (map.v === TR_VERSION || map.same) && map.t ? map : null; // (a song that needed none has nothing wrong saved)
+    return map && ((map.v || 0) >= OLDEST_TR || map.same) && map.t ? map : null; // (a song that needed none has nothing wrong saved)
   }
 
   // Translations fetched earlier for this song come back without asking Gemini again.
@@ -504,15 +508,18 @@ export class LyricsEngine implements LyricsHost {
     if (!this.key || this.hasAiTr() || !this.trShown()) return;
     const map = this.savedTr();
     if (!map) return;
-    let missing = 0;
+    let missing = 0, olderMissed = false;
+    const lang = this.options.translateTo || 'English', names = `${this.media.title} ${this.media.artist}`;
     for (const it of this.textItems()) {
       if (!it.text || useful(it.text, it.tr)) continue;
       const x = trFor(it.text, map, lineLike);
-      if (x) it.aiTr = x; else missing++;
+      if (x) it.aiTr = x;
+      else { missing++; if ((map.v || 0) < 7 && !map.same && plainlyNotIn(lang, it.text, names)) olderMissed = true; }
     }
     // The lyrics changed to another upload with different lines while translations are on:
     // translate the new lines too (once), instead of quietly dropping the translation.
-    if (this.tr.key === this.key && this.tr.on && missing > 0 && this.trFill !== this.model) {
+    // So is a song translated before version 7 that missed a line plainly in another language.
+    if (((this.tr.key === this.key && this.tr.on) || olderMissed) && missing > 0 && this.trFill !== this.model) {
       this.trFill = this.model;
       const song = this.key;
       void this.aiTranslate(true).then((ok) => { if (ok && this.key === song) this.onChange('translation'); }, () => {});
@@ -536,6 +543,8 @@ export class LyricsEngine implements LyricsHost {
     if (!Object.keys(out.t).length) {
       const same = norm(out.language).split(' ').includes(norm(lang).split(' ')[0]);
       if (same && !saved) this.store.set(ck, { t: {}, at: this.now(), language: out.language, v: TR_VERSION, same: true });
+      // Asked again and nothing new: the older translation counts as asked, so it isn't asked every play.
+      if (saved && (saved.v || 0) < TR_VERSION) this.store.set(ck, { ...saved, v: TR_VERSION });
       if (!quiet) this.onNotice(same ? `Already in ${lang}` : `Gemini couldn’t translate this ${out.language ? out.language + ' ' : ''}song`);
       return null;
     }

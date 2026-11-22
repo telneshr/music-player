@@ -206,3 +206,31 @@ test('answers that only respell the line are left out', async () => {
   assert.ok('t' in out);
   assert.deepEqual(out.t, { 'Je reviens demain matin': 'I come back tomorrow morning' });
 });
+
+test('a line spelt with letters English lacks is translated even when Gemini calls it English', async () => {
+  const { g, prompts, models } = gemini((_p, _m, call) => answer(call === 1
+    ? { language: 'English, Finnish', lines: [
+      { n: 1, language: 'English', otherWords: [], translation: '' },
+      { n: 2, language: 'Finnish', otherWords: ['kissa', 'juoksee'], translation: 'the cat runs' },
+      { n: 3, language: 'English', otherWords: [], translation: '' }] }
+    : call === 2
+      ? { language: 'Finnish', lines: [{ n: 1, language: 'Finnish', otherWords: [], translation: '' }] }
+      : { language: 'Finnish', lines: [{ n: 1, language: 'Finnish', otherWords: ['tää', 'paluu'], translation: 'this is the return of Mikko and Pekka' }] }));
+  const out = await g.translate(['Tää on Mikko ja Pekan paluu', 'kissa juoksee', 'we light the lanterns'], 'English', SONG);
+  assert.ok('t' in out);
+  assert.deepEqual(out.t, { 'kissa juoksee': 'the cat runs', 'Tää on Mikko ja Pekan paluu': 'this is the return of Mikko and Pekka' });
+  assert.equal(prompts.length, 3, 'asked again, then once more with a fuller model; the English line never');
+  assert.match(prompts[1], /\[\{"n":1,"text":"Tää on Mikko ja Pekan paluu"\}\]$/);
+  assert.ok(!/gemini-flash-lite|lite/.test(models[2]), 'the last try is a fuller model');
+  assert.match(prompts[0], /mostly names still has its other words listed and translated/);
+});
+
+test("the artist's own name doesn't make a line foreign", async () => {
+  const { g, prompts } = gemini(() => answer({ language: 'English, Finnish', lines: [
+    { n: 1, language: 'English', otherWords: [], translation: '' },
+    { n: 2, language: 'Finnish', otherWords: ['kissa'], translation: 'the cat' }] }));
+  const out = await g.translate(['Pörrö is dancing tonight', 'kissa'], 'English', { title: 'Made Up', artist: 'Pörrö' });
+  assert.ok('t' in out);
+  assert.deepEqual(out.t, { kissa: 'the cat' });
+  assert.equal(prompts.length, 1);
+});
