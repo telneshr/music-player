@@ -234,21 +234,17 @@ public partial class MainWindow : Window
 
     // The cover goes to Windows as the picture itself, not its address: apps that show what's playing
     // (such as a lyrics wallpaper) then get it at once, instead of Windows fetching it some time later.
-    // Title and cover go together when the picture comes quickly; otherwise the title goes first and
-    // the cover follows. Without internet, the address is handed over as before.
+    // The title goes at once (with the song's position, which follows right after), and the cover
+    // as soon as it's downloaded. Without internet, the address is handed over as before.
     static readonly HttpClient artHttp = new() { Timeout = TimeSpan.FromSeconds(6), MaxResponseContentBufferSize = 8_000_000 };
     int artSeq;
 
     async void ShowSongInfo(string title, string artist, string album, string art)
     {
         var seq = ++artSeq;
-        var u = Uri.TryCreate(art, UriKind.Absolute, out var parsed) && parsed.Scheme == Uri.UriSchemeHttps ? parsed : null;
-        var load = u != null ? LoadArt(u) : null;
-        if (load != null) await Task.WhenAny(load, Task.Delay(700));
-        if (seq != artSeq || controls == null) return;
-        SetSongInfo(title, artist, album, u == null || load == null ? null : load.IsCompleted ? CoverOf(load.Result, u) : null);
-        if (u == null || load == null || load.IsCompleted) return;
-        var pic = await load;
+        SetSongInfo(title, artist, album, null);
+        if (!Uri.TryCreate(art, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return;
+        var pic = await LoadArt(u);
         if (seq != artSeq || controls == null) return;
         SetSongInfo(title, artist, album, CoverOf(pic, u));
     }
