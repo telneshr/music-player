@@ -264,13 +264,28 @@ public partial class MainWindow : Window
         d.Update();
     }
 
-    static RandomAccessStreamReference CoverOf(byte[]? pic, Uri u) => pic != null
-        ? RandomAccessStreamReference.CreateFromStream(new MemoryStream(pic).AsRandomAccessStream())
+    static RandomAccessStreamReference CoverOf(InMemoryRandomAccessStream? pic, Uri u) => pic != null
+        ? RandomAccessStreamReference.CreateFromStream(pic)
         : RandomAccessStreamReference.CreateFromUri(u);
 
-    static async Task<byte[]?> LoadArt(Uri u)
+    // (Windows' own in-memory stream: Windows makes copies of it to read, which a .NET stream can't give.)
+    static async Task<InMemoryRandomAccessStream?> LoadArt(Uri u)
     {
-        try { var b = await artHttp.GetByteArrayAsync(u); return b.Length > 0 ? b : null; }
+        try
+        {
+            var b = await artHttp.GetByteArrayAsync(u);
+            if (b.Length == 0) return null;
+            var pic = new InMemoryRandomAccessStream();
+            using (var w = new DataWriter(pic.GetOutputStreamAt(0)))
+            {
+                w.WriteBytes(b);
+                await w.StoreAsync();
+                await w.FlushAsync();
+                w.DetachStream();
+            }
+            pic.Seek(0);
+            return pic;
+        }
         catch { return null; }
     }
 
