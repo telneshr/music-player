@@ -71,6 +71,8 @@ const emptyModel = (kind: LyricsModel['kind']): LyricsModel =>
 
 // How long lyrics LRCLIB has already answered with wait for the other sources' answers (ms).
 const UNISON_GRACE_MS = 1200;
+// How soon "Search again" can be pressed again.
+const SEARCH_AGAIN_GAP_MS = 10000;
 const videoIdOf = (track: TrackInfo | null | undefined) => { const v = String((track && track.videoId) || ''); return /^[\w-]{6,20}$/.test(v) ? v : ''; };
 
 export class LyricsEngine implements LyricsHost {
@@ -90,6 +92,7 @@ export class LyricsEngine implements LyricsHost {
   options: Required<LyricsOptions> = { translateTo: 'English', showTranslations: true, offsetMs: 0, latinLetters: false };
   private tr = { key: '', on: null as boolean | null, busy: false };
   private trFill: unknown = null;
+  private searchedAgainAt = -Infinity;
   private ctl: AbortController | null = null;
   private timer: ReturnType<typeof setTimeout> | 0 = 0;
   private recheckKey = '';
@@ -360,6 +363,33 @@ export class LyricsEngine implements LyricsHost {
     this.onNotice('Reporting to LRCLIB…');
     const ok = await this.reporter(id).catch(() => false);
     if (this.key === song) this.onNotice(ok ? 'Reported to LRCLIB. Thanks!' : 'Couldn’t reach LRCLIB, so nothing was reported. The lyrics stay hidden for this play.');
+  }
+
+  /** Can "Search again" be pressed now? (Not while a search runs, and once in a while: each press asks
+      every source again, and LRCLIB asks apps to go easy on it.) */
+  canSearchAgain(): boolean {
+    return !!this.key && !!this.asked && this.model.kind !== 'loading' && this.now() - this.searchedAgainAt >= SEARCH_AGAIN_GAP_MS;
+  }
+
+  /** The "Search again" button: forgets what every source said about this song, and asks them all
+      anew, so lyrics added or fixed since (or an answer that came too late) can show. */
+  searchAgain(): void {
+    const asked = this.asked, song = this.key;
+    if (!asked || !this.canSearchAgain()) return;
+    this.searchedAgainAt = this.now();
+    this.abort();
+    this.cancelPrep();
+    this.picker.stop();
+    this.store.remove(cacheKeyOf(asked.artist, asked.title));
+    this.unison.forget(this.media);
+    this.betterApi.forget(this.media);
+    this.showing = null;
+    this.recheckKey = '';
+    this.reportedKey = '';
+    this.model = emptyModel('loading');
+    this.onChange('lyrics');
+    const ctl = this.ctl = new AbortController();
+    void this.runLookup({ ...asked, key: song, ctl, attempt: 0 });
   }
 
   /** Lyrics whose timing was fitted here from another version: shown as unsynced lines for this play instead. */

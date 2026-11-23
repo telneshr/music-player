@@ -58,13 +58,17 @@ export class BetterLyricsApi {
     this.durationWaitMs = o.durationWaitMs ?? 2500;
   }
 
+  private keyOf(m: Media) { return 'betterapi|' + (m.videoId || norm(m.artist) + '|' + norm(m.title)); }
+  /** Forgets what was saved for this song, so it's asked anew (the "Search again" button). */
+  forget(m: Media): void { this.store.remove(this.keyOf(m)); }
+
   /** Set by the host: how to ask, when something other than this page has to. */
   useFetch(fetch: FetchLike): void { this.fetchFn = fetch; }
 
   /** Its lyrics for this song, or null. Never fails: without it, the other sources' answers stand. */
   async find(media: Media, signal: AbortSignal): Promise<LrcRecord | null> {
     if (!media.title || !media.artist) return null;
-    const m = { ...media }, key = 'betterapi|' + (m.videoId || norm(m.artist) + '|' + norm(m.title));
+    const m = { ...media }, key = this.keyOf(m);
     const saved = this.store.get<Saved>(key);
     if (saved && (saved.r || saved.v === LOOK_VERSION) && this.now() - saved.at < (saved.r ? KEEP_MS : MISS_MS)) return saved.r;
     try {

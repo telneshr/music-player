@@ -226,6 +226,10 @@ export class Unison {
   private readonly durationWaitMs: number;
   private pauseUntil = 0;
 
+  private keyOf(m: Media) { return 'unison3|' + (m.videoId || norm(m.artist) + '|' + norm(m.title)); }
+  /** Forgets what was saved for this song, so it's asked anew (the "Search again" button). */
+  forget(m: Media): void { this.store.remove(this.keyOf(m)); }
+
   constructor(store: Store, o: UnisonOptions = {}) {
     this.store = store;
     this.fetchFn = o.fetch || ((url, init) => globalThis.fetch(url, init as RequestInit) as any);
@@ -237,7 +241,7 @@ export class Unison {
   /** Unison's lyrics for this song, or null. Never fails: without Unison, LRCLIB's answer stands. */
   async find(media: Media, signal: AbortSignal): Promise<LrcRecord | null> {
     if (!media.title) return null;
-    const m = { ...media }, key = 'unison3|' + (m.videoId || norm(m.artist) + '|' + norm(m.title));
+    const m = { ...media }, key = this.keyOf(m);
     const saved = this.store.get<Saved>(key);
     if (saved && saved.r) {
       // Shown from here at once; a change on Unison is picked up for the next play.

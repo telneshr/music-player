@@ -3821,6 +3821,13 @@ ${exception.mark.snippet}`;
     base;
     durationWaitMs;
     pauseUntil = 0;
+    keyOf(m) {
+      return "unison3|" + (m.videoId || norm(m.artist) + "|" + norm(m.title));
+    }
+    /** Forgets what was saved for this song, so it's asked anew (the "Search again" button). */
+    forget(m) {
+      this.store.remove(this.keyOf(m));
+    }
     constructor(store, o = {}) {
       this.store = store;
       this.fetchFn = o.fetch || ((url, init) => globalThis.fetch(url, init));
@@ -3831,7 +3838,7 @@ ${exception.mark.snippet}`;
     /** Unison's lyrics for this song, or null. Never fails: without Unison, LRCLIB's answer stands. */
     async find(media, signal) {
       if (!media.title) return null;
-      const m = { ...media }, key = "unison3|" + (m.videoId || norm(m.artist) + "|" + norm(m.title));
+      const m = { ...media }, key = this.keyOf(m);
       const saved = this.store.get(key);
       if (saved && saved.r) {
         if (this.now() - saved.at > RECHECK_MS) void this.look(m, media, key, saved, new AbortController().signal).catch(() => null);
@@ -3930,6 +3937,13 @@ ${exception.mark.snippet}`;
       this.base = o.base || BETTER_LYRICS_API;
       this.durationWaitMs = o.durationWaitMs ?? 2500;
     }
+    keyOf(m) {
+      return "betterapi|" + (m.videoId || norm(m.artist) + "|" + norm(m.title));
+    }
+    /** Forgets what was saved for this song, so it's asked anew (the "Search again" button). */
+    forget(m) {
+      this.store.remove(this.keyOf(m));
+    }
     /** Set by the host: how to ask, when something other than this page has to. */
     useFetch(fetch) {
       this.fetchFn = fetch;
@@ -3937,7 +3951,7 @@ ${exception.mark.snippet}`;
     /** Its lyrics for this song, or null. Never fails: without it, the other sources' answers stand. */
     async find(media, signal) {
       if (!media.title || !media.artist) return null;
-      const m = { ...media }, key = "betterapi|" + (m.videoId || norm(m.artist) + "|" + norm(m.title));
+      const m = { ...media }, key = this.keyOf(m);
       const saved = this.store.get(key);
       if (saved && (saved.r || saved.v === LOOK_VERSION) && this.now() - saved.at < (saved.r ? KEEP_MS : MISS_MS)) return saved.r;
       try {
@@ -5709,6 +5723,7 @@ ${JSON.stringify(lines)}` }] }],
   };
   var emptyModel2 = (kind) => ({ kind, items: [], plain: [], hasWords: false, source: "", matchDuration: 0, trackId: 0, shift: 0, timingEnd: 0, fit: false });
   var UNISON_GRACE_MS = 1200;
+  var SEARCH_AGAIN_GAP_MS = 1e4;
   var videoIdOf = (track) => {
     const v = String(track && track.videoId || "");
     return /^[\w-]{6,20}$/.test(v) ? v : "";
@@ -5731,6 +5746,7 @@ ${JSON.stringify(lines)}` }] }],
     options = { translateTo: "English", showTranslations: true, offsetMs: 0, latinLetters: false };
     tr = { key: "", on: null, busy: false };
     trFill = null;
+    searchedAgainAt = -Infinity;
     ctl = null;
     timer = 0;
     recheckKey = "";
@@ -6006,6 +6022,31 @@ ${JSON.stringify(lines)}` }] }],
       this.onNotice("Reporting to LRCLIB…");
       const ok = await this.reporter(id).catch(() => false);
       if (this.key === song) this.onNotice(ok ? "Reported to LRCLIB. Thanks!" : "Couldn’t reach LRCLIB, so nothing was reported. The lyrics stay hidden for this play.");
+    }
+    /** Can "Search again" be pressed now? (Not while a search runs, and once in a while: each press asks
+        every source again, and LRCLIB asks apps to go easy on it.) */
+    canSearchAgain() {
+      return !!this.key && !!this.asked && this.model.kind !== "loading" && this.now() - this.searchedAgainAt >= SEARCH_AGAIN_GAP_MS;
+    }
+    /** The "Search again" button: forgets what every source said about this song, and asks them all
+        anew, so lyrics added or fixed since (or an answer that came too late) can show. */
+    searchAgain() {
+      const asked = this.asked, song = this.key;
+      if (!asked || !this.canSearchAgain()) return;
+      this.searchedAgainAt = this.now();
+      this.abort();
+      this.cancelPrep();
+      this.picker.stop();
+      this.store.remove(cacheKeyOf(asked.artist, asked.title));
+      this.unison.forget(this.media);
+      this.betterApi.forget(this.media);
+      this.showing = null;
+      this.recheckKey = "";
+      this.reportedKey = "";
+      this.model = emptyModel2("loading");
+      this.onChange("lyrics");
+      const ctl = this.ctl = new AbortController();
+      void this.runLookup({ ...asked, key: song, ctl, attempt: 0 });
     }
     /** Lyrics whose timing was fitted here from another version: shown as unsynced lines for this play instead. */
     unsync() {
@@ -6760,12 +6801,16 @@ ${JSON.stringify(lines)}` }] }],
       const unison = (page) => () => {
         if (this.onUnison) this.onUnison(page);
       };
-      box.append("Lyrics from ", c && c.api ? link("Better Lyrics", () => {
+      const src = el("span", "credit-src");
+      src.append("Lyrics from ", c && c.api ? link("Better Lyrics", () => {
         if (this.onBetterLyrics) this.onBetterLyrics();
       }) : c ? link("Unison", unison(unisonPage(c))) : link("LRCLIB", () => {
         if (this.onLrclib) this.onLrclib(id);
       }));
-      if (c && c.name && c.key) box.append(" · submitted by ", link(c.name, unison(unisonCurator(c))));
+      if (c && c.name && c.key) src.append(" · submitted by ", link(c.name, unison(unisonCurator(c))));
+      const again = this.button("credit-link credit-again", "Search again", () => this.engine.searchAgain());
+      again.title = "Look this song up again on Unison, Better Lyrics and LRCLIB";
+      box.append(src, el("span", "credit-dot", "·"), again);
     }
     // Lyrics timed for a longer version: their lines run past this song's end. The first line that
     // can't come any more gets a small "Lyrics from a longer version" label, and from there on the

@@ -206,7 +206,7 @@ test('both are asked; Unison\'s best shows without waiting for LRCLIB', async ()
   e.setTrack(track);
   await until(() => e.model.kind === 'synced');
   assert.equal(e.model.credit!.id, 7);
-  assert.ok(lrclibAsked() > 0, 'LRCLIB was asked too');
+  await until(() => lrclibAsked() > 0); // LRCLIB was asked too (it may start a moment after Unison answers)
   open();
 });
 
@@ -259,4 +259,20 @@ test('each singer of a duet gets a side, and one singer stays centred', () => {
   assert.deepEqual(buildItems(solo, 60).filter((x) => !x.gap).map((x) => x.side), [undefined, undefined, undefined]);
   const r = recordOf({ id: 1, videoId: 'abcdefghijk', song: 's', artist: 'a', format: 'ttml', syncType: 'richsync', score: 1, confidence: 'high', lyrics: file(p(1, 'v1', 'one'), p(3, 'v2', 'two')) })!;
   assert.deepEqual(parseLyricsfile(r.lyricsfile as string)!.lines.map((l) => l.agent), ['v1', 'v2']);
+});
+
+test('"Search again" forgets what was saved and asks every source anew, once in a while', async () => {
+  let unisonAsked = 0;
+  const { e, lrclibAsked } = engine(async () => { unisonAsked++; return { status: 404, body: { success: false } }; }, lrclibLine);
+  e.setTrack(track);
+  await until(() => e.model.kind === 'synced');
+  const l0 = lrclibAsked(), u0 = unisonAsked;
+  assert.ok(e.canSearchAgain());
+  e.searchAgain();
+  assert.equal(e.model.kind, 'loading');
+  assert.ok(!e.canSearchAgain(), 'not while it searches');
+  await until(() => e.model.kind === 'synced');
+  assert.ok(lrclibAsked() > l0, 'LRCLIB asked again, not answered from the saved copy');
+  assert.ok(unisonAsked > u0, 'Unison asked again');
+  assert.ok(!e.canSearchAgain(), 'not again straight away');
 });

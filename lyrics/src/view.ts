@@ -447,8 +447,15 @@ export class LyricsView {
       return b;
     };
     const unison = (page: string) => () => { if (this.onUnison) this.onUnison(page); };
-    box.append('Lyrics from ', c && c.api ? link('Better Lyrics', () => { if (this.onBetterLyrics) this.onBetterLyrics(); }) : c ? link('Unison', unison(unisonPage(c))) : link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(id); }));
-    if (c && c.name && c.key) box.append(' · submitted by ', link(c.name, unison(unisonCurator(c))));
+    // The source (and its submitter) shortens with "…" when the panel is narrow; "Search again" always shows.
+    const src = el('span', 'credit-src');
+    src.append('Lyrics from ', c && c.api ? link('Better Lyrics', () => { if (this.onBetterLyrics) this.onBetterLyrics(); }) : c ? link('Unison', unison(unisonPage(c))) : link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(id); }));
+    if (c && c.name && c.key) src.append(' · submitted by ', link(c.name, unison(unisonCurator(c))));
+    // Asks every source again, forgetting what was saved: for lyrics added or fixed since, or a
+    // better source that didn't answer in time.
+    const again = this.button('credit-link credit-again', 'Search again', () => this.engine.searchAgain());
+    again.title = 'Look this song up again on Unison, Better Lyrics and LRCLIB';
+    box.append(src, el('span', 'credit-dot', '·'), again);
   }
 
   // Lyrics timed for a longer version: their lines run past this song's end. The first line that
