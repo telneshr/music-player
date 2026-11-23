@@ -209,14 +209,7 @@ public partial class MainWindow : Window
         if (song != shownSong)
         {
             shownSong = song;
-            var d = controls.DisplayUpdater;
-            d.Type = MediaPlaybackType.Music;
-            d.MusicProperties.Title = title;
-            d.MusicProperties.Artist = artist;
-            d.MusicProperties.AlbumTitle = album;
-            d.Thumbnail = Uri.TryCreate(art, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
-                ? RandomAccessStreamReference.CreateFromUri(u) : null;
-            d.Update();
+            ShowSongInfo(title, artist, album, art);
         }
 
         var changed = playing != shownPlaying;
@@ -237,6 +230,48 @@ public partial class MainWindow : Window
                 Position = TimeSpan.FromSeconds(Math.Clamp(pos, 0, Math.Max(0, dur))),
             });
         }
+    }
+
+    // The cover goes to Windows as the picture itself, not its address: apps that show what's playing
+    // (such as a lyrics wallpaper) then get it at once, instead of Windows fetching it some time later.
+    // Title and cover go together when the picture comes quickly; otherwise the title goes first and
+    // the cover follows. Without internet, the address is handed over as before.
+    static readonly HttpClient artHttp = new() { Timeout = TimeSpan.FromSeconds(6), MaxResponseContentBufferSize = 8_000_000 };
+    int artSeq;
+
+    async void ShowSongInfo(string title, string artist, string album, string art)
+    {
+        var seq = ++artSeq;
+        var u = Uri.TryCreate(art, UriKind.Absolute, out var parsed) && parsed.Scheme == Uri.UriSchemeHttps ? parsed : null;
+        var load = u != null ? LoadArt(u) : null;
+        if (load != null) await Task.WhenAny(load, Task.Delay(700));
+        if (seq != artSeq || controls == null) return;
+        SetSongInfo(title, artist, album, u == null || load == null ? null : load.IsCompleted ? CoverOf(load.Result, u) : null);
+        if (u == null || load == null || load.IsCompleted) return;
+        var pic = await load;
+        if (seq != artSeq || controls == null) return;
+        SetSongInfo(title, artist, album, CoverOf(pic, u));
+    }
+
+    void SetSongInfo(string title, string artist, string album, RandomAccessStreamReference? cover)
+    {
+        var d = controls!.DisplayUpdater;
+        d.Type = MediaPlaybackType.Music;
+        d.MusicProperties.Title = title;
+        d.MusicProperties.Artist = artist;
+        d.MusicProperties.AlbumTitle = album;
+        d.Thumbnail = cover;
+        d.Update();
+    }
+
+    static RandomAccessStreamReference CoverOf(byte[]? pic, Uri u) => pic != null
+        ? RandomAccessStreamReference.CreateFromStream(new MemoryStream(pic).AsRandomAccessStream())
+        : RandomAccessStreamReference.CreateFromUri(u);
+
+    static async Task<byte[]?> LoadArt(Uri u)
+    {
+        try { var b = await artHttp.GetByteArrayAsync(u); return b.Length > 0 ? b : null; }
+        catch { return null; }
     }
 
     // ---------- media keys ----------
