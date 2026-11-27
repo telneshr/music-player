@@ -125,6 +125,199 @@
     }
   };
 
+  // src/latin.ts
+  var CYR = {
+    а: "a",
+    б: "b",
+    в: "v",
+    г: "g",
+    д: "d",
+    ђ: "đ",
+    е: "e",
+    ж: "ž",
+    з: "z",
+    и: "i",
+    ј: "j",
+    к: "k",
+    л: "l",
+    љ: "lj",
+    м: "m",
+    н: "n",
+    њ: "nj",
+    о: "o",
+    п: "p",
+    р: "r",
+    с: "s",
+    т: "t",
+    ћ: "ć",
+    у: "u",
+    ф: "f",
+    х: "h",
+    ц: "c",
+    ч: "č",
+    џ: "dž",
+    ш: "š",
+    ѓ: "ǵ",
+    ќ: "ḱ",
+    ѕ: "dz",
+    ё: "jo",
+    й: "j",
+    щ: "šč",
+    ъ: "",
+    ы: "y",
+    ь: "",
+    э: "e",
+    ю: "ju",
+    я: "ja",
+    є: "je",
+    і: "i",
+    ї: "ji",
+    ґ: "g",
+    ў: "ŭ"
+  };
+  var GRK2 = { "ου": "ou", "αυ": "av", "ευ": "ev", "ηυ": "iv", "γγ": "ng", "γκ": "gk", "γχ": "nch", "γξ": "nx" };
+  var GRK = {
+    α: "a",
+    β: "v",
+    γ: "g",
+    δ: "d",
+    ε: "e",
+    ζ: "z",
+    η: "i",
+    θ: "th",
+    ι: "i",
+    κ: "k",
+    λ: "l",
+    μ: "m",
+    ν: "n",
+    ξ: "x",
+    ο: "o",
+    π: "p",
+    ρ: "r",
+    σ: "s",
+    ς: "s",
+    τ: "t",
+    υ: "y",
+    φ: "f",
+    χ: "ch",
+    ψ: "ps",
+    ω: "o"
+  };
+  var GREEK = /[Ͱ-Ͽἀ-῿]/;
+  var CYRILLIC = /[Ѐ-ӿ]/;
+  var LOOKALIKE = {
+    а: "a",
+    е: "e",
+    о: "o",
+    р: "p",
+    с: "c",
+    у: "y",
+    х: "x",
+    ѕ: "s",
+    і: "i",
+    ј: "j",
+    "ԁ": "d",
+    һ: "h",
+    "ԛ": "q",
+    "ԝ": "w",
+    А: "A",
+    В: "B",
+    Е: "E",
+    К: "K",
+    М: "M",
+    Н: "H",
+    О: "O",
+    Р: "P",
+    С: "C",
+    Т: "T",
+    Х: "X",
+    У: "Y",
+    Ѕ: "S",
+    І: "I",
+    Ј: "J",
+    ο: "o",
+    ν: "v",
+    Α: "A",
+    Β: "B",
+    Ε: "E",
+    Ζ: "Z",
+    Η: "H",
+    Ι: "I",
+    Κ: "K",
+    Μ: "M",
+    Ν: "N",
+    Ο: "O",
+    Ρ: "P",
+    Τ: "T",
+    Υ: "Y",
+    Χ: "X"
+  };
+  var LATIN_LETTER = /[A-Za-zÀ-ɏ]/;
+  var isOther = (ch) => GREEK.test(ch) || CYRILLIC.test(ch);
+  function fixLookalikes(text) {
+    if (!text || !(GREEK.test(text) || CYRILLIC.test(text))) return text;
+    return text.replace(/[\p{L}\p{M}]+/gu, (w) => {
+      if (!LATIN_LETTER.test(w)) return w;
+      let mixed = false;
+      for (const ch of w) if (isOther(ch)) {
+        if (!LOOKALIKE[ch]) return w;
+        mixed = true;
+      }
+      return mixed ? [...w].map((ch) => LOOKALIKE[ch] ?? ch).join("") : w;
+    });
+  }
+  function greekToLatin(s) {
+    const plain = s.normalize("NFD").replace(/[̀-ͯ]/g, "");
+    let out = "";
+    for (let i = 0; i < plain.length; i++) {
+      const ch = plain[i], lo = ch.toLowerCase();
+      const pair = lo + (plain[i + 1] || "").toLowerCase();
+      let m, len = 1;
+      if (GRK2[pair]) {
+        m = GRK2[pair];
+        len = 2;
+      } else if (pair === "μπ" || pair === "ντ") {
+        const start = i === 0 || !/[Ͱ-Ͽ]/.test(plain[i - 1]);
+        m = start ? pair === "μπ" ? "b" : "d" : pair === "μπ" ? "mp" : "nt";
+        len = 2;
+      } else m = GRK[lo];
+      if (m === void 0) {
+        out += ch;
+        continue;
+      }
+      const cap = ch !== lo;
+      const allCaps = cap && (plain[i + len] || "") !== (plain[i + len] || "").toLowerCase();
+      out += !cap ? m : allCaps ? m.toUpperCase() : m[0].toUpperCase() + m.slice(1);
+      i += len - 1;
+    }
+    return out;
+  }
+  function hasOtherLetters(text) {
+    if (!text || !(GREEK.test(text) || CYRILLIC.test(text))) return false;
+    return (fixLookalikes(text).match(/[\p{L}\p{M}]+/gu) || []).some((w) => [...w].filter(isOther).length >= 2);
+  }
+  function toLatin(text) {
+    let s = fixLookalikes(String(text || ""));
+    if (GREEK.test(s)) s = greekToLatin(s);
+    if (!CYRILLIC.test(s)) return s;
+    let out = "";
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i], lo = ch.toLowerCase(), m = CYR[lo];
+      if (m === void 0) {
+        out += ch;
+        continue;
+      }
+      if (ch === lo || !m) {
+        out += m;
+        continue;
+      }
+      const near = (s[i + 1] || "") + (s[i - 1] || "");
+      const allCaps = near && near === near.toUpperCase() && near !== near.toLowerCase();
+      out += allCaps ? m.toUpperCase() : m[0].toUpperCase() + m.slice(1);
+    }
+    return out;
+  }
+
   // src/text.ts
   function cleanText(s) {
     return String(s ?? "").replace(/\s+/g, " ").trim();
@@ -237,7 +430,7 @@
   var NOT_ENGLISH = /[äöüåøæßčćžšđłńśźżőűğışñõãœ\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Devanagari}]/iu;
   function plainlyNotIn(lang, line, names = "") {
     if (norm(lang).split(" ")[0] !== "english") return false;
-    const words2 = (s) => s.toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(Boolean);
+    const words2 = (s) => fixLookalikes(s).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(Boolean);
     const skip = new Set(words2(names));
     return words2(line).some((w) => !skip.has(w) && NOT_ENGLISH.test(w));
   }
@@ -5573,137 +5766,6 @@ ${JSON.stringify(lines)}` }] }],
       this.list = null;
     }
   };
-
-  // src/latin.ts
-  var CYR = {
-    а: "a",
-    б: "b",
-    в: "v",
-    г: "g",
-    д: "d",
-    ђ: "đ",
-    е: "e",
-    ж: "ž",
-    з: "z",
-    и: "i",
-    ј: "j",
-    к: "k",
-    л: "l",
-    љ: "lj",
-    м: "m",
-    н: "n",
-    њ: "nj",
-    о: "o",
-    п: "p",
-    р: "r",
-    с: "s",
-    т: "t",
-    ћ: "ć",
-    у: "u",
-    ф: "f",
-    х: "h",
-    ц: "c",
-    ч: "č",
-    џ: "dž",
-    ш: "š",
-    ѓ: "ǵ",
-    ќ: "ḱ",
-    ѕ: "dz",
-    ё: "jo",
-    й: "j",
-    щ: "šč",
-    ъ: "",
-    ы: "y",
-    ь: "",
-    э: "e",
-    ю: "ju",
-    я: "ja",
-    є: "je",
-    і: "i",
-    ї: "ji",
-    ґ: "g",
-    ў: "ŭ"
-  };
-  var GRK2 = { "ου": "ou", "αυ": "av", "ευ": "ev", "ηυ": "iv", "γγ": "ng", "γκ": "gk", "γχ": "nch", "γξ": "nx" };
-  var GRK = {
-    α: "a",
-    β: "v",
-    γ: "g",
-    δ: "d",
-    ε: "e",
-    ζ: "z",
-    η: "i",
-    θ: "th",
-    ι: "i",
-    κ: "k",
-    λ: "l",
-    μ: "m",
-    ν: "n",
-    ξ: "x",
-    ο: "o",
-    π: "p",
-    ρ: "r",
-    σ: "s",
-    ς: "s",
-    τ: "t",
-    υ: "y",
-    φ: "f",
-    χ: "ch",
-    ψ: "ps",
-    ω: "o"
-  };
-  var GREEK = /[Ͱ-Ͽἀ-῿]/;
-  var CYRILLIC = /[Ѐ-ӿ]/;
-  function greekToLatin(s) {
-    const plain = s.normalize("NFD").replace(/[̀-ͯ]/g, "");
-    let out = "";
-    for (let i = 0; i < plain.length; i++) {
-      const ch = plain[i], lo = ch.toLowerCase();
-      const pair = lo + (plain[i + 1] || "").toLowerCase();
-      let m, len = 1;
-      if (GRK2[pair]) {
-        m = GRK2[pair];
-        len = 2;
-      } else if (pair === "μπ" || pair === "ντ") {
-        const start = i === 0 || !/[Ͱ-Ͽ]/.test(plain[i - 1]);
-        m = start ? pair === "μπ" ? "b" : "d" : pair === "μπ" ? "mp" : "nt";
-        len = 2;
-      } else m = GRK[lo];
-      if (m === void 0) {
-        out += ch;
-        continue;
-      }
-      const cap = ch !== lo;
-      const allCaps = cap && (plain[i + len] || "") !== (plain[i + len] || "").toLowerCase();
-      out += !cap ? m : allCaps ? m.toUpperCase() : m[0].toUpperCase() + m.slice(1);
-      i += len - 1;
-    }
-    return out;
-  }
-  function hasOtherLetters(text) {
-    return !!text && (GREEK.test(text) || CYRILLIC.test(text));
-  }
-  function toLatin(text) {
-    let s = String(text || "");
-    if (GREEK.test(s)) s = greekToLatin(s);
-    if (!CYRILLIC.test(s)) return s;
-    let out = "";
-    for (let i = 0; i < s.length; i++) {
-      const ch = s[i], lo = ch.toLowerCase(), m = CYR[lo];
-      if (m === void 0) {
-        out += ch;
-        continue;
-      }
-      if (ch === lo || !m) {
-        out += m;
-        continue;
-      }
-      const near = (s[i + 1] || "") + (s[i - 1] || "");
-      const allCaps = near && near === near.toUpperCase() && near !== near.toLowerCase();
-      out += allCaps ? m.toUpperCase() : m[0].toUpperCase() + m.slice(1);
-    }
-    return out;
-  }
 
   // src/engine.ts
   var LINE_LEAD = 0.15;

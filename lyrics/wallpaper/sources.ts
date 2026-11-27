@@ -5,6 +5,7 @@
 import { BetterLyricsApi } from '../src/betterlyrics.ts';
 import { Gemini } from '../src/gemini.ts';
 import { heldWords } from '../src/held.ts';
+import { fixLookalikes } from '../src/latin.ts';
 import { FIRST_API, FIRST_LRCLIB, LYRICS_PRIORITY, UNISON_API, Unison, chooseLyrics, rankOf, unisonCurator, unisonPage } from '../src/unison.ts';
 import type { Store } from '../src/cache.ts';
 import type { FetchLike } from '../src/lrclib.ts';
@@ -27,5 +28,7 @@ const api = {
   priority: LYRICS_PRIORITY.map(([name]) => name),
   unisonPage, unisonCurator, UNISON_SITE: UNISON_API,
   heldWords,
+  /** Latin words with a lookalike Cyrillic or Greek letter inside, in Latin letters only. */
+  fixLookalikes,
 };
 (globalThis as unknown as { LyricsSources: typeof api }).LyricsSources = api;

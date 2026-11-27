@@ -16,6 +16,28 @@ const GRK: Record<string, string> = {
 const GREEK = /[Ͱ-Ͽἀ-῿]/;
 const CYRILLIC = /[Ѐ-ӿ]/;
 
+// Cyrillic and Greek letters drawn exactly like Latin ones. Some uploads (and some AI replies) have
+// one inside a Latin word, a Cyrillic "е" in "love" or a "ѕ" in "bastu", invisible on screen.
+const LOOKALIKE: Record<string, string> = {
+  а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', у: 'y', х: 'x', ѕ: 's', і: 'i', ј: 'j', ԁ: 'd', һ: 'h', ԛ: 'q', ԝ: 'w',
+  А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', Х: 'X', У: 'Y', Ѕ: 'S', І: 'I', Ј: 'J',
+  ο: 'o', ν: 'v', Α: 'A', Β: 'B', Ε: 'E', Ζ: 'Z', Η: 'H', Ι: 'I', Κ: 'K', Μ: 'M', Ν: 'N', Ο: 'O', Ρ: 'P', Τ: 'T', Υ: 'Y', Χ: 'X',
+};
+const LATIN_LETTER = /[A-Za-zÀ-ɏ]/;
+const isOther = (ch: string) => GREEK.test(ch) || CYRILLIC.test(ch);
+
+/** Latin words with a lookalike Cyrillic or Greek letter inside, written in Latin letters only. A word
+    with any other Cyrillic or Greek letter is left as it is: it's really in that alphabet. */
+export function fixLookalikes(text: string): string {
+  if (!text || !(GREEK.test(text) || CYRILLIC.test(text))) return text;
+  return text.replace(/[\p{L}\p{M}]+/gu, (w) => {
+    if (!LATIN_LETTER.test(w)) return w;
+    let mixed = false;
+    for (const ch of w) if (isOther(ch)) { if (!LOOKALIKE[ch]) return w; mixed = true; }
+    return mixed ? [...w].map((ch) => LOOKALIKE[ch] ?? ch).join('') : w;
+  });
+}
+
 function greekToLatin(s: string): string {
   // Accents off ("ά" -> "α"), keeping case; then letter pairs, then letters.
   const plain = s.normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -40,13 +62,15 @@ function greekToLatin(s: string): string {
   return out;
 }
 
-/** Does this text use letters that toLatin would change? */
+/** Is any of this text written in Cyrillic or Greek, so that toLatin would change it? A lookalike letter
+    in a Latin word doesn't count, nor a lone letter used as a sign ("Axwell Λ Ingrosso", "π"). */
 export function hasOtherLetters(text: string | null | undefined): boolean {
-  return !!text && (GREEK.test(text) || CYRILLIC.test(text));
+  if (!text || !(GREEK.test(text) || CYRILLIC.test(text))) return false;
+  return (fixLookalikes(text).match(/[\p{L}\p{M}]+/gu) || []).some((w) => [...w].filter(isOther).length >= 2);
 }
 
 export function toLatin(text: string | null | undefined): string {
-  let s = String(text || '');
+  let s = fixLookalikes(String(text || '')); // (a lookalike "ѕ" stays "s", not "dz")
   if (GREEK.test(s)) s = greekToLatin(s);
   if (!CYRILLIC.test(s)) return s;
   let out = '';

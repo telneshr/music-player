@@ -1,4 +1,5 @@
 /* Text helpers shared by parsing, matching and timing (ported from the lyrics wallpaper). */
+import { fixLookalikes } from './latin.ts';
 
 export function cleanText(s: unknown): string {
   return String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -139,10 +140,11 @@ const NOT_ENGLISH = /[äöüåøæßčćžšđłńśźżőűğışñõãœ\p{Scr
 
 /** Is the line plainly not in `lang`, by its spelling alone? Only known for English: a word spelt with
     letters English doesn't have isn't English. Words of `names` (the song's title and artist) are
-    names and don't count. A model can take a line that's mostly names for English; this can't. */
+    names and don't count. A model can take a line that's mostly names for English; this can't.
+    (A Latin word with a lookalike Cyrillic or Greek letter inside is still a Latin word.) */
 export function plainlyNotIn(lang: string, line: string, names = ''): boolean {
   if (norm(lang).split(' ')[0] !== 'english') return false;
-  const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(Boolean);
+  const words = (s: string) => fixLookalikes(s).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(Boolean);
   const skip = new Set(words(names));
   return words(line).some((w) => !skip.has(w) && NOT_ENGLISH.test(w));
 }
