@@ -36,11 +36,13 @@ function applyState(s) {
     }
   }
   $('toggle').setAttribute('aria-label', s.playing ? 'Pause' : 'Play');
+  $('toggle').classList.toggle('playing', s.playing);
   // These are drawings, which have no "hidden" setting of their own: only the attribute works.
   $('iplay').toggleAttribute('hidden', s.playing);
   $('ipause').toggleAttribute('hidden', !s.playing);
   $('seek').max = Math.max(1, Math.floor(s.dur));
   $('dur').textContent = fmt(s.dur);
+  SeekBar.kick();
 }
 
 // One line at a time arrives from the main window, with its word timing when there is any.
@@ -69,8 +71,8 @@ function applyLine(m) {
   $('next').textContent = m.next || '';
 }
 
-// The words fill 30 times a second while it plays (as in the lyrics), and the time and the seek bar
-// change only when the second does: nothing is redrawn on the frames in between.
+// The words fill 30 times a second while it plays (as in the lyrics), and the time and the slider's
+// value change only when the second does.
 let tickShown = '', lastFill = 0;
 function tick(now) {
   requestAnimationFrame(tick);
@@ -82,7 +84,6 @@ function tick(now) {
   if (key !== tickShown) {
     tickShown = key;
     if (!state.seeking) $('seek').value = Math.floor(shown);
-    $('seek').style.setProperty('--p', (Number($('seek').value) / Number($('seek').max) * 100) + '%');
     $('pos').textContent = fmt(shown);
   }
   const t = pos + offset;
@@ -100,6 +101,8 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'theme') {
     const root = document.documentElement.style;
     ['bg', 'panel', 'raise', 'accent'].forEach((k) => root.setProperty('--' + k, m[k]));
+    SeekBar.refresh();
+    SeekBar.setStyle(m.bar);
   }
 });
 
@@ -123,5 +126,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') { e.preventDefault(); send('toggle'); }
 });
 
+// The seek bar is drawn by seekbar.js, smoothly, 30 times a second at most (as the words fill).
+SeekBar.init({ fps: 30, source: () => ({ pos: state.playing ? state.pos + (performance.now() - state.at) / 1000 : state.pos, dur: state.dur, playing: state.playing, seeking: state.seeking }) });
 requestAnimationFrame(tick);
 send('ready');

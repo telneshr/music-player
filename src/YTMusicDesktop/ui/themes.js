@@ -24,7 +24,9 @@ const Theme = (() => {
     root.setProperty('--accent', accent);
     const doc = lyricsFrame.contentDocument;
     if (doc && doc.documentElement) doc.documentElement.style.setProperty('--fill', accent);
-    const message = JSON.stringify({ type: 'theme', bg: t.bg, panel: t.panel, raise: t.raise, accent });
+    SeekBar.refresh();
+    // (The mini player takes the seek bar's look with the colours.)
+    const message = JSON.stringify({ type: 'theme', bg: t.bg, panel: t.panel, raise: t.raise, accent, bar: stored('barStyle', 'line') });
     if (message !== sent) { sent = message; send('setTheme', 0, message); }
   }
 
@@ -123,6 +125,12 @@ const Theme = (() => {
       settings.room = $('roomMode').value;
       store('room', settings.room);
       refreshAmbient();
+    });
+    $('barStyle').value = stored('barStyle', 'line');
+    $('barStyle').addEventListener('change', () => {
+      store('barStyle', $('barStyle').value);
+      SeekBar.setStyle($('barStyle').value);
+      apply();
     });
   }
 

@@ -448,6 +448,7 @@ function applyState(s) {
   const playingChanged = s.playing !== state.playing;
   state.pos = s.pos; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
   state.title = s.title; state.artist = s.artist; state.volume = s.volume;
+  SeekBar.kick();
   feedLyrics(s);
   if (playingChanged) Vis.refresh();
   document.body.classList.toggle('nosong', !s.title);
@@ -521,7 +522,7 @@ function applyState(s) {
     Vis.setCover(art);
   }
 
-  all('[data-toggle]').forEach((e) => e.setAttribute('aria-label', s.playing ? 'Pause' : 'Play'));
+  all('[data-toggle]').forEach((e) => { e.setAttribute('aria-label', s.playing ? 'Pause' : 'Play'); e.classList.toggle('playing', s.playing); });
   // These are drawings, which have no "hidden" setting of their own: only the attribute works.
   all('[data-iplay]').forEach((e) => e.toggleAttribute('hidden', s.playing));
   all('[data-ipause]').forEach((e) => e.toggleAttribute('hidden', !s.playing));
@@ -713,8 +714,8 @@ function removeFromQueue(t, wrap) {
 }
 
 // Position reports can arrive slowly while hidden, so the display keeps counting between them.
-// The time and the seek bars move once a second, so they're redrawn only when the second changes
-// (redrawing them on every frame kept the whole window drawing, which a game then has to share).
+// The time and the sliders' values change once a second, so they're set only when the second changes.
+// (The seek bars are drawn by seekbar.js, which moves them smoothly in between, except during a game.)
 let tickShown = '';
 function tick() {
   const pos = state.playing ? state.pos + (performance.now() - state.at) / 1000 : state.pos;
@@ -722,7 +723,7 @@ function tick() {
   const key = [Math.floor(shown), state.dur, state.seeking].join('|');
   if (key !== tickShown) {
     tickShown = key;
-    all('[data-seek]').forEach((e) => { if (!state.seeking) e.value = Math.floor(shown); fillSlider(e); });
+    all('[data-seek]').forEach((e) => { if (!state.seeking) e.value = Math.floor(shown); });
     all('[data-pos]').forEach((e) => { e.textContent = fmt(shown); });
   }
   // Just after the next second starts, and at least 5 times a second to catch a seek or a pause.
@@ -1743,6 +1744,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     $('drawModeNow').textContent = m.mode === 'auto' ? (m.light ? 'On now: a game is running.' : 'Off now: no game is running.') : '';
     // (The lyrics blur fewer lines while drawing lighter.)
     lightDrawing = !!m.light;
+    SeekBar.setSlow(lightDrawing); // (the seek bars move once a second then)
     const doc = lyricsFrame.contentDocument;
     if (doc && doc.documentElement) doc.documentElement.classList.toggle('light', lightDrawing);
   }

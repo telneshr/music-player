@@ -297,6 +297,14 @@
                   <option value="off">Off</option>
                 </select>
               </div>
+              <div class="setrow">
+                <label class="settext" for="barStyle"><span class="setname">Seek bar</span><span class="setdesc">How the bar showing how far the song has played looks.</span></label>
+                <select id="barStyle" class="text">
+                  <option value="line">Line</option>
+                  <option value="wave">Wave</option>
+                  <option value="dots">Dots</option>
+                </select>
+              </div>
             </div>
           </section>
 
@@ -479,7 +487,7 @@
           <button class="wordlink" id="wordLink" type="button" aria-label="Open these lyrics on LRCLIB, in your browser" title="Open these lyrics on LRCLIB" hidden><svg class="ic" aria-hidden="true"><use href="#i-open"/></svg></button>
         </div>
         <div class="seek">
-          <input data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek">
+          <div class="seekbox"><canvas class="seekdraw" aria-hidden="true"></canvas><input data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek"></div>
           <div class="times"><span data-pos>0:00</span><span data-dur>0:00</span></div>
         </div>
         <div class="npcontrols">
@@ -543,7 +551,7 @@
         </div>
         <div class="bigseek">
           <span class="bartime" data-pos>0:00</span>
-          <input data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek">
+          <div class="seekbox"><canvas class="seekdraw" aria-hidden="true"></canvas><input data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek"></div>
           <span class="bartime" data-dur>0:00</span>
         </div>
         <div class="bigside">
@@ -562,7 +570,7 @@
   </div>
 
   <div class="bar" id="bar">
-    <input class="barseek" data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek">
+    <div class="seekbox barseek"><canvas class="seekdraw" aria-hidden="true"></canvas><input data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek"></div>
     <button class="barnow" id="barNow" type="button" aria-label="Open now playing">
       <img class="thumb" data-art alt="" hidden>
       <span class="thumb" data-noart></span>
@@ -651,6 +659,7 @@
 <script src="motion.js"></script>
 <script src="covers.js"></script>
 <script src="savedcovers.js"></script>
+<script src="seekbar.js"></script>
 <script src="app.js"></script>
 <script src="songmenu.js"></script>
 <script src="themes.js"></script>
