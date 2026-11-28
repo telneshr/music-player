@@ -15,6 +15,13 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // The AI word timing's check from the command line: no window, and beside a running copy.
+        var aiCheck = Array.IndexOf(e.Args, "--ai-check");
+        if (aiCheck >= 0)
+        {
+            Shutdown(AiTiming.RunCheck(e.Args.Skip(aiCheck + 1).ToArray()));
+            return;
+        }
         SetCurrentProcessExplicitAppUserModelID(AppId);
         var name = InstanceName;
 #if DEBUG
