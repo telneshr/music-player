@@ -29,8 +29,13 @@ public static class AiTiming
 
     /// <summary>Per line, per word: when it starts (seconds), or null (not placed). A line is null when
     /// none of it was placed (no time, too little sound captured for it, or no letters the model knows).
-    /// Ends: per line, when its last word ends (where the voice stops), or null.</summary>
-    public sealed record Result(double?[]?[] Starts, double?[] Ends, bool Separated, string Device, Dictionary<string, double> Seconds);
+    /// Ends: per line, per word, when it ends (where the voice stops), or null (it lasts until the next).
+    /// Lines: per line, the numbers behind it (for the AI's picture of the song, see AiPicture).</summary>
+    public sealed record Result(double?[]?[] Starts, double?[]?[] Ends, bool Separated, string Device, Dictionary<string, double> Seconds, LineReport[] Lines, double Shift);
+
+    /// <summary>How a line was placed: its time as given (LRCLIB's), where the whole-song pass found it,
+    /// the time it was looked for at, and how sure the model was (mean log-likelihood a frame).</summary>
+    public sealed record LineReport(double? Given, double? Found, double? Used, double? Score);
 
     /// <summary>A song's voice, ready to have words placed in it: kept (in memory, for that song only) so
     /// the words can be timed again without hearing the song again.</summary>
@@ -68,15 +73,42 @@ public static class AiTiming
         seconds ??= [];
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var vocab = LoadVocab();
+        var given = lines.Select(l => l.T).ToArray();
+        double?[]? rough = null;
+        double shift = 0;
         if (lines.Count > 0 && lines.All(l => l.T == null))
         {
-            var rough = RoughTimes(voice.Letters, lines, vocab, covered);
+            rough = RoughTimes(voice.Letters, lines, vocab, covered);
             if (rough != null) lines = lines.Select((l, k) => l with { T = rough[k] }).ToList();
             seconds["find lines"] = Math.Round(clock.Elapsed.TotalSeconds, 2); clock.Restart();
         }
-        var (starts, ends) = PlaceLines(voice.Letters, lines, vocab, covered, length, voice.Separated ? voice.Level : null);
+        else if (lines.Count(l => l.T != null) >= 6)
+        {
+            // LRCLIB's line times can all be off by the same few seconds (timed to another release, or
+            // carelessly), more than a line's window allows. The whole-song pass says by how much: when
+            // most lines agree on it, every time is moved by it.
+            rough = RoughTimes(voice.Letters, lines, vocab, covered);
+            if (rough != null)
+            {
+                var d = lines.Select((l, k) => l.T is double t && rough[k] is double r ? r - t : double.NaN).Where(x => !double.IsNaN(x)).Order().ToList();
+                if (d.Count >= 6)
+                {
+                    double mid = d[d.Count / 2];
+                    int agree = d.Count(x => Math.Abs(x - mid) <= 0.6);
+                    if (Math.Abs(mid) >= 0.4 && agree >= d.Count * 0.6) { shift = Math.Round(mid, 2); lines = lines.Select(l => l.T is double t ? l with { T = t + shift } : l).ToList(); }
+                }
+                // And line by line: where the whole-song pass found a line near its time (within 1.5 s),
+                // it's looked for from there (LRCLIB's times can be a second off here and there); farther
+                // off, the pass went astray (an echo of the line elsewhere), and LRCLIB's time is kept.
+                var r = rough;
+                lines = lines.Select((l, k) => l.T is double t && r[k] is double f && Math.Abs(f - t) <= 1.5 ? l with { T = f } : l).ToList();
+            }
+            seconds["find lines"] = Math.Round(clock.Elapsed.TotalSeconds, 2); clock.Restart();
+        }
+        var (starts, ends, score) = PlaceLines(voice.Letters, lines, vocab, covered, length, voice.Separated ? voice.Level : null);
         seconds["place words"] = Math.Round(clock.Elapsed.TotalSeconds, 2);
-        return new Result(starts, ends, voice.Separated, voice.Device, seconds);
+        var report = lines.Select((l, k) => new LineReport(given[k], rough?[k], l.T, score[k])).ToArray();
+        return new Result(starts, ends, voice.Separated, voice.Device, seconds, report, shift);
     }
 
     /// <summary>Hears a song: the vocals taken out (when the separator is here and <paramref name="separate"/>),
@@ -376,68 +408,117 @@ public static class AiTiming
         return Enumerable.Range(0, lines.Count).Select(k => Window(lines, k, length)).OfType<(double, double)>().ToList();
     }
 
-    static (double?[]?[] starts, double?[] ends) PlaceLines(float[,] em, IReadOnlyList<LineIn> lines, Dictionary<char, int> vocab,
+    static (double?[]?[] starts, double?[]?[] ends, double?[] score) PlaceLines(float[,] em, IReadOnlyList<LineIn> lines, Dictionary<char, int> vocab,
         IReadOnlyList<(double from, double to)>? covered, double length, float[]? level)
     {
         int frames = em.GetLength(0);
         var result = new double?[]?[lines.Count];
-        var ends = new double?[lines.Count];
+        var ends = new double?[]?[lines.Count];
+        var score = new double?[lines.Count];
+        var win = new (int f0, int f1)[lines.Count];
         for (int k = 0; k < lines.Count; k++)
         {
-            var line = lines[k];
             if (Window(lines, k, length) is not var (from, to)) continue;
             if (covered != null && !covered.Any(c => c.from <= from + 0.05 && c.to >= Math.Min(to, frames / (double)Fps) - 0.05)) continue;
-            int f0 = (int)(from * Fps), f1 = Math.Min(frames, (int)(to * Fps));
+            win[k] = ((int)(from * Fps), Math.Min(frames, (int)(to * Fps)));
+            One(k, win[k].f0, win[k].f1);
+        }
+        // A line's window reaches half a second into the next line's, so its last words can be put on
+        // the next line's first ones: then it's placed again, ending where the next line starts.
+        for (int k = 0; k + 1 < lines.Count; k++)
+        {
+            if (result[k] is not { } st || st.LastOrDefault(t => t != null) is not double lastStart) continue;
+            double? next = null;
+            for (int j = k + 1; j < lines.Count && next == null; j++) next = result[j]?.FirstOrDefault(t => t != null);
+            if (next is double nx && lastStart >= nx - 0.1 && (int)(nx * Fps) > win[k].f0) One(k, win[k].f0, (int)(nx * Fps));
+        }
+        void One(int k, int f0, int f1)
+        {
+            var line = lines[k];
             var tok = new List<int>(); var owner = new List<int>();
             for (int w = 0; w < line.Words.Length; w++)
                 foreach (var id in Letters(line.Words[w], vocab)) { tok.Add(id); owner.Add(w); }
-            if (tok.Count == 0 || f1 - f0 < tok.Count) continue;
+            if (tok.Count == 0 || f1 - f0 < tok.Count) return;
             var path = Viterbi(em, f0, f1, tok);
-            var starts = new double?[line.Words.Length];
-            int first = -1, last = -1;
+            int n = line.Words.Length;
+            var starts = new double?[n];
+            var lastTok = new int[n]; Array.Fill(lastTok, -1);
+            for (int i = 0; i < tok.Count; i++) lastTok[owner[i]] = i;
+            var firstAt = new int[n]; var lastAt = new int[n]; Array.Fill(firstAt, -1); Array.Fill(lastAt, -1);
+            int first = -1, last = -1; double sum = 0;
             for (int f = 0; f < path.Length; f++)
             {
                 int s = path[f];
-                if (s % 2 == 1)
-                {
-                    int w = owner[s / 2]; starts[w] ??= Math.Round((f0 + f) / (double)Fps, 2);
-                    if (first < 0) first = f0 + f;
-                    if (s == 2 * tok.Count - 1 && last < 0) last = f0 + f; // (where the last letter starts: the path may stay on it to the window's end)
-                }
+                sum += em[f0 + f, s % 2 == 1 ? tok[s / 2] : Blank];
+                if (s % 2 == 0) continue;
+                int i = s / 2, w = owner[i];
+                if (firstAt[w] < 0) { firstAt[w] = f0 + f; starts[w] = Math.Round((f0 + f) / (double)Fps, 2); }
+                if (first < 0) first = f0 + f;
+                if (i == lastTok[w] && lastAt[w] < 0) lastAt[w] = f0 + f; // (where its last letter starts: the path may stay on it)
+                last = f0 + f;
             }
             result[k] = starts;
-            // (A last word stretched over seconds is a misplaced one: look from at most a second into it.)
-            if (last >= 0 && starts.LastOrDefault(t => t != null) is double lw) last = Math.Min(last, (int)Math.Round(lw * Fps) + Fps);
-            if (last >= 0) ends[k] = Math.Round(VoiceStops(level, first, last, Math.Min(frames, f1 + 2 * Fps)) / (double)Fps, 2);
+            score[k] = Math.Round(sum / path.Length, 2);
+            // Each word ends where the voice stops after its last letter, or where the next sound starts.
+            var we = new double?[n];
+            for (int w = 0; w < n; w++)
+            {
+                if (firstAt[w] < 0 || lastAt[w] < 0) continue;
+                int nextW = -1;
+                for (int x = w + 1; x < n && nextW < 0; x++) nextW = firstAt[x];
+                int limit = nextW >= 0 ? nextW : Math.Min(frames, f1 + 2 * Fps);
+                // (A word stretched over seconds is misplaced: look from at most a second into it.)
+                int from_ = Math.Min(lastAt[w], firstAt[w] + Fps);
+                int stop = Math.Min(VoiceStops(level, em, first, Math.Max(first, last), from_, limit), limit);
+                if (nextW >= 0 && stop >= nextW - 1) continue; // (it lasts until the next word: no end needed)
+                we[w] = Math.Round(Math.Max(stop, firstAt[w] + 5) / (double)Fps, 2);
+            }
+            ends[k] = we;
         }
-        // A line's end never runs into the next line, and comes after its last word starts.
+        // A line's last word never runs into the next line.
         for (int k = 0; k < lines.Count; k++)
         {
-            if (ends[k] is not double e || result[k] is not { } st) continue;
+            if (ends[k] is not { } we || result[k] is not { } st) continue;
             double? next = null;
             for (int j = k + 1; j < lines.Count && next == null; j++) next = result[j]?.FirstOrDefault(t => t != null);
-            if (next is double n) e = Math.Min(e, n - 0.05);
-            double lastStart = st.LastOrDefault(t => t != null) ?? 0;
-            ends[k] = e > lastStart + 0.1 ? Math.Round(e, 2) : null;
+            for (int w = 0; w < we.Length; w++)
+            {
+                if (we[w] is not double e || st[w] is not double s0) continue;
+                if (next is double nx) e = Math.Min(e, nx - 0.05);
+                we[w] = e > s0 + 0.08 ? Math.Round(e, 2) : null;
+            }
         }
-        return (result, ends);
+        return (result, ends, score);
     }
 
-    // Where the voice stops after a line's last letter (frames): the model marks a letter where it starts,
-    // and a held note goes on after it. With the vocals taken out, the voice's level says: it goes on while
-    // the voice stays within 12 dB of the line's usual level (a dip of a frame or two doesn't end it), at
-    // most 3 s. (Checked against people's timing of two songs: half the line ends within 0.15 s.) Without them (the whole sound) there's no telling: a third of a second.
-    static int VoiceStops(float[]? level, int first, int last, int limit)
+    // Where the voice stops after a word's last letter (frames): the model marks a letter where it starts,
+    // and a held note goes on after it. It ends at the next sound the model hears as a letter (another
+    // word, an echo, a backing singer) and, with the vocals taken out, where the voice falls 12 dB below
+    // the line's usual level (a dip of a frame or two doesn't end it); at most 3 s. (Checked against
+    // people's timing of two songs.) Without the vocals (the whole sound) the level can't tell: then a
+    // third of a second at most.
+    static int VoiceStops(float[]? level, float[,] em, int lineFirst, int lineLast, int last, int limit)
     {
-        if (level == null) return Math.Min(limit, last + 1 + (int)(0.3 * Fps));
-        int a = Math.Max(0, first), b = Math.Min(level.Length - 1, last);
-        if (b < a) return last + 1;
-        var span = level[a..(b + 1)].Order().ToArray();
-        float typical = span[span.Length / 2], quiet = typical * 0.25f;
-        int max = Math.Min(Math.Min(limit, level.Length), last + 3 * Fps), f = last + 1, below = 0;
+        int V = em.GetLength(1), frames = em.GetLength(0);
+        int max = Math.Min(Math.Min(limit, frames), last + (level == null ? (int)(0.3 * Fps) : 3 * Fps));
+        float quiet = 0;
+        if (level != null)
+        {
+            int a = Math.Max(0, lineFirst), b = Math.Min(level.Length - 1, lineLast);
+            if (b >= a) { var span = level[a..(b + 1)].Order().ToArray(); quiet = span[span.Length / 2] * 0.25f; }
+            max = Math.Min(max, level.Length);
+        }
+        const float NewSound = -0.92f; // (a letter more likely than 40%)
+        int f = last + 1, below = 0;
         for (; f < max; f++)
         {
-            if (level[f] < quiet) { if (++below >= 3) return f - 2; }
+            if (f >= last + 6)
+            {
+                float m = float.NegativeInfinity;
+                for (int v = 4; v < V; v++) m = Math.Max(m, em[f, v]);
+                if (m > NewSound) return f - below;
+            }
+            if (level != null && level[f] < quiet) { if (++below >= 3) return f - 2; }
             else below = 0;
         }
         return f - below;
@@ -555,7 +636,7 @@ public static class AiTiming
     }
 
     // ---------- the check from the command line (no window) ----------
-    // telnes.exe --ai-check <song.wav> <lines.json> <out.json> [--no-separate]
+    // telnes.exe --ai-check <song.wav> <lines.json> <out.json> [--no-separate] [--picture]
     // lines.json: {"lines":[{"t":12.3,"words":["..."]}]}. Writes the starts and the time each step took.
     public static int RunCheck(string[] args)
     {
@@ -566,8 +647,11 @@ public static class AiTiming
             var lines = doc.RootElement.GetProperty("lines").EnumerateArray().Select(e => new LineIn(
                 e.TryGetProperty("t", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetDouble() : null,
                 e.GetProperty("words").EnumerateArray().Select(w => w.GetString() ?? "").ToArray())).ToList();
-            var res = Time(l, r, rate, lines, null, !args.Contains("--no-separate"));
-            File.WriteAllText(args[2], JsonSerializer.Serialize(new { res.Device, res.Separated, res.Seconds, res.Starts, res.Ends }));
+            var seconds = new Dictionary<string, double>();
+            var voice = Listen(l, r, rate, !args.Contains("--no-separate"), seconds);
+            var res = Place(voice, lines, null, l.Length / (double)rate, seconds);
+            if (args.Contains("--picture")) AiPicture.Save(voice, res, Path.GetDirectoryName(Path.GetFullPath(args[2]))!, Path.GetFileNameWithoutExtension(args[2]));
+            File.WriteAllText(args[2], JsonSerializer.Serialize(new { res.Device, res.Separated, res.Seconds, res.Shift, res.Starts, res.Ends, res.Lines }));
             return 0;
         }
         catch (Exception e)

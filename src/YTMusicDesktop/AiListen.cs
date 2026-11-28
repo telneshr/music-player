@@ -214,6 +214,7 @@ sealed class AiListen
             var heard = k.Heard;
             if (want.Lines == null) { await WriteWords(want, k, seconds); return; }
             var res = AiTiming.Place(k.Voice, want.Lines, heard, want.Length, seconds);
+            if (AiPicture.Wanted) try { AiPicture.Save(k.Voice, res, AiTiming.ModelsDir); } catch (IOException) { }
             bool partly = want.Needed.Any(w => !Covers(heard, w));
             log($"ai timed on {res.Device}, vocals {(res.Separated ? "separated" : "not separated")}, " + string.Join(", ", res.Seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s")));
             log($"ai: {res.Starts.Count(s => s != null)} of {want.Lines.Count} lines timed, heard in {heard.Count} stretch(es)"); // (counts only)
@@ -242,11 +243,12 @@ sealed class AiListen
         var res = latin
             ? AiWords.Time(k.Voice, lines, k.Heard, want.Length, seconds)
             : null;
+        if (res != null && AiPicture.Wanted) try { AiPicture.Save(k.Voice, res, AiTiming.ModelsDir); } catch (IOException) { }
         log($"ai wrote {lines.Count} lines ({language}, {(latin ? "timed" : "not Latin letters: by line only")}), " + string.Join(", ", seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s"))); // (no words)
         toUi(JsonSerializer.Serialize(new
         {
             type = "aiWritten", key = want.Key, language, hint = want.Hint ?? "",
-            lines = lines.Select((x, i) => new { t = x.Start, end = x.End, text = x.Text, starts = res?.Starts[i], lineEnd = res?.Ends[i] }),
+            lines = lines.Select((x, i) => new { t = x.Start, end = x.End, text = x.Text, starts = res?.Starts[i], ends = res?.Ends[i] }),
         }));
     }
 

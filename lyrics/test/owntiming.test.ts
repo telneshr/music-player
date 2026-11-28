@@ -215,8 +215,10 @@ test("the AI marks where a line’s last word ends", async () => {
   e.setTrack(song);
   await until(() => e.model.kind === 'synced');
   const req = e.aiRequest()!;
-  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, null, 3.2, 3.6], [], [6.2, 6.7]], [4.4, null, 7.3]), true);
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, null, 3.2, 3.6], [], [6.2, 6.7]], [[2.4, null, null, 3.9, 4.4], null, [null, 7.3]]), true);
   const f = parseTiming(e.ownTimingFile()!.text)!;
+  assert.equal(f.lines[0]![0].end, 2.4); // (a word ends before the next starts: a rest between them)
+  assert.equal(f.lines[0]![3].end, null); // (an end past the next word's start isn't kept)
   assert.equal(f.lines[0]![4].end, 4.4);
   assert.equal(f.lines[2]![1].end, 7.3);
   const items = e.model.items.filter((l) => l.words);
@@ -225,15 +227,15 @@ test("the AI marks where a line’s last word ends", async () => {
 });
 
 test('lyrics not timed by line: the AI is asked for them all, to find the lines itself', async () => {
-  const plain: LrcRecord = { ...upload, syncedLyrics: null, plainLyrics: ['Paper boats on the river', '[Chorus]', 'drift  away', 'smooth stones, sisters, sand'].join(String.fromCharCode(10)) };
+  const plain: LrcRecord = { ...upload, syncedLyrics: null, plainLyrics: ['Paper boats on the river', '[Chorus]', 'drift  away', '(smooth stones, sisters, sand)', 'x2'].join(String.fromCharCode(10)) };
   const e = engine(new MemoryStorage(), plain);
   e.setTrack(song);
   await until(() => e.model.kind === 'plain');
   const req = e.aiRequest()!;
   assert.ok(req); // (an "s" is a letter too: the check is on letters, not spaces)
-  assert.deepEqual(req.lines.map((l) => l.t), [null, null, null, null]);
-  assert.deepEqual(req.lines.map((l) => l.words.length), [5, 0, 2, 4]);
-  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7], [8, 8.5, 9.1, 9.6]], [4.2, null, 7.1, 10.4]), true);
+  assert.deepEqual(req.lines.map((l) => l.t), [null, null, null, null, null]);
+  assert.deepEqual(req.lines.map((l) => l.words.length), [5, 0, 2, 4, 0]); // (a backing line in brackets is sung: timed)
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7], [8, 8.5, 9.1, 9.6], []], [4.2, null, 7.1, 10.4, null]), true); // (ends as before: the last word's)
   assert.equal(e.model.kind, 'synced');
   assert.deepEqual(e.model.items.filter((l) => l.words).map((l) => l.t), [2.1, 6.2, 8]); // (the heading is left out)
 });
@@ -246,8 +248,8 @@ test('a song with no lyrics: the AI can write its words down, kept until a sourc
   const req = e.aiWriteRequest()!;
   assert.deepEqual(req, { key: req.key, length: 30, hint: '' });
   assert.equal(e.saveAiWritten(req.key, [
-    { t: 2, end: 4.5, text: 'Paper boats on the river', starts: [2.1, 2.5, null, 3.2, 3.6], lineEnd: 4.4 },
-    { t: 6, end: 7.5, text: 'drift away', starts: null, lineEnd: null },
+    { t: 2, end: 4.5, text: 'Paper boats on the river', starts: [2.1, 2.5, null, 3.2, 3.6], ends: [null, null, null, null, 4.4] },
+    { t: 6, end: 7.5, text: 'drift away', starts: null },
   ], 'boats', 'en'), true);
   assert.equal(e.model.kind, 'synced');
   assert.equal(e.statusText(), 'Words written by AI · a test, may be wrong');
@@ -264,7 +266,7 @@ test('a song with no lyrics: the AI can write its words down, kept until a sourc
   found.setTrack(song);
   await until(() => found.model.kind === 'synced');
   assert.equal(found.aiWriteRequest(), null);
-  assert.equal(found.saveAiWritten(req.key, [{ t: 2, end: 4.5, text: 'Paper boats', starts: null, lineEnd: null }], '', 'en'), true);
+  assert.equal(found.saveAiWritten(req.key, [{ t: 2, end: 4.5, text: 'Paper boats', starts: null }], '', 'en'), true);
   assert.equal(found.model.trackId, 123456);
   // And they can be deleted.
   again.deleteAiWritten();

@@ -6293,7 +6293,12 @@ ${JSON.stringify(lines)}` }] }],
     for (let i = 0; i < text.length; i++) h = h * 33 + text.charCodeAt(i) >>> 0;
     return h.toString(36);
   };
-  var HEADING = /^\s*[[(].*[\])]\s*$/;
+  var HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?)\s*$/i;
+  var wordEnds = (e, n) => Array.isArray(e) ? Array.from({ length: n }, (_, j) => typeof e[j] === "number" && Number.isFinite(e[j]) ? e[j] : null) : Array.from({ length: n }, (_, j) => j === n - 1 && typeof e === "number" && Number.isFinite(e) ? e : null);
+  var withEnds = (st, en) => st.map((t, j) => {
+    const e = en[j], next = st.slice(j + 1).find((x) => x != null);
+    return { t, end: t != null && e != null && e > t && (next == null || e <= next) ? e : null };
+  });
   var PICK_BEFORE_S = 0.5;
   var OFFER_MAX = 10;
   var lengthText = (s) => s && s > 0 ? Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0") : "";
@@ -6905,12 +6910,7 @@ ${JSON.stringify(lines)}` }] }],
         made: "ai",
         lines: lines.map((l, i) => {
           const st = starts[i], n = wordsOf(l).length;
-          if (st && st.length === n && st.some((t) => t != null)) {
-            const ws = st.map((t) => ({ t, end: null }));
-            const e2 = ends ? ends[i] : null, last = ws[ws.length - 1];
-            if (e2 != null && last.t != null && e2 > last.t) last.end = e2;
-            return ws;
-          }
+          if (st && st.length === n && st.some((t) => t != null)) return withEnds(st, wordEnds(ends ? ends[i] : null, n));
           return old ? old.lines[i] : null;
         })
       };
@@ -6959,10 +6959,7 @@ ${JSON.stringify(lines)}` }] }],
         const text = l.text.replace(/\s+/g, " ").trim(), ws = wordsOf(text), next = i + 1 < ok.length ? ok[i + 1].t : null;
         const st = l.starts && l.starts.length === ws.length && l.starts.some((t) => t != null) ? l.starts : null;
         if (st) {
-          const times = st.map((t) => ({ t, end: null }));
-          const last = times[times.length - 1];
-          if (l.lineEnd != null && last.t != null && l.lineEnd > last.t) last.end = l.lineEnd;
-          const filled = fillLine(times, l.t, next);
+          const filled = fillLine(withEnds(st, wordEnds(l.ends, ws.length)), l.t, next);
           if (filled) {
             anyWords = true;
             const words2 = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w }));

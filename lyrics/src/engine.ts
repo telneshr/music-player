@@ -72,9 +72,20 @@ interface OwnTimingEntry { at: number; file: string; r: LrcRecord }
 interface AiWrittenEntry { at: number; r: LrcRecord; hint: string; language: string }
 /** A line the AI wrote: when it starts and ends, its words, each word's start (null: not placed) and
  *  when its last word ends. */
-export interface AiWrittenLine { t: number; end: number; text: string; starts: (number | null)[] | null; lineEnd: number | null }
-// A line of only a heading, like [Chorus] or (x2): not sung, so not timed.
-const HEADING = /^\s*[[(].*[\])]\s*$/;
+export interface AiWrittenLine { t: number; end: number; text: string; starts: (number | null)[] | null; ends?: (number | null)[] | null }
+// A line of only a heading, like [Chorus] or [Verse 2: Ray Dalton], or a repeat mark (x2): not sung, so
+// not timed. (A line in round brackets is sung: a backing vocal.)
+const HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?)\s*$/i;
+// The AI's word ends for a line: each word's (a list), or before, only the last word's (a number).
+const wordEnds = (e: unknown, n: number): (number | null)[] =>
+  Array.isArray(e) ? Array.from({ length: n }, (_, j) => (typeof e[j] === 'number' && Number.isFinite(e[j]) ? e[j] : null))
+    : Array.from({ length: n }, (_, j) => (j === n - 1 && typeof e === 'number' && Number.isFinite(e) ? e : null));
+// Starts and ends as a timing's words: an end only after its start, and not past the next word's start.
+const withEnds = (st: (number | null)[], en: (number | null)[]): { t: number | null; end: number | null }[] =>
+  st.map((t, j) => {
+    const e = en[j], next = st.slice(j + 1).find((x) => x != null);
+    return { t, end: t != null && e != null && e > t && (next == null || e <= next) ? e : null };
+  });
 
 /** Timing the words by hand: a line is picked, then a word, then where it starts and ends. */
 export interface TimingSession {
@@ -691,7 +702,7 @@ export class LyricsEngine implements LyricsHost {
    *  heard too little of it) and, per line, when its last word ends (where the voice stops), with what
    *  it timed before for lines it didn't hear this time. Shows it at once when that song is still on.
    *  False when nothing was kept. */
-  saveAiTiming(key: string, starts: ((number | null)[] | null)[], ends?: (number | null)[] | null): boolean {
+  saveAiTiming(key: string, starts: ((number | null)[] | null)[], ends?: (number | (number | null)[] | null)[] | null): boolean {
     const asked = this.aiAsked.get(key);
     if (!asked || this.ownTimingMade(key) === 'hand') return false;
     const { base } = asked, lines = textLines(base);
@@ -702,12 +713,7 @@ export class LyricsEngine implements LyricsHost {
       song: asked.song, artist: asked.artist, length: asked.length, lrclib: Number(base.id), check: textCheck(lines), made: 'ai',
       lines: lines.map((l, i) => {
         const st = starts[i], n = wordsOf(l).length;
-        if (st && st.length === n && st.some((t) => t != null)) {
-          const ws = st.map((t): { t: number | null; end: number | null } => ({ t, end: null }));
-          const e = ends ? ends[i] : null, last = ws[ws.length - 1];
-          if (e != null && last.t != null && e > last.t) last.end = e;
-          return ws;
-        }
+        if (st && st.length === n && st.some((t) => t != null)) return withEnds(st, wordEnds(ends ? ends[i] : null, n));
         return old ? old.lines[i] : null;
       }),
     };
@@ -755,10 +761,7 @@ export class LyricsEngine implements LyricsHost {
       const text = l.text.replace(/\s+/g, ' ').trim(), ws = wordsOf(text), next = i + 1 < ok.length ? ok[i + 1].t : null;
       const st = l.starts && l.starts.length === ws.length && l.starts.some((t) => t != null) ? l.starts : null;
       if (st) {
-        const times = st.map((t): { t: number | null; end: number | null } => ({ t, end: null }));
-        const last = times[times.length - 1];
-        if (l.lineEnd != null && last.t != null && l.lineEnd > last.t) last.end = l.lineEnd;
-        const filled = fillLine(times, l.t, next);
+        const filled = fillLine(withEnds(st, wordEnds(l.ends, ws.length)), l.t, next);
         if (filled) {
           anyWords = true;
           const words: Word[] = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w }));
