@@ -214,6 +214,8 @@ function setUpLyricsView() {
     api.view.onBetterLyrics = () => send('openBetterLyrics', 0, '');
     api.view.onLrcRed = (isrc) => send('openLrcRed', 0, String(isrc));
     api.view.onSaveTiming = (name, text) => send('saveTiming', 0, JSON.stringify({ name, text }));
+    // Timing words by hand plays a few seconds at a time, and pauses to step through them.
+    api.view.onPlaying = (playing) => { if (!!state.playing !== playing) togglePlay(); };
     api.view.onButtons = () => { showLyricTools(); lyricsOrVis(); };
     api.view.onBars = (moving) => Vis.lyricBars(moving);
     if (api.view.useOwnButtons) api.view.useOwnButtons(true);
@@ -2158,6 +2160,9 @@ setView.addEventListener('scroll', partInView, { passive: true });
 markSetPart(setGo[0]);
 
 function onKey(e) {
+  // While the lyrics' word timing is open, its keys (arrows, comma, period, Esc) are its own, wherever the focus is.
+  const lyr = lyricsFrame.getClientRects().length ? lyricsApi() : null;
+  if (lyr && lyr.view.timingKey && !document.querySelector('dialog[open]') && !(e.target.closest && e.target.closest('input, select, textarea')) && lyr.view.timingKey(e)) { e.preventDefault(); return; }
   if (e.key === 'Escape') {
     // An open dialog closes by itself; holding the key shouldn't run through every screen.
     if (e.repeat || document.querySelector('dialog[open]')) return;

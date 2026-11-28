@@ -1,7 +1,7 @@
-/* Word timing tapped along here: the timing-only file, and the tapping. All lines are made up. */
+/* Word timing made here by hand: the timing-only file, and marking words. All lines are made up. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyTiming, formatTiming, parseTiming, textCheck, textLines, wordsOf, type OwnTiming } from '../src/owntiming.ts';
+import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming } from '../src/owntiming.ts';
 import { MemoryStorage } from '../src/cache.ts';
 import { LyricsEngine } from '../src/engine.ts';
 import { hasWordTiming } from '../src/record.ts';
@@ -15,43 +15,66 @@ const upload: LrcRecord = {
   syncedLyrics: '[00:02.00]Paper boats on the river\n[00:05.00][Chorus]\n[00:06.00]drift  away\n[00:09.00]',
   plainLyrics: 'Paper boats on the river\n[Chorus]\ndrift away',
 };
+const w = (t: number | null, end: number | null = null) => ({ t, end });
 const timing = (o: Partial<OwnTiming> = {}): OwnTiming => ({
   song: 'Paper Boats', artist: 'Demo Band', length: 30, lrclib: 123456, check: textCheck(textLines(upload)),
-  lines: [{ starts: [2, 2.4, 2.9, 3.1, 3.4], end: 4.5 }, null, { starts: [6, 6.6], end: null }], ...o,
+  lines: [[w(2, 2.4), w(2.4), w(null), w(3.1, 3.4), w(3.4, 4.5)], null, [w(6), w(6.6)]], ...o,
 });
 
-test('the text: the upload\'s lines without times or empty lines; words are what\'s between spaces', () => {
+test('the text: the upload\'s lines without times or empty lines, with when each starts; words are what\'s between spaces', () => {
   assert.deepEqual(textLines(upload), ['Paper boats on the river', '[Chorus]', 'drift away']);
+  assert.deepEqual(textLineTimes(upload), [2, 5, 6]);
+  assert.deepEqual(textLineTimes({ ...upload, syncedLyrics: null }), [null, null, null]);
   assert.deepEqual(wordsOf('drift away'), ['drift ', 'away']);
-  assert.equal(textCheck(textLines(upload)), textCheck(['Paper boats on the river', '[Chorus]', 'drift away']));
   assert.notEqual(textCheck(['Paper boats']), textCheck(['Paper boat']));
 });
 
 test('a timing file has numbers and the upload it belongs to, and no words', () => {
   const text = formatTiming(timing());
   assert.equal(text, [
-    'telnes timing 1', 'song: Paper Boats', 'artist: Demo Band', 'length: 30.00', 'text: lrclib 123456', 'check: ' + textCheck(textLines(upload)),
-    'L1 2.00 2.40 2.90 3.10 3.40 | 4.50', 'L2 -', 'L3 6.00 6.60', ''].join('\n'));
-  for (const w of ['boats', 'river', 'drift', 'Chorus']) assert.equal(text.includes(w), false);
+    'telnes timing 2', 'song: Paper Boats', 'artist: Demo Band', 'length: 30.00', 'text: lrclib 123456', 'check: ' + textCheck(textLines(upload)),
+    'L1 2.00-2.40 2.40 ~ 3.10-3.40 3.40-4.50', 'L2 -', 'L3 6.00 6.60', ''].join('\n'));
+  for (const x of ['boats', 'river', 'drift', 'Chorus']) assert.equal(text.includes(x), false);
   assert.deepEqual(parseTiming(text), timing());
 });
 
-test('files that aren\'t timing files, or whose times go backwards, are refused', () => {
-  assert.equal(parseTiming('hello'), null);
-  assert.equal(parseTiming(formatTiming(timing()).replace('text: lrclib 123456', 'text: elsewhere 1')), null);
-  assert.equal(parseTiming(formatTiming(timing()).replace('L3 6.00', 'L3 1.00')), null);
-  assert.equal(parseTiming(formatTiming(timing()).replace('L3', 'L4')), null);
+test('files from before (a start per word, the line\'s end) are still read', () => {
+  const old = ['telnes timing 1', 'song: Paper Boats', 'artist: Demo Band', 'length: 30.00', 'text: lrclib 123456', 'check: ' + textCheck(textLines(upload)),
+    'L1 2.00 2.40 2.90 3.10 3.40 | 4.50', 'L2 -', 'L3 6.00 6.60', ''].join('\n');
+  assert.deepEqual(parseTiming(old)!.lines, [[w(2, 2.4), w(2.4, 2.9), w(2.9, 3.1), w(3.1, 3.4), w(3.4, 4.5)], null, [w(6, 6.6), w(6.6, null)]]);
 });
 
-test('the timing on the upload\'s words: word by word, headings left out', () => {
+test('files that aren\'t timing files, or whose times go backwards, are refused', () => {
+  const good = formatTiming(timing());
+  assert.equal(parseTiming('hello'), null);
+  assert.equal(parseTiming(good.replace('text: lrclib 123456', 'text: elsewhere 1')), null);
+  assert.equal(parseTiming(good.replace('L3 6.00', 'L3 1.00')), null);
+  assert.equal(parseTiming(good.replace('L3', 'L4')), null);
+  assert.equal(parseTiming(good.replace('2.00-2.40', '2.00-1.00')), null); // ends before it starts
+});
+
+test('words not timed are spread out between those that are', () => {
+  const f = fillLine([w(null), w(2), w(null), w(null), w(5, 5.5)], 1, 9)!;
+  assert.deepEqual(f.map((x) => x.t), [1, 2, 3, 4, 5]);
+  assert.deepEqual(f.map((x) => x.end), [2, 3, 4, 5, 5.5]);
+  // Nothing to spread them up to: a little apart, the last lasting until the next line at most a few seconds.
+  const g = fillLine([w(10), w(null), w(null)], null, null)!;
+  assert.deepEqual(g.map((x) => Math.round(x.t * 10) / 10), [10, 11.3, 12.7]);
+  assert.equal(fillLine([w(null), w(null)], 1, 2), null);
+});
+
+test('the timing on the upload\'s words: word by word where timed, the upload\'s line timing elsewhere', () => {
   const r = applyTiming(upload, timing())!;
   assert.equal(r.mine, 123456);
   assert.equal(hasWordTiming(r), true);
   const lines = parseLyricsfile(r.lyricsfile!)!.lines;
-  assert.equal(lines.length, 2);
-  assert.deepEqual(lines[0].words!.map((w) => [w.t, w.end]), [[2, 2.4], [2.4, 2.9], [2.9, 3.1], [3.1, 3.4], [3.4, 4.5]]);
+  assert.equal(lines.length, 3);
+  assert.deepEqual(lines[0].words!.map((x) => [x.t, x.end]), [[2, 2.4], [2.4, 2.75], [2.75, 3.1], [3.1, 3.4], [3.4, 4.5]]);
+  // "[Chorus]": nothing timed in it, so it keeps its line time.
+  assert.equal(lines[1].t, 5);
+  assert.ok(!lines[1].words || !lines[1].words.length);
   // No end marked: the last word lasts until the next line, at most a few seconds.
-  assert.deepEqual(lines[1].words!.map((w) => [w.t, w.end]), [[6, 6.6], [6.6, 10.6]]);
+  assert.deepEqual(lines[2].words!.map((x) => [x.t, x.end]), [[6, 6.6], [6.6, 10.6]]);
 });
 
 test('a changed text: still used when every line has as many words, not otherwise', () => {
@@ -63,7 +86,7 @@ test('a changed text: still used when every line has as many words, not otherwis
   assert.equal(applyTiming(moreLines, timing()), null);
 });
 
-/* ---------- tapping along ---------- */
+/* ---------- marking words ---------- */
 
 const until = async (cond: () => boolean) => { const t0 = Date.now(); while (!cond()) { if (Date.now() - t0 > 4000) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 10)); } };
 function engine(storage = new MemoryStorage()) {
@@ -75,35 +98,49 @@ function engine(storage = new MemoryStorage()) {
 }
 const song = { title: 'Paper Boats', artist: 'Demo Band', album: '', duration: 30, videoId: 'abcdefghijk' };
 
-test('tapping each word, skipping a heading, undoing, and saving', async () => {
+test('pick a line, click a word, mark where it starts and ends, save', async () => {
   const storage = new MemoryStorage();
   const e = engine(storage);
   e.setTrack(song);
   await until(() => e.model.kind === 'synced');
   assert.equal(e.canTimeWords(), true);
-  assert.equal(e.startTiming(), 0);
+  assert.equal(e.startTiming(), true);
   assert.equal(e.timingProgress().total, 8);
-  for (const t of [2, 2.4, 2.9, 3.1]) assert.equal(e.tapWord(t), '');
-  assert.match(e.tapEnd(3.2), /once all its words/); // mid-line: not an end
-  assert.match(e.tapWord(3.0), /before/); // earlier than the last tap
-  assert.equal(e.tapWord(3.4), '');
-  assert.equal(e.tapEnd(4.5), '');
-  e.skipLine();
-  assert.equal(e.timing!.line, 2);
-  e.tapWord(6);
-  assert.equal(e.undoTap(), 2.5); // back a little before the last tap kept (the line's end), to tap again
-  assert.equal(e.timing!.line, 2);
-  e.tapWord(6.1);
-  assert.equal(e.timingDone(), false);
-  e.tapWord(6.6);
-  assert.equal(e.timingDone(), true);
+  assert.equal(e.canSaveTiming(), false);
+  assert.match(e.markStart(1), /Click a word/);
+  // Picking a line goes a little before it; a word not timed yet on that line stays where the song is.
+  assert.equal(e.pickLine(2), 5.5);
+  assert.equal(e.pickWord(2, 0), null);
+  assert.equal(e.markEnd(6.5), 'Mark where the word starts first.');
+  assert.equal(e.markStart(6), '');
+  assert.equal(e.markEnd(5.9), 'That’s before the word starts.');
+  assert.equal(e.markEnd(6.5), '');
+  assert.deepEqual([e.timing!.line, e.timing!.word], [2, 1]); // on to the next word
+  assert.equal(e.markStart(6.6), '');
+  // A word on an earlier line can't start after one that comes later.
+  assert.equal(e.pickWord(0, 4), 1.5);
+  assert.match(e.markStart(7), /after the next word/);
+  assert.equal(e.markStart(3.4), '');
+  // A word timed already: picking it goes a little before it.
+  assert.equal(e.pickWord(2, 0), 5.5);
+  assert.equal(e.timingProgress().done, 3);
   assert.equal(e.saveTiming(), true);
   assert.equal(e.timing, null);
   assert.equal(e.model.mine, 123456);
   assert.equal(e.model.hasWords, true);
   const file = e.ownTimingFile()!;
   assert.equal(file.name, 'Demo Band - Paper Boats');
-  assert.ok(file.text.includes('L3 6.10 6.60'));
+  assert.ok(file.text.includes('L3 6.00-6.50 6.60'));
+  assert.ok(file.text.includes('L1 ~ ~ ~ ~ 3.40'));
+
+  // Opened again: what was marked is there to change.
+  e.startTiming();
+  assert.deepEqual(e.timing!.starts[2], [6, 6.6]);
+  assert.deepEqual(e.timing!.ends[2], [6.5, null]);
+  e.pickWord(2, 1);
+  e.clearWord();
+  assert.deepEqual(e.timing!.starts[2], [6, null]);
+  e.stopTiming();
 
   // Played again: the timing shows straight away, before any source.
   const again = engine(storage);
@@ -118,12 +155,13 @@ test('tapping each word, skipping a heading, undoing, and saving', async () => {
   assert.equal(again.ownTimingFile(), null);
 });
 
-test('a new song stops the tapping', async () => {
+test('a new song closes the timing', async () => {
   const e = engine();
   e.setTrack(song);
   await until(() => e.model.kind === 'synced');
   e.startTiming();
-  e.tapWord(2);
+  e.pickWord(0, 0);
+  e.markStart(2);
   e.setTrack({ ...song, title: 'Stone Bridges' });
   assert.equal(e.timing, null);
 });
@@ -134,9 +172,8 @@ test('words timed here are kept when the store makes room', async () => {
   e.setTrack(song);
   await until(() => e.model.kind === 'synced');
   e.startTiming();
-  for (const t of [2, 2.4, 2.9, 3.1, 3.4]) e.tapWord(t);
-  e.skipLine();
-  for (const t of [6, 6.6]) e.tapWord(t);
+  e.pickWord(0, 0);
+  e.markStart(2);
   assert.equal(e.saveTiming(), true);
   e.store.prune(0.0001);
   assert.ok(e.ownTimingFile());

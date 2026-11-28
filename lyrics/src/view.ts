@@ -65,6 +65,11 @@ const BAR_UP_S = 0.02;
 const BAR_DOWN_S = 0.04;
 const BAR_LOW_EM = 0.2; // a bar's height in silence
 
+// A song position as 1:23.40 (or 1:23).
+const clockText = (t: number, fine = true) => {
+  const c = Math.max(0, Math.round(t * (fine ? 100 : 1)) / (fine ? 100 : 1));
+  return Math.floor(c / 60) + ':' + (fine ? (c % 60).toFixed(2).padStart(5, '0') : String(Math.floor(c % 60)).padStart(2, '0'));
+};
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -151,14 +156,26 @@ export class LyricsView {
   onLrcRed: ((isrc: string) => void) | null = null;
   /** Saves a timing file (no lyrics in it) where the person chooses. */
   onSaveTiming: ((name: string, text: string) => void) | null = null;
-  // Tapping along to time the words (see engine.startTiming).
+  /** Set by the host: plays (true) or pauses (false) the song. */
+  onPlaying: ((playing: boolean) => void) | null = null;
+  // Timing the words by hand (see engine.startTiming): pick a line, click a word, mark Start and End.
   private readonly timingBox: HTMLElement;
+  private readonly timingHint: HTMLElement;
   private readonly timingLines: HTMLElement;
+  private readonly timingPop: HTMLElement;
+  private readonly timingStart: HTMLButtonElement;
+  private readonly timingEnd: HTMLButtonElement;
+  private readonly timingPos: HTMLElement;
   private readonly timingCount: HTMLElement;
   private readonly timingSave: HTMLButtonElement;
   private timingFor: unknown = null;
+  private timingRows: HTMLElement[] = [];
   private timingWords: HTMLElement[][] = [];
-  private timingEscAt = 0;
+  private timingCentered = -1;
+  private timingCloseAt = 0;
+  private timingTicker = 0;
+  // → plays this far and then pauses (0: not doing that).
+  private previewUntil = 0;
   private reopenChoices = false;
   private offeredList: unknown = null;
   /** Whenever a break's bars start or stop moving with the music, so the host can send the levels more often meanwhile. */
@@ -229,14 +246,28 @@ export class LyricsView {
     this.expl.append(head, this.explLines, this.explText, el('div', 'expl-note', 'From Gemini, which can be wrong.'));
     this.timingBox = el('div', 'ltiming');
     this.timingBox.hidden = true;
+    this.timingHint = el('div', 'ltiming-hint');
     this.timingLines = el('div', 'ltiming-lines');
+    this.timingPop = el('div', 'ltiming-pop');
+    this.timingStart = this.button('ltiming-mark', 'Start', () => this.markTiming('start'));
+    this.timingEnd = this.button('ltiming-mark', 'End', () => this.markTiming('end'));
+    this.timingStart.title = 'The word starts where the song is now';
+    this.timingEnd.title = 'The word ends where the song is now';
+    const clear = this.button('ltiming-clear', 'Clear', () => this.engine.clearWord());
+    clear.title = 'Forget this word’s start and end';
+    this.timingPop.append(this.timingStart, this.timingEnd, clear);
+    this.timingPos = el('span', 'ltiming-pos');
     this.timingCount = el('span', 'ltiming-count');
     this.timingSave = this.button('ltiming-save', 'Save', () => this.saveTiming());
+    const keys = el('span', 'ltiming-keys');
+    for (const [k, what] of [['←', 'back 5 s'], ['→', 'play 5 s'], [', .', '0.5 s'], ['Shift , .', '0.1 s'], ['Space', 'play or pause']]) {
+      const one = el('span', 'ltiming-key');
+      one.append(el('kbd', '', k), document.createTextNode(' ' + what));
+      keys.appendChild(one);
+    }
     const bar = el('div', 'ltiming-bar');
-    bar.append(this.timingCount,
-      el('span', 'ltiming-keys', 'Space: word starts · Enter: line ends · Tab: skip a heading · Backspace: undo'),
-      this.button('', 'Undo', () => this.undoTap()), this.timingSave, this.button('', 'Cancel', () => this.cancelTiming(true)));
-    this.timingBox.append(this.timingLines, bar);
+    bar.append(this.timingPos, this.timingCount, keys, this.timingSave, this.button('', 'Close', () => this.cancelTiming()));
+    this.timingBox.append(this.timingHint, this.timingLines, bar);
     root.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.expl, this.timingBox, this.menu);
     root.addEventListener('wheel', (ev) => this.onWheel(ev), { passive: false });
     root.addEventListener('mousemove', () => { if (this.free && this.returnTimer) this.armReturn(); });
@@ -255,7 +286,7 @@ export class LyricsView {
     window.addEventListener('blur', () => this.closeMenu());
     // Ahead of the app's own keys, so Esc closes these instead of leaving the screen.
     window.addEventListener('keydown', (ev) => this.onKey(ev), true);
-    window.addEventListener('resize', () => { this.geoKey++; if (engine.model.kind === 'synced') this.layoutTo(this.idx); });
+    window.addEventListener('resize', () => { this.geoKey++; if (engine.model.kind === 'synced') this.layoutTo(this.idx); if (engine.timing) this.placeTimingPop(); });
     if (document.fonts && document.fonts.ready) void document.fonts.ready.then(() => { this.geoKey++; }); // word widths change with the font
   }
 
@@ -505,72 +536,174 @@ export class LyricsView {
     box.append(src, el('span', 'credit-dot', '·'), again);
   }
 
-  /* ---------- timing the words by tapping along ---------- */
+  /* ---------- timing the words by hand ---------- */
 
   private startTiming() {
-    const from = this.engine.startTiming();
-    if (from == null) return;
-    if (this.onSeek) this.onSeek(from);
-    this.toast('Play the song and press Space as each word starts', 4000);
+    if (!this.engine.startTiming()) return;
+    this.toast('Pick a line, then click a word to mark where it starts and ends', 5000);
   }
-  private undoTap() {
-    const back = this.engine.undoTap();
-    if (back != null && this.onSeek) this.onSeek(back);
+  private seekTo(t: number) {
+    const d = this.engine.media.duration;
+    if (this.onSeek) this.onSeek(Math.max(0, d > 0 ? Math.min(t, d - 0.05) : t));
+  }
+  private pickedLine(i: number) {
+    const to = this.engine.pickLine(i);
+    if (to != null) this.seekTo(to);
+  }
+  private pickedWord(i: number, j: number) {
+    const to = this.engine.pickWord(i, j);
+    if (to != null) this.seekTo(to);
+  }
+  private markTiming(which: 'start' | 'end') {
+    const p = which === 'start' ? this.engine.markStart() : this.engine.markEnd();
+    if (p) this.toast(p);
   }
   private saveTiming() {
     if (this.engine.saveTiming()) this.toast('Timing saved. It shows for this song from now on.');
   }
-  // Esc twice (or Cancel) throws the taps away; with none yet, once is enough.
-  private cancelTiming(sure: boolean) {
-    const e = this.engine;
-    if (!sure && e.timingProgress().done > 0 && performance.now() - this.timingEscAt > 3000) {
-      this.timingEscAt = performance.now();
-      this.toast('Press Esc again to throw these taps away');
+  // Close (or Esc): with marks not saved yet, a second press within a few seconds throws them away.
+  private cancelTiming() {
+    const s = this.engine.timing;
+    if (s && s.changed && performance.now() - this.timingCloseAt > 3000) {
+      this.timingCloseAt = performance.now();
+      this.toast('Not saved yet. Press Close again to throw away what you marked.');
       return;
     }
-    e.stopTiming();
+    this.previewUntil = 0;
+    this.engine.stopTiming();
   }
   private exportTiming() {
     const f = this.engine.ownTimingFile();
     if (f && this.onSaveTiming) this.onSaveTiming(f.name, f.text);
   }
 
-  // The song's lines with the words tapped so far lit, and the next one marked.
+  /** The keys while timing; the host passes them on too when its own window has the focus. True: used. */
+  timingKey(ev: KeyboardEvent): boolean {
+    if (!this.engine.timing || !this.menu.hidden || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
+    const pos = this.engine.position();
+    if (ev.key === 'ArrowLeft') {
+      this.previewUntil = 0;
+      this.seekTo(pos - (ev.shiftKey ? 30 : 5));
+      return true;
+    }
+    if (ev.key === 'ArrowRight') {
+      if (!ev.repeat) this.playFor(5);
+      return true;
+    }
+    if (ev.code === 'Comma' || ev.code === 'Period') {
+      // A small step, with the song paused there, to find the exact spot.
+      this.previewUntil = 0;
+      if (this.engine.clock.playing && this.onPlaying) this.onPlaying(false);
+      this.seekTo(pos + (ev.code === 'Comma' ? -1 : 1) * (ev.shiftKey ? 0.1 : 0.5));
+      return true;
+    }
+    if (ev.key === 'Escape') {
+      if (!ev.repeat) this.cancelTiming();
+      return true;
+    }
+    return false;
+  }
+  // →: plays from here for a few seconds, then pauses. Pausing (or moving) meanwhile ends that.
+  private previewSeen = false;
+  private playFor(seconds: number) {
+    this.previewUntil = this.engine.position() + seconds;
+    this.previewSeen = false;
+    if (!this.engine.clock.playing && this.onPlaying) this.onPlaying(true);
+    this.tickTiming();
+  }
+  private tickTiming() {
+    const pos = this.engine.position(), playing = this.engine.clock.playing;
+    if (this.previewUntil) {
+      if (playing) this.previewSeen = true;
+      else if (this.previewSeen) this.previewUntil = 0;
+      if (playing && pos >= this.previewUntil) {
+        this.previewUntil = 0;
+        if (this.onPlaying) this.onPlaying(false);
+      }
+    }
+    this.timingPos.textContent = clockText(pos);
+    this.timingPos.classList.toggle('playing', playing);
+  }
+
+  // The song's lines; the picked one stands out, with its picked word's Start and End under that word.
   private showTiming() {
     const s = this.engine.timing;
     this.root.classList.toggle('timing', !!s);
     this.timingBox.hidden = !s;
-    if (!s) { this.timingFor = null; this.timingLines.textContent = ''; return; }
+    if (!s) {
+      this.timingFor = null;
+      this.timingLines.textContent = '';
+      this.timingCentered = -1;
+      this.previewUntil = 0;
+      if (this.timingTicker) { clearInterval(this.timingTicker); this.timingTicker = 0; }
+      return;
+    }
     this.closeMenu();
+    if (!this.timingTicker) this.timingTicker = window.setInterval(() => this.tickTiming(), 50);
     if (this.timingFor !== s) {
       this.timingFor = s;
+      this.timingRows = [];
       this.timingWords = [];
       this.timingLines.replaceChildren(...s.lines.map((_, i) => {
         const row = el('div', 'tl');
-        this.timingWords.push(s.words[i].map((w) => { const sp = el('span', 'tw', this.engine.shown(w).trim()); row.appendChild(sp); return sp; }));
+        row.addEventListener('click', () => this.pickedLine(i));
+        const t = s.lineTimes[i];
+        row.appendChild(el('span', 'tl-time', t != null ? clockText(t, false) : ''));
+        const words = el('span', 'tl-words');
+        this.timingWords.push(s.words[i].map((w, j) => {
+          const b = el('button', 'tw', this.engine.shown(w).trim());
+          b.type = 'button';
+          b.addEventListener('click', (ev) => { ev.stopPropagation(); this.pickedWord(i, j); });
+          words.appendChild(b);
+          return b;
+        }));
+        row.appendChild(words);
+        this.timingRows.push(row);
         return row;
       }));
+      this.timingCentered = -1;
     }
     s.lines.forEach((_, i) => {
-      const row = this.timingLines.children[i] as HTMLElement;
-      row.classList.toggle('skipped', s.skipped[i]);
-      row.classList.toggle('cur', i === s.line);
-      row.classList.toggle('ended', s.ends[i] != null);
-      this.timingWords[i].forEach((sp, j) => {
-        sp.classList.toggle('done', s.starts[i][j] != null);
-        sp.classList.toggle('next', i === s.line && j === s.word);
+      this.timingRows[i].classList.toggle('cur', i === s.line);
+      this.timingRows[i].classList.toggle('timed', s.starts[i].some((t) => t != null));
+      this.timingWords[i].forEach((b, j) => {
+        const picked = i === s.line && j === s.word;
+        b.classList.toggle('set', s.starts[i][j] != null);
+        b.classList.toggle('ended', s.ends[i][j] != null);
+        b.classList.toggle('picked', picked);
+        b.setAttribute('aria-pressed', String(picked));
       });
     });
-    const { done, total } = this.engine.timingProgress(), finished = this.engine.timingDone();
-    this.timingCount.textContent = finished ? 'All words tapped' : `Word ${done + 1} of ${total}`;
-    this.timingSave.disabled = !finished;
-    const cur = this.timingLines.children[Math.min(s.line, s.lines.length - 1)] as HTMLElement | undefined;
-    // Only this list scrolls: scrollIntoView would also scroll the app's window around the lyrics.
-    if (cur) {
-      const box = this.timingLines, at = box.getBoundingClientRect(), row = cur.getBoundingClientRect();
-      const top = box.scrollTop + row.top - at.top - (box.clientHeight - row.height) / 2;
-      box.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    const { done, total } = this.engine.timingProgress();
+    this.timingCount.textContent = `${done} of ${total} words timed`;
+    this.timingSave.disabled = !this.engine.canSaveTiming();
+    this.timingHint.textContent = s.line < 0 ? 'Pick a line to time'
+      : s.word < 0 ? 'Click a word in it'
+        : 'Find where the word starts and press Start, then where it ends and press End';
+    this.placeTimingPop();
+    this.tickTiming();
+    // The picked line in the middle. Only this list scrolls: scrollIntoView would also scroll the app's window.
+    if (s.line >= 0 && s.line !== this.timingCentered) {
+      this.timingCentered = s.line;
+      const box = this.timingLines, at = box.getBoundingClientRect(), row = this.timingRows[s.line].getBoundingClientRect();
+      box.scrollTo({ top: box.scrollTop + row.top - at.top - (box.clientHeight - row.height) / 2, behavior: this.calm.matches ? 'auto' : 'smooth' });
     }
+  }
+  private placeTimingPop() {
+    const s = this.engine.timing, pop = this.timingPop;
+    const w = s && s.line >= 0 && s.word >= 0 ? this.timingWords[s.line][s.word] : null;
+    if (!s || !w) { pop.remove(); return; }
+    const st = s.starts[s.line][s.word], en = s.ends[s.line][s.word];
+    this.timingStart.textContent = st != null ? 'Start ' + clockText(st) : 'Start';
+    this.timingEnd.textContent = en != null ? 'End ' + clockText(en) : 'End';
+    this.timingStart.classList.toggle('next', st == null);
+    this.timingEnd.classList.toggle('next', st != null && en == null);
+    this.timingEnd.disabled = st == null;
+    if (pop.parentNode !== this.timingLines) this.timingLines.appendChild(pop);
+    const box = this.timingLines.getBoundingClientRect(), r = w.getBoundingClientRect();
+    const half = pop.offsetWidth / 2, x = r.left + r.width / 2 - box.left;
+    pop.style.left = Math.max(half + 8, Math.min(box.width - half - 8, x)) + 'px';
+    pop.style.top = r.bottom - box.top + this.timingLines.scrollTop + 8 + 'px';
   }
 
   // "Search again" found these: every source's lyrics for the song, with the one shown ticked.
@@ -696,7 +829,7 @@ export class LyricsView {
   }
 
   private onWheel(ev: WheelEvent) {
-    if (!this.nodes.length || this.expl.contains(ev.target as Node)) return;
+    if (!this.nodes.length || this.expl.contains(ev.target as Node) || this.engine.timing) return; // (the timing list scrolls itself)
     ev.preventDefault();
     this.closeMenu();
     this.startFree(true);
@@ -859,20 +992,7 @@ export class LyricsView {
 
   private onKey(ev: KeyboardEvent) {
     const stop = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
-    if (this.engine.timing && this.menu.hidden) {
-      const k = ev.key;
-      if (k === ' ' || k === 'Enter' || k === 'Backspace' || k === 'Tab' || k === 'Escape') {
-        stop();
-        if (ev.repeat) return;
-        const e = this.engine;
-        if (k === ' ') { const p = e.tapWord(); if (p) this.toast(p); }
-        else if (k === 'Enter') { const p = e.tapEnd(); if (p) this.toast(p); }
-        else if (k === 'Tab') e.skipLine();
-        else if (k === 'Backspace') this.undoTap();
-        else this.cancelTiming(false);
-      }
-      return;
-    }
+    if (this.timingKey(ev)) { stop(); return; }
     if (!this.menu.hidden) {
       ev.stopImmediatePropagation();
       if (ev.key === 'Escape') { stop(); this.closeMenu(); return; }

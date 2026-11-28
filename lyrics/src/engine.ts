@@ -5,7 +5,7 @@ import { BetterLyricsApi } from './betterlyrics.ts';
 import { LrcRed } from './lrcred.ts';
 import { FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics, rankOf } from './unison.ts';
 import { asLineTimed } from './timing.ts';
-import { applyTiming, formatTiming, parseTiming, textCheck, textLines, wordsOf, type OwnTiming } from './owntiming.ts';
+import { applyTiming, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming } from './owntiming.ts';
 import { Store, type KeyValueStorage } from './cache.ts';
 import { Gemini, trFor } from './gemini.ts';
 import { Finder, ALT_VERSION, cacheKeyOf, type CacheEntry } from './lookup.ts';
@@ -67,23 +67,24 @@ interface OwnPick { at: number; r: LrcRecord; k: string }
 // Word timing tapped here, kept for good: the store never drops keys like "mytiming:…" (see Store.prune).
 interface OwnTimingEntry { at: number; file: string; r: LrcRecord }
 
-/** Tapping along to time the words: where it's got to. */
+/** Timing the words by hand: a line is picked, then a word, then where it starts and ends. */
 export interface TimingSession {
   key: string;
   /** The LRCLIB upload whose words are timed. */
   base: LrcRecord;
   lines: string[];
+  /** When each line starts, where the upload is timed by line. */
+  lineTimes: (number | null)[];
   words: string[][];
-  starts: (number | undefined)[][];
-  ends: (number | null)[];
-  skipped: boolean[];
-  /** The next word to tap. (line = lines.length: all done.) */
+  starts: (number | null)[][];
+  ends: (number | null)[][];
+  /** The line and word picked (-1: none yet). */
   line: number;
   word: number;
-  undo: ({ kind: 'word'; line: number; word: number } | { kind: 'end'; line: number; was: number | null } | { kind: 'skip'; line: number })[];
+  /** Anything marked since it was opened (or last saved). */
+  changed: boolean;
 }
-const TAP_GAP_S = 0.03; // two taps closer than this are one
-const UNDO_BACK_S = 2; // undoing goes back this far before the word, to tap it again
+const PICK_BEFORE_S = 0.5; // picking a line or word goes this far before it, to hear it come in
 const OFFER_MAX = 10;
 const lengthText = (s: number | undefined) => (s && s > 0 ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : '');
 // Tells apart the same upload timed by word and by line.
@@ -483,102 +484,123 @@ export class LyricsEngine implements LyricsHost {
   /** Can the words be timed here (LRCLIB has the song's text)? */
   canTimeWords(): boolean { return !!this.key && !this.timing && !!this.timingBase(); }
 
-  /** Starts tapping along. Returns where to start the song (a little before the first line), or null. */
-  startTiming(): number | null {
+  /** Opens timing by hand, with what was timed here before for this song. */
+  startTiming(): boolean {
     const base = this.timingBase();
-    if (!this.key || !base) return null;
+    if (!this.key || !base) return false;
     const lines = textLines(base), words = lines.map(wordsOf);
+    const starts = words.map((w) => w.map((): number | null => null)), ends = words.map((w) => w.map((): number | null => null));
+    const e = this.store.get<OwnTimingEntry>(this.timingKey(this.key));
+    const f = e ? parseTiming(e.file) : null;
+    if (f && f.lrclib === Number(base.id) && f.lines.length === lines.length) {
+      f.lines.forEach((l, i) => { if (l && l.length === words[i].length) l.forEach((w, j) => { starts[i][j] = w.t; ends[i][j] = w.end; }); });
+    }
     this.picker.stop();
-    this.timing = {
-      key: this.key, base, lines, words, starts: words.map((w) => w.map(() => undefined)), ends: lines.map(() => null),
-      skipped: lines.map(() => false), line: 0, word: 0, undo: [],
-    };
+    this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words, starts, ends, line: -1, word: -1, changed: false };
     this.onChange('timing');
-    const first = this.model.kind === 'synced' ? this.model.items.find((it) => !it.gap) : null;
-    return first ? Math.max(0, first.t - 4) : 0;
+    return true;
   }
   stopTiming(): void {
     if (!this.timing) return;
     this.timing = null;
     this.onChange('timing');
   }
-  private lastTap(): number {
-    const s = this.timing;
-    if (!s) return -Infinity;
-    let last = -Infinity;
-    s.starts.forEach((l, i) => { l.forEach((t) => { if (t != null && t > last) last = t; }); const e = s.ends[i]; if (e != null && e > last) last = e; });
-    return last;
-  }
-  private moveOn() {
+  // Where the song should go for a line: a little before its first timed word, or its own start.
+  private lineSeek(i: number): number | null {
     const s = this.timing!;
-    while (s.line < s.lines.length && (s.skipped[s.line] || s.word >= s.words[s.line].length)) { s.line++; s.word = 0; }
+    const first = s.starts[i].find((t) => t != null);
+    const at = first != null ? first : s.lineTimes[i];
+    return at != null ? Math.max(0, at - PICK_BEFORE_S) : null;
   }
-  /** Space: the next word starts now. Returns a problem to show, or ''. */
-  tapWord(at = this.position()): string {
+  /** Picks a line. Returns where to move the song (a little before the line), or null. */
+  pickLine(i: number): number | null {
     const s = this.timing;
-    if (!s || s.line >= s.lines.length) return '';
-    if (at <= this.lastTap() + TAP_GAP_S) return 'That’s before the word before it. Press Backspace to go back.';
-    s.starts[s.line][s.word] = at;
-    s.undo.push({ kind: 'word', line: s.line, word: s.word });
-    s.word++;
-    this.moveOn();
+    if (!s || i < 0 || i >= s.lines.length) return null;
+    s.line = i;
+    s.word = -1;
+    this.onChange('timing');
+    return this.lineSeek(i);
+  }
+  /** Picks a word (and its line). Returns where to move the song, or null to leave it: a little before
+      the word when it's timed, the line's start when it's on another line, otherwise where it is. */
+  pickWord(i: number, j: number): number | null {
+    const s = this.timing;
+    if (!s || !s.words[i] || j < 0 || j >= s.words[i].length) return null;
+    const otherLine = s.line !== i;
+    s.line = i;
+    s.word = j;
+    this.onChange('timing');
+    const own = s.starts[i][j];
+    if (own != null) return Math.max(0, own - PICK_BEFORE_S);
+    return otherLine ? this.lineSeek(i) : null;
+  }
+  // The timed starts just before and after a word, in reading order.
+  private aroundWord(i: number, j: number): [number | null, number | null] {
+    const s = this.timing!;
+    let prev: number | null = null, next: number | null = null;
+    for (let a = i; a >= 0 && prev == null; a--) for (let b = a === i ? j - 1 : s.words[a].length - 1; b >= 0; b--) if (s.starts[a][b] != null) { prev = s.starts[a][b]; break; }
+    for (let a = i; a < s.lines.length && next == null; a++) for (let b = a === i ? j + 1 : 0; b < s.words[a].length; b++) if (s.starts[a][b] != null) { next = s.starts[a][b]; break; }
+    return [prev, next];
+  }
+  /** The picked word starts here. Returns a problem to show, or ''. */
+  markStart(at = this.position()): string {
+    const s = this.timing;
+    if (!s || s.word < 0) return 'Click a word first.';
+    const i = s.line, j = s.word;
+    const [prev, next] = this.aroundWord(i, j);
+    if (prev != null && at < prev) return 'That’s before the word before it starts.';
+    if (next != null && at > next) return 'That’s after the next word starts.';
+    s.starts[i][j] = at;
+    if (s.ends[i][j] != null && s.ends[i][j]! <= at) s.ends[i][j] = null;
+    // The word before can't end after this one starts.
+    if (j > 0 && s.ends[i][j - 1] != null && s.ends[i][j - 1]! > at) s.ends[i][j - 1] = at;
+    s.changed = true;
     this.onChange('timing');
     return '';
   }
-  /** Enter: the line just tapped goes quiet now (otherwise it lasts until the next one starts). */
-  tapEnd(at = this.position()): string {
+  /** The picked word ends here; then the next word is picked, to go on from here. Returns a problem to show, or ''. */
+  markEnd(at = this.position()): string {
     const s = this.timing;
-    const w = s && [...s.undo].reverse().find((a) => a.kind === 'word');
-    if (!s || !w) return '';
-    if (w.line === s.line) return 'Enter marks where a line ends, once all its words are tapped.';
-    if (at <= this.lastTap() + TAP_GAP_S) return 'That’s before the word before it.';
-    s.undo.push({ kind: 'end', line: w.line, was: s.ends[w.line] });
-    s.ends[w.line] = at;
+    if (!s || s.word < 0) return 'Click a word first.';
+    const i = s.line, j = s.word, start = s.starts[i][j];
+    if (start == null) return 'Mark where the word starts first.';
+    if (at <= start) return 'That’s before the word starts.';
+    const [, next] = this.aroundWord(i, j);
+    if (next != null && at > next) return 'That’s after the next word starts.';
+    s.ends[i][j] = at;
+    s.changed = true;
+    if (j + 1 < s.words[i].length) s.word = j + 1;
+    else if (i + 1 < s.lines.length) { s.line = i + 1; s.word = 0; }
     this.onChange('timing');
     return '';
   }
-  /** Tab: the line to tap next isn't sung (a heading like "[Chorus]"), so it's left out. */
-  skipLine(): void {
+  /** Forgets the picked word's start and end. */
+  clearWord(): void {
     const s = this.timing;
-    if (!s || s.line >= s.lines.length || s.word > 0) return;
-    s.skipped[s.line] = true;
-    s.undo.push({ kind: 'skip', line: s.line });
-    this.moveOn();
+    if (!s || s.word < 0) return;
+    s.starts[s.line][s.word] = null;
+    s.ends[s.line][s.word] = null;
+    s.changed = true;
     this.onChange('timing');
-  }
-  /** Backspace: takes back the last tap. Returns where to move the song to tap it again, or null. */
-  undoTap(): number | null {
-    const s = this.timing, a = s && s.undo.pop();
-    if (!s || !a) return null;
-    if (a.kind === 'end') { s.ends[a.line] = a.was; this.onChange('timing'); return null; }
-    if (a.kind === 'skip') s.skipped[a.line] = false;
-    s.line = a.line;
-    s.word = a.kind === 'word' ? a.word : 0;
-    const was = a.kind === 'word' ? s.starts[a.line][a.word] : undefined;
-    if (a.kind === 'word') s.starts[a.line][a.word] = undefined;
-    this.onChange('timing');
-    if (was == null) return null;
-    const before = this.lastTap();
-    return Math.max(0, (before > -Infinity ? Math.min(before, was) : was) - UNDO_BACK_S);
   }
   timingProgress(): { done: number; total: number } {
     const s = this.timing;
     if (!s) return { done: 0, total: 0 };
     let done = 0, total = 0;
-    s.words.forEach((ws, i) => { if (s.skipped[i]) return; total += ws.length; done += s.starts[i].filter((t) => t != null).length; });
+    s.starts.forEach((l) => { total += l.length; done += l.filter((t) => t != null).length; });
     return { done, total };
   }
-  /** Every line tapped (or left out)? */
-  timingDone(): boolean { const s = this.timing; return !!s && s.line >= s.lines.length && s.skipped.some((k, i) => !k && s.words[i].length > 0); }
+  /** Is there anything to keep (a word timed)? */
+  canSaveTiming(): boolean { return this.timingProgress().done > 0; }
 
   /** Keeps the timing for this song and shows it: before any source's lyrics, from now on. */
   saveTiming(): boolean {
     const s = this.timing;
-    if (!s || !this.timingDone() || s.key !== this.key) return false;
+    if (!s || !this.canSaveTiming() || s.key !== this.key) return false;
     const f: OwnTiming = {
       song: this.media.title, artist: this.media.artist, length: this.media.duration || s.base.duration || 0,
       lrclib: Number(s.base.id), check: textCheck(s.lines),
-      lines: s.lines.map((_, i) => (s.skipped[i] ? null : { starts: s.starts[i] as number[], end: s.ends[i] })),
+      lines: s.lines.map((_, i) => (s.starts[i].some((t) => t != null) ? s.starts[i].map((t, j) => ({ t, end: t != null ? s.ends[i][j] : null })) : null)),
     };
     const r = applyTiming(s.base, f);
     if (!r) return false;

@@ -3017,8 +3017,8 @@ ${exception.mark.snippet}`;
       const end = typeof ln.end_ms === "number" ? ln.end_ms / 1e3 - offset : null;
       let words2 = null;
       const lw = Array.isArray(ln.words) ? ln.words.filter((w) => isObj(w) && w.text != null) : [];
-      const timed = lw.filter((w) => typeof w.start_ms === "number").length;
-      if (lw.length && timed >= Math.ceil(lw.length / 2)) {
+      const timed2 = lw.filter((w) => typeof w.start_ms === "number").length;
+      if (lw.length && timed2 >= Math.ceil(lw.length / 2)) {
         const ws = lw.map((w) => ({
           t: typeof w.start_ms === "number" ? w.start_ms / 1e3 - offset : null,
           end: typeof w.end_ms === "number" ? w.end_ms / 1e3 - offset : null,
@@ -3045,9 +3045,9 @@ ${exception.mark.snippet}`;
   var PAIR_PAREN = /^\((.+)\)\s*[\/|]\s*\((.+)\)$/;
   var PAIR_PLAIN = /^(.+?)\s+[\/|]\s+(.+)$/;
   var PAIR_CARET = /^(.+?)\s*\^\s*(.+)$/;
-  function splitTranslations(lines, timed) {
+  function splitTranslations(lines, timed2) {
     let out = lines.slice();
-    if (timed) {
+    if (timed2) {
       const merged = [];
       for (let i = 0; i < out.length; i++) {
         const a = out[i], b = out[i + 1];
@@ -3865,8 +3865,8 @@ ${exception.mark.snippet}`;
           if (selfClosed) line = null;
         } else if (line) {
           const text = cleanText(line.pieces.map((p) => p.text).join(""));
-          const timed = line.pieces.filter((p) => p.t != null);
-          const words2 = !lineOnly && timed.length && !(line.pieces.length === 1 && /\s/.test(line.pieces[0].text.trim())) ? line.pieces.map((p) => ({ t: p.t, end: p.end, text: p.text })) : null;
+          const timed2 = line.pieces.filter((p) => p.t != null);
+          const words2 = !lineOnly && timed2.length && !(line.pieces.length === 1 && /\s/.test(line.pieces[0].text.trim())) ? line.pieces.map((p) => ({ t: p.t, end: p.end, text: p.text })) : null;
           if (text) out.push({ t: line.t, end: line.end, text, words: words2, ...line.agent ? { agent: line.agent } : {} });
           line = null;
         }
@@ -4310,22 +4310,31 @@ ${exception.mark.snippet}`;
   };
 
   // src/owntiming.ts
-  var TIMING_FIRST_LINE = "telnes timing 1";
+  var TIMING_FIRST_LINE = "telnes timing 2";
+  var OLD_FIRST_LINE = "telnes timing 1";
   var HOLD_MAX_S = 4;
-  function textLines(r) {
+  var STEP_S = 0.3;
+  function linesOf(r) {
     let src = [];
-    if (r.syncedLyrics) src = r.syncedLyrics.split(/\r?\n/).filter((l) => !/^\s*\[[a-z#]+:[^\]]*\]\s*$/i.test(l)).map((l) => l.replace(/^(\s*\[\d+:\d+(?:[.:]\d+)?\])+/, "").replace(/<\d+:\d+(?:[.:]\d+)?>/g, ""));
-    else if (r.plainLyrics) src = r.plainLyrics.split(/\r?\n/);
+    if (r.syncedLyrics) {
+      src = r.syncedLyrics.split(/\r?\n/).filter((l) => !/^\s*\[[a-z#]+:[^\]]*\]\s*$/i.test(l)).map((l) => {
+        const m = l.match(/^\s*\[(\d+):(\d+(?:[.:]\d+)?)\]/);
+        const t = m ? Number(m[1]) * 60 + Number(m[2].replace(":", ".")) : null;
+        return { text: l.replace(/^(\s*\[\d+:\d+(?:[.:]\d+)?\])+/, "").replace(/<\d+:\d+(?:[.:]\d+)?>/g, ""), t: Number.isFinite(t) ? t : null };
+      });
+    } else if (r.plainLyrics) src = r.plainLyrics.split(/\r?\n/).map((text) => ({ text, t: null }));
     else if (r.lyricsfile) {
       try {
         const lf = parseLyricsfile(r.lyricsfile);
-        src = lf ? lf.lines.map((l) => l.text) : [];
+        src = lf ? lf.lines.map((l) => ({ text: l.text, t: null })) : [];
       } catch {
         src = [];
       }
     }
-    return src.map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+    return src.map((l) => ({ text: l.text.replace(/\s+/g, " ").trim(), t: l.t })).filter((l) => l.text);
   }
+  var textLines = (r) => linesOf(r).map((l) => l.text);
+  var textLineTimes = (r) => linesOf(r).map((l) => l.t);
   var wordsOf = (line) => line.match(/\S+\s*/g) || [];
   function textCheck(lines) {
     let h = 2166136261;
@@ -4337,6 +4346,7 @@ ${exception.mark.snippet}`;
   }
   var sec = (t) => (Math.round(t * 100) / 100).toFixed(2);
   var oneLine = (s) => s.replace(/[\r\n]+/g, " ").trim();
+  var timed = (l) => !!l && l.some((w) => w.t != null);
   function formatTiming(f) {
     const out = [
       TIMING_FIRST_LINE,
@@ -4346,12 +4356,14 @@ ${exception.mark.snippet}`;
       "text: lrclib " + f.lrclib,
       "check: " + f.check
     ];
-    f.lines.forEach((l, i) => out.push(`L${i + 1} ` + (l ? l.starts.map(sec).join(" ") + (l.end != null ? " | " + sec(l.end) : "") : "-")));
+    f.lines.forEach((l, i) => out.push(`L${i + 1} ` + (timed(l) ? l.map((w) => w.t == null ? "~" : sec(w.t) + (w.end != null ? "-" + sec(w.end) : "")).join(" ") : "-")));
     return out.join("\n") + "\n";
   }
+  var num = (s) => /^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
   function parseTiming(text) {
     const rows = String(text || "").split(/\r?\n/).map((r) => r.trim()).filter(Boolean);
-    if (rows[0] !== TIMING_FIRST_LINE) return null;
+    const old = rows[0] === OLD_FIRST_LINE;
+    if (rows[0] !== TIMING_FIRST_LINE && !old) return null;
     const head = {};
     const lines = [];
     for (const row of rows.slice(1)) {
@@ -4366,39 +4378,88 @@ ${exception.mark.snippet}`;
         lines.push(null);
         continue;
       }
-      const [a, b] = m[2].split("|");
-      const starts = a.trim().split(/\s+/).map(Number);
-      const end = b != null && b.trim() ? Number(b) : null;
-      if (!starts.length || starts.some((t) => !Number.isFinite(t) || t < 0) || end != null && !Number.isFinite(end)) return null;
-      lines.push({ starts, end });
+      let words2;
+      if (old) {
+        const [a, b] = m[2].split("|");
+        const starts = a.trim().split(/\s+/).map(num);
+        const end = b != null && b.trim() ? num(b.trim()) : null;
+        if (end != null && !Number.isFinite(end)) return null;
+        words2 = starts.map((t, j) => ({ t, end: j + 1 < starts.length ? starts[j + 1] : end }));
+      } else {
+        words2 = m[2].split(/\s+/).map((p) => {
+          if (p === "~") return { t: null, end: null };
+          const [a, b] = p.split("-");
+          return { t: num(a), end: b != null ? num(b) : null };
+        });
+      }
+      if (!words2.length || words2.some((w) => w.t != null && !Number.isFinite(w.t) || w.end != null && !(Number.isFinite(w.end) && w.t != null && w.end > w.t))) return null;
+      lines.push(words2);
     }
     const id = Number((head.text || "").match(/^lrclib (\d{1,12})$/)?.[1]);
     if (!(id > 0) || !/^[0-9a-f]{8}$/.test(head.check || "") || !lines.length) return null;
-    const all = lines.flatMap((l) => l ? l.starts : []);
+    const all = lines.flatMap((l) => l ? l.map((w) => w.t).filter((t) => t != null) : []);
     if (all.some((t, i) => i > 0 && t < all[i - 1])) return null;
     return { song: head.song || "", artist: head.artist || "", length: Number(head.length) || 0, lrclib: id, check: head.check, lines };
   }
+  function fillLine(ws, lineStart, nextStart) {
+    const known = ws.map((w, j) => w.t != null ? j : -1).filter((j) => j >= 0);
+    if (!known.length) return null;
+    const t = ws.map((w) => w.t == null ? NaN : w.t);
+    const k0 = known[0];
+    if (k0 > 0) {
+      const from = lineStart != null && lineStart < t[k0] - 0.05 * k0 ? lineStart : t[k0] - STEP_S * k0;
+      for (let j = 0; j < k0; j++) t[j] = Math.max(0, from + (t[k0] - from) * j / k0);
+    }
+    for (let a = 0; a < known.length - 1; a++) {
+      const i = known[a], k = known[a + 1];
+      for (let j = i + 1; j < k; j++) t[j] = t[i] + (t[k] - t[i]) * (j - i) / (k - i);
+    }
+    const kl = known[known.length - 1], n = ws.length;
+    const lastEnd = ws[n - 1].end;
+    const limit = Math.min(nextStart != null ? nextStart : Infinity, t[kl] + HOLD_MAX_S);
+    if (kl < n - 1) {
+      const to = lastEnd != null && lastEnd > t[kl] ? lastEnd : Number.isFinite(limit) && limit > t[kl] + 0.2 * (n - kl) ? limit : t[kl] + STEP_S * (n - kl);
+      for (let j = kl + 1; j < n; j++) t[j] = t[kl] + (to - t[kl]) * (j - kl) / (n - kl);
+    }
+    return t.map((s, j) => {
+      const mark = ws[j].end;
+      const next = j + 1 < n ? t[j + 1] : Number.isFinite(limit) ? limit : s + HOLD_MAX_S;
+      const end = mark != null && mark > s ? mark : next;
+      return { t: s, end: Math.max(end, s + 0.1) };
+    });
+  }
   function applyTiming(r, f) {
-    const text = textLines(r);
+    const text = textLines(r), times = textLineTimes(r);
     if (text.length !== f.lines.length) return null;
-    if (textCheck(text) !== f.check && text.some((l, i) => f.lines[i] && wordsOf(l).length !== f.lines[i].starts.length)) return null;
-    const firstOf = (i) => {
-      for (let k = i; k < f.lines.length; k++) if (f.lines[k]) return f.lines[k].starts[0];
+    if (textCheck(text) !== f.check && text.some((l, i) => f.lines[i] && wordsOf(l).length !== f.lines[i].length)) return null;
+    const startOf = (i) => {
+      const l = f.lines[i];
+      const w = l && l.find((x) => x.t != null);
+      return w ? w.t : times[i];
+    };
+    const nextOf = (i) => {
+      for (let k = i + 1; k < text.length; k++) {
+        const s = startOf(k);
+        if (s != null) return s;
+      }
       return null;
     };
     const out = [];
+    let anyWords = false;
     text.forEach((l, i) => {
-      const lt = f.lines[i];
-      if (!lt) return;
-      const ws = wordsOf(l);
-      if (ws.length !== lt.starts.length) return;
-      const next = firstOf(i + 1);
-      const end = lt.end != null ? lt.end : Math.min(next != null ? next : Infinity, lt.starts[lt.starts.length - 1] + HOLD_MAX_S);
-      const words2 = ws.map((w, j) => ({ t: lt.starts[j], end: j + 1 < ws.length ? lt.starts[j + 1] : Math.max(end, lt.starts[j] + 0.1), text: w }));
+      const lt = f.lines[i], ws = wordsOf(l);
+      const filled = timed(lt) && lt.length === ws.length ? fillLine(lt, times[i], nextOf(i)) : null;
+      if (!filled) {
+        if (times[i] != null) out.push({ t: times[i], text: l, words: null });
+        return;
+      }
+      anyWords = true;
+      const words2 = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w }));
       words2[words2.length - 1].text = words2[words2.length - 1].text.trimEnd();
-      out.push({ t: lt.starts[0], end: words2[words2.length - 1].end, text: l, words: words2 });
+      out.push({ t: words2[0].t, end: words2[words2.length - 1].end, text: l, words: words2 });
     });
-    if (!out.length) return null;
+    if (!anyWords) return null;
+    out.sort((a, b) => a.t - b.t);
     return {
       id: "mine:" + f.lrclib,
       trackName: r.trackName,
@@ -6010,8 +6071,7 @@ ${JSON.stringify(lines)}` }] }],
     for (let i = 0; i < text.length; i++) h = h * 33 + text.charCodeAt(i) >>> 0;
     return h.toString(36);
   };
-  var TAP_GAP_S = 0.03;
-  var UNDO_BACK_S = 2;
+  var PICK_BEFORE_S = 0.5;
   var OFFER_MAX = 10;
   var lengthText = (s) => s && s > 0 ? Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0") : "";
   var choiceKeyOf = (r) => String(r.id) + (hasWordTiming(r) ? ":w" : hasSynced(r) ? ":l" : ":p");
@@ -6389,132 +6449,143 @@ ${JSON.stringify(lines)}` }] }],
     canTimeWords() {
       return !!this.key && !this.timing && !!this.timingBase();
     }
-    /** Starts tapping along. Returns where to start the song (a little before the first line), or null. */
+    /** Opens timing by hand, with what was timed here before for this song. */
     startTiming() {
       const base = this.timingBase();
-      if (!this.key || !base) return null;
+      if (!this.key || !base) return false;
       const lines = textLines(base), words2 = lines.map(wordsOf);
+      const starts = words2.map((w) => w.map(() => null)), ends = words2.map((w) => w.map(() => null));
+      const e = this.store.get(this.timingKey(this.key));
+      const f = e ? parseTiming(e.file) : null;
+      if (f && f.lrclib === Number(base.id) && f.lines.length === lines.length) {
+        f.lines.forEach((l, i) => {
+          if (l && l.length === words2[i].length) l.forEach((w, j) => {
+            starts[i][j] = w.t;
+            ends[i][j] = w.end;
+          });
+        });
+      }
       this.picker.stop();
-      this.timing = {
-        key: this.key,
-        base,
-        lines,
-        words: words2,
-        starts: words2.map((w) => w.map(() => void 0)),
-        ends: lines.map(() => null),
-        skipped: lines.map(() => false),
-        line: 0,
-        word: 0,
-        undo: []
-      };
+      this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words: words2, starts, ends, line: -1, word: -1, changed: false };
       this.onChange("timing");
-      const first = this.model.kind === "synced" ? this.model.items.find((it) => !it.gap) : null;
-      return first ? Math.max(0, first.t - 4) : 0;
+      return true;
     }
     stopTiming() {
       if (!this.timing) return;
       this.timing = null;
       this.onChange("timing");
     }
-    lastTap() {
+    // Where the song should go for a line: a little before its first timed word, or its own start.
+    lineSeek(i) {
       const s = this.timing;
-      if (!s) return -Infinity;
-      let last = -Infinity;
-      s.starts.forEach((l, i) => {
-        l.forEach((t) => {
-          if (t != null && t > last) last = t;
-        });
-        const e = s.ends[i];
-        if (e != null && e > last) last = e;
-      });
-      return last;
+      const first = s.starts[i].find((t) => t != null);
+      const at = first != null ? first : s.lineTimes[i];
+      return at != null ? Math.max(0, at - PICK_BEFORE_S) : null;
     }
-    moveOn() {
+    /** Picks a line. Returns where to move the song (a little before the line), or null. */
+    pickLine(i) {
       const s = this.timing;
-      while (s.line < s.lines.length && (s.skipped[s.line] || s.word >= s.words[s.line].length)) {
-        s.line++;
+      if (!s || i < 0 || i >= s.lines.length) return null;
+      s.line = i;
+      s.word = -1;
+      this.onChange("timing");
+      return this.lineSeek(i);
+    }
+    /** Picks a word (and its line). Returns where to move the song, or null to leave it: a little before
+        the word when it's timed, the line's start when it's on another line, otherwise where it is. */
+    pickWord(i, j) {
+      const s = this.timing;
+      if (!s || !s.words[i] || j < 0 || j >= s.words[i].length) return null;
+      const otherLine = s.line !== i;
+      s.line = i;
+      s.word = j;
+      this.onChange("timing");
+      const own = s.starts[i][j];
+      if (own != null) return Math.max(0, own - PICK_BEFORE_S);
+      return otherLine ? this.lineSeek(i) : null;
+    }
+    // The timed starts just before and after a word, in reading order.
+    aroundWord(i, j) {
+      const s = this.timing;
+      let prev = null, next = null;
+      for (let a = i; a >= 0 && prev == null; a--) for (let b = a === i ? j - 1 : s.words[a].length - 1; b >= 0; b--) if (s.starts[a][b] != null) {
+        prev = s.starts[a][b];
+        break;
+      }
+      for (let a = i; a < s.lines.length && next == null; a++) for (let b = a === i ? j + 1 : 0; b < s.words[a].length; b++) if (s.starts[a][b] != null) {
+        next = s.starts[a][b];
+        break;
+      }
+      return [prev, next];
+    }
+    /** The picked word starts here. Returns a problem to show, or ''. */
+    markStart(at = this.position()) {
+      const s = this.timing;
+      if (!s || s.word < 0) return "Click a word first.";
+      const i = s.line, j = s.word;
+      const [prev, next] = this.aroundWord(i, j);
+      if (prev != null && at < prev) return "That’s before the word before it starts.";
+      if (next != null && at > next) return "That’s after the next word starts.";
+      s.starts[i][j] = at;
+      if (s.ends[i][j] != null && s.ends[i][j] <= at) s.ends[i][j] = null;
+      if (j > 0 && s.ends[i][j - 1] != null && s.ends[i][j - 1] > at) s.ends[i][j - 1] = at;
+      s.changed = true;
+      this.onChange("timing");
+      return "";
+    }
+    /** The picked word ends here; then the next word is picked, to go on from here. Returns a problem to show, or ''. */
+    markEnd(at = this.position()) {
+      const s = this.timing;
+      if (!s || s.word < 0) return "Click a word first.";
+      const i = s.line, j = s.word, start = s.starts[i][j];
+      if (start == null) return "Mark where the word starts first.";
+      if (at <= start) return "That’s before the word starts.";
+      const [, next] = this.aroundWord(i, j);
+      if (next != null && at > next) return "That’s after the next word starts.";
+      s.ends[i][j] = at;
+      s.changed = true;
+      if (j + 1 < s.words[i].length) s.word = j + 1;
+      else if (i + 1 < s.lines.length) {
+        s.line = i + 1;
         s.word = 0;
       }
-    }
-    /** Space: the next word starts now. Returns a problem to show, or ''. */
-    tapWord(at = this.position()) {
-      const s = this.timing;
-      if (!s || s.line >= s.lines.length) return "";
-      if (at <= this.lastTap() + TAP_GAP_S) return "That’s before the word before it. Press Backspace to go back.";
-      s.starts[s.line][s.word] = at;
-      s.undo.push({ kind: "word", line: s.line, word: s.word });
-      s.word++;
-      this.moveOn();
       this.onChange("timing");
       return "";
     }
-    /** Enter: the line just tapped goes quiet now (otherwise it lasts until the next one starts). */
-    tapEnd(at = this.position()) {
+    /** Forgets the picked word's start and end. */
+    clearWord() {
       const s = this.timing;
-      const w = s && [...s.undo].reverse().find((a) => a.kind === "word");
-      if (!s || !w) return "";
-      if (w.line === s.line) return "Enter marks where a line ends, once all its words are tapped.";
-      if (at <= this.lastTap() + TAP_GAP_S) return "That’s before the word before it.";
-      s.undo.push({ kind: "end", line: w.line, was: s.ends[w.line] });
-      s.ends[w.line] = at;
+      if (!s || s.word < 0) return;
+      s.starts[s.line][s.word] = null;
+      s.ends[s.line][s.word] = null;
+      s.changed = true;
       this.onChange("timing");
-      return "";
-    }
-    /** Tab: the line to tap next isn't sung (a heading like "[Chorus]"), so it's left out. */
-    skipLine() {
-      const s = this.timing;
-      if (!s || s.line >= s.lines.length || s.word > 0) return;
-      s.skipped[s.line] = true;
-      s.undo.push({ kind: "skip", line: s.line });
-      this.moveOn();
-      this.onChange("timing");
-    }
-    /** Backspace: takes back the last tap. Returns where to move the song to tap it again, or null. */
-    undoTap() {
-      const s = this.timing, a = s && s.undo.pop();
-      if (!s || !a) return null;
-      if (a.kind === "end") {
-        s.ends[a.line] = a.was;
-        this.onChange("timing");
-        return null;
-      }
-      if (a.kind === "skip") s.skipped[a.line] = false;
-      s.line = a.line;
-      s.word = a.kind === "word" ? a.word : 0;
-      const was = a.kind === "word" ? s.starts[a.line][a.word] : void 0;
-      if (a.kind === "word") s.starts[a.line][a.word] = void 0;
-      this.onChange("timing");
-      if (was == null) return null;
-      const before = this.lastTap();
-      return Math.max(0, (before > -Infinity ? Math.min(before, was) : was) - UNDO_BACK_S);
     }
     timingProgress() {
       const s = this.timing;
       if (!s) return { done: 0, total: 0 };
       let done = 0, total = 0;
-      s.words.forEach((ws, i) => {
-        if (s.skipped[i]) return;
-        total += ws.length;
-        done += s.starts[i].filter((t) => t != null).length;
+      s.starts.forEach((l) => {
+        total += l.length;
+        done += l.filter((t) => t != null).length;
       });
       return { done, total };
     }
-    /** Every line tapped (or left out)? */
-    timingDone() {
-      const s = this.timing;
-      return !!s && s.line >= s.lines.length && s.skipped.some((k, i) => !k && s.words[i].length > 0);
+    /** Is there anything to keep (a word timed)? */
+    canSaveTiming() {
+      return this.timingProgress().done > 0;
     }
     /** Keeps the timing for this song and shows it: before any source's lyrics, from now on. */
     saveTiming() {
       const s = this.timing;
-      if (!s || !this.timingDone() || s.key !== this.key) return false;
+      if (!s || !this.canSaveTiming() || s.key !== this.key) return false;
       const f = {
         song: this.media.title,
         artist: this.media.artist,
         length: this.media.duration || s.base.duration || 0,
         lrclib: Number(s.base.id),
         check: textCheck(s.lines),
-        lines: s.lines.map((_, i) => s.skipped[i] ? null : { starts: s.starts[i], end: s.ends[i] })
+        lines: s.lines.map((_, i) => s.starts[i].some((t) => t != null) ? s.starts[i].map((t, j) => ({ t, end: t != null ? s.ends[i][j] : null })) : null)
       };
       const r = applyTiming(s.base, f);
       if (!r) return false;
@@ -7013,6 +7084,10 @@ ${JSON.stringify(lines)}` }] }],
   var BAR_UP_S = 0.02;
   var BAR_DOWN_S = 0.04;
   var BAR_LOW_EM = 0.2;
+  var clockText = (t, fine = true) => {
+    const c = Math.max(0, Math.round(t * (fine ? 100 : 1)) / (fine ? 100 : 1));
+    return Math.floor(c / 60) + ":" + (fine ? (c % 60).toFixed(2).padStart(5, "0") : String(Math.floor(c % 60)).padStart(2, "0"));
+  };
   var el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -7092,14 +7167,26 @@ ${JSON.stringify(lines)}` }] }],
     onLrcRed = null;
     /** Saves a timing file (no lyrics in it) where the person chooses. */
     onSaveTiming = null;
-    // Tapping along to time the words (see engine.startTiming).
+    /** Set by the host: plays (true) or pauses (false) the song. */
+    onPlaying = null;
+    // Timing the words by hand (see engine.startTiming): pick a line, click a word, mark Start and End.
     timingBox;
+    timingHint;
     timingLines;
+    timingPop;
+    timingStart;
+    timingEnd;
+    timingPos;
     timingCount;
     timingSave;
     timingFor = null;
+    timingRows = [];
     timingWords = [];
-    timingEscAt = 0;
+    timingCentered = -1;
+    timingCloseAt = 0;
+    timingTicker = 0;
+    // → plays this far and then pauses (0: not doing that).
+    previewUntil = 0;
     reopenChoices = false;
     offeredList = null;
     /** Whenever a break's bars start or stop moving with the music, so the host can send the levels more often meanwhile. */
@@ -7174,18 +7261,28 @@ ${JSON.stringify(lines)}` }] }],
       this.expl.append(head, this.explLines, this.explText, el("div", "expl-note", "From Gemini, which can be wrong."));
       this.timingBox = el("div", "ltiming");
       this.timingBox.hidden = true;
+      this.timingHint = el("div", "ltiming-hint");
       this.timingLines = el("div", "ltiming-lines");
+      this.timingPop = el("div", "ltiming-pop");
+      this.timingStart = this.button("ltiming-mark", "Start", () => this.markTiming("start"));
+      this.timingEnd = this.button("ltiming-mark", "End", () => this.markTiming("end"));
+      this.timingStart.title = "The word starts where the song is now";
+      this.timingEnd.title = "The word ends where the song is now";
+      const clear = this.button("ltiming-clear", "Clear", () => this.engine.clearWord());
+      clear.title = "Forget this word’s start and end";
+      this.timingPop.append(this.timingStart, this.timingEnd, clear);
+      this.timingPos = el("span", "ltiming-pos");
       this.timingCount = el("span", "ltiming-count");
       this.timingSave = this.button("ltiming-save", "Save", () => this.saveTiming());
+      const keys = el("span", "ltiming-keys");
+      for (const [k, what] of [["←", "back 5 s"], ["→", "play 5 s"], [", .", "0.5 s"], ["Shift , .", "0.1 s"], ["Space", "play or pause"]]) {
+        const one = el("span", "ltiming-key");
+        one.append(el("kbd", "", k), document.createTextNode(" " + what));
+        keys.appendChild(one);
+      }
       const bar = el("div", "ltiming-bar");
-      bar.append(
-        this.timingCount,
-        el("span", "ltiming-keys", "Space: word starts · Enter: line ends · Tab: skip a heading · Backspace: undo"),
-        this.button("", "Undo", () => this.undoTap()),
-        this.timingSave,
-        this.button("", "Cancel", () => this.cancelTiming(true))
-      );
-      this.timingBox.append(this.timingLines, bar);
+      bar.append(this.timingPos, this.timingCount, keys, this.timingSave, this.button("", "Close", () => this.cancelTiming()));
+      this.timingBox.append(this.timingHint, this.timingLines, bar);
       root.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.expl, this.timingBox, this.menu);
       root.addEventListener("wheel", (ev) => this.onWheel(ev), { passive: false });
       root.addEventListener("mousemove", () => {
@@ -7211,6 +7308,7 @@ ${JSON.stringify(lines)}` }] }],
       window.addEventListener("resize", () => {
         this.geoKey++;
         if (engine.model.kind === "synced") this.layoutTo(this.idx);
+        if (engine.timing) this.placeTimingPop();
       });
       if (document.fonts && document.fonts.ready) void document.fonts.ready.then(() => {
         this.geoKey++;
@@ -7468,35 +7566,92 @@ ${JSON.stringify(lines)}` }] }],
       again.classList.add("credit-again");
       box.append(src, el("span", "credit-dot", "·"), again);
     }
-    /* ---------- timing the words by tapping along ---------- */
+    /* ---------- timing the words by hand ---------- */
     startTiming() {
-      const from = this.engine.startTiming();
-      if (from == null) return;
-      if (this.onSeek) this.onSeek(from);
-      this.toast("Play the song and press Space as each word starts", 4e3);
+      if (!this.engine.startTiming()) return;
+      this.toast("Pick a line, then click a word to mark where it starts and ends", 5e3);
     }
-    undoTap() {
-      const back = this.engine.undoTap();
-      if (back != null && this.onSeek) this.onSeek(back);
+    seekTo(t) {
+      const d = this.engine.media.duration;
+      if (this.onSeek) this.onSeek(Math.max(0, d > 0 ? Math.min(t, d - 0.05) : t));
+    }
+    pickedLine(i) {
+      const to = this.engine.pickLine(i);
+      if (to != null) this.seekTo(to);
+    }
+    pickedWord(i, j) {
+      const to = this.engine.pickWord(i, j);
+      if (to != null) this.seekTo(to);
+    }
+    markTiming(which) {
+      const p = which === "start" ? this.engine.markStart() : this.engine.markEnd();
+      if (p) this.toast(p);
     }
     saveTiming() {
       if (this.engine.saveTiming()) this.toast("Timing saved. It shows for this song from now on.");
     }
-    // Esc twice (or Cancel) throws the taps away; with none yet, once is enough.
-    cancelTiming(sure) {
-      const e = this.engine;
-      if (!sure && e.timingProgress().done > 0 && performance.now() - this.timingEscAt > 3e3) {
-        this.timingEscAt = performance.now();
-        this.toast("Press Esc again to throw these taps away");
+    // Close (or Esc): with marks not saved yet, a second press within a few seconds throws them away.
+    cancelTiming() {
+      const s = this.engine.timing;
+      if (s && s.changed && performance.now() - this.timingCloseAt > 3e3) {
+        this.timingCloseAt = performance.now();
+        this.toast("Not saved yet. Press Close again to throw away what you marked.");
         return;
       }
-      e.stopTiming();
+      this.previewUntil = 0;
+      this.engine.stopTiming();
     }
     exportTiming() {
       const f = this.engine.ownTimingFile();
       if (f && this.onSaveTiming) this.onSaveTiming(f.name, f.text);
     }
-    // The song's lines with the words tapped so far lit, and the next one marked.
+    /** The keys while timing; the host passes them on too when its own window has the focus. True: used. */
+    timingKey(ev) {
+      if (!this.engine.timing || !this.menu.hidden || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
+      const pos = this.engine.position();
+      if (ev.key === "ArrowLeft") {
+        this.previewUntil = 0;
+        this.seekTo(pos - (ev.shiftKey ? 30 : 5));
+        return true;
+      }
+      if (ev.key === "ArrowRight") {
+        if (!ev.repeat) this.playFor(5);
+        return true;
+      }
+      if (ev.code === "Comma" || ev.code === "Period") {
+        this.previewUntil = 0;
+        if (this.engine.clock.playing && this.onPlaying) this.onPlaying(false);
+        this.seekTo(pos + (ev.code === "Comma" ? -1 : 1) * (ev.shiftKey ? 0.1 : 0.5));
+        return true;
+      }
+      if (ev.key === "Escape") {
+        if (!ev.repeat) this.cancelTiming();
+        return true;
+      }
+      return false;
+    }
+    // →: plays from here for a few seconds, then pauses. Pausing (or moving) meanwhile ends that.
+    previewSeen = false;
+    playFor(seconds2) {
+      this.previewUntil = this.engine.position() + seconds2;
+      this.previewSeen = false;
+      if (!this.engine.clock.playing && this.onPlaying) this.onPlaying(true);
+      this.tickTiming();
+    }
+    tickTiming() {
+      const pos = this.engine.position(), playing = this.engine.clock.playing;
+      if (this.previewUntil) {
+        if (playing) this.previewSeen = true;
+        else if (this.previewSeen) this.previewUntil = 0;
+        if (playing && pos >= this.previewUntil) {
+          this.previewUntil = 0;
+          if (this.onPlaying) this.onPlaying(false);
+        }
+      }
+      this.timingPos.textContent = clockText(pos);
+      this.timingPos.classList.toggle("playing", playing);
+    }
+    // The song's lines; the picked one stands out, with its picked word's Start and End under that word.
     showTiming() {
       const s = this.engine.timing;
       this.root.classList.toggle("timing", !!s);
@@ -7504,41 +7659,83 @@ ${JSON.stringify(lines)}` }] }],
       if (!s) {
         this.timingFor = null;
         this.timingLines.textContent = "";
+        this.timingCentered = -1;
+        this.previewUntil = 0;
+        if (this.timingTicker) {
+          clearInterval(this.timingTicker);
+          this.timingTicker = 0;
+        }
         return;
       }
       this.closeMenu();
+      if (!this.timingTicker) this.timingTicker = window.setInterval(() => this.tickTiming(), 50);
       if (this.timingFor !== s) {
         this.timingFor = s;
+        this.timingRows = [];
         this.timingWords = [];
         this.timingLines.replaceChildren(...s.lines.map((_, i) => {
           const row = el("div", "tl");
-          this.timingWords.push(s.words[i].map((w) => {
-            const sp = el("span", "tw", this.engine.shown(w).trim());
-            row.appendChild(sp);
-            return sp;
+          row.addEventListener("click", () => this.pickedLine(i));
+          const t = s.lineTimes[i];
+          row.appendChild(el("span", "tl-time", t != null ? clockText(t, false) : ""));
+          const words2 = el("span", "tl-words");
+          this.timingWords.push(s.words[i].map((w, j) => {
+            const b = el("button", "tw", this.engine.shown(w).trim());
+            b.type = "button";
+            b.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              this.pickedWord(i, j);
+            });
+            words2.appendChild(b);
+            return b;
           }));
+          row.appendChild(words2);
+          this.timingRows.push(row);
           return row;
         }));
+        this.timingCentered = -1;
       }
       s.lines.forEach((_, i) => {
-        const row = this.timingLines.children[i];
-        row.classList.toggle("skipped", s.skipped[i]);
-        row.classList.toggle("cur", i === s.line);
-        row.classList.toggle("ended", s.ends[i] != null);
-        this.timingWords[i].forEach((sp, j) => {
-          sp.classList.toggle("done", s.starts[i][j] != null);
-          sp.classList.toggle("next", i === s.line && j === s.word);
+        this.timingRows[i].classList.toggle("cur", i === s.line);
+        this.timingRows[i].classList.toggle("timed", s.starts[i].some((t) => t != null));
+        this.timingWords[i].forEach((b, j) => {
+          const picked = i === s.line && j === s.word;
+          b.classList.toggle("set", s.starts[i][j] != null);
+          b.classList.toggle("ended", s.ends[i][j] != null);
+          b.classList.toggle("picked", picked);
+          b.setAttribute("aria-pressed", String(picked));
         });
       });
-      const { done, total } = this.engine.timingProgress(), finished = this.engine.timingDone();
-      this.timingCount.textContent = finished ? "All words tapped" : `Word ${done + 1} of ${total}`;
-      this.timingSave.disabled = !finished;
-      const cur = this.timingLines.children[Math.min(s.line, s.lines.length - 1)];
-      if (cur) {
-        const box = this.timingLines, at = box.getBoundingClientRect(), row = cur.getBoundingClientRect();
-        const top = box.scrollTop + row.top - at.top - (box.clientHeight - row.height) / 2;
-        box.scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      const { done, total } = this.engine.timingProgress();
+      this.timingCount.textContent = `${done} of ${total} words timed`;
+      this.timingSave.disabled = !this.engine.canSaveTiming();
+      this.timingHint.textContent = s.line < 0 ? "Pick a line to time" : s.word < 0 ? "Click a word in it" : "Find where the word starts and press Start, then where it ends and press End";
+      this.placeTimingPop();
+      this.tickTiming();
+      if (s.line >= 0 && s.line !== this.timingCentered) {
+        this.timingCentered = s.line;
+        const box = this.timingLines, at = box.getBoundingClientRect(), row = this.timingRows[s.line].getBoundingClientRect();
+        box.scrollTo({ top: box.scrollTop + row.top - at.top - (box.clientHeight - row.height) / 2, behavior: this.calm.matches ? "auto" : "smooth" });
       }
+    }
+    placeTimingPop() {
+      const s = this.engine.timing, pop = this.timingPop;
+      const w = s && s.line >= 0 && s.word >= 0 ? this.timingWords[s.line][s.word] : null;
+      if (!s || !w) {
+        pop.remove();
+        return;
+      }
+      const st = s.starts[s.line][s.word], en = s.ends[s.line][s.word];
+      this.timingStart.textContent = st != null ? "Start " + clockText(st) : "Start";
+      this.timingEnd.textContent = en != null ? "End " + clockText(en) : "End";
+      this.timingStart.classList.toggle("next", st == null);
+      this.timingEnd.classList.toggle("next", st != null && en == null);
+      this.timingEnd.disabled = st == null;
+      if (pop.parentNode !== this.timingLines) this.timingLines.appendChild(pop);
+      const box = this.timingLines.getBoundingClientRect(), r = w.getBoundingClientRect();
+      const half = pop.offsetWidth / 2, x = r.left + r.width / 2 - box.left;
+      pop.style.left = Math.max(half + 8, Math.min(box.width - half - 8, x)) + "px";
+      pop.style.top = r.bottom - box.top + this.timingLines.scrollTop + 8 + "px";
     }
     // "Search again" found these: every source's lyrics for the song, with the one shown ticked.
     // Picking one shows it at once and keeps the menu open, so they can be compared; the pick stays
@@ -7673,7 +7870,7 @@ ${JSON.stringify(lines)}` }] }],
       this.returnTimer = setTimeout(() => this.stopFree(), RETURN_AFTER_MS);
     }
     onWheel(ev) {
-      if (!this.nodes.length || this.expl.contains(ev.target)) return;
+      if (!this.nodes.length || this.expl.contains(ev.target) || this.engine.timing) return;
       ev.preventDefault();
       this.closeMenu();
       this.startFree(true);
@@ -7834,22 +8031,8 @@ ${JSON.stringify(lines)}` }] }],
         ev.preventDefault();
         ev.stopImmediatePropagation();
       };
-      if (this.engine.timing && this.menu.hidden) {
-        const k = ev.key;
-        if (k === " " || k === "Enter" || k === "Backspace" || k === "Tab" || k === "Escape") {
-          stop();
-          if (ev.repeat) return;
-          const e = this.engine;
-          if (k === " ") {
-            const p = e.tapWord();
-            if (p) this.toast(p);
-          } else if (k === "Enter") {
-            const p = e.tapEnd();
-            if (p) this.toast(p);
-          } else if (k === "Tab") e.skipLine();
-          else if (k === "Backspace") this.undoTap();
-          else this.cancelTiming(false);
-        }
+      if (this.timingKey(ev)) {
+        stop();
         return;
       }
       if (!this.menu.hidden) {
