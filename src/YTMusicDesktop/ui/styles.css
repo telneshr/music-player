@@ -45,8 +45,10 @@ h1, h2, p { margin: 0; }
 .nav { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; width: 72px; height: 64px; border-radius: 16px; font-size: 12px; font-weight: 600; color: var(--muted); flex: none; }
 .nav:hover { background: var(--hover); }
 .nav.on { background: var(--hover-2); color: var(--accent); }
-/* Your playlists, as covers under their button. A long list scrolls inside the bar. */
-.raillists { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 1; min-height: 0; width: 100%; padding: 4px 0; overflow-y: auto; scrollbar-width: none; }
+/* Your playlists, as covers under their button. A long list scrolls inside the bar. Its 8 px above and
+   below leave room for the open one's ring (4 px), also while a cover grows under the mouse: with 4 px,
+   the list cut the ring's top off. */
+.raillists { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 1; min-height: 0; width: 100%; padding: 8px 0; overflow-y: auto; scrollbar-width: none; }
 .raillists::-webkit-scrollbar { display: none; }
 .raillist { display: block; width: 52px; height: 52px; border-radius: 10px; flex: none; }
 .raillist img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 10px; background: var(--panel); }
