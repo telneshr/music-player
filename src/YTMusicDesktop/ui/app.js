@@ -214,8 +214,16 @@ function setUpLyricsView() {
     api.view.onBetterLyrics = () => send('openBetterLyrics', 0, '');
     api.view.onLrcRed = (isrc) => send('openLrcRed', 0, String(isrc));
     api.view.onSaveTiming = (name, text) => send('saveTiming', 0, JSON.stringify({ name, text }));
-    // Timing words by hand plays a few seconds at a time, and pauses to step through them.
-    api.view.onPlaying = (playing) => { if (!!state.playing !== playing) togglePlay(); };
+    // Timing words by hand plays a few seconds at a time, and pauses to step through them. The player only
+    // toggles, and says what it's doing a moment later: what was asked last counts until then.
+    let askedPlaying = false, askedAt = -Infinity;
+    api.view.onPlaying = (playing) => {
+      const now = performance.now();
+      const current = now - askedAt < 800 ? askedPlaying : !!state.playing;
+      if (current === playing) return;
+      askedPlaying = playing; askedAt = now;
+      togglePlay();
+    };
     api.view.onButtons = () => { showLyricTools(); lyricsOrVis(); };
     api.view.onBars = (moving) => Vis.lyricBars(moving);
     if (api.view.useOwnButtons) api.view.useOwnButtons(true);

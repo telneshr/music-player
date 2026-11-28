@@ -7620,7 +7620,7 @@ ${JSON.stringify(lines)}` }] }],
       }
       if (ev.code === "Comma" || ev.code === "Period") {
         this.previewUntil = 0;
-        if (this.engine.clock.playing && this.onPlaying) this.onPlaying(false);
+        if (this.onPlaying) this.onPlaying(false);
         this.seekTo(pos + (ev.code === "Comma" ? -1 : 1) * (ev.shiftKey ? 0.1 : 0.5));
         return true;
       }
@@ -7635,7 +7635,7 @@ ${JSON.stringify(lines)}` }] }],
     playFor(seconds2) {
       this.previewUntil = this.engine.position() + seconds2;
       this.previewSeen = false;
-      if (!this.engine.clock.playing && this.onPlaying) this.onPlaying(true);
+      if (this.onPlaying) this.onPlaying(true);
       this.tickTiming();
     }
     tickTiming() {

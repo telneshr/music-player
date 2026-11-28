@@ -593,7 +593,7 @@ export class LyricsView {
     if (ev.code === 'Comma' || ev.code === 'Period') {
       // A small step, with the song paused there, to find the exact spot.
       this.previewUntil = 0;
-      if (this.engine.clock.playing && this.onPlaying) this.onPlaying(false);
+      if (this.onPlaying) this.onPlaying(false); // (the host knows whether it's playing)
       this.seekTo(pos + (ev.code === 'Comma' ? -1 : 1) * (ev.shiftKey ? 0.1 : 0.5));
       return true;
     }
@@ -608,7 +608,7 @@ export class LyricsView {
   private playFor(seconds: number) {
     this.previewUntil = this.engine.position() + seconds;
     this.previewSeen = false;
-    if (!this.engine.clock.playing && this.onPlaying) this.onPlaying(true);
+    if (this.onPlaying) this.onPlaying(true);
     this.tickTiming();
   }
   private tickTiming() {
