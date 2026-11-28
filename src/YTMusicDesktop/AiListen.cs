@@ -101,21 +101,21 @@ sealed class AiListen
         if (k != null && k.Video == want.Video && want.Needed.All(w => Covers(k.Heard, w)))
         {
             log($"ai: {(want.Lines == null ? "writing" : "timing")} again from what was heard");
-            if (!want.Auto) Say(want.Key, "working", false);
+            Say(want.Key, "working", want.Auto);
             _ = Task.Run(() => Run(want, k, null));
             return;
         }
         if (job != null && job.Want.Video == want.Video && job.Want.Key == want.Key && (job.Want.Lines == null) == (want.Lines == null))
         {
             if (want.Lines == null) job.Want.Hint = want.Hint;
-            if (!want.Auto) Say(want.Key, want.Whole ? "listeningWhole" : "listening", false);
+            Say(want.Key, want.Whole ? "listeningWhole" : "listening", want.Auto);
             return;
         }
         if (job != null) Finish(job); // (the one before, with what was heard of it)
         job = new Job { Want = want };
         log($"ai listening ({(want.Auto ? "auto" : "asked")}, {(want.Lines == null ? "to write the words" : want.Lines.Count + " lines")})"); // (no lyrics, no title)
         Listen(want.Video);
-        if (!want.Auto) Say(want.Key, want.Whole ? "listeningWhole" : "listening", false);
+        Say(want.Key, want.Whole ? "listeningWhole" : "listening", want.Auto); // (the page shows it while it lasts; a toast only when asked)
     }
 
     /// <summary>A few seconds of the song: {id, at, rate, data} (16-bit stereo, base64).</summary>
@@ -185,7 +185,8 @@ sealed class AiListen
     {
         if (job == j) { job = null; Listen(""); }
         bool any = j.Rate > 0 && j.Want.Needed.Any(w => Covers(j.Heard, w));
-        if (!any) { log("ai: not enough heard"); if (!j.Want.Auto) Say(j.Want.Key, j.Want.Whole ? "partlyWhole" : "partly", false); return; }
+        if (!any) { log("ai: not enough heard"); Say(j.Want.Key, j.Want.Whole ? "partlyWhole" : "partly", j.Want.Auto); return; }
+        Say(j.Want.Key, "working", j.Want.Auto);
         _ = Task.Run(() => Run(j.Want, null, j));
     }
 

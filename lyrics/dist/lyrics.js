@@ -6293,6 +6293,7 @@ ${JSON.stringify(lines)}` }] }],
     for (let i = 0; i < text.length; i++) h = h * 33 + text.charCodeAt(i) >>> 0;
     return h.toString(36);
   };
+  var LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
   var HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?)\s*$/i;
   var wordEnds = (e, n) => Array.isArray(e) ? Array.from({ length: n }, (_, j) => typeof e[j] === "number" && Number.isFinite(e[j]) ? e[j] : null) : Array.from({ length: n }, (_, j) => j === n - 1 && typeof e === "number" && Number.isFinite(e) ? e : null);
   var withEnds = (st, en) => st.map((t, j) => {
@@ -6598,11 +6599,11 @@ ${JSON.stringify(lines)}` }] }],
         case "instrumental":
           return "Instrumental";
         case "plain":
-          return "Unsynced lyrics";
+          return this.showing && this.showing.yourWords ? "Your lyrics · not timed yet" : "Unsynced lyrics";
         case "error":
           return "Waiting for LRCLIB…";
         case "synced":
-          return this.showing && this.showing.aiWritten ? "Words written by AI · a test, may be wrong" : m.fit ? "Timing fitted from another version" : this.longerVersion() ? "Lyrics from a longer version" : this.media.duration > 0 && m.matchDuration > 0 && Math.abs(this.media.duration - m.matchDuration) > 3 ? m.shift ? "Lyrics from another version · moved to fit" : "Lyrics from another version · timing may differ" : "";
+          return this.showing && this.showing.aiWritten ? "Words written by AI · a test, may be wrong" : this.showing && this.showing.yourWords ? this.showing.hasWordSync ? "Your lyrics · words timed by AI" : "Your lyrics" : m.fit ? "Timing fitted from another version" : this.longerVersion() ? "Lyrics from a longer version" : this.media.duration > 0 && m.matchDuration > 0 && Math.abs(this.media.duration - m.matchDuration) > 3 ? m.shift ? "Lyrics from another version · moved to fit" : "Lyrics from another version · timing may differ" : "";
         default:
           return "";
       }
@@ -6852,8 +6853,18 @@ ${JSON.stringify(lines)}` }] }],
     // Shown: LRCLIB's lyrics, or the AI's timing (never a source timed by people, nor a timing by hand).
     aiMayTime(key) {
       const s = this.showing, made = this.ownTimingMade(key);
+      if (s && s.yourWords) return !!this.yourWordsFor(key);
       if (!s || made === "hand") return false;
       return s.mine ? made === "ai" : !s.unison && Number(s.id) > 0;
+    }
+    // The lyrics whose words the AI times: the person's own, if shown, else LRCLIB's.
+    aiBase(key) {
+      const s = this.showing;
+      if (s && s.yourWords) {
+        const y = this.yourWordsFor(key);
+        return y ? this.yourRecord(y.text) : null;
+      }
+      return this.timingBase();
     }
     /** What the AI needs to time this song's words: LRCLIB's lines, each with when it starts (as shown, so
      *  in the song's own time; null for lyrics not timed by line: then the AI finds the lines itself, from
@@ -6864,7 +6875,7 @@ ${JSON.stringify(lines)}` }] }],
     aiRequest() {
       const key = this.key;
       if (!key || this.timing || !this.aiMayTime(key)) return null;
-      const base = this.timingBase();
+      const base = this.aiBase(key);
       if (!base) return null;
       const lines = textLines(base), times = textLineTimes(base), sh = base.shift || 0;
       const all = lines.join(" ").normalize("NFKD").toLowerCase().replace(/\s+/g, "");
@@ -6872,7 +6883,7 @@ ${JSON.stringify(lines)}` }] }],
       this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0 });
       return {
         key,
-        lrclib: Number(base.id),
+        lrclib: Number(base.id) || 0,
         length: this.media.duration || base.duration || 0,
         lines: lines.map((l, i) => ({ t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: HEADING.test(l) ? [] : wordsOf(l).map((w) => w.trim()) }))
       };
@@ -6881,8 +6892,12 @@ ${JSON.stringify(lines)}` }] }],
     aiWanted() {
       const key = this.key, s = this.showing;
       if (!key || !s || !this.aiMayTime(key)) return false;
-      const base = this.timingBase();
+      const base = this.aiBase(key);
       if (!base) return false;
+      if (s.yourWords) {
+        const y = this.yourWordsFor(key), ls = textLines(base);
+        return !!y && (!y.timed || y.timed.some((l, i) => !l && !HEADING.test(ls[i] || "")));
+      }
       if (!s.mine) return true;
       const e = this.store.get(this.timingKey(key)), f = e ? parseTiming(e.file) : null;
       if (!f || f.lrclib !== Number(base.id)) return true;
@@ -6896,6 +6911,7 @@ ${JSON.stringify(lines)}` }] }],
      *  False when nothing was kept. */
     saveAiTiming(key, starts, ends) {
       const asked = this.aiAsked.get(key);
+      if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends);
       if (!asked || this.ownTimingMade(key) === "hand") return false;
       const { base } = asked, lines = textLines(base);
       if (starts.length !== lines.length) return false;
@@ -7007,6 +7023,98 @@ ${JSON.stringify(lines)}` }] }],
       this.onChange("lyrics");
       const ctl = this.ctl = new AbortController();
       void this.runLookup({ ...asked, key: this.key, ctl, attempt: 0 });
+    }
+    // ---------- lyrics the person gives, for a song with none ----------
+    yourKey(song) {
+      return "yourwords:" + song;
+    }
+    yourWordsFor(song) {
+      const e = song ? this.store.get(this.yourKey(song)) : null;
+      return e && typeof e.text === "string" && e.r && e.r.yourWords ? e : null;
+    }
+    // The lyrics as given (no timing by the AI): with times when most lines start with one, as in an .lrc file.
+    yourRecord(text) {
+      const lines = text.split("\n").filter((l) => l.trim());
+      const synced = lines.length > 0 && lines.filter((l) => LRC_TIME.test(l)).length >= lines.length / 2;
+      return {
+        id: "your-words",
+        trackName: this.media.title,
+        artistName: this.media.artist,
+        duration: this.media.duration || 0,
+        instrumental: false,
+        syncedLyrics: synced ? text : null,
+        plainLyrics: synced ? null : text,
+        yourWords: true
+      };
+    }
+    /** Can the person give this song's lyrics: no source has any (or the AI's or their own are shown). */
+    canGiveWords() {
+      const s = this.showing;
+      return !!this.key && !!this.asked && !this.timing && (this.model.kind === "none" || !!(s && (s.aiWritten || s.yourWords)));
+    }
+    /** The lyrics the person gave for this song, to change them ('' if none). */
+    yourWordsText() {
+      const e = this.yourWordsFor(this.key);
+      return e ? e.text : "";
+    }
+    /** Keeps the lyrics the person gave for this song, and shows them (only while no source has any:
+     *  then theirs show instead). Empty: forgets them. False when there's nothing to keep. */
+    saveYourWords(text) {
+      const key = this.key;
+      if (!this.canGiveWords()) return false;
+      const clean = String(text || "").replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 2e4);
+      if (!clean) {
+        if (this.yourWordsFor(key)) this.deleteYourWords();
+        return false;
+      }
+      const r = this.yourRecord(clean);
+      if (!textLines(r).length) return false;
+      this.store.set(this.yourKey(key), { at: this.now(), text: clean, timed: null, r });
+      this.picker.stop();
+      this.dropChoices();
+      this.showing = r;
+      this.model = buildLyrics(r, this.media);
+      this.markCurrent();
+      this.applyCachedTr();
+      this.onChange("lyrics");
+      return true;
+    }
+    /** Forgets the lyrics the person gave for this song, and looks it up as usual. */
+    deleteYourWords() {
+      const asked = this.asked;
+      if (!this.key || !asked) return;
+      this.store.remove(this.yourKey(this.key));
+      this.abort();
+      this.picker.stop();
+      this.dropChoices();
+      this.showing = null;
+      this.model = emptyModel2("loading");
+      this.onChange("lyrics");
+      const ctl = this.ctl = new AbortController();
+      void this.runLookup({ ...asked, key: this.key, ctl, attempt: 0 });
+    }
+    // What the AI timed of the person's lyrics: kept with them, and shown when that song is still on.
+    saveAiYourWords(key, base, starts, ends) {
+      const e = this.yourWordsFor(key), lines = textLines(base);
+      if (!e || starts.length !== lines.length || textCheck(textLines(this.yourRecord(e.text))) !== textCheck(lines)) return false;
+      const old = e.timed && e.timed.length === lines.length ? e.timed : null;
+      const timed2 = lines.map((l, i) => {
+        const st = starts[i], n = wordsOf(l).length;
+        if (st && st.length === n && st.some((t) => t != null)) return withEnds(st, wordEnds(ends ? ends[i] : null, n));
+        return old ? old[i] : null;
+      });
+      const f = { song: this.media.title, artist: this.media.artist, length: base.duration || 0, lrclib: 0, check: textCheck(lines), made: "ai", lines: timed2 };
+      const applied = applyTiming(base, f);
+      if (!applied) return false;
+      const r = { ...applied, id: "your-words", mine: void 0, yourWords: true };
+      this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed: timed2, r });
+      if (key !== this.key || this.timing || !(this.showing && this.showing.yourWords)) return true;
+      this.showing = r;
+      this.model = buildLyrics(r, this.media);
+      this.markCurrent();
+      this.applyCachedTr();
+      this.onChange("lyrics");
+      return true;
     }
     /** Forgets the words timed here for this song, and looks it up as usual. */
     deleteOwnTiming() {
@@ -7154,13 +7262,14 @@ ${JSON.stringify(lines)}` }] }],
         const r = fixed && !job.offer ? fixed : await this.allSources({ title, artist, key, ctl, offer: job.offer });
         if (ctl.signal.aborted || this.key !== key) return;
         if (job.recheck && (!r || !hasSynced(r) || r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0))) return;
-        const written = !own && !job.offer && (!r || !textLines(r).length && !hasSynced(r)) ? this.aiWrittenFor(key) : null;
+        const none = !own && !job.offer && (!r || !textLines(r).length && !hasSynced(r));
+        const written = none ? this.yourWordsFor(key) || this.aiWrittenFor(key) : null;
         const shown = fixed || (written ? written.r : null) || r;
         this.ownPick = !!own;
         this.showing = shown;
         this.model = buildLyrics(shown, this.media);
         this.markCurrent();
-        if (this.model.kind === "synced" && !fixed && !shown.mine && !shown.aiWritten) this.picker.start(shown, cacheKeyOf(artist, title));
+        if (this.model.kind === "synced" && !fixed && !shown.mine && !shown.aiWritten && !shown.yourWords) this.picker.start(shown, cacheKeyOf(artist, title));
         else this.picker.stop();
       } catch (err) {
         if (ctl.signal.aborted || this.key !== key) return;
@@ -7527,6 +7636,7 @@ ${JSON.stringify(lines)}` }] }],
     rpbtn;
     gnbtn;
     aiWriteBtn;
+    giveBtn;
     toastEl;
     nodes = [];
     idx = -2;
@@ -7623,7 +7733,11 @@ ${JSON.stringify(lines)}` }] }],
       this.npStatus = el("div", "np-status");
       this.aiWriteBtn = this.button("trbtn aiwrite", "Write the words with AI (test)", () => this.aiWrite(null));
       this.aiWriteBtn.title = "Play the whole song: the AI writes down what it hears, and times it";
-      this.np.append(this.npTitle, this.npArtist, this.npStatus, this.aiWriteBtn);
+      this.giveBtn = this.button("trbtn aiwrite", "Add the lyrics yourself", () => this.openYourWords(this.giveBtn.getBoundingClientRect()));
+      this.giveBtn.title = "Paste the song’s lyrics: they show for it from then on, and the AI can time them";
+      const btns = el("div", "np-btns");
+      btns.append(this.giveBtn, this.aiWriteBtn);
+      this.np.append(this.npTitle, this.npArtist, this.npStatus, btns);
       this.stage = el("div", "stage");
       this.track = el("div", "track");
       this.stage.appendChild(this.track);
@@ -7824,6 +7938,7 @@ ${JSON.stringify(lines)}` }] }],
       this.latbtn.classList.toggle("active", e.options.latinLetters);
       this.latbtn.setAttribute("aria-pressed", String(e.options.latinLetters));
       this.aiWriteBtn.classList.toggle("on", has && m.kind === "none" && !!this.onAiWrite && !!e.aiWriteRequest());
+      this.giveBtn.classList.toggle("on", has && m.kind === "none" && e.canGiveWords());
       if (this.onButtons) this.onButtons();
     }
     /* ---------- lines ---------- */
@@ -8001,18 +8116,62 @@ ${JSON.stringify(lines)}` }] }],
     openAiHint(near) {
       const req = this.engine.aiWriteRequest();
       if (!req) return;
+      this.textMenu(near, {
+        note: "Words the AI got wrong or missed: it listens for them when it writes the song down again.",
+        value: req.hint,
+        rows: 4,
+        max: 600,
+        placeholder: "Names, made-up words or whole lines it got wrong",
+        label: "Words for the AI to listen for",
+        go: "Write again",
+        onGo: (h) => this.aiWrite(h)
+      });
+    }
+    // Giving the song's lyrics: a box to paste them in (or change those given before).
+    openYourWords(near) {
+      const e = this.engine;
+      if (!e.canGiveWords()) return;
+      const before = e.yourWordsText();
+      this.textMenu(near, {
+        note: "Paste the song’s lyrics, a line of the song per line. Lines that start with a time, like [01:23.45], show timed. They stay on this PC.",
+        value: before,
+        rows: 12,
+        max: 2e4,
+        wide: true,
+        placeholder: "The song’s lyrics",
+        label: "The song’s lyrics",
+        go: before ? "Save the lyrics" : "Add the lyrics",
+        onGo: (text) => {
+          if (!text.trim()) {
+            if (before) {
+              e.deleteYourWords();
+              this.toast("Your lyrics for this song are deleted.", 4e3);
+            }
+            return;
+          }
+          if (!e.saveYourWords(text)) {
+            this.toast("Those lyrics couldn’t be kept: no lines in them.", 4e3);
+            return;
+          }
+          this.toast(this.onAiTime && e.aiRequest() ? "Lyrics saved on this PC. Right-click a line to time the words with AI." : "Lyrics saved on this PC.", 5e3);
+        }
+      });
+    }
+    // A box to type in, in the small menu, with a button that takes what's in it.
+    textMenu(near, o) {
       this.closeMenu();
       const box = document.createElement("textarea");
-      box.className = "lmenu-hint";
-      box.rows = 4;
-      box.maxLength = 600;
-      box.value = req.hint;
-      box.placeholder = "Names, made-up words or whole lines it got wrong";
-      box.setAttribute("aria-label", "Words for the AI to listen for");
-      const go = this.button("lmenu-item lmenu-go", "Write again", () => {
-        const h = box.value;
+      box.className = "lmenu-hint" + (o.wide ? " wide" : "");
+      box.rows = o.rows;
+      box.maxLength = o.max;
+      box.value = o.value;
+      box.placeholder = o.placeholder;
+      box.spellcheck = false;
+      box.setAttribute("aria-label", o.label);
+      const go = this.button("lmenu-item lmenu-go", o.go, () => {
+        const t = box.value;
         this.closeMenu();
-        this.aiWrite(h);
+        o.onGo(t);
       });
       box.addEventListener("keydown", (ev) => {
         if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
@@ -8020,13 +8179,8 @@ ${JSON.stringify(lines)}` }] }],
           go.click();
         }
       });
-      this.menu.replaceChildren(
-        el("div", "lmenu-note", "Words the AI got wrong or missed: it listens for them when it writes the song down again."),
-        box,
-        go,
-        this.menuEntry("Cancel", () => {
-        })
-      );
+      this.menu.replaceChildren(el("div", "lmenu-note", o.note), box, go, this.menuEntry("Cancel", () => {
+      }));
       this.menu.hidden = false;
       const r = this.menu.getBoundingClientRect();
       this.menu.style.left = Math.max(8, Math.min(near.left, innerWidth - r.width - 8)) + "px";
@@ -8395,6 +8549,8 @@ ${JSON.stringify(lines)}` }] }],
         this.onAiTime && e.aiRequest() ? this.menuEntry(mine ? "Time the words with AI again" : "Time the words with AI", () => this.aiTime()) : null,
         this.onAiWrite && e.aiWriteRequest() ? this.menuEntry("Write the words again with AI…", () => this.openAiHint(this.nodes[i].getBoundingClientRect())) : null,
         this.onAiWrite && e.aiWriteRequest() ? this.menuEntry("Delete the AI’s words", () => e.deleteAiWritten()) : null,
+        e.canGiveWords() ? this.menuEntry(e.yourWordsText() ? "Change your lyrics…" : "Use your own lyrics instead…", () => this.openYourWords(this.nodes[i].getBoundingClientRect())) : null,
+        e.canGiveWords() && e.yourWordsText() ? this.menuEntry("Delete your lyrics", () => e.deleteYourWords()) : null,
         mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
         mine ? this.menuEntry("Delete your timing", () => e.deleteOwnTiming()) : null,
         this.menuEntry("Cancel", () => {

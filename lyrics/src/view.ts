@@ -111,6 +111,7 @@ export class LyricsView {
   private readonly rpbtn: HTMLButtonElement;
   private readonly gnbtn: HTMLButtonElement;
   private readonly aiWriteBtn: HTMLButtonElement;
+  private readonly giveBtn: HTMLButtonElement;
   private readonly toastEl: HTMLElement;
   private nodes: HTMLElement[] = [];
   private idx = -2;
@@ -209,7 +210,11 @@ export class LyricsView {
     // No lyrics anywhere: the AI can write the words down (a test).
     this.aiWriteBtn = this.button('trbtn aiwrite', 'Write the words with AI (test)', () => this.aiWrite(null));
     this.aiWriteBtn.title = 'Play the whole song: the AI writes down what it hears, and times it';
-    this.np.append(this.npTitle, this.npArtist, this.npStatus, this.aiWriteBtn);
+    this.giveBtn = this.button('trbtn aiwrite', 'Add the lyrics yourself', () => this.openYourWords(this.giveBtn.getBoundingClientRect()));
+    this.giveBtn.title = 'Paste the song’s lyrics: they show for it from then on, and the AI can time them';
+    const btns = el('div', 'np-btns');
+    btns.append(this.giveBtn, this.aiWriteBtn);
+    this.np.append(this.npTitle, this.npArtist, this.npStatus, btns);
     this.stage = el('div', 'stage');
     this.track = el('div', 'track');
     this.stage.appendChild(this.track);
@@ -400,6 +405,7 @@ export class LyricsView {
     this.latbtn.classList.toggle('active', e.options.latinLetters);
     this.latbtn.setAttribute('aria-pressed', String(e.options.latinLetters));
     this.aiWriteBtn.classList.toggle('on', has && m.kind === 'none' && !!this.onAiWrite && !!e.aiWriteRequest());
+    this.giveBtn.classList.toggle('on', has && m.kind === 'none' && e.canGiveWords());
     if (this.onButtons) this.onButtons();
   }
 
@@ -570,20 +576,44 @@ export class LyricsView {
   private openAiHint(near: DOMRect) {
     const req = this.engine.aiWriteRequest();
     if (!req) return;
+    this.textMenu(near, {
+      note: 'Words the AI got wrong or missed: it listens for them when it writes the song down again.',
+      value: req.hint, rows: 4, max: 600, placeholder: 'Names, made-up words or whole lines it got wrong',
+      label: 'Words for the AI to listen for', go: 'Write again', onGo: (h) => this.aiWrite(h),
+    });
+  }
+
+  // Giving the song's lyrics: a box to paste them in (or change those given before).
+  private openYourWords(near: DOMRect) {
+    const e = this.engine;
+    if (!e.canGiveWords()) return;
+    const before = e.yourWordsText();
+    this.textMenu(near, {
+      note: 'Paste the song’s lyrics, a line of the song per line. Lines that start with a time, like [01:23.45], show timed. They stay on this PC.',
+      value: before, rows: 12, max: 20000, wide: true, placeholder: 'The song’s lyrics',
+      label: 'The song’s lyrics', go: before ? 'Save the lyrics' : 'Add the lyrics',
+      onGo: (text) => {
+        if (!text.trim()) { if (before) { e.deleteYourWords(); this.toast('Your lyrics for this song are deleted.', 4000); } return; }
+        if (!e.saveYourWords(text)) { this.toast('Those lyrics couldn’t be kept: no lines in them.', 4000); return; }
+        this.toast(this.onAiTime && e.aiRequest() ? 'Lyrics saved on this PC. Right-click a line to time the words with AI.' : 'Lyrics saved on this PC.', 5000);
+      },
+    });
+  }
+
+  // A box to type in, in the small menu, with a button that takes what's in it.
+  private textMenu(near: DOMRect, o: { note: string; value: string; rows: number; max: number; wide?: boolean; placeholder: string; label: string; go: string; onGo: (text: string) => void }) {
     this.closeMenu();
     const box = document.createElement('textarea');
-    box.className = 'lmenu-hint';
-    box.rows = 4;
-    box.maxLength = 600;
-    box.value = req.hint;
-    box.placeholder = 'Names, made-up words or whole lines it got wrong';
-    box.setAttribute('aria-label', 'Words for the AI to listen for');
-    const go = this.button('lmenu-item lmenu-go', 'Write again', () => { const h = box.value; this.closeMenu(); this.aiWrite(h); });
+    box.className = 'lmenu-hint' + (o.wide ? ' wide' : '');
+    box.rows = o.rows;
+    box.maxLength = o.max;
+    box.value = o.value;
+    box.placeholder = o.placeholder;
+    box.spellcheck = false;
+    box.setAttribute('aria-label', o.label);
+    const go = this.button('lmenu-item lmenu-go', o.go, () => { const t = box.value; this.closeMenu(); o.onGo(t); });
     box.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); go.click(); } });
-    this.menu.replaceChildren(
-      el('div', 'lmenu-note', 'Words the AI got wrong or missed: it listens for them when it writes the song down again.'),
-      box, go, this.menuEntry('Cancel', () => {}),
-    );
+    this.menu.replaceChildren(el('div', 'lmenu-note', o.note), box, go, this.menuEntry('Cancel', () => {}));
     this.menu.hidden = false;
     const r = this.menu.getBoundingClientRect();
     this.menu.style.left = Math.max(8, Math.min(near.left, innerWidth - r.width - 8)) + 'px';
@@ -943,6 +973,8 @@ export class LyricsView {
       this.onAiTime && e.aiRequest() ? this.menuEntry(mine ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
       this.onAiWrite && e.aiWriteRequest() ? this.menuEntry('Write the words again with AI…', () => this.openAiHint(this.nodes[i].getBoundingClientRect())) : null,
       this.onAiWrite && e.aiWriteRequest() ? this.menuEntry('Delete the AI’s words', () => e.deleteAiWritten()) : null,
+      e.canGiveWords() ? this.menuEntry(e.yourWordsText() ? 'Change your lyrics…' : 'Use your own lyrics instead…', () => this.openYourWords(this.nodes[i].getBoundingClientRect())) : null,
+      e.canGiveWords() && e.yourWordsText() ? this.menuEntry('Delete your lyrics', () => e.deleteYourWords()) : null,
       mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
       mine ? this.menuEntry('Delete your timing', () => e.deleteOwnTiming()) : null,
       this.menuEntry('Cancel', () => {}),

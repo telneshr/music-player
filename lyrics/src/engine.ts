@@ -70,6 +70,11 @@ interface OwnPick { at: number; r: LrcRecord; k: string }
 interface OwnTimingEntry { at: number; file: string; r: LrcRecord }
 /** Words the AI wrote down for a song with no lyrics: the lyrics made of them, and the hint it was given. */
 interface AiWrittenEntry { at: number; r: LrcRecord; hint: string; language: string }
+/** Lyrics the person gave for a song with none: their text as given, what the AI timed of it (per line,
+ *  as a timing file has it), and the lyrics shown. Kept for good, like a timing ("yourwords:…"). */
+interface YourWordsEntry { at: number; text: string; timed: OwnTiming['lines'] | null; r: LrcRecord }
+// A line starting with a time, as in an .lrc file: [01:23.45]
+const LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
 /** A line the AI wrote: when it starts and ends, its words, each word's start (null: not placed) and
  *  when its last word ends. */
 export interface AiWrittenLine { t: number; end: number; text: string; starts: (number | null)[] | null; ends?: (number | null)[] | null }
@@ -418,9 +423,10 @@ export class LyricsEngine implements LyricsHost {
       case 'none': return this.reportedKey && this.reportedKey === this.key ? 'Lyrics reported · hidden for this play'
         : 'No lyrics on LRCLIB, Unison, Better Lyrics, lrc.red or AMLL' + (this.gemini.problem ? ' · ' + this.gemini.problem : '');
       case 'instrumental': return 'Instrumental';
-      case 'plain': return 'Unsynced lyrics';
+      case 'plain': return this.showing && this.showing.yourWords ? 'Your lyrics · not timed yet' : 'Unsynced lyrics';
       case 'error': return 'Waiting for LRCLIB…';
       case 'synced': return this.showing && this.showing.aiWritten ? 'Words written by AI · a test, may be wrong'
+        : this.showing && this.showing.yourWords ? (this.showing.hasWordSync ? 'Your lyrics · words timed by AI' : 'Your lyrics')
         : m.fit ? 'Timing fitted from another version'
         : this.longerVersion() ? 'Lyrics from a longer version'
         : this.media.duration > 0 && m.matchDuration > 0 && Math.abs(this.media.duration - m.matchDuration) > 3
@@ -661,10 +667,17 @@ export class LyricsEngine implements LyricsHost {
   // Shown: LRCLIB's lyrics, or the AI's timing (never a source timed by people, nor a timing by hand).
   private aiMayTime(key: string): boolean {
     const s = this.showing, made = this.ownTimingMade(key);
+    if (s && s.yourWords) return !!this.yourWordsFor(key); // (the person's own lyrics)
     if (!s || made === 'hand') return false;
     return s.mine ? made === 'ai' : !s.unison && Number(s.id) > 0;
   }
 
+  // The lyrics whose words the AI times: the person's own, if shown, else LRCLIB's.
+  private aiBase(key: string): LrcRecord | null {
+    const s = this.showing;
+    if (s && s.yourWords) { const y = this.yourWordsFor(key); return y ? this.yourRecord(y.text) : null; }
+    return this.timingBase();
+  }
   /** What the AI needs to time this song's words: LRCLIB's lines, each with when it starts (as shown, so
    *  in the song's own time; null for lyrics not timed by line: then the AI finds the lines itself, from
    *  the whole song), split into words as a timing numbers them. Null when it mustn't: only over
@@ -674,14 +687,14 @@ export class LyricsEngine implements LyricsHost {
   aiRequest(): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[] }[] } | null {
     const key = this.key;
     if (!key || this.timing || !this.aiMayTime(key)) return null;
-    const base = this.timingBase();
+    const base = this.aiBase(key);
     if (!base) return null;
     const lines = textLines(base), times = textLineTimes(base), sh = base.shift || 0;
     const all = lines.join(' ').normalize('NFKD').toLowerCase().replace(/\s+/g, '');
     if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
     this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0 });
     return {
-      key, lrclib: Number(base.id), length: this.media.duration || base.duration || 0,
+      key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0,
       lines: lines.map((l, i) => ({ t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: HEADING.test(l) ? [] : wordsOf(l).map((w) => w.trim()) })),
     };
   }
@@ -689,8 +702,12 @@ export class LyricsEngine implements LyricsHost {
   aiWanted(): boolean {
     const key = this.key, s = this.showing;
     if (!key || !s || !this.aiMayTime(key)) return false;
-    const base = this.timingBase();
+    const base = this.aiBase(key);
     if (!base) return false;
+    if (s.yourWords) {
+      const y = this.yourWordsFor(key), ls = textLines(base);
+      return !!y && (!y.timed || y.timed.some((l, i) => !l && !HEADING.test(ls[i] || '')));
+    }
     if (!s.mine) return true;
     const e = this.store.get<OwnTimingEntry>(this.timingKey(key)), f = e ? parseTiming(e.file) : null;
     if (!f || f.lrclib !== Number(base.id)) return true;
@@ -704,6 +721,7 @@ export class LyricsEngine implements LyricsHost {
    *  False when nothing was kept. */
   saveAiTiming(key: string, starts: ((number | null)[] | null)[], ends?: (number | (number | null)[] | null)[] | null): boolean {
     const asked = this.aiAsked.get(key);
+    if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends);
     if (!asked || this.ownTimingMade(key) === 'hand') return false;
     const { base } = asked, lines = textLines(base);
     if (starts.length !== lines.length) return false;
@@ -801,6 +819,85 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('lyrics');
     const ctl = this.ctl = new AbortController();
     void this.runLookup({ ...asked, key: this.key, ctl, attempt: 0 });
+  }
+
+  // ---------- lyrics the person gives, for a song with none ----------
+  private yourKey(song: string) { return 'yourwords:' + song; }
+  private yourWordsFor(song: string): YourWordsEntry | null {
+    const e = song ? this.store.get<YourWordsEntry>(this.yourKey(song)) : null;
+    return e && typeof e.text === 'string' && e.r && e.r.yourWords ? e : null;
+  }
+  // The lyrics as given (no timing by the AI): with times when most lines start with one, as in an .lrc file.
+  private yourRecord(text: string): LrcRecord {
+    const lines = text.split('\n').filter((l) => l.trim());
+    const synced = lines.length > 0 && lines.filter((l) => LRC_TIME.test(l)).length >= lines.length / 2;
+    return {
+      id: 'your-words', trackName: this.media.title, artistName: this.media.artist, duration: this.media.duration || 0,
+      instrumental: false, syncedLyrics: synced ? text : null, plainLyrics: synced ? null : text, yourWords: true,
+    };
+  }
+  /** Can the person give this song's lyrics: no source has any (or the AI's or their own are shown). */
+  canGiveWords(): boolean {
+    const s = this.showing;
+    return !!this.key && !!this.asked && !this.timing && (this.model.kind === 'none' || !!(s && (s.aiWritten || s.yourWords)));
+  }
+  /** The lyrics the person gave for this song, to change them ('' if none). */
+  yourWordsText(): string { const e = this.yourWordsFor(this.key); return e ? e.text : ''; }
+  /** Keeps the lyrics the person gave for this song, and shows them (only while no source has any:
+   *  then theirs show instead). Empty: forgets them. False when there's nothing to keep. */
+  saveYourWords(text: string): boolean {
+    const key = this.key;
+    if (!this.canGiveWords()) return false;
+    const clean = String(text || '').replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 20000);
+    if (!clean) { if (this.yourWordsFor(key)) this.deleteYourWords(); return false; }
+    const r = this.yourRecord(clean);
+    if (!textLines(r).length) return false;
+    this.store.set(this.yourKey(key), { at: this.now(), text: clean, timed: null, r } satisfies YourWordsEntry);
+    this.picker.stop();
+    this.dropChoices();
+    this.showing = r;
+    this.model = buildLyrics(r, this.media);
+    this.markCurrent();
+    this.applyCachedTr();
+    this.onChange('lyrics');
+    return true;
+  }
+  /** Forgets the lyrics the person gave for this song, and looks it up as usual. */
+  deleteYourWords(): void {
+    const asked = this.asked;
+    if (!this.key || !asked) return;
+    this.store.remove(this.yourKey(this.key));
+    this.abort();
+    this.picker.stop();
+    this.dropChoices();
+    this.showing = null;
+    this.model = emptyModel('loading');
+    this.onChange('lyrics');
+    const ctl = this.ctl = new AbortController();
+    void this.runLookup({ ...asked, key: this.key, ctl, attempt: 0 });
+  }
+  // What the AI timed of the person's lyrics: kept with them, and shown when that song is still on.
+  private saveAiYourWords(key: string, base: LrcRecord, starts: ((number | null)[] | null)[], ends?: (number | (number | null)[] | null)[] | null): boolean {
+    const e = this.yourWordsFor(key), lines = textLines(base);
+    if (!e || starts.length !== lines.length || textCheck(textLines(this.yourRecord(e.text))) !== textCheck(lines)) return false;
+    const old = e.timed && e.timed.length === lines.length ? e.timed : null;
+    const timed: OwnTiming['lines'] = lines.map((l, i) => {
+      const st = starts[i], n = wordsOf(l).length;
+      if (st && st.length === n && st.some((t) => t != null)) return withEnds(st, wordEnds(ends ? ends[i] : null, n));
+      return old ? old[i] : null;
+    });
+    const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: base.duration || 0, lrclib: 0, check: textCheck(lines), made: 'ai', lines: timed };
+    const applied = applyTiming(base, f);
+    if (!applied) return false;
+    const r: LrcRecord = { ...applied, id: 'your-words', mine: undefined, yourWords: true };
+    this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed, r } satisfies YourWordsEntry);
+    if (key !== this.key || this.timing || !(this.showing && this.showing.yourWords)) return true;
+    this.showing = r;
+    this.model = buildLyrics(r, this.media);
+    this.markCurrent();
+    this.applyCachedTr();
+    this.onChange('lyrics');
+    return true;
   }
 
   /** Forgets the words timed here for this song, and looks it up as usual. */
@@ -954,13 +1051,15 @@ export class LyricsEngine implements LyricsHost {
       // Looked again with the song's length known: only switch if that found a different upload.
       if (job.recheck && (!r || !hasSynced(r) || (r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0)))) return;
       // No source has lyrics for it: words the AI wrote for it, if it did.
-      const written = !own && !job.offer && (!r || (!textLines(r).length && !hasSynced(r))) ? this.aiWrittenFor(key) : null;
+      // (Lyrics the person gave come before those.)
+      const none = !own && !job.offer && (!r || (!textLines(r).length && !hasSynced(r)));
+      const written = none ? this.yourWordsFor(key) || this.aiWrittenFor(key) : null;
       const shown = fixed || (written ? written.r : null) || r;
       this.ownPick = !!own;
       this.showing = shown;
       this.model = buildLyrics(shown, this.media);
       this.markCurrent();
-      if (this.model.kind === 'synced' && !fixed && !shown!.mine && !shown!.aiWritten) this.picker.start(shown, cacheKeyOf(artist, title));
+      if (this.model.kind === 'synced' && !fixed && !shown!.mine && !shown!.aiWritten && !shown!.yourWords) this.picker.start(shown, cacheKeyOf(artist, title));
       else this.picker.stop();
     } catch (err) {
       if (ctl.signal.aborted || this.key !== key) return;

@@ -218,7 +218,7 @@ function setUpLyricsView() {
     // Timing the words by AI, on this PC: the app listens to the song as it plays, then times them.
     api.view.onAiTime = (req) => askAi(req, false);
     // A song no source has lyrics for: the AI writes its words down (a test), with words to listen for.
-    api.view.onAiWrite = (req) => { if (state.id) aiTitles.set(req.key, state.title || ''); if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint })); };
+    api.view.onAiWrite = (req) => { if (state.id) aiJob(req.key, 'write'); if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint })); };
     // Timing words by hand plays a few seconds at a time, and pauses to step through them. The player only
     // toggles, and says what it's doing a moment later: what was asked last counts until then.
     let askedPlaying = false, askedAt = -Infinity;
@@ -247,10 +247,21 @@ function openUnisonPage(page) { send('openUnison', 0, page); }
 // no lyrics, the app can write the words down too (a test, only when asked): the hint is the person's.
 const aiAskedFor = new Set();
 const aiTitles = new Map(); // (the song each answer is for: it may come while the next one plays)
+const aiJobs = new Map(); // song → { kind: 'time' | 'write', state: what the app said it does (null: not yet) }
+function aiJob(key, kind) { aiTitles.set(key, state.title || ''); aiJobs.delete(key); aiJobs.set(key, { kind, state: null }); }
+// What the app says the AI does for a song: listening or working keeps the sign; anything else ends it.
+function aiJobState(key, st) {
+  const j = aiJobs.get(key);
+  if (st === 'listening' || st === 'listeningWhole' || st === 'working') {
+    aiJobs.delete(key);
+    aiJobs.set(key, { kind: j ? j.kind : 'time', state: st });
+  } else aiJobs.delete(key);
+  showAiChip();
+}
 function askAi(req, auto) {
   if (!state.id) return;
   aiAskedFor.add(req.key);
-  aiTitles.set(req.key, state.title || '');
+  aiJob(req.key, 'time');
   send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines }));
 }
 function aiAutoCheck() {
@@ -276,6 +287,7 @@ function aiSong(key) { const t = aiTitles.get(key); return t ? '“' + t + '”'
 function onAiMessage(m) {
   const api = lyricsApi();
   const now = !!api && api.engine.key === m.key;
+  aiJobState(m.key, m.type === 'aiStatus' ? m.state : 'done');
   if (m.type === 'aiTimed') {
     const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends);
     if (kept && !m.auto) {
@@ -1792,6 +1804,32 @@ const lyricTools = ['lyricTools', 'bigTools'].map((id) => Object.fromEntries(LYR
   $(id).append(b);
   return [key, b];
 })));
+
+// While the AI listens to a song or works on it (asked, or by itself): a sign at the bar's end, so
+// it's plain that it's on. Its words say what it does, and for which song.
+const aiChips = ['lyricTools', 'bigTools'].map((id, i) => {
+  const c = make('span', 'aichip');
+  if (i === 0) c.setAttribute('role', 'status');
+  c.hidden = true;
+  c.append(make('span', 'aidot'), make('span', 'aitext'));
+  $(id).append(c);
+  return c;
+});
+function showAiChip() {
+  // (The one heard from last.)
+  const busy = [...aiJobs.entries()].filter(([, j]) => j.state);
+  const last = busy[busy.length - 1];
+  aiChips.forEach((c) => {
+    c.hidden = !last;
+    if (!last) return;
+    const [key, j] = last, song = aiSong(key), listening = j.state !== 'working', write = j.kind === 'write';
+    c.querySelector('.aitext').textContent = listening ? 'AI is listening' : write ? 'AI is writing the words' : 'AI is timing the words';
+    c.title = listening
+      ? 'The AI is listening to ' + song + ' to ' + (write ? 'write down its words' : 'time its words') + (j.state === 'listeningWhole' ? '. Play it from its start to its end.' : '. Let it play through.')
+      : 'The AI is ' + (write ? 'writing down the words of ' : 'timing the words of ') + song + '. They follow in a minute.';
+    c.classList.toggle('working', !listening);
+  });
+}
 
 function runLyricTool(key, button) {
   const api = lyricsApi();

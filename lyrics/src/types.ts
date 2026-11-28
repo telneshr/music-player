@@ -117,6 +117,8 @@ export interface LrcRecord {
   // Added here:
   /** Words the AI wrote down here, for a song no source had lyrics for (a test). */
   aiWritten?: boolean;
+  /** Lyrics the person gave here, for a song no source had lyrics for. */
+  yourWords?: boolean;
   fit?: Fit;
   shift?: number;
   trs?: Record<string, string>;

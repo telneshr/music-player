@@ -228,7 +228,11 @@ html.big.hidecursor .credit { bottom: 24px; } /* the bar has gone: down into its
 }
 .lmenu-hint:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: 2px; }
 .lmenu-go { color: var(--accent, #ffd23f); }
-.np .aiwrite { pointer-events: auto; margin-top: 14px; }
+.np .aiwrite { pointer-events: auto; }
+.np-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+.np-btns:not(:has(.on)) { display: none; }
+.lmenu-hint.wide { width: 420px; }
+.lmenu-hint.wide ~ .lmenu-go, .lmenu-note:has(+ .wide) { max-width: 400px; }
 /* The "Search again" choice: a tick, the source, and under it how it's timed. */
 .lmenu-choice { display: grid; grid-template-columns: 20px 1fr; column-gap: 6px; max-width: 300px; }
 .lmenu-tick { grid-row: span 2; align-self: center; width: 8px; height: 8px; margin-left: 4px; border: 2px solid rgba(255, 255, 255, .5); border-radius: 50%; }

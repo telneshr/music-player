@@ -278,6 +278,52 @@ test('a song with no lyrics: the AI can write its words down, kept until a sourc
   await until(() => again.model.kind === 'none');
 });
 
+test('a song with no lyrics: the person can give them, and the AI can time them', async () => {
+  const storage = new MemoryStorage();
+  const e = engine(storage, null);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'none');
+  assert.equal(e.canGiveWords(), true);
+  assert.equal(e.saveYourWords('  \n'), false);
+  assert.equal(e.saveYourWords('Paper boats on the river\r\n\r\n\r\n\r\n[Chorus]\r\ndrift away  \r\n'), true);
+  assert.equal(e.model.kind, 'plain');
+  assert.equal(e.statusText(), 'Your lyrics · not timed yet');
+  assert.equal(e.yourWordsText(), 'Paper boats on the river\n\n[Chorus]\ndrift away');
+  // The AI is asked to find the lines itself (no times), and what it times shows at once.
+  const req = e.aiRequest()!;
+  assert.ok(req && e.aiWanted());
+  assert.deepEqual(req.lines.map((l) => l.t), [null, null, null]);
+  assert.deepEqual(req.lines.map((l) => l.words.length), [5, 0, 2]);
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]], [[null, null, null, null, 4.4], null, [null, 7.3]]), true);
+  assert.equal(e.model.kind, 'synced');
+  assert.equal(e.statusText(), 'Your lyrics · words timed by AI');
+  assert.equal(e.aiWanted(), false);
+  assert.equal(e.ownTimingFile(), null); // (kept with the lyrics, not as a timing of LRCLIB's)
+  // Played again: still there, timed.
+  const again = engine(storage, null);
+  again.setTrack(song);
+  await until(() => again.model.kind === 'synced');
+  assert.equal(again.statusText(), 'Your lyrics · words timed by AI');
+  // Lyrics with times, as in an .lrc file, show timed straight away.
+  assert.equal(again.saveYourWords('[00:02.00]Paper boats on the river\n[00:06.00]drift away'), true);
+  assert.equal(again.model.kind, 'synced');
+  assert.deepEqual(again.aiRequest()!.lines.map((l) => l.t), [2, 6]);
+  // A source has lyrics: those are shown. (Only the person's lyrics go along: the store also remembers
+  // that no source had any.)
+  const fresh = new MemoryStorage();
+  for (let i = 0; i < storage.length; i++) { const k = storage.key(i)!; if (k.includes('yourwords:')) fresh.setItem(k, storage.getItem(k)!); }
+  assert.equal(fresh.length, 1);
+  const found = engine(fresh);
+  found.setTrack(song);
+  await until(() => found.model.kind === 'synced');
+  assert.equal(found.model.trackId, 123456);
+  assert.equal(found.canGiveWords(), false);
+  // And they can be deleted.
+  again.deleteYourWords();
+  await until(() => again.model.kind === 'none');
+  assert.equal(again.yourWordsText(), '');
+});
+
 test('the AI never times over words timed by hand', async () => {
   const storage = new MemoryStorage();
   const e = engine(storage);

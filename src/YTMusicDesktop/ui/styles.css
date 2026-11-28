@@ -358,6 +358,12 @@ input[data-volume]:active::-webkit-slider-thumb { width: 2px; }
 .lyrictools .ib { width: 40px; height: 40px; }
 .lyrictools .ib.busy { opacity: .5; cursor: progress; }
 .lyrictools [data-tool=report]:hover { background: rgba(255, 92, 92, .24); }
+/* While the AI listens to a song or works on it: a quiet pill at the bar's end, its dot breathing. */
+.aichip { display: inline-flex; align-items: center; gap: 8px; align-self: center; height: 28px; margin-left: auto; padding: 0 12px; border-radius: 14px; background: var(--raise); color: var(--text-2); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.aichip[hidden] { display: none; }
+.aidot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: aibreathe 1.6s cubic-bezier(.22, .8, .24, 1) infinite alternate; }
+.aichip.working .aidot { animation-duration: .7s; }
+@keyframes aibreathe { from { opacity: .35; scale: .75; } to { opacity: 1; scale: 1; } }
 .ib.round { background: var(--hover-2); width: 44px; height: 44px; }
 .ib.round:hover { background: var(--press); }
 .ib.danger { color: #ff9a9a; }
@@ -689,7 +695,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 
 @media (prefers-reduced-motion: reduce) {
   .ambient, .ambientveil, .toast, .bigbar { transition: none; }
-  .ib.dlbusy .ic { animation: none; }
+  .ib.dlbusy .ic, .aidot { animation: none; }
   .switch, .switch::before, .choicebtn, .choicearrow, .vistile { transition: none; }
   .choicelist:popover-open { animation: none; }
   .app, .nav.on .ic, [data-iplay], [data-ipause], .menu, .editor[open], .editor[open]::backdrop, .statbar, .addrow .t2 .ic { animation: none; }
