@@ -7275,7 +7275,7 @@ ${JSON.stringify(lines)}` }] }],
       this.timingCount = el("span", "ltiming-count");
       this.timingSave = this.button("ltiming-save", "Save", () => this.saveTiming());
       const keys = el("span", "ltiming-keys");
-      for (const [k, what] of [["←", "back 5 s"], ["→", "play 5 s"], [",", "back 0.5 s"], [".", "play 0.5 s"], ["Shift , .", "same, 0.1 s"], ["Space", "play or pause"]]) {
+      for (const [k, what] of [["←", "back 5 s"], ["→", "play 5 s"], ["Shift →", "on 5 s"], [",", "back 0.5 s"], [".", "play 0.5 s"], ["Shift , .", "same, 0.1 s"], ["Space", "play or pause"]]) {
         const one = el("span", "ltiming-key");
         one.append(el("kbd", "", k), document.createTextNode(" " + what));
         keys.appendChild(one);
@@ -7618,7 +7618,10 @@ ${JSON.stringify(lines)}` }] }],
         return true;
       }
       if (ev.key === "ArrowRight") {
-        if (!ev.repeat) this.playFor(5);
+        if (ev.shiftKey) {
+          this.previewUntil = 0;
+          this.seekTo(pos + 5);
+        } else if (!ev.repeat) this.playFor(5);
         return true;
       }
       if (ev.code === "Comma" || ev.code === "Period") {
