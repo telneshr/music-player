@@ -5,6 +5,7 @@ import { BetterLyricsApi } from './betterlyrics.ts';
 import { LrcRed } from './lrcred.ts';
 import { FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics, rankOf } from './unison.ts';
 import { asLineTimed } from './timing.ts';
+import { applyTiming, formatTiming, parseTiming, textCheck, textLines, wordsOf, type OwnTiming } from './owntiming.ts';
 import { Store, type KeyValueStorage } from './cache.ts';
 import { Gemini, trFor } from './gemini.ts';
 import { Finder, ALT_VERSION, cacheKeyOf, type CacheEntry } from './lookup.ts';
@@ -48,7 +49,7 @@ const textItemsOf = (m: LyricsModel): TextItem[] => (m.kind === 'plain' ? m.plai
 const trackKey = (artist: string, title: string) => (artist + '|' + title).toLowerCase();
 const shortHash = (text: string) => { let h = 5381; for (let i = 0; i < text.length; i++) h = (h * 33 + text.charCodeAt(i)) >>> 0; return h.toString(36); };
 
-export type ChangeKind = 'lyrics' | 'status' | 'translation' | 'track' | 'choices';
+export type ChangeKind = 'lyrics' | 'status' | 'translation' | 'track' | 'choices' | 'timing';
 
 /** One of the answers "Search again" offers to choose from. */
 export interface LyricsChoice {
@@ -63,11 +64,31 @@ export interface LyricsChoice {
 // The lyrics a person picked for a song stay its lyrics until they pick "Automatic" (or for this long
 // unplayed: the store keeps the songs played most recently).
 interface OwnPick { at: number; r: LrcRecord; k: string }
+// Word timing tapped here, kept for good: the store never drops keys like "mytiming:…" (see Store.prune).
+interface OwnTimingEntry { at: number; file: string; r: LrcRecord }
+
+/** Tapping along to time the words: where it's got to. */
+export interface TimingSession {
+  key: string;
+  /** The LRCLIB upload whose words are timed. */
+  base: LrcRecord;
+  lines: string[];
+  words: string[][];
+  starts: (number | undefined)[][];
+  ends: (number | null)[];
+  skipped: boolean[];
+  /** The next word to tap. (line = lines.length: all done.) */
+  line: number;
+  word: number;
+  undo: ({ kind: 'word'; line: number; word: number } | { kind: 'end'; line: number; was: number | null } | { kind: 'skip'; line: number })[];
+}
+const TAP_GAP_S = 0.03; // two taps closer than this are one
+const UNDO_BACK_S = 2; // undoing goes back this far before the word, to tap it again
 const OFFER_MAX = 10;
 const lengthText = (s: number | undefined) => (s && s > 0 ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : '');
 // Tells apart the same upload timed by word and by line.
 export const choiceKeyOf = (r: LrcRecord) => String(r.id) + (hasWordTiming(r) ? ':w' : hasSynced(r) ? ':l' : ':p');
-const sourceOf = (r: LrcRecord) => (!r.unison ? 'LRCLIB' : r.unison.lrcred ? 'lrc.red' : r.unison.api ? 'Better Lyrics' : 'Unison');
+const sourceOf = (r: LrcRecord) => (r.mine ? 'Your timing' : !r.unison ? 'LRCLIB' : r.unison.lrcred ? 'lrc.red' : r.unison.api ? 'Better Lyrics' : 'Unison');
 /** How an answer is timed, in words. */
 export function timingText(r: LrcRecord): string {
   const t = r.unison ? r.unison.timing : hasWordTiming(r) ? 'word' : hasSynced(r) ? 'line' : 'plain';
@@ -202,6 +223,7 @@ export class LyricsEngine implements LyricsHost {
     this.reportedKey = '';
     this.dropChoices();
     this.ownPick = false;
+    this.stopTiming();
     this.picker.stop();
     Object.assign(this.media, { title, artist, album, duration, videoId });
     this.showing = null;
@@ -442,6 +464,158 @@ export class LyricsEngine implements LyricsHost {
 
   /* ---------- choosing the lyrics ---------- */
 
+  /* ---------- timing the words here ---------- */
+
+  /** Tapping along, while it lasts. */
+  timing: TimingSession | null = null;
+
+  private timingKey(song: string) { return 'mytiming:' + song; }
+  private ownTimingFor(song: string): LrcRecord | null {
+    const e = song ? this.store.get<OwnTimingEntry>(this.timingKey(song)) : null;
+    return e && e.r && e.r.mine ? e.r : null;
+  }
+  // The LRCLIB upload whose words can be timed: the one shown, or the one LRCLIB found for the song.
+  private timingBase(): LrcRecord | null {
+    const lrclibOne = (r: LrcRecord | null | undefined) => (r && !r.unison && !r.mine && Number(r.id) > 0 && textLines(r).length ? r : null);
+    const saved = this.asked ? this.store.get<CacheEntry>(cacheKeyOf(this.asked.artist, this.asked.title)) : null;
+    return lrclibOne(this.showing) || lrclibOne(saved && saved.r);
+  }
+  /** Can the words be timed here (LRCLIB has the song's text)? */
+  canTimeWords(): boolean { return !!this.key && !this.timing && !!this.timingBase(); }
+
+  /** Starts tapping along. Returns where to start the song (a little before the first line), or null. */
+  startTiming(): number | null {
+    const base = this.timingBase();
+    if (!this.key || !base) return null;
+    const lines = textLines(base), words = lines.map(wordsOf);
+    this.picker.stop();
+    this.timing = {
+      key: this.key, base, lines, words, starts: words.map((w) => w.map(() => undefined)), ends: lines.map(() => null),
+      skipped: lines.map(() => false), line: 0, word: 0, undo: [],
+    };
+    this.onChange('timing');
+    const first = this.model.kind === 'synced' ? this.model.items.find((it) => !it.gap) : null;
+    return first ? Math.max(0, first.t - 4) : 0;
+  }
+  stopTiming(): void {
+    if (!this.timing) return;
+    this.timing = null;
+    this.onChange('timing');
+  }
+  private lastTap(): number {
+    const s = this.timing;
+    if (!s) return -Infinity;
+    let last = -Infinity;
+    s.starts.forEach((l, i) => { l.forEach((t) => { if (t != null && t > last) last = t; }); const e = s.ends[i]; if (e != null && e > last) last = e; });
+    return last;
+  }
+  private moveOn() {
+    const s = this.timing!;
+    while (s.line < s.lines.length && (s.skipped[s.line] || s.word >= s.words[s.line].length)) { s.line++; s.word = 0; }
+  }
+  /** Space: the next word starts now. Returns a problem to show, or ''. */
+  tapWord(at = this.position()): string {
+    const s = this.timing;
+    if (!s || s.line >= s.lines.length) return '';
+    if (at <= this.lastTap() + TAP_GAP_S) return 'That’s before the word before it. Press Backspace to go back.';
+    s.starts[s.line][s.word] = at;
+    s.undo.push({ kind: 'word', line: s.line, word: s.word });
+    s.word++;
+    this.moveOn();
+    this.onChange('timing');
+    return '';
+  }
+  /** Enter: the line just tapped goes quiet now (otherwise it lasts until the next one starts). */
+  tapEnd(at = this.position()): string {
+    const s = this.timing;
+    const w = s && [...s.undo].reverse().find((a) => a.kind === 'word');
+    if (!s || !w) return '';
+    if (w.line === s.line) return 'Enter marks where a line ends, once all its words are tapped.';
+    if (at <= this.lastTap() + TAP_GAP_S) return 'That’s before the word before it.';
+    s.undo.push({ kind: 'end', line: w.line, was: s.ends[w.line] });
+    s.ends[w.line] = at;
+    this.onChange('timing');
+    return '';
+  }
+  /** Tab: the line to tap next isn't sung (a heading like "[Chorus]"), so it's left out. */
+  skipLine(): void {
+    const s = this.timing;
+    if (!s || s.line >= s.lines.length || s.word > 0) return;
+    s.skipped[s.line] = true;
+    s.undo.push({ kind: 'skip', line: s.line });
+    this.moveOn();
+    this.onChange('timing');
+  }
+  /** Backspace: takes back the last tap. Returns where to move the song to tap it again, or null. */
+  undoTap(): number | null {
+    const s = this.timing, a = s && s.undo.pop();
+    if (!s || !a) return null;
+    if (a.kind === 'end') { s.ends[a.line] = a.was; this.onChange('timing'); return null; }
+    if (a.kind === 'skip') s.skipped[a.line] = false;
+    s.line = a.line;
+    s.word = a.kind === 'word' ? a.word : 0;
+    const was = a.kind === 'word' ? s.starts[a.line][a.word] : undefined;
+    if (a.kind === 'word') s.starts[a.line][a.word] = undefined;
+    this.onChange('timing');
+    if (was == null) return null;
+    const before = this.lastTap();
+    return Math.max(0, (before > -Infinity ? Math.min(before, was) : was) - UNDO_BACK_S);
+  }
+  timingProgress(): { done: number; total: number } {
+    const s = this.timing;
+    if (!s) return { done: 0, total: 0 };
+    let done = 0, total = 0;
+    s.words.forEach((ws, i) => { if (s.skipped[i]) return; total += ws.length; done += s.starts[i].filter((t) => t != null).length; });
+    return { done, total };
+  }
+  /** Every line tapped (or left out)? */
+  timingDone(): boolean { const s = this.timing; return !!s && s.line >= s.lines.length && s.skipped.some((k, i) => !k && s.words[i].length > 0); }
+
+  /** Keeps the timing for this song and shows it: before any source's lyrics, from now on. */
+  saveTiming(): boolean {
+    const s = this.timing;
+    if (!s || !this.timingDone() || s.key !== this.key) return false;
+    const f: OwnTiming = {
+      song: this.media.title, artist: this.media.artist, length: this.media.duration || s.base.duration || 0,
+      lrclib: Number(s.base.id), check: textCheck(s.lines),
+      lines: s.lines.map((_, i) => (s.skipped[i] ? null : { starts: s.starts[i] as number[], end: s.ends[i] })),
+    };
+    const r = applyTiming(s.base, f);
+    if (!r) return false;
+    this.store.set(this.timingKey(this.key), { at: this.now(), file: formatTiming(f), r } satisfies OwnTimingEntry);
+    this.store.remove(this.pickKey(this.key)); // (a pick made before would hide it)
+    this.timing = null;
+    this.ownPick = false;
+    this.dropChoices();
+    this.picker.stop();
+    this.showing = r;
+    this.model = buildLyrics(r, this.media);
+    this.applyCachedTr();
+    this.onChange('timing');
+    this.onChange('lyrics');
+    return true;
+  }
+  /** The timing file for the words timed here for this song (no lyrics in it), to save somewhere. */
+  ownTimingFile(): { name: string; text: string } | null {
+    const e = this.key ? this.store.get<OwnTimingEntry>(this.timingKey(this.key)) : null;
+    if (!e || !parseTiming(e.file)) return null;
+    return { name: [this.media.artist, this.media.title].filter(Boolean).join(' - ') || 'timing', text: e.file };
+  }
+  /** Forgets the words timed here for this song, and looks it up as usual. */
+  deleteOwnTiming(): void {
+    const asked = this.asked;
+    if (!this.key || !asked) return;
+    this.store.remove(this.timingKey(this.key));
+    this.abort();
+    this.picker.stop();
+    this.dropChoices();
+    this.showing = null;
+    this.model = emptyModel('loading');
+    this.onChange('lyrics');
+    const ctl = this.ctl = new AbortController();
+    void this.runLookup({ ...asked, key: this.key, ctl, attempt: 0 });
+  }
+
   private pickKey(song: string) { return 'pick|' + song; }
   private ownPickFor(song: string): OwnPick | null {
     const p = song ? this.store.get<OwnPick>(this.pickKey(song)) : null;
@@ -475,7 +649,8 @@ export class LyricsEngine implements LyricsHost {
       withLines(r, source);
       for (const x of (r && r.alts) || []) withLines(x, source, 'another upload');
     }
-    list.sort((x, y) => rankOf(recs.get(x.key)) - rankOf(recs.get(y.key)) || 0);
+    const rank = (r: LrcRecord | undefined) => (r && r.mine ? -1 : rankOf(r));
+    list.sort((x, y) => rank(recs.get(x.key)) - rank(recs.get(y.key)) || 0);
     this.offered = { key: this.key, auto, recs };
     this.choices = list.length > 1 || (list.length === 1 && this.ownPick) ? [{ key: 'auto', source: 'Automatic', detail: auto ? sourceOf(auto) + ', ' + timingText(auto) : 'none found', current: false }, ...list] : null;
     this.markCurrent();
@@ -535,6 +710,7 @@ export class LyricsEngine implements LyricsHost {
     this.picker.stop();
     this.dropChoices();
     this.ownPick = false;
+    this.stopTiming();
     this.key = '';
     Object.assign(this.media, { title: '', artist: '', album: '', duration: 0 });
     this.model = emptyModel(null);
@@ -548,7 +724,7 @@ export class LyricsEngine implements LyricsHost {
   // with the length known, the right upload is usually there.
   private durationKnown() {
     const m = this.model;
-    if (!this.key || !this.asked || m.kind !== 'synced' || this.recheckKey === this.key || this.ownPick) return;
+    if (!this.key || !this.asked || m.kind !== 'synced' || this.recheckKey === this.key || this.ownPick || m.mine) return;
     if (!(this.media.duration > 0) || (!this.finder.lengthOff(m.matchDuration) && !(m.timingEnd > this.media.duration + 2))) return;
     const c = this.store.get<CacheEntry>(cacheKeyOf(this.asked.artist, this.asked.title));
     if (c && c.durFor && Math.abs(c.durFor - this.media.duration) <= 2) return; // already looked with this length
@@ -567,16 +743,19 @@ export class LyricsEngine implements LyricsHost {
       // again, when they stay shown while the others are gathered).
       const own = job.recheck ? null : this.ownPickFor(key);
       if (own) { own.at = this.now(); this.store.set(this.pickKey(key), own); }
-      const r = own && !job.offer ? own.r : await this.allSources({ title, artist, key, ctl, offer: job.offer });
+      // Then words timed here: shown before any source's.
+      const mine = job.recheck ? null : this.ownTimingFor(key);
+      const fixed = own ? own.r : mine;
+      const r = fixed && !job.offer ? fixed : await this.allSources({ title, artist, key, ctl, offer: job.offer });
       if (ctl.signal.aborted || this.key !== key) return;
       // Looked again with the song's length known: only switch if that found a different upload.
       if (job.recheck && (!r || !hasSynced(r) || (r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0)))) return;
-      const shown = own ? own.r : r;
+      const shown = fixed || r;
       this.ownPick = !!own;
       this.showing = shown;
       this.model = buildLyrics(shown, this.media);
       this.markCurrent();
-      if (this.model.kind === 'synced' && !own) this.picker.start(shown, cacheKeyOf(artist, title));
+      if (this.model.kind === 'synced' && !fixed) this.picker.start(shown, cacheKeyOf(artist, title));
       else this.picker.stop();
     } catch (err) {
       if (ctl.signal.aborted || this.key !== key) return;
@@ -617,7 +796,8 @@ export class LyricsEngine implements LyricsHost {
       void Promise.all([fromUnison, fromApi, fromRed, fromLrclib]).then(() => {
         if (signal.aborted || this.key !== key) return;
         this.gathering = false;
-        this.offerChoices(best(), [['Unison', u], ['Better Lyrics', a], ['lrc.red', d], ['LRCLIB', l]]);
+        const mine = this.ownTimingFor(key);
+        this.offerChoices(mine || best(), [['Your timing', mine], ['Unison', u], ['Better Lyrics', a], ['lrc.red', d], ['LRCLIB', l]]);
         this.onChange('choices');
       });
     }
@@ -633,7 +813,7 @@ export class LyricsEngine implements LyricsHost {
       for (const heard of [fromUnison, fromApi, fromRed, fromLrclib]) void heard.then(check);
     });
     const replaceIfBetter = (late: LrcRecord | null) => {
-      if (signal.aborted || this.key !== key || this.ownPick || !late || chooseLyrics(late, this.showing, dur()) !== late) return;
+      if (signal.aborted || this.key !== key || this.ownPick || (this.showing && this.showing.mine) || !late || chooseLyrics(late, this.showing, dur()) !== late) return;
       this.showing = late;
       this.picker.stop();
       this.model = buildLyrics(late, this.media);

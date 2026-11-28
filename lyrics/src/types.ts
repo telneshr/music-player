@@ -129,6 +129,8 @@ export interface LrcRecord {
   picked?: boolean;
   /** From Unison instead of LRCLIB (see unison.ts). */
   unison?: UnisonCredit;
+  /** Timed here, by tapping along, on the words of this LRCLIB upload (see owntiming.ts). */
+  mine?: number;
 }
 
 /** What the host says is playing. */
@@ -158,4 +160,6 @@ export interface LyricsModel {
   fit: boolean;
   /** Lyrics from Unison: who to credit. */
   credit?: UnisonCredit;
+  /** Timed by the person here, on the words of this LRCLIB upload. */
+  mine?: number;
 }

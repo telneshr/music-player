@@ -149,6 +149,16 @@ export class LyricsView {
   onBetterLyrics: (() => void) | null = null;
   /** Opens the song's page on lrc.red (given its ISRC). */
   onLrcRed: ((isrc: string) => void) | null = null;
+  /** Saves a timing file (no lyrics in it) where the person chooses. */
+  onSaveTiming: ((name: string, text: string) => void) | null = null;
+  // Tapping along to time the words (see engine.startTiming).
+  private readonly timingBox: HTMLElement;
+  private readonly timingLines: HTMLElement;
+  private readonly timingCount: HTMLElement;
+  private readonly timingSave: HTMLButtonElement;
+  private timingFor: unknown = null;
+  private timingWords: HTMLElement[][] = [];
+  private timingEscAt = 0;
   private reopenChoices = false;
   private offeredList: unknown = null;
   /** Whenever a break's bars start or stop moving with the music, so the host can send the levels more often meanwhile. */
@@ -217,7 +227,17 @@ export class LyricsView {
     this.explLines = el('div', 'expl-lines');
     this.explText = el('div', 'expl-text');
     this.expl.append(head, this.explLines, this.explText, el('div', 'expl-note', 'From Gemini, which can be wrong.'));
-    root.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.expl, this.menu);
+    this.timingBox = el('div', 'ltiming');
+    this.timingBox.hidden = true;
+    this.timingLines = el('div', 'ltiming-lines');
+    this.timingCount = el('span', 'ltiming-count');
+    this.timingSave = this.button('ltiming-save', 'Save', () => this.saveTiming());
+    const bar = el('div', 'ltiming-bar');
+    bar.append(this.timingCount,
+      el('span', 'ltiming-keys', 'Space: word starts · Enter: line ends · Tab: skip a heading · Backspace: undo'),
+      this.button('', 'Undo', () => this.undoTap()), this.timingSave, this.button('', 'Cancel', () => this.cancelTiming(true)));
+    this.timingBox.append(this.timingLines, bar);
+    root.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.expl, this.timingBox, this.menu);
     root.addEventListener('wheel', (ev) => this.onWheel(ev), { passive: false });
     root.addEventListener('mousemove', () => { if (this.free && this.returnTimer) this.armReturn(); });
     this.track.addEventListener('contextmenu', (ev) => this.onLineMenu(ev));
@@ -251,6 +271,7 @@ export class LyricsView {
       if (choicesOpen && this.engine.choices) this.openChoices();
     }
     if (what === 'track') { this.markLonger(); if (this.nodes.length && !this.jumping) this.layoutTo(this.idx); }
+    if (what === 'timing') this.showTiming();
     if (what === 'choices') {
       this.showCredit();
       // Opens by itself once, when "Search again" has every answer; again after each pick.
@@ -455,7 +476,7 @@ export class LyricsView {
     const m = this.engine.model, c = m.credit, id = Number(m.trackId);
     const box = this.credit;
     box.textContent = '';
-    box.hidden = !(m.kind === 'synced' || m.kind === 'plain') || (!c && !(id > 0));
+    box.hidden = !(m.kind === 'synced' || m.kind === 'plain') || (!c && !(id > 0) && !m.mine);
     if (box.hidden) return;
     const link = (text: string, open: () => void) => {
       const b = this.button('credit-link', text, open);
@@ -465,8 +486,9 @@ export class LyricsView {
     const unison = (page: string) => () => { if (this.onUnison) this.onUnison(page); };
     // The source (and its submitter) shortens with "…" when the panel is narrow; "Search again" always shows.
     const src = el('span', 'credit-src');
-    const red = c && c.lrcred;
-    src.append('Lyrics from ', red ? link('lrc.red', () => { if (this.onLrcRed) this.onLrcRed(red); })
+    const red = c && c.lrcred, mine = m.mine;
+    if (mine) src.append('Timed by you · words from ', link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(mine); }));
+    else src.append('Lyrics from ', red ? link('lrc.red', () => { if (this.onLrcRed) this.onLrcRed(red); })
       : c && c.api ? link('Better Lyrics', () => { if (this.onBetterLyrics) this.onBetterLyrics(); })
       : c ? link('Unison', unison(unisonPage(c))) : link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(id); }));
     if (c && c.name && c.key) src.append(' · submitted by ', link(c.name, unison(unisonCurator(c))));
@@ -481,6 +503,69 @@ export class LyricsView {
       : 'Look this song up again on Unison, Better Lyrics, lrc.red and LRCLIB, and choose which lyrics to show';
     again.classList.add('credit-again');
     box.append(src, el('span', 'credit-dot', '·'), again);
+  }
+
+  /* ---------- timing the words by tapping along ---------- */
+
+  private startTiming() {
+    const from = this.engine.startTiming();
+    if (from == null) return;
+    if (this.onSeek) this.onSeek(from);
+    this.toast('Play the song and press Space as each word starts', 4000);
+  }
+  private undoTap() {
+    const back = this.engine.undoTap();
+    if (back != null && this.onSeek) this.onSeek(back);
+  }
+  private saveTiming() {
+    if (this.engine.saveTiming()) this.toast('Timing saved. It shows for this song from now on.');
+  }
+  // Esc twice (or Cancel) throws the taps away; with none yet, once is enough.
+  private cancelTiming(sure: boolean) {
+    const e = this.engine;
+    if (!sure && e.timingProgress().done > 0 && performance.now() - this.timingEscAt > 3000) {
+      this.timingEscAt = performance.now();
+      this.toast('Press Esc again to throw these taps away');
+      return;
+    }
+    e.stopTiming();
+  }
+  private exportTiming() {
+    const f = this.engine.ownTimingFile();
+    if (f && this.onSaveTiming) this.onSaveTiming(f.name, f.text);
+  }
+
+  // The song's lines with the words tapped so far lit, and the next one marked.
+  private showTiming() {
+    const s = this.engine.timing;
+    this.root.classList.toggle('timing', !!s);
+    this.timingBox.hidden = !s;
+    if (!s) { this.timingFor = null; this.timingLines.textContent = ''; return; }
+    this.closeMenu();
+    if (this.timingFor !== s) {
+      this.timingFor = s;
+      this.timingWords = [];
+      this.timingLines.replaceChildren(...s.lines.map((_, i) => {
+        const row = el('div', 'tl');
+        this.timingWords.push(s.words[i].map((w) => { const sp = el('span', 'tw', this.engine.shown(w).trim()); row.appendChild(sp); return sp; }));
+        return row;
+      }));
+    }
+    s.lines.forEach((_, i) => {
+      const row = this.timingLines.children[i] as HTMLElement;
+      row.classList.toggle('skipped', s.skipped[i]);
+      row.classList.toggle('cur', i === s.line);
+      row.classList.toggle('ended', s.ends[i] != null);
+      this.timingWords[i].forEach((sp, j) => {
+        sp.classList.toggle('done', s.starts[i][j] != null);
+        sp.classList.toggle('next', i === s.line && j === s.word);
+      });
+    });
+    const { done, total } = this.engine.timingProgress(), finished = this.engine.timingDone();
+    this.timingCount.textContent = finished ? 'All words tapped' : `Word ${done + 1} of ${total}`;
+    this.timingSave.disabled = !finished;
+    const cur = this.timingLines.children[Math.min(s.line, s.lines.length - 1)] as HTMLElement | undefined;
+    if (cur) cur.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
 
   // "Search again" found these: every source's lyrics for the song, with the one shown ticked.
@@ -644,11 +729,15 @@ export class LyricsView {
     this.menuLine = i;
     this.startFree(false);
     this.nodes[i].classList.add('picked');
-    this.menu.replaceChildren(
+    const e = this.engine, mine = !!e.model.mine;
+    this.menu.replaceChildren(...[
       this.menuEntry('Explain line', () => this.explainLines([i])),
       this.menuEntry('Choose more lines', () => this.startChoosing(i)),
+      e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again' : 'Time the words yourself', () => this.startTiming()) : null,
+      mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
+      mine ? this.menuEntry('Delete your timing', () => e.deleteOwnTiming()) : null,
       this.menuEntry('Cancel', () => {}),
-    );
+    ].filter((b): b is HTMLButtonElement => !!b));
     this.menu.hidden = false;
     const r = this.menu.getBoundingClientRect();
     this.menu.style.left = Math.max(8, Math.min(ev.clientX, innerWidth - r.width - 8)) + 'px';
@@ -765,6 +854,20 @@ export class LyricsView {
 
   private onKey(ev: KeyboardEvent) {
     const stop = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+    if (this.engine.timing && this.menu.hidden) {
+      const k = ev.key;
+      if (k === ' ' || k === 'Enter' || k === 'Backspace' || k === 'Tab' || k === 'Escape') {
+        stop();
+        if (ev.repeat) return;
+        const e = this.engine;
+        if (k === ' ') { const p = e.tapWord(); if (p) this.toast(p); }
+        else if (k === 'Enter') { const p = e.tapEnd(); if (p) this.toast(p); }
+        else if (k === 'Tab') e.skipLine();
+        else if (k === 'Backspace') this.undoTap();
+        else this.cancelTiming(false);
+      }
+      return;
+    }
     if (!this.menu.hidden) {
       ev.stopImmediatePropagation();
       if (ev.key === 'Escape') { stop(); this.closeMenu(); return; }

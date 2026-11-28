@@ -283,6 +283,7 @@ export function buildLyrics(r: LrcRecord | null, media: Media): LyricsModel {
   lyr.timingEnd = r && hasSynced(r) ? timingEnd(r) : 0;
   lyr.fit = !!(r && r.fit);
   if (r && r.unison) lyr.credit = r.unison;
+  if (r && r.mine) lyr.mine = r.mine;
   if (!r) return lyr;
   if (r.instrumental) { lyr.kind = 'instrumental'; return lyr; }
   const dur = media.duration || r.duration || 0;

@@ -535,6 +535,9 @@ public partial class MainWindow : Window
             case "lrcRed":
                 _ = AskLrcRed(id ?? "");
                 return;
+            case "saveTiming":
+                SaveTimingFile(id ?? "");
+                return;
             case "openLrcRed":
                 // Always one song's page there, by its ISRC.
                 var isrc = (id ?? "").Trim();
@@ -638,6 +641,34 @@ public partial class MainWindow : Window
         }
         if (!found.ContainsKey("s") || !found.ContainsKey("a") || !found.TryGetValue("d", out var length) || length.Length > 5 || !length.All(char.IsAsciiDigit)) return null;
         return new Uri("https://api.betterlyrics.org/getLyrics?" + string.Join("&", found.Select(p => p.Key + "=" + Uri.EscapeDataString(p.Value))));
+    }
+
+    // ---------- saving a timing file ----------
+    // Word timing tapped along in the lyrics: only numbers, tied to an LRCLIB upload, and no lyrics.
+    // Saved where the person picks; nothing else is written, and only a file that is one.
+    void SaveTimingFile(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var name = doc.RootElement.GetProperty("name").GetString() ?? "";
+            var text = doc.RootElement.GetProperty("text").GetString() ?? "";
+            if (text.Length > 200_000 || !text.StartsWith("telnes timing 1\n", StringComparison.Ordinal)) return;
+            foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
+            name = name.Trim();
+            if (name.Length is 0 or > 120) name = "timing";
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save timing file",
+                FileName = name + ".timing.txt",
+                DefaultExt = ".txt",
+                Filter = "Timing files (*.timing.txt)|*.timing.txt|Text files (*.txt)|*.txt",
+                AddExtension = true,
+                OverwritePrompt = true,
+            };
+            if (dialog.ShowDialog(this) == true) File.WriteAllText(dialog.FileName, text, new System.Text.UTF8Encoding(false));
+        }
+        catch (Exception ex) { Log("saving a timing file failed: " + ex.GetType().Name); }
     }
 
     // ---------- lyrics from lrc.red ----------

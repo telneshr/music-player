@@ -213,6 +213,7 @@ function setUpLyricsView() {
     api.view.onLrclib = (id) => send('openLrclib', 0, String(id));
     api.view.onBetterLyrics = () => send('openBetterLyrics', 0, '');
     api.view.onLrcRed = (isrc) => send('openLrcRed', 0, String(isrc));
+    api.view.onSaveTiming = (name, text) => send('saveTiming', 0, JSON.stringify({ name, text }));
     api.view.onButtons = () => { showLyricTools(); lyricsOrVis(); };
     api.view.onBars = (moving) => Vis.lyricBars(moving);
     if (api.view.useOwnButtons) api.view.useOwnButtons(true);
