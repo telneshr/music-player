@@ -7275,7 +7275,7 @@ ${JSON.stringify(lines)}` }] }],
       this.timingCount = el("span", "ltiming-count");
       this.timingSave = this.button("ltiming-save", "Save", () => this.saveTiming());
       const keys = el("span", "ltiming-keys");
-      for (const [k, what] of [["←", "back 5 s"], ["→", "play 5 s"], [", .", "0.5 s"], ["Shift , .", "0.1 s"], ["Space", "play or pause"]]) {
+      for (const [k, what] of [["←", "back 5 s"], ["→", "play 5 s"], [",", "back 0.5 s"], [".", "play 0.5 s"], ["Shift , .", "same, 0.1 s"], ["Space", "play or pause"]]) {
         const one = el("span", "ltiming-key");
         one.append(el("kbd", "", k), document.createTextNode(" " + what));
         keys.appendChild(one);
@@ -7283,6 +7283,9 @@ ${JSON.stringify(lines)}` }] }],
       const bar = el("div", "ltiming-bar");
       bar.append(this.timingPos, this.timingCount, keys, this.timingSave, this.button("", "Close", () => this.cancelTiming()));
       this.timingBox.append(this.timingHint, this.timingLines, bar);
+      this.timingBox.addEventListener("mousedown", (ev) => {
+        if (ev.target.closest("button")) ev.preventDefault();
+      });
       root2.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.expl, this.timingBox, this.menu);
       root2.addEventListener("wheel", (ev) => this.onWheel(ev), { passive: false });
       root2.addEventListener("mousemove", () => {
@@ -7619,9 +7622,14 @@ ${JSON.stringify(lines)}` }] }],
         return true;
       }
       if (ev.code === "Comma" || ev.code === "Period") {
+        const step = ev.shiftKey ? 0.1 : 0.5;
+        if (ev.code === "Period") {
+          this.playFor(step, pos + step);
+          return true;
+        }
         this.previewUntil = 0;
         if (this.onPlaying) this.onPlaying(false);
-        this.seekTo(pos + (ev.code === "Comma" ? -1 : 1) * (ev.shiftKey ? 0.1 : 0.5));
+        this.seekTo(pos - step);
         return true;
       }
       if (ev.key === "Escape") {
@@ -7630,10 +7638,13 @@ ${JSON.stringify(lines)}` }] }],
       }
       return false;
     }
-    // →: plays from here for a few seconds, then pauses. Pausing (or moving) meanwhile ends that.
+    // →: plays from here for a few seconds, then pauses (and with .: lands exactly where the step ends,
+    // as the pause comes a moment late). Pausing (or moving) meanwhile ends that.
     previewSeen = false;
-    playFor(seconds2) {
+    previewLand = null;
+    playFor(seconds2, landAt = null) {
       this.previewUntil = this.engine.position() + seconds2;
+      this.previewLand = landAt;
       this.previewSeen = false;
       if (this.onPlaying) this.onPlaying(true);
       this.tickTiming();
@@ -7646,6 +7657,7 @@ ${JSON.stringify(lines)}` }] }],
         if (playing && pos >= this.previewUntil) {
           this.previewUntil = 0;
           if (this.onPlaying) this.onPlaying(false);
+          if (this.previewLand != null) this.seekTo(this.previewLand);
         }
       }
       this.timingPos.textContent = clockText(pos);
@@ -7668,7 +7680,7 @@ ${JSON.stringify(lines)}` }] }],
         return;
       }
       this.closeMenu();
-      if (!this.timingTicker) this.timingTicker = window.setInterval(() => this.tickTiming(), 50);
+      if (!this.timingTicker) this.timingTicker = window.setInterval(() => this.tickTiming(), 20);
       if (this.timingFor !== s) {
         this.timingFor = s;
         this.timingRows = [];

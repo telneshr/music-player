@@ -260,7 +260,7 @@ export class LyricsView {
     this.timingCount = el('span', 'ltiming-count');
     this.timingSave = this.button('ltiming-save', 'Save', () => this.saveTiming());
     const keys = el('span', 'ltiming-keys');
-    for (const [k, what] of [['←', 'back 5 s'], ['→', 'play 5 s'], [', .', '0.5 s'], ['Shift , .', '0.1 s'], ['Space', 'play or pause']]) {
+    for (const [k, what] of [['←', 'back 5 s'], ['→', 'play 5 s'], [',', 'back 0.5 s'], ['.', 'play 0.5 s'], ['Shift , .', 'same, 0.1 s'], ['Space', 'play or pause']]) {
       const one = el('span', 'ltiming-key');
       one.append(el('kbd', '', k), document.createTextNode(' ' + what));
       keys.appendChild(one);
@@ -268,6 +268,9 @@ export class LyricsView {
     const bar = el('div', 'ltiming-bar');
     bar.append(this.timingPos, this.timingCount, keys, this.timingSave, this.button('', 'Close', () => this.cancelTiming()));
     this.timingBox.append(this.timingHint, this.timingLines, bar);
+    // A click on a word or button doesn't keep the keyboard there, so Space stays play and pause
+    // instead of pressing it again. (Tab still reaches them.)
+    this.timingBox.addEventListener('mousedown', (ev) => { if ((ev.target as Element).closest('button')) ev.preventDefault(); });
     root.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.expl, this.timingBox, this.menu);
     root.addEventListener('wheel', (ev) => this.onWheel(ev), { passive: false });
     root.addEventListener('mousemove', () => { if (this.free && this.returnTimer) this.armReturn(); });
@@ -591,10 +594,13 @@ export class LyricsView {
       return true;
     }
     if (ev.code === 'Comma' || ev.code === 'Period') {
-      // A small step, with the song paused there, to find the exact spot.
+      // Small steps to find the exact spot: back, paused there; or forward, playing the bit stepped over
+      // and stopping exactly where it ends.
+      const step = ev.shiftKey ? 0.1 : 0.5;
+      if (ev.code === 'Period') { this.playFor(step, pos + step); return true; }
       this.previewUntil = 0;
       if (this.onPlaying) this.onPlaying(false); // (the host knows whether it's playing)
-      this.seekTo(pos + (ev.code === 'Comma' ? -1 : 1) * (ev.shiftKey ? 0.1 : 0.5));
+      this.seekTo(pos - step);
       return true;
     }
     if (ev.key === 'Escape') {
@@ -603,10 +609,13 @@ export class LyricsView {
     }
     return false;
   }
-  // →: plays from here for a few seconds, then pauses. Pausing (or moving) meanwhile ends that.
+  // →: plays from here for a few seconds, then pauses (and with .: lands exactly where the step ends,
+  // as the pause comes a moment late). Pausing (or moving) meanwhile ends that.
   private previewSeen = false;
-  private playFor(seconds: number) {
+  private previewLand: number | null = null;
+  private playFor(seconds: number, landAt: number | null = null) {
     this.previewUntil = this.engine.position() + seconds;
+    this.previewLand = landAt;
     this.previewSeen = false;
     if (this.onPlaying) this.onPlaying(true);
     this.tickTiming();
@@ -619,6 +628,7 @@ export class LyricsView {
       if (playing && pos >= this.previewUntil) {
         this.previewUntil = 0;
         if (this.onPlaying) this.onPlaying(false);
+        if (this.previewLand != null) this.seekTo(this.previewLand);
       }
     }
     this.timingPos.textContent = clockText(pos);
@@ -639,7 +649,7 @@ export class LyricsView {
       return;
     }
     this.closeMenu();
-    if (!this.timingTicker) this.timingTicker = window.setInterval(() => this.tickTiming(), 50);
+    if (!this.timingTicker) this.timingTicker = window.setInterval(() => this.tickTiming(), 20);
     if (this.timingFor !== s) {
       this.timingFor = s;
       this.timingRows = [];
