@@ -80,7 +80,10 @@ const LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
 export interface AiWrittenLine { t: number; end: number; text: string; starts: (number | null)[] | null; ends?: (number | null)[] | null }
 // A line of only a heading, like [Chorus] or [Verse 2: Ray Dalton], or a repeat mark (x2): not sung, so
 // not timed. (A line in round brackets is sung: a backing vocal.)
-const HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?)\s*$/i;
+// Also a heading written out, as in "Ref.", "Refren:", "Chorus 2", "Strofa", "Pripjev x2".
+const HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?|\(?\s*(ref|refren|refrain|pripjev|pripev|chorus|pre-?chorus|post-?chorus|verse|strofa|kitica|bridge|intro|outro|hook|interlude|instrumental)\s*\.?\s*\d*\s*[:.]?\s*\)?\s*(\(?\s*[x×]\s*\d+\s*\)?)?)\s*$/i;
+// A word that isn't sung: a repeat mark (x4) or a heading's name at a line's start ("Ref:"). Not timed.
+const UNSUNG = /^\(?\s*[x×]\s*\d+\s*\)?$|^(ref|refren|refrain|pripjev|pripev|chorus)\s*[.:]$/i;
 // The AI's word ends for a line: each word's (a list), or before, only the last word's (a number).
 const wordEnds = (e: unknown, n: number): (number | null)[] =>
   Array.isArray(e) ? Array.from({ length: n }, (_, j) => (typeof e[j] === 'number' && Number.isFinite(e[j]) ? e[j] : null))
@@ -695,7 +698,7 @@ export class LyricsEngine implements LyricsHost {
     this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0 });
     return {
       key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0,
-      lines: lines.map((l, i) => ({ t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: HEADING.test(l) ? [] : wordsOf(l).map((w) => w.trim()) })),
+      lines: lines.map((l, i) => ({ t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: HEADING.test(l) ? [] : wordsOf(l).map((w) => (UNSUNG.test(w.trim()) ? '' : w.trim())) })),
     };
   }
   /** Should the automatic AI timing do this song: it may, and hasn't timed every line it can yet. */

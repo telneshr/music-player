@@ -6294,7 +6294,8 @@ ${JSON.stringify(lines)}` }] }],
     return h.toString(36);
   };
   var LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
-  var HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?)\s*$/i;
+  var HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?|\(?\s*(ref|refren|refrain|pripjev|pripev|chorus|pre-?chorus|post-?chorus|verse|strofa|kitica|bridge|intro|outro|hook|interlude|instrumental)\s*\.?\s*\d*\s*[:.]?\s*\)?\s*(\(?\s*[x×]\s*\d+\s*\)?)?)\s*$/i;
+  var UNSUNG = /^\(?\s*[x×]\s*\d+\s*\)?$|^(ref|refren|refrain|pripjev|pripev|chorus)\s*[.:]$/i;
   var wordEnds = (e, n) => Array.isArray(e) ? Array.from({ length: n }, (_, j) => typeof e[j] === "number" && Number.isFinite(e[j]) ? e[j] : null) : Array.from({ length: n }, (_, j) => j === n - 1 && typeof e === "number" && Number.isFinite(e) ? e : null);
   var withEnds = (st, en) => st.map((t, j) => {
     const e = en[j], next = st.slice(j + 1).find((x) => x != null);
@@ -6885,7 +6886,7 @@ ${JSON.stringify(lines)}` }] }],
         key,
         lrclib: Number(base.id) || 0,
         length: this.media.duration || base.duration || 0,
-        lines: lines.map((l, i) => ({ t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: HEADING.test(l) ? [] : wordsOf(l).map((w) => w.trim()) }))
+        lines: lines.map((l, i) => ({ t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: HEADING.test(l) ? [] : wordsOf(l).map((w) => UNSUNG.test(w.trim()) ? "" : w.trim()) }))
       };
     }
     /** Should the automatic AI timing do this song: it may, and hasn't timed every line it can yet. */
