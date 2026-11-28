@@ -10,3 +10,5 @@ const root = document.getElementById('lyrics') || document.body;
 const app = createLyricsApp(root);
 window.lyrics = { ...app, handleMessage: (m: unknown) => handleHostMessage(app, m) };
 connectWebView2(app);
+// AMLL TTML DB has no search: its list of songs is read now, so the first song needn't wait for it.
+app.engine.amll.warm();

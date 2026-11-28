@@ -9,6 +9,7 @@ import { parseLyricsfile } from '../src/parse.ts';
 import { chooseLyrics, LYRICS_PRIORITY, parseTTML, rankOf, recordOf, Unison } from '../src/unison.ts';
 import { apiRecordOf } from '../src/betterlyrics.ts';
 import { lrcRedRecordOf } from '../src/lrcred.ts';
+import { amllRecordOf } from '../src/amll.ts';
 import { fakeResponse } from '../demo/fake-lrclib.ts';
 import type { FetchLike } from '../src/lrclib.ts';
 import type { LrcRecord, Media } from '../src/types.ts';
@@ -84,10 +85,12 @@ const apiMedia = { title: 'Paper Boats', artist: 'Demo Band', duration: 100 } as
 const apiWord = apiRecordOf(WORDS, apiMedia)!, apiLine = apiRecordOf(ttml(P('00:01.000', '00:02.000', 'Paper boats')), apiMedia)!;
 const redHit = { isrc: 'XXA000000001', title: 'Paper Boats', artist: 'Demo Band', duration: 100 };
 const redWord = lrcRedRecordOf(WORDS, redHit)!, redLine = lrcRedRecordOf(ttml(P('00:01.000', '00:02.000', 'Paper boats')), redHit)!;
+const amllSong = { names: ['Paper Boats'], artists: ['Demo Band'], ids: { ncm: '1' }, raw: '', by: 'someone' };
+const amllWord = amllRecordOf(WORDS, amllSong, 'ncm-lyrics/1.ttml')!, amllLine = amllRecordOf(ttml(P('00:01.000', '00:02.000', 'Paper boats')), amllSong, 'ncm-lyrics/1.ttml')!;
 const uPlain = recordOf(answer({ format: 'plain', syncType: 'plain', lyrics: 'Paper boats' }))!;
 
 test('the priority list, best first', () => {
-  const order = [uWord, uWordFewDetailed, apiWord, redWord, lrclibWord, uWordFew, uLine, apiLine, redLine, lrclibLine, uLineFew, lrclibFitted, lrclibPlain, uPlain];
+  const order = [uWord, uWordFewDetailed, apiWord, redWord, amllWord, lrclibWord, uWordFew, uLine, apiLine, redLine, amllLine, lrclibLine, uLineFew, lrclibFitted, lrclibPlain, uPlain];
   assert.equal(order.length, LYRICS_PRIORITY.length, 'every level is covered here');
   assert.deepEqual(order.map(rankOf), order.map((_, i) => i));
   assert.equal(rankOf(null), Infinity);

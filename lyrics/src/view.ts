@@ -154,6 +154,8 @@ export class LyricsView {
   onBetterLyrics: (() => void) | null = null;
   /** Opens the song's page on lrc.red (given its ISRC). */
   onLrcRed: ((isrc: string) => void) | null = null;
+  /** Opens AMLL TTML DB's page (no login), or the GitHub page of the person who timed the lyrics. */
+  onAmll: ((login: string) => void) | null = null;
   /** Saves a timing file (no lyrics in it) where the person chooses. */
   onSaveTiming: ((name: string, text: string) => void) | null = null;
   /** Set by the host: plays (true) or pauses (false) the song. */
@@ -520,8 +522,14 @@ export class LyricsView {
     const unison = (page: string) => () => { if (this.onUnison) this.onUnison(page); };
     // The source (and its submitter) shortens with "…" when the panel is narrow; "Search again" always shows.
     const src = el('span', 'credit-src');
-    const red = c && c.lrcred, mine = m.mine;
+    const red = c && c.lrcred, amll = c && c.amll, mine = m.mine;
+    const amllLink = (text: string, login: string) => link(text, () => { if (this.onAmll) this.onAmll(login); });
     if (mine) src.append('Timed by you · words from ', link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(mine); }));
+    else if (amll != null) {
+      // AMLL asks for a link to it, or the name of whoever timed the lyrics: both are here.
+      src.append('Lyrics from ', amllLink('AMLL TTML DB', ''));
+      if (amll) src.append(' · timed by ', amllLink(amll, amll));
+    }
     else src.append('Lyrics from ', red ? link('lrc.red', () => { if (this.onLrcRed) this.onLrcRed(red); })
       : c && c.api ? link('Better Lyrics', () => { if (this.onBetterLyrics) this.onBetterLyrics(); })
       : c ? link('Unison', unison(unisonPage(c))) : link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(id); }));
@@ -534,7 +542,7 @@ export class LyricsView {
       : e.choices ? this.button('credit-link credit-again', 'Choose lyrics', () => this.openChoices())
       : this.button('credit-link credit-again', 'Search again', () => e.searchAgain());
     if (!e.gathering) (again as HTMLElement).title = e.choices ? 'Pick which source’s lyrics to show for this song'
-      : 'Look this song up again on Unison, Better Lyrics, lrc.red and LRCLIB, and choose which lyrics to show';
+      : 'Look this song up again on Unison, Better Lyrics, lrc.red, AMLL and LRCLIB, and choose which lyrics to show';
     again.classList.add('credit-again');
     box.append(src, el('span', 'credit-dot', '·'), again);
   }

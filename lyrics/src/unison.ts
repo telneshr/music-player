@@ -149,8 +149,9 @@ export function recordOf(d: any): LrcRecord | null {
 /* ---------- which lyrics are shown ---------- */
 
 const uni = (r: LrcRecord) => !!r.unison && !r.unison.api;
-const api = (r: LrcRecord) => !!r.unison && !!r.unison.api && !r.unison.lrcred;
+const api = (r: LrcRecord) => !!r.unison && !!r.unison.api && !r.unison.lrcred && r.unison.amll == null;
 const red = (r: LrcRecord) => !!r.unison && !!r.unison.lrcred;
+const amll = (r: LrcRecord) => !!r.unison && r.unison.amll != null;
 const vetted = (r: LrcRecord) => r.unison!.confidence !== 'low'; // 'low': too few people have voted on it yet
 
 /** The order of preference, best first: the finer the timing the better; between sources at the
@@ -161,11 +162,14 @@ export const LYRICS_PRIORITY: readonly [string, (r: LrcRecord) => boolean][] = [
   ['Unison: few votes so far, but timed by syllable, or marking the singers or background vocals', (r) => uni(r) && hasWordTiming(r) && !!r.unison!.detailed],
   ['Better Lyrics: timed by word or syllable', (r) => api(r) && hasWordTiming(r)],
   ['lrc.red: timed by word or syllable', (r) => red(r) && hasWordTiming(r)],
+  // (Checked against NetEase's recording, not this video's, so below the sources that look for this one.)
+  ['AMLL TTML DB: timed by word or syllable', (r) => amll(r) && hasWordTiming(r)],
   ['LRCLIB: timed by word', (r) => !r.unison && hasWordTiming(r) && !r.fit],
   ['Unison: timed by word or syllable, few votes so far', (r) => uni(r) && hasWordTiming(r)],
   ['Unison: timed by line', (r) => uni(r) && hasSynced(r) && vetted(r)],
   ['Better Lyrics: timed by line', (r) => api(r) && hasSynced(r)],
   ['lrc.red: timed by line', (r) => red(r) && hasSynced(r)],
+  ['AMLL TTML DB: timed by line', (r) => amll(r) && hasSynced(r)],
   ['LRCLIB: timed by line', (r) => !r.unison && hasSynced(r) && !r.fit],
   ['Unison: timed by line, few votes so far', (r) => uni(r) && hasSynced(r)],
   ['LRCLIB: another version’s timing, fitted to this one', (r) => !r.unison && hasSynced(r)],
@@ -175,6 +179,7 @@ export const LYRICS_PRIORITY: readonly [string, (r: LrcRecord) => boolean][] = [
 /** The best each source can be: an answer ranked above a source's best needn't wait to hear from it. */
 export const FIRST_API = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith('Better Lyrics'));
 export const FIRST_LRCRED = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith('lrc.red'));
+export const FIRST_AMLL = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith('AMLL'));
 export const FIRST_LRCLIB = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith('LRCLIB'));
 export function rankOf(r: LrcRecord | null | undefined): number {
   const i = r ? LYRICS_PRIORITY.findIndex(([, fits]) => fits(r)) : -1;

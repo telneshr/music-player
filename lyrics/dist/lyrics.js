@@ -3520,7 +3520,7 @@ ${exception.mark.snippet}`;
       for (let j = 1; j < TT.length; j++) if (!(TT[j] > TT[j - 1])) TT[j] = TT[j - 1] + 0.05;
       if (!mixed) return { ...l, t: t0, borrowed: parts.map((p, j) => ({ t: TT[j], text: p })) };
       const main = mi.map((wi, j) => ({ t: TT[j], text: all[wi] }));
-      const lastEnd = TT[TT.length - 1] + syl[syl.length - 1] * rate + 0.2, lineEnd = next ? next.t - 0.05 : lastEnd + 2;
+      const lastEnd2 = TT[TT.length - 1] + syl[syl.length - 1] * rate + 0.2, lineEnd = next ? next.t - 0.05 : lastEnd2 + 2;
       const out = [];
       let mk = 0;
       for (let wi = 0; wi < all.length; ) {
@@ -3535,7 +3535,7 @@ ${exception.mark.snippet}`;
         const prev = mk > 0 ? main[mk - 1] : null, last = wj >= all.length;
         let a = A.has(wi) ? A.get(wi) : null;
         const from = a != null;
-        if (a == null) a = !prev ? t0 : last ? Math.min(t0 + (lastEnd - t0) * 0.5, lastEnd - 0.4) : prev.t + syllables(prev.text, lang) * rate;
+        if (a == null) a = !prev ? t0 : last ? Math.min(t0 + (lastEnd2 - t0) * 0.5, lastEnd2 - 0.4) : prev.t + syllables(prev.text, lang) * rate;
         let at = Math.max(t0, a);
         seg.forEach((p, q) => {
           const d = ss[q] * rate;
@@ -3960,19 +3960,23 @@ ${exception.mark.snippet}`;
     return { ...base, lyricsfile: toLyricsfile(lines), hasWordSync: credit.timing !== "line" };
   }
   var uni = (r) => !!r.unison && !r.unison.api;
-  var api = (r) => !!r.unison && !!r.unison.api && !r.unison.lrcred;
+  var api = (r) => !!r.unison && !!r.unison.api && !r.unison.lrcred && r.unison.amll == null;
   var red = (r) => !!r.unison && !!r.unison.lrcred;
+  var amll = (r) => !!r.unison && r.unison.amll != null;
   var vetted = (r) => r.unison.confidence !== "low";
   var LYRICS_PRIORITY = [
     ["Unison: timed by word or syllable", (r) => uni(r) && hasWordTiming(r) && vetted(r)],
     ["Unison: few votes so far, but timed by syllable, or marking the singers or background vocals", (r) => uni(r) && hasWordTiming(r) && !!r.unison.detailed],
     ["Better Lyrics: timed by word or syllable", (r) => api(r) && hasWordTiming(r)],
     ["lrc.red: timed by word or syllable", (r) => red(r) && hasWordTiming(r)],
+    // (Checked against NetEase's recording, not this video's, so below the sources that look for this one.)
+    ["AMLL TTML DB: timed by word or syllable", (r) => amll(r) && hasWordTiming(r)],
     ["LRCLIB: timed by word", (r) => !r.unison && hasWordTiming(r) && !r.fit],
     ["Unison: timed by word or syllable, few votes so far", (r) => uni(r) && hasWordTiming(r)],
     ["Unison: timed by line", (r) => uni(r) && hasSynced(r) && vetted(r)],
     ["Better Lyrics: timed by line", (r) => api(r) && hasSynced(r)],
     ["lrc.red: timed by line", (r) => red(r) && hasSynced(r)],
+    ["AMLL TTML DB: timed by line", (r) => amll(r) && hasSynced(r)],
     ["LRCLIB: timed by line", (r) => !r.unison && hasSynced(r) && !r.fit],
     ["Unison: timed by line, few votes so far", (r) => uni(r) && hasSynced(r)],
     ["LRCLIB: another version’s timing, fitted to this one", (r) => !r.unison && hasSynced(r)],
@@ -3981,6 +3985,7 @@ ${exception.mark.snippet}`;
   ];
   var FIRST_API = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("Better Lyrics"));
   var FIRST_LRCRED = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("lrc.red"));
+  var FIRST_AMLL = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("AMLL"));
   var FIRST_LRCLIB = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("LRCLIB"));
   function rankOf(r) {
     const i = r ? LYRICS_PRIORITY.findIndex(([, fits]) => fits(r)) : -1;
@@ -4309,6 +4314,209 @@ ${exception.mark.snippet}`;
     }
   };
 
+  // src/amll.ts
+  var AMLL_DB = "https://raw.githubusercontent.com/amll-dev/amll-ttml-db/refs/heads/main/";
+  var INDEX_PATH = "metadata/raw-lyrics-index.jsonl";
+  var DAY_MS3 = 24 * 60 * 60 * 1e3;
+  var REFRESH_MS = DAY_MS3;
+  var RETRY_MS = 10 * 60 * 1e3;
+  var KEEP_MS3 = 30 * DAY_MS3;
+  var MISS_MS3 = DAY_MS3;
+  var INDEX_TIMEOUT_MS = 2e4;
+  var FILE_TIMEOUT_MS = 6e3;
+  var MATCH_MIN2 = 90;
+  var TRY_MAX = 2;
+  var EARLY_SHARE = 0.6;
+  var FOLDERS = [["ncm", "ncmMusicId", "ncm-lyrics"], ["am", "appleMusicId", "am-lyrics"], ["spotify", "spotifyId", "spotify-lyrics"], ["qq", "qqMusicId", "qq-lyrics"]];
+  var ID = /^[A-Za-z0-9]{1,40}$/;
+  var RAW_FILE = /^[A-Za-z0-9_-]{1,80}\.ttml$/;
+  var isGithubLogin = (s) => typeof s === "string" && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(s);
+  var strings = (v) => (Array.isArray(v) ? v : [v]).filter((x) => typeof x === "string" && !!x.trim()).map((x) => x.trim().slice(0, 300));
+  function readIndex(text) {
+    const songs = /* @__PURE__ */ new Map();
+    for (const row of text.split("\n")) {
+      if (!row.trim()) continue;
+      let j;
+      try {
+        j = JSON.parse(row);
+      } catch {
+        continue;
+      }
+      if (!j || !Array.isArray(j.metadata)) continue;
+      const meta = /* @__PURE__ */ new Map();
+      for (const kv of j.metadata) if (Array.isArray(kv) && typeof kv[0] === "string") meta.set(kv[0], strings(kv[1]));
+      const names = meta.get("musicName") || [], artists = meta.get("artists") || [];
+      if (!names.length || !artists.length) continue;
+      const ids = {};
+      for (const [p, key] of FOLDERS) {
+        const id = (meta.get(key) || []).find((x) => ID.test(x));
+        if (id) ids[p] = id;
+      }
+      const raw = typeof j.rawLyricFile === "string" && RAW_FILE.test(j.rawLyricFile) ? j.rawLyricFile : "";
+      if (!raw && !Object.keys(ids).length) continue;
+      const login = (meta.get("ttmlAuthorGithubLogin") || [])[0];
+      const song = { names, artists, ids, raw, by: isGithubLogin(login) ? login : "", n: { artists: artists.map(norm).filter(Boolean) } };
+      const same = FOLDERS.map(([p]) => ids[p] && p + ":" + ids[p]).find(Boolean) || "raw:" + raw;
+      songs.delete(same);
+      songs.set(same, song);
+    }
+    return [...songs.values()];
+  }
+  function filesOf(s) {
+    const out = [];
+    for (const [p, , folder] of FOLDERS) if (s.ids[p]) out.push(folder + "/" + s.ids[p] + ".ttml");
+    if (s.raw) out.push("raw-lyrics/" + s.raw);
+    return out;
+  }
+  function findSongs(list, c) {
+    const aq = norm(c.a), version = variantOf(c.t);
+    if (!aq) return [];
+    const scored = [];
+    list.forEach((s, i) => {
+      const arts = s.n && s.n.artists || s.artists.map(norm);
+      if (!arts.some((a) => a === aq || a.includes(aq) || aq.includes(a)) && !norm(s.artists.join(" ")).includes(aq)) return;
+      let best = -Infinity;
+      for (const name of s.names) {
+        if (variantOf(name) !== version) continue;
+        for (const artist of [...s.artists, s.artists.join(", ")]) {
+          best = Math.max(best, scoreResult({ trackName: name, artistName: artist, plainLyrics: name }, c, 0));
+        }
+      }
+      if (best >= MATCH_MIN2) scored.push([best, i, s]);
+    });
+    return scored.sort((a, b) => b[0] - a[0] || b[1] - a[1]).slice(0, TRY_MAX).map((x) => x[2]);
+  }
+  var lastEnd = (lines) => lines.reduce((m, l) => Math.max(m, l.end ?? l.t, ...(l.words || []).map((w) => w.end ?? w.t)), 0);
+  function amllRecordOf(ttml, song, file) {
+    const lines = parseTTML(ttml);
+    if (!lines.some((l) => l.text)) return null;
+    const timing = timingOf(lines);
+    const credit = { id: 0, video: "", name: "", key: "", confidence: "high", timing, api: true, amll: song.by };
+    return {
+      id: "amll:" + file,
+      trackName: song.names[0],
+      artistName: song.artists.join(", "),
+      instrumental: false,
+      syncedLyrics: null,
+      plainLyrics: null,
+      lyricsfile: toLyricsfile(lines),
+      hasWordSync: timing !== "line",
+      unison: credit
+    };
+  }
+  function fitsLength(ttml, duration) {
+    const end = lastEnd(parseTTML(ttml, true));
+    return duration > 0 && end > 0 && end <= duration + 2 && end >= duration * EARLY_SHARE;
+  }
+  var Amll = class {
+    store;
+    fetchFn;
+    now;
+    base;
+    durationWaitMs;
+    list = null;
+    listAt = 0;
+    failedAt = -Infinity;
+    reading = null;
+    pauseUntil = 0;
+    constructor(store, o = {}) {
+      this.store = store;
+      this.fetchFn = o.fetch || ((url, init) => globalThis.fetch(url, init));
+      this.now = o.now || (() => Date.now());
+      this.base = o.base || AMLL_DB;
+      this.durationWaitMs = o.durationWaitMs ?? 2500;
+    }
+    keyOf(m) {
+      return "amll|" + (m.videoId || norm(m.artist) + "|" + norm(m.title));
+    }
+    /** Forgets what was saved for this song, so it's looked for anew (the "Search again" button). */
+    forget(m) {
+      this.store.remove(this.keyOf(m));
+    }
+    /** Starts reading the list of songs, so the first song needn't wait for it. */
+    warm() {
+      void this.songs().catch(() => null);
+    }
+    // The list (an older one while a newer is read), or null when it couldn't be read.
+    songs() {
+      const now = this.now();
+      if (this.list && now - this.listAt < REFRESH_MS) return Promise.resolve(this.list);
+      if (!this.reading && now - this.failedAt >= RETRY_MS && now >= this.pauseUntil) {
+        this.reading = this.readList().then(
+          (list) => {
+            this.list = list;
+            this.listAt = this.now();
+          },
+          () => {
+            this.failedAt = this.now();
+          }
+        ).finally(() => {
+          this.reading = null;
+        });
+      }
+      if (this.list) return Promise.resolve(this.list);
+      return this.reading ? this.reading.then(() => this.list) : Promise.resolve(null);
+    }
+    async readList() {
+      const text = await this.get(INDEX_PATH, new AbortController().signal, INDEX_TIMEOUT_MS);
+      if (text == null) throw new Error("AMLL: no list");
+      const list = readIndex(text);
+      if (!list.length) throw new Error("AMLL: empty list");
+      return list;
+    }
+    /** Its lyrics for this song, or null. Never fails: without it, the other sources' answers stand. */
+    async find(media, signal) {
+      if (!media.title || !media.artist) return null;
+      const m = { ...media }, key = this.keyOf(m);
+      const saved = this.store.get(key);
+      if (saved && this.now() - saved.at < (saved.r ? KEEP_MS3 : MISS_MS3)) return saved.r;
+      try {
+        const list = await this.songs();
+        const c = list ? nameToAsk(m) : null;
+        const found = c ? findSongs(list, c) : [];
+        if (!found.length || signal.aborted) return saved ? saved.r : null;
+        if (!(media.duration > 0)) await lengthKnown(media, signal, this.durationWaitMs, this.now);
+        const duration = media.duration > 0 ? media.duration : 0;
+        if (!duration || signal.aborted) return saved ? saved.r : null;
+        let r = null;
+        for (const song of found) {
+          for (const file of filesOf(song)) {
+            if (signal.aborted || this.now() < this.pauseUntil) return saved ? saved.r : null;
+            const ttml = await this.get(file, signal, FILE_TIMEOUT_MS);
+            if (ttml == null) continue;
+            if (fitsLength(ttml, duration)) r = amllRecordOf(ttml, song, file);
+            break;
+          }
+          if (r) break;
+        }
+        if (signal.aborted) return saved ? saved.r : null;
+        this.store.set(key, { at: this.now(), r });
+        return r;
+      } catch {
+        return saved ? saved.r : null;
+      }
+    }
+    // The file's text, or null when there's no such file. Throws when it couldn't be read.
+    async get(path, signal, timeoutMs) {
+      const ctl = new AbortController(), stop = () => ctl.abort();
+      signal.addEventListener("abort", stop, { once: true });
+      const timer = setTimeout(stop, timeoutMs);
+      try {
+        const res = await this.fetchFn(this.base + path, { signal: ctl.signal });
+        if (res.status === 429) {
+          const wait = Number(res.headers.get("Retry-After"));
+          this.pauseUntil = this.now() + (wait > 0 ? wait : 60) * 1e3;
+        }
+        if (res.status === 404) return null;
+        if (!res.ok) throw new Error("AMLL HTTP " + res.status);
+        return await res.text();
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", stop);
+      }
+    }
+  };
+
   // src/owntiming.ts
   var TIMING_FIRST_LINE = "telnes timing 2";
   var OLD_FIRST_LINE = "telnes timing 1";
@@ -4415,10 +4623,10 @@ ${exception.mark.snippet}`;
       for (let j = i + 1; j < k; j++) t[j] = t[i] + (t[k] - t[i]) * (j - i) / (k - i);
     }
     const kl = known[known.length - 1], n = ws.length;
-    const lastEnd = ws[n - 1].end;
+    const lastEnd2 = ws[n - 1].end;
     const limit = Math.min(nextStart != null ? nextStart : Infinity, t[kl] + HOLD_MAX_S);
     if (kl < n - 1) {
-      const to = lastEnd != null && lastEnd > t[kl] ? lastEnd : Number.isFinite(limit) && limit > t[kl] + 0.2 * (n - kl) ? limit : t[kl] + STEP_S * (n - kl);
+      const to = lastEnd2 != null && lastEnd2 > t[kl] ? lastEnd2 : Number.isFinite(limit) && limit > t[kl] + 0.2 * (n - kl) ? limit : t[kl] + STEP_S * (n - kl);
       for (let j = kl + 1; j < n; j++) t[j] = t[kl] + (to - t[kl]) * (j - kl) / (n - kl);
     }
     return t.map((s, j) => {
@@ -6075,7 +6283,7 @@ ${JSON.stringify(lines)}` }] }],
   var OFFER_MAX = 10;
   var lengthText = (s) => s && s > 0 ? Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0") : "";
   var choiceKeyOf = (r) => String(r.id) + (hasWordTiming(r) ? ":w" : hasSynced(r) ? ":l" : ":p");
-  var sourceOf = (r) => r.mine ? "Your timing" : !r.unison ? "LRCLIB" : r.unison.lrcred ? "lrc.red" : r.unison.api ? "Better Lyrics" : "Unison";
+  var sourceOf = (r) => r.mine ? "Your timing" : !r.unison ? "LRCLIB" : r.unison.lrcred ? "lrc.red" : r.unison.amll != null ? "AMLL TTML DB" : r.unison.api ? "Better Lyrics" : "Unison";
   function timingText(r) {
     const t = r.unison ? r.unison.timing : hasWordTiming(r) ? "word" : hasSynced(r) ? "line" : "plain";
     if (r.fit) return "timing fitted from another version";
@@ -6096,6 +6304,7 @@ ${JSON.stringify(lines)}` }] }],
     unison;
     betterApi;
     lrcRed;
+    amll;
     finder;
     /** After "Search again": the answers to choose from, once every source has answered (null: none). */
     choices = null;
@@ -6152,6 +6361,7 @@ ${JSON.stringify(lines)}` }] }],
       this.unison = new Unison(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
       this.betterApi = new BetterLyricsApi(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
       this.lrcRed = new LrcRed(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
+      this.amll = new Amll(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
       this.finder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.media, now: this.now, durationWaitMs: o.durationWaitMs });
       this.upcomingFinder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.upcomingMedia, now: this.now, durationWaitMs: o.durationWaitMs });
       this.picker = new VersionPicker({
@@ -6274,7 +6484,8 @@ ${JSON.stringify(lines)}` }] }],
         this.upcomingFinder.lookup({ title: next.title, artist: next.artist, album: next.album }, ctl.signal),
         this.unison.find(this.upcomingMedia, ctl.signal),
         this.betterApi.find(this.upcomingMedia, ctl.signal),
-        this.lrcRed.find(this.upcomingMedia, ctl.signal)
+        this.lrcRed.find(this.upcomingMedia, ctl.signal),
+        this.amll.find(this.upcomingMedia, ctl.signal)
       ]).then(finished, finished);
     }
     translateUpcoming(next) {
@@ -6363,7 +6574,7 @@ ${JSON.stringify(lines)}` }] }],
         case "loading":
           return "Finding lyrics…";
         case "none":
-          return this.reportedKey && this.reportedKey === this.key ? "Lyrics reported · hidden for this play" : "No lyrics on LRCLIB, Unison, Better Lyrics or lrc.red" + (this.gemini.problem ? " · " + this.gemini.problem : "");
+          return this.reportedKey && this.reportedKey === this.key ? "Lyrics reported · hidden for this play" : "No lyrics on LRCLIB, Unison, Better Lyrics, lrc.red or AMLL" + (this.gemini.problem ? " · " + this.gemini.problem : "");
         case "instrumental":
           return "Instrumental";
         case "plain":
@@ -6419,6 +6630,7 @@ ${JSON.stringify(lines)}` }] }],
       this.unison.forget(this.media);
       this.betterApi.forget(this.media);
       this.lrcRed.forget(this.media);
+      this.amll.forget(this.media);
       this.dropChoices();
       this.showing = null;
       this.recheckKey = "";
@@ -6780,32 +6992,33 @@ ${JSON.stringify(lines)}` }] }],
       this.followTranslation();
       if (!job.recheck && this.model.kind === "synced") this.durationKnown();
     }
-    // Every song is asked of Unison, the Better Lyrics API, lrc.red and LRCLIB at the same time, and
+    // Every song is asked of Unison, the Better Lyrics API, lrc.red, AMLL and LRCLIB at the same time, and
     // LYRICS_PRIORITY says which is shown. An answer no source still to answer could beat shows at
     // once (LRCLIB's lookup still finishes, and is saved). Once LRCLIB has answered, the others get a
     // moment; if one takes longer, its lyrics replace those shown only if they rank higher.
     async allSources(job) {
       const { title, artist, key, ctl } = job, signal = ctl.signal;
-      let u, a, d, l;
+      let u, a, d, h, l;
       let failed = false, failure = null;
       const fromUnison = this.unison.find(this.media, signal).then((r) => u = r);
       const fromApi = this.betterApi.find(this.media, signal).then((r) => a = r);
       const fromRed = this.lrcRed.find(this.media, signal).then((r) => d = r);
+      const fromAmll = this.amll.find(this.media, signal).then((r) => h = r);
       const fromLrclib = this.finder.lookup({ title, artist, album: this.media.album }, signal).catch((e) => {
         failed = true;
         failure = e;
         return null;
       }).then((r) => l = r);
       const dur = () => this.media.duration;
-      const best = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), l, dur());
+      const best = () => chooseLyrics(chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur()), l, dur());
       if (job.offer) {
         this.gathering = true;
         this.onChange("choices");
-        void Promise.all([fromUnison, fromApi, fromRed, fromLrclib]).then(() => {
+        void Promise.all([fromUnison, fromApi, fromRed, fromAmll, fromLrclib]).then(() => {
           if (signal.aborted || this.key !== key) return;
           this.gathering = false;
           const mine = this.ownTimingFor(key);
-          this.offerChoices(mine || best(), [["Your timing", mine], ["Unison", u], ["Better Lyrics", a], ["lrc.red", d], ["LRCLIB", l]]);
+          this.offerChoices(mine || best(), [["Your timing", mine], ["Unison", u], ["Better Lyrics", a], ["lrc.red", d], ["AMLL TTML DB", h], ["LRCLIB", l]]);
           this.onChange("choices");
         });
       }
@@ -6816,6 +7029,7 @@ ${JSON.stringify(lines)}` }] }],
             u === void 0 ? 0 : Infinity,
             a === void 0 ? FIRST_API : Infinity,
             d === void 0 ? FIRST_LRCRED : Infinity,
+            h === void 0 ? FIRST_AMLL : Infinity,
             l === void 0 ? FIRST_LRCLIB : Infinity
           );
           const b = best();
@@ -6824,7 +7038,7 @@ ${JSON.stringify(lines)}` }] }],
             resolve();
           } else if (l !== void 0 && !grace) grace = setTimeout(resolve, UNISON_GRACE_MS);
         };
-        for (const heard of [fromUnison, fromApi, fromRed, fromLrclib]) void heard.then(check);
+        for (const heard of [fromUnison, fromApi, fromRed, fromAmll, fromLrclib]) void heard.then(check);
       });
       const replaceIfBetter = (late) => {
         if (signal.aborted || this.key !== key || this.ownPick || this.showing && this.showing.mine || !late || chooseLyrics(late, this.showing, dur()) !== late) return;
@@ -6837,6 +7051,7 @@ ${JSON.stringify(lines)}` }] }],
       if (u === void 0) void fromUnison.then(replaceIfBetter);
       if (a === void 0) void fromApi.then(replaceIfBetter);
       if (d === void 0) void fromRed.then(replaceIfBetter);
+      if (h === void 0) void fromAmll.then(replaceIfBetter);
       const chosen = best();
       if (failed && !chosen) throw failure;
       return chosen;
@@ -7165,6 +7380,8 @@ ${JSON.stringify(lines)}` }] }],
     onBetterLyrics = null;
     /** Opens the song's page on lrc.red (given its ISRC). */
     onLrcRed = null;
+    /** Opens AMLL TTML DB's page (no login), or the GitHub page of the person who timed the lyrics. */
+    onAmll = null;
     /** Saves a timing file (no lyrics in it) where the person chooses. */
     onSaveTiming = null;
     /** Set by the host: plays (true) or pauses (false) the song. */
@@ -7550,11 +7767,17 @@ ${JSON.stringify(lines)}` }] }],
         if (this.onUnison) this.onUnison(page);
       };
       const src = el("span", "credit-src");
-      const red2 = c && c.lrcred, mine = m.mine;
+      const red2 = c && c.lrcred, amll2 = c && c.amll, mine = m.mine;
+      const amllLink = (text, login) => link(text, () => {
+        if (this.onAmll) this.onAmll(login);
+      });
       if (mine) src.append("Timed by you · words from ", link("LRCLIB", () => {
         if (this.onLrclib) this.onLrclib(mine);
       }));
-      else src.append("Lyrics from ", red2 ? link("lrc.red", () => {
+      else if (amll2 != null) {
+        src.append("Lyrics from ", amllLink("AMLL TTML DB", ""));
+        if (amll2) src.append(" · timed by ", amllLink(amll2, amll2));
+      } else src.append("Lyrics from ", red2 ? link("lrc.red", () => {
         if (this.onLrcRed) this.onLrcRed(red2);
       }) : c && c.api ? link("Better Lyrics", () => {
         if (this.onBetterLyrics) this.onBetterLyrics();
@@ -7565,7 +7788,7 @@ ${JSON.stringify(lines)}` }] }],
       if (this.engine.ownPick) src.append(" · your pick");
       const e = this.engine;
       const again = e.gathering ? el("span", "credit-wait", "Asking every source…") : e.choices ? this.button("credit-link credit-again", "Choose lyrics", () => this.openChoices()) : this.button("credit-link credit-again", "Search again", () => e.searchAgain());
-      if (!e.gathering) again.title = e.choices ? "Pick which source’s lyrics to show for this song" : "Look this song up again on Unison, Better Lyrics, lrc.red and LRCLIB, and choose which lyrics to show";
+      if (!e.gathering) again.title = e.choices ? "Pick which source’s lyrics to show for this song" : "Look this song up again on Unison, Better Lyrics, lrc.red, AMLL and LRCLIB, and choose which lyrics to show";
       again.classList.add("credit-again");
       box.append(src, el("span", "credit-dot", "·"), again);
     }
@@ -8442,6 +8665,7 @@ ${JSON.stringify(lines)}` }] }],
   var app = createLyricsApp(root);
   window.lyrics = { ...app, handleMessage: (m) => handleHostMessage(app, m) };
   connectWebView2(app);
+  app.engine.amll.warm();
 })();
 /*! Bundled license information:
 

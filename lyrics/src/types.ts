@@ -96,6 +96,8 @@ export interface UnisonCredit {
   api?: boolean;
   /** From lrc.red (api is set too): the song's ISRC, for the link to its page there. */
   lrcred?: string;
+  /** From AMLL TTML DB (api is set too): who timed it, as their GitHub login, or ''. */
+  amll?: string;
   /** Finer than plain word timing: split into syllables, several singers marked, or background vocals timed. */
   detailed?: boolean;
 }

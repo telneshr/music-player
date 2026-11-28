@@ -544,6 +544,14 @@ public partial class MainWindow : Window
                 if (System.Text.RegularExpressions.Regex.IsMatch(isrc, @"\A[A-Z]{2}[A-Z0-9]{3}[0-9]{7}\z"))
                     OpenInBrowser(new Uri("https://lrc.red/s/" + isrc));
                 return;
+            case "openAmll":
+                // Always AMLL TTML DB's own page, or the GitHub page of whoever timed the lyrics shown.
+                var login = (id ?? "").Trim();
+                if (login.Length == 0)
+                    OpenInBrowser(new Uri("https://github.com/amll-dev/amll-ttml-db"));
+                else if (System.Text.RegularExpressions.Regex.IsMatch(login, @"\A[A-Za-z0-9][A-Za-z0-9-]{0,38}\z"))
+                    OpenInBrowser(new Uri("https://github.com/" + login));
+                return;
             case "setStartup":
                 SetStartup(value != 0);
                 SendStartup();

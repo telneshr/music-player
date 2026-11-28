@@ -213,6 +213,7 @@ function setUpLyricsView() {
     api.view.onLrclib = (id) => send('openLrclib', 0, String(id));
     api.view.onBetterLyrics = () => send('openBetterLyrics', 0, '');
     api.view.onLrcRed = (isrc) => send('openLrcRed', 0, String(isrc));
+    api.view.onAmll = (login) => send('openAmll', 0, String(login || ''));
     api.view.onSaveTiming = (name, text) => send('saveTiming', 0, JSON.stringify({ name, text }));
     // Timing words by hand plays a few seconds at a time, and pauses to step through them. The player only
     // toggles, and says what it's doing a moment later: what was asked last counts until then.
