@@ -947,12 +947,9 @@ export class LyricsEngine implements LyricsHost {
       if (own) { own.at = this.now(); this.store.set(this.pickKey(key), own); }
       // Then words timed here: shown before any source's.
       const mine = job.recheck ? null : this.ownTimingFor(key);
-      // A timing the AI made here only stands in for LRCLIB's lyrics: a source timed by people (Unison,
-      // Better Lyrics, lrc.red, AMLL) found since is shown instead.
-      const byAi = !!mine && this.ownTimingMade(key) === 'ai';
-      const fixed = own ? own.r : byAi ? null : mine;
-      const found = fixed && !job.offer ? fixed : await this.allSources({ title, artist, key, ctl, offer: job.offer });
-      const r = byAi && !own && (!found || (!found.unison && Number(found.id) > 0)) ? mine : found;
+      // (By hand or by the AI: "Search again" still offers every source's.)
+      const fixed = own ? own.r : mine;
+      const r = fixed && !job.offer ? fixed : await this.allSources({ title, artist, key, ctl, offer: job.offer });
       if (ctl.signal.aborted || this.key !== key) return;
       // Looked again with the song's length known: only switch if that found a different upload.
       if (job.recheck && (!r || !hasSynced(r) || (r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0)))) return;

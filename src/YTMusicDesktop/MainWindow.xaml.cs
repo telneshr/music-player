@@ -688,7 +688,8 @@ public partial class MainWindow : Window
             using var doc = JsonDocument.Parse(json);
             var name = doc.RootElement.GetProperty("name").GetString() ?? "";
             var text = doc.RootElement.GetProperty("text").GetString() ?? "";
-            if (text.Length > 200_000 || !text.StartsWith("telnes timing 1\n", StringComparison.Ordinal)) return;
+            // ("telnes timing 1" or 2: the file's format, see lyrics/src/owntiming.ts)
+            if (text.Length > 200_000 || !System.Text.RegularExpressions.Regex.IsMatch(text, @"\Atelnes timing \d+\n")) { TimingSaved(null); return; }
             foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
             name = name.Trim();
             if (name.Length is 0 or > 120) name = "timing";
@@ -701,9 +702,17 @@ public partial class MainWindow : Window
                 AddExtension = true,
                 OverwritePrompt = true,
             };
-            if (dialog.ShowDialog(this) == true) File.WriteAllText(dialog.FileName, text, new System.Text.UTF8Encoding(false));
+            if (dialog.ShowDialog(this) != true) return; // (cancelled: nothing to say)
+            File.WriteAllText(dialog.FileName, text, new System.Text.UTF8Encoding(false));
+            TimingSaved(Path.GetFileName(dialog.FileName));
         }
-        catch (Exception ex) { Log("saving a timing file failed: " + ex.GetType().Name); }
+        catch (Exception ex) { Log("saving a timing file failed: " + ex.GetType().Name); TimingSaved(null); }
+    }
+
+    // Tells the interface the file was saved (its name), or wasn't (null).
+    void TimingSaved(string? file)
+    {
+        if (uiReady) Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "timingSaved", file }));
     }
 
     // ---------- lyrics from lrc.red ----------

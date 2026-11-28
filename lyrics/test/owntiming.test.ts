@@ -208,6 +208,11 @@ test('the AI is asked for LRCLIB\'s lines with their times, and its answer is ke
   const f = parseTiming(e.ownTimingFile()!.text)!;
   assert.deepEqual(f.lines.map((l) => (l ? l.map((x) => x.t) : null)), [[2.1, 2.5, null, 3.2, 3.6], null, [6.2, 6.7]]);
   assert.equal(e.aiWanted(), false);
+  // Played again: the AI's timing shows straight away, before any source, as a timing by hand would.
+  const again = engine(storage);
+  again.setTrack(song);
+  await until(() => again.model.kind === 'synced');
+  assert.equal(again.model.mine, 123456);
 });
 
 test("the AI marks where a line’s last word ends", async () => {

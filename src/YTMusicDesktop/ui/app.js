@@ -218,7 +218,7 @@ function setUpLyricsView() {
     // Timing the words by AI, on this PC: the app listens to the song as it plays, then times them.
     api.view.onAiTime = (req) => askAi(req, false);
     // A song no source has lyrics for: the AI writes its words down (a test), with words to listen for.
-    api.view.onAiWrite = (req) => { if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint })); };
+    api.view.onAiWrite = (req) => { if (state.id) aiTitles.set(req.key, state.title || ''); if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint })); };
     // Timing words by hand plays a few seconds at a time, and pauses to step through them. The player only
     // toggles, and says what it's doing a moment later: what was asked last counts until then.
     let askedPlaying = false, askedAt = -Infinity;
@@ -246,9 +246,11 @@ function openUnisonPage(page) { send('openUnison', 0, page); }
 // the setting on, for each song with LRCLIB's lyrics (once per song while the app runs). For a song with
 // no lyrics, the app can write the words down too (a test, only when asked): the hint is the person's.
 const aiAskedFor = new Set();
+const aiTitles = new Map(); // (the song each answer is for: it may come while the next one plays)
 function askAi(req, auto) {
   if (!state.id) return;
   aiAskedFor.add(req.key);
+  aiTitles.set(req.key, state.title || '');
   send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines }));
 }
 function aiAutoCheck() {
@@ -268,18 +270,25 @@ const AI_SAYS = {
   missing: 'The AI word timing needs its files, which aren’t on this PC yet.',
   silent: 'Nothing was heard (the sound is off), so the words weren’t timed.',
   failed: 'The words couldn’t be timed this time.',
-  done: 'Words timed by AI. They show for this song from now on.',
 };
+// "“Title”" when the song is known, else "the song".
+function aiSong(key) { const t = aiTitles.get(key); return t ? '“' + t + '”' : 'the song'; }
 function onAiMessage(m) {
   const api = lyricsApi();
+  const now = !!api && api.engine.key === m.key;
   if (m.type === 'aiTimed') {
     const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends);
-    if (kept && !m.auto && api) api.view.toast(m.partly ? AI_SAYS.partly : AI_SAYS.done, 4000);
+    if (kept && !m.auto) {
+      const song = aiSong(m.key), when = now ? 'They show now.' : 'They show the next time it plays.';
+      api.view.toast(m.partly ? 'Part of ' + song + ' was heard and timed by AI. ' + when + ' The rest is timed the next time it plays through.'
+        : 'Words timed by AI for ' + song + '. ' + when, 6000);
+    }
     return;
   }
   if (m.type === 'aiWritten') {
     const kept = api && Array.isArray(m.lines) && api.engine.saveAiWritten(m.key, m.lines, m.hint || '', m.language || '');
-    if (kept) api.view.toast('The AI wrote this song’s words down. They may be wrong: right-click a line to write them again with a hint.', 6000);
+    if (kept) api.view.toast('The AI wrote down the words of ' + aiSong(m.key) + '. ' + (now ? 'They show now. ' : 'They show the next time it plays. ')
+      + 'They may be wrong: right-click a line to write them again with a hint.', 7000);
     return;
   }
   // (The automatic timing works quietly, but says when it can't work at all.)
@@ -1872,6 +1881,10 @@ window.chrome.webview.addEventListener('message', (e) => {
     if (done) done(m);
   }
   else if (m.type === 'aiTimed' || m.type === 'aiWritten' || m.type === 'aiStatus') onAiMessage(m);
+  else if (m.type === 'timingSaved') {
+    const api = lyricsApi();
+    if (api) api.view.toast(m.file ? 'Timing file saved as “' + m.file + '”.' : 'The timing file couldn’t be saved.', 4000);
+  }
   else if (m.type === 'audio') {
     const api = lyricsApi();
     if (api) api.engine.pushAudio(m.t, m.e);

@@ -7150,10 +7150,8 @@ ${JSON.stringify(lines)}` }] }],
           this.store.set(this.pickKey(key), own);
         }
         const mine = job.recheck ? null : this.ownTimingFor(key);
-        const byAi = !!mine && this.ownTimingMade(key) === "ai";
-        const fixed = own ? own.r : byAi ? null : mine;
-        const found = fixed && !job.offer ? fixed : await this.allSources({ title, artist, key, ctl, offer: job.offer });
-        const r = byAi && !own && (!found || !found.unison && Number(found.id) > 0) ? mine : found;
+        const fixed = own ? own.r : mine;
+        const r = fixed && !job.offer ? fixed : await this.allSources({ title, artist, key, ctl, offer: job.offer });
         if (ctl.signal.aborted || this.key !== key) return;
         if (job.recheck && (!r || !hasSynced(r) || r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0))) return;
         const written = !own && !job.offer && (!r || !textLines(r).length && !hasSynced(r)) ? this.aiWrittenFor(key) : null;
