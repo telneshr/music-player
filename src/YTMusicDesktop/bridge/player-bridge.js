@@ -360,6 +360,26 @@
     return toShelves(res).flatMap((s) => s.items).find((i) => !i.isVideo) || null;
   };
 
+  // YouTube treats "Pt. 2" and "Pt. II" as different words: a search naming a part also looks for
+  // the other spelling ("Dreams Pt. 2" finds "Dreams pt. II"), and its songs are added after the rest.
+  const ROMAN = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
+  const otherPartSpelling = (query) => {
+    const m = query.match(/\b(pt\.?|part|vol\.?|volume)\s*(\d{1,2}|[ivx]{1,4})\b/i);
+    if (!m) return null;
+    const n = m[2].toLowerCase();
+    const other = /^\d+$/.test(n) ? (ROMAN[+n - 1] || '').toUpperCase() : (ROMAN.includes(n) ? String(ROMAN.indexOf(n) + 1) : '');
+    return other ? query.slice(0, m.index) + m[1] + ' ' + other + query.slice(m.index + m[0].length) : null;
+  };
+  const addOtherSpelling = async (q, shelves, net) => {
+    const alt = q.kind === 'search' && otherPartSpelling(q.query.trim());
+    if (!alt) return;
+    const req = requestFor({ ...q, query: alt });
+    const res = await net.fetch(req[0], req[1]).catch(() => null);
+    const have = new Set(shelves.flatMap((s) => s.items).map((i) => i.id).filter(Boolean));
+    const extra = toShelves(res).flatMap((s) => s.items).filter((i) => i.id && !have.has(i.id) && have.add(i.id));
+    if (extra.length) shelves.push({ title: '', items: extra, more: '', seeAll: null });
+  };
+
   const fetchData = async (q) => {
     const reply = { type: 'data', reqId: q.reqId };
     try {
@@ -368,6 +388,7 @@
       const net = await waitForNetwork();
       const res = await net.fetch(req[0], req[1]);
       const shelves = toShelves(res, q.kind === 'home' || q.kind === 'history');
+      await addOtherSpelling(q, shelves, net);
       post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves, header: headerOf(res), listDownload: listDownloadOf(res), bestSong: await bestSongFor(q, shelves, net) });
     } catch (err) {
       post({ ...reply, ok: false, shelves: [], error: err && err.name, offline: await cantReachYouTube() });

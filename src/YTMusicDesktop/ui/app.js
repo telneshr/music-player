@@ -1155,9 +1155,18 @@ all('[data-add]').forEach((b) => b.addEventListener('click', () => {
   if (state.id) openAddDialog(state.id, state.title || document.querySelector('[data-title]').textContent, state.artist);
 }));
 
-// Letters without accents, so "Ceca" finds "Čeča"; words of one letter don't count.
+// Letters without accents, so "Ceca" finds "Čeča"; words of one letter don't count. A part's
+// number is one spelling, so "Part 2", "Pt. 2" and "Pt. II" are the same words.
+const PART_WORDS = new Map([['pt', 'pt'], ['part', 'pt'], ['vol', 'vol'], ['volume', 'vol']]);
+const ROMAN_NUMBERS = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
 const plainWords = (s) => String(s).toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/\p{M}/gu, '')
-  .split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1);
+  .split(/[^\p{L}\p{N}]+/u)
+  .map((w, i, ws) => {
+    if (PART_WORDS.has(w)) return PART_WORDS.get(w);
+    if (!PART_WORDS.has(ws[i - 1])) return w;
+    return ROMAN_NUMBERS.includes(w) ? String(ROMAN_NUMBERS.indexOf(w) + 1) : w;
+  })
+  .filter((w, i, ws) => w.length > 1 || (/\d/.test(w) && (ws[i - 1] === 'pt' || ws[i - 1] === 'vol')));
 
 // Songs come before videos, keeping YouTube's order otherwise.
 const songsFirst = (items) => [...items.filter((i) => !i.isVideo), ...items.filter((i) => i.isVideo)];
@@ -1178,8 +1187,15 @@ function renderSearch(shelves, path, bestSong) {
   const seen = new Set();
   const once = (i) => { const key = i.id || browseIdOf(i); if (!key) return true; if (seen.has(key)) return false; seen.add(key); return true; };
   const items = songsFirst([...lead, ...found.filter((i) => !lead.some((l) => l.id === i.id))]).filter(once);
-  const [top, ...rest] = items;
   const words = plainWords(lastQuery);
+  // When YouTube's first pick lacks a word searched for ("Alone, Pt. II" for "Dreams Pt. 2"),
+  // the first result that has them all is the top result.
+  const hasAll = (i) => { const text = plainWords(i.title + ' ' + (i.subtitle || '')); return words.every((w) => text.includes(w)); };
+  if (words.length && items.length && !hasAll(items[0])) {
+    const k = items.findIndex(hasAll);
+    if (k > 0) items.unshift(...items.splice(k, 1));
+  }
+  const [top, ...rest] = items;
   const isRelated = (i) => {
     const text = plainWords(i.title + ' ' + (i.subtitle || ''));
     const hits = words.filter((w) => text.includes(w)).length;
