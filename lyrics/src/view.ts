@@ -147,6 +147,10 @@ export class LyricsView {
   onLrclib: ((id: number) => void) | null = null;
   /** Set by the host: opens the Better Lyrics site in the browser. */
   onBetterLyrics: (() => void) | null = null;
+  /** Opens the song's page on lrc.red (given its ISRC). */
+  onLrcRed: ((isrc: string) => void) | null = null;
+  private reopenChoices = false;
+  private offeredList: unknown = null;
   /** Whenever a break's bars start or stop moving with the music, so the host can send the levels more often meanwhile. */
   onBars: ((moving: boolean) => void) | null = null;
   /** Whenever what the buttons can do might have changed. */
@@ -241,9 +245,20 @@ export class LyricsView {
       // Another upload or timing for the same song: fade over instead of a visible jump.
       if (what === 'lyrics' && this.lastKind === 'synced' && this.engine.model.kind === 'synced') this.fadeNext = true;
       this.lastKind = this.engine.model.kind;
+      // The lyrics' choice stays open over a redraw (a pick, or the search finishing), ticking anew.
+      const choicesOpen = !this.menu.hidden && !!this.menu.querySelector('.lmenu-choice');
       this.render();
+      if (choicesOpen && this.engine.choices) this.openChoices();
     }
     if (what === 'track') { this.markLonger(); if (this.nodes.length && !this.jumping) this.layoutTo(this.idx); }
+    if (what === 'choices') {
+      this.showCredit();
+      // Opens by itself once, when "Search again" has every answer; again after each pick.
+      const list = this.engine.choices;
+      if (list && (this.reopenChoices || this.offeredList !== list)) this.openChoices();
+      this.offeredList = list;
+      this.reopenChoices = false;
+    }
     this.updateChrome();
   }
 
@@ -349,7 +364,8 @@ export class LyricsView {
     }
     if (m.kind !== 'synced') return;
     for (const it of m.items) {
-      it.show = it.gap ? null : it.words ? it.words : it.est ? it.est : null;
+      // (Lyrics timed by line: their words at guessed times, unless they're to show a line at a time.)
+      it.show = it.gap ? null : it.words ? it.words : it.est && !e.options.lineByLine ? it.est : null;
       const n = el('div');
       if (it.gap) {
         n.className = 'line gap';
@@ -449,13 +465,48 @@ export class LyricsView {
     const unison = (page: string) => () => { if (this.onUnison) this.onUnison(page); };
     // The source (and its submitter) shortens with "…" when the panel is narrow; "Search again" always shows.
     const src = el('span', 'credit-src');
-    src.append('Lyrics from ', c && c.api ? link('Better Lyrics', () => { if (this.onBetterLyrics) this.onBetterLyrics(); }) : c ? link('Unison', unison(unisonPage(c))) : link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(id); }));
+    const red = c && c.lrcred;
+    src.append('Lyrics from ', red ? link('lrc.red', () => { if (this.onLrcRed) this.onLrcRed(red); })
+      : c && c.api ? link('Better Lyrics', () => { if (this.onBetterLyrics) this.onBetterLyrics(); })
+      : c ? link('Unison', unison(unisonPage(c))) : link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(id); }));
     if (c && c.name && c.key) src.append(' · submitted by ', link(c.name, unison(unisonCurator(c))));
+    if (this.engine.ownPick) src.append(' · your pick');
     // Asks every source again, forgetting what was saved: for lyrics added or fixed since, or a
-    // better source that didn't answer in time.
-    const again = this.button('credit-link credit-again', 'Search again', () => this.engine.searchAgain());
-    again.title = 'Look this song up again on Unison, Better Lyrics and LRCLIB';
+    // better source that didn't answer in time. Once all have answered, their lyrics can be chosen from.
+    const e = this.engine;
+    const again = e.gathering ? el('span', 'credit-wait', 'Asking every source…')
+      : e.choices ? this.button('credit-link credit-again', 'Choose lyrics', () => this.openChoices())
+      : this.button('credit-link credit-again', 'Search again', () => e.searchAgain());
+    if (!e.gathering) (again as HTMLElement).title = e.choices ? 'Pick which source’s lyrics to show for this song'
+      : 'Look this song up again on Unison, Better Lyrics, lrc.red and LRCLIB, and choose which lyrics to show';
+    again.classList.add('credit-again');
     box.append(src, el('span', 'credit-dot', '·'), again);
+  }
+
+  // "Search again" found these: every source's lyrics for the song, with the one shown ticked.
+  // Picking one shows it at once and keeps the menu open, so they can be compared; the pick stays
+  // for this song ("Automatic" goes back to the usual order).
+  private openChoices() {
+    const e = this.engine, list = e.choices;
+    if (!list) return;
+    this.closeMenu();
+    const near = this.credit.querySelector('.credit-again');
+    const items = list.map((ch) => {
+      const b = this.button('lmenu-item lmenu-choice', '', () => { this.reopenChoices = true; e.choose(ch.key); });
+      b.setAttribute('role', 'menuitemradio');
+      b.setAttribute('aria-checked', String(ch.current));
+      b.append(el('span', 'lmenu-tick'), el('span', 'lmenu-src', ch.source), el('span', 'lmenu-detail', ch.detail));
+      return b;
+    });
+    this.menu.replaceChildren(el('div', 'lmenu-note', 'Lyrics for this song from every source. The one you pick stays for this song.'), ...items,
+      this.menuEntry('Done', () => {}));
+    this.menu.hidden = false;
+    const r = this.menu.getBoundingClientRect(), b = near ? near.getBoundingClientRect() : this.credit.getBoundingClientRect();
+    this.menu.style.left = Math.max(8, Math.min(b.right - r.width, innerWidth - r.width - 8)) + 'px';
+    const above = b.top - r.height - 8;
+    this.menu.style.top = (above >= 8 ? above : Math.max(8, Math.min(b.bottom + 8, innerHeight - r.height - 8))) + 'px';
+    const focus = (this.menu.querySelector('[aria-checked="true"]') || this.menu.querySelector('button')) as HTMLElement;
+    focus.focus({ preventScroll: true });
   }
 
   // Lyrics timed for a longer version: their lines run past this song's end. The first line that

@@ -1,0 +1,141 @@
+/* lrc.red: a library of timed lyrics (by line, and for many songs by word or syllable), each song
+   found by its ISRC. It's the library behind the Better Lyrics API, so their answers often agree,
+   but it also has songs that API doesn't hand out. Its terms ask apps to name themselves (the host
+   sends the app's name, a link and a way to reach its maker) and to link to lrc.red wherever its
+   lyrics show: the credit line links to the song's page there. A song is found with one search by
+   name and artist, the hit of the same length is taken, and its TTML file read: two requests. */
+import { norm } from './text.ts';
+import { scoreResult } from './match.ts';
+import { lengthKnown, nameToAsk, parseTTML, timingOf, toLyricsfile } from './unison.ts';
+import type { FetchLike } from './lrclib.ts';
+import type { Store } from './cache.ts';
+import type { LrcRecord, Media, UnisonCredit } from './types.ts';
+
+export const LRC_RED = 'https://lrc.red';
+const DAY_MS = 24 * 60 * 60 * 1000;
+const KEEP_MS = 30 * DAY_MS; // how long lyrics found here are used before asking again
+const MISS_MS = DAY_MS; // and how long a song it didn't have isn't asked about
+const TIMEOUT_MS = 6000;
+const MATCH_MIN = 90; // a hit's name and artist must agree this well (see scoreResult)
+const LENGTH_OFF_S = 3; // and its length this closely
+
+/** An ISRC: two letters, three letters or digits, seven digits (the id of a song's page there). */
+export const isIsrc = (s: unknown): s is string => typeof s === 'string' && /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(s);
+/** The song's page on lrc.red. */
+export const lrcRedPage = (isrc: string) => LRC_RED + '/s/' + isrc;
+
+interface Hit { isrc?: unknown; title?: unknown; artist?: unknown; album?: unknown; duration?: unknown }
+
+/** The hit that is this song, or null: the same name and artist, and the same length. */
+export function pickHit(hits: Hit[], media: Pick<Media, 'title' | 'artist'>, duration: number): Hit | null {
+  const c = nameToAsk({ title: media.title, artist: media.artist, album: '', duration });
+  if (!c || !(duration > 0)) return null;
+  let best: Hit | null = null, bestScore = -Infinity;
+  for (const h of hits) {
+    if (!h || !isIsrc(h.isrc) || typeof h.title !== 'string' || typeof h.artist !== 'string') continue;
+    const len = Number(h.duration);
+    if (!(len > 0) || Math.abs(len - duration) > LENGTH_OFF_S) continue;
+    // Scored as an upload whose words hold its own title (the hit has no words yet), so only the
+    // name, artist and length count.
+    const s = scoreResult({ trackName: h.title, artistName: h.artist, duration: len, plainLyrics: h.title }, c, duration) - Math.abs(len - duration);
+    if (s >= MATCH_MIN && s > bestScore) { best = h; bestScore = s; }
+  }
+  return best;
+}
+
+/** Its TTML file as a lyrics record, or null when it has nothing to show. */
+export function lrcRedRecordOf(ttml: string, hit: { isrc: string; title?: unknown; artist?: unknown; album?: unknown; duration?: unknown }): LrcRecord | null {
+  const lines = parseTTML(ttml);
+  if (!lines.some((l) => l.text)) return null;
+  const timing = timingOf(lines);
+  const credit: UnisonCredit = { id: 0, video: '', name: '', key: '', confidence: 'high', timing, api: true, lrcred: hit.isrc };
+  const len = Number(hit.duration);
+  return {
+    id: 'lrcred:' + hit.isrc,
+    trackName: typeof hit.title === 'string' ? hit.title : undefined,
+    artistName: typeof hit.artist === 'string' ? hit.artist : undefined,
+    albumName: typeof hit.album === 'string' ? hit.album : undefined,
+    duration: len > 0 ? Math.round(len * 100) / 100 : undefined, instrumental: false,
+    syncedLyrics: null, plainLyrics: null, lyricsfile: toLyricsfile(lines), hasWordSync: timing !== 'line', unison: credit,
+  };
+}
+
+export interface LrcRedOptions {
+  fetch?: FetchLike;
+  now?: () => number;
+  base?: string;
+  /** How long to wait for the song's length before giving up on asking (ms). */
+  durationWaitMs?: number;
+}
+interface Saved { at: number; r: LrcRecord | null }
+
+export class LrcRed {
+  private readonly store: Store;
+  private fetchFn: FetchLike;
+  private readonly now: () => number;
+  private readonly base: string;
+  private readonly durationWaitMs: number;
+  private pauseUntil = 0;
+
+  constructor(store: Store, o: LrcRedOptions = {}) {
+    this.store = store;
+    this.fetchFn = o.fetch || ((url, init) => globalThis.fetch(url, init as RequestInit) as any);
+    this.now = o.now || (() => Date.now());
+    this.base = o.base || LRC_RED;
+    this.durationWaitMs = o.durationWaitMs ?? 2500;
+  }
+
+  private keyOf(m: Media) { return 'lrcred|' + (m.videoId || norm(m.artist) + '|' + norm(m.title)); }
+  /** Forgets what was saved for this song, so it's asked anew (the "Search again" button). */
+  forget(m: Media): void { this.store.remove(this.keyOf(m)); }
+
+  /** Set by the host: it asks, so it can name the app as lrc.red's terms ask. */
+  useFetch(fetch: FetchLike): void { this.fetchFn = fetch; }
+
+  /** Its lyrics for this song, or null. Never fails: without it, the other sources' answers stand. */
+  async find(media: Media, signal: AbortSignal): Promise<LrcRecord | null> {
+    if (!media.title || !media.artist) return null;
+    const m = { ...media }, key = this.keyOf(m);
+    const saved = this.store.get<Saved>(key);
+    if (saved && this.now() - saved.at < (saved.r ? KEEP_MS : MISS_MS)) return saved.r;
+    try {
+      if (this.now() < this.pauseUntil) return saved ? saved.r : null;
+      if (!(media.duration > 0)) await lengthKnown(media, signal, this.durationWaitMs, this.now);
+      const duration = media.duration > 0 ? media.duration : 0;
+      const c = duration && !signal.aborted ? nameToAsk(m) : null; // (without the length it could be another version)
+      if (!c) return saved ? saved.r : null;
+      const found = await this.ask(`/search.json?q=${encodeURIComponent(c.t + ' ' + c.a)}`, signal, 'json') as { hits?: unknown } | null;
+      const hit = found && Array.isArray(found.hits) ? pickHit(found.hits as Hit[], m, duration) : null;
+      let r: LrcRecord | null = null;
+      if (hit && !signal.aborted) {
+        const ttml = await this.ask(`/s/${hit.isrc}.ttml`, signal, 'text');
+        r = typeof ttml === 'string' ? lrcRedRecordOf(ttml, hit as Hit & { isrc: string }) : null;
+      }
+      if (signal.aborted) return saved ? saved.r : null;
+      this.store.set(key, { at: this.now(), r } satisfies Saved);
+      return r;
+    } catch {
+      return saved ? saved.r : null;
+    }
+  }
+
+  // The answer, or null when lrc.red hasn't got it. Throws when it couldn't be asked.
+  private async ask(path: string, signal: AbortSignal, as: 'json' | 'text'): Promise<unknown> {
+    const ctl = new AbortController(), stop = () => ctl.abort();
+    signal.addEventListener('abort', stop, { once: true });
+    const timer = setTimeout(stop, TIMEOUT_MS);
+    try {
+      const res = await this.fetchFn(this.base + path, { signal: ctl.signal });
+      if (res.status === 429) {
+        const wait = Number(res.headers.get('Retry-After'));
+        this.pauseUntil = this.now() + (wait > 0 ? wait : 60) * 1000;
+      }
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error('lrc.red HTTP ' + res.status);
+      return as === 'json' ? await res.json() : await res.text();
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', stop);
+    }
+  }
+}

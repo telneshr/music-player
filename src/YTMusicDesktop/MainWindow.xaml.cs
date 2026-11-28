@@ -532,6 +532,15 @@ public partial class MainWindow : Window
             case "openBetterLyrics":
                 OpenInBrowser(new Uri("https://betterlyrics.org"));
                 return;
+            case "lrcRed":
+                _ = AskLrcRed(id ?? "");
+                return;
+            case "openLrcRed":
+                // Always one song's page there, by its ISRC.
+                var isrc = (id ?? "").Trim();
+                if (System.Text.RegularExpressions.Regex.IsMatch(isrc, @"\A[A-Z]{2}[A-Z0-9]{3}[0-9]{7}\z"))
+                    OpenInBrowser(new Uri("https://lrc.red/s/" + isrc));
+                return;
             case "setStartup":
                 SetStartup(value != 0);
                 SendStartup();
@@ -629,6 +638,57 @@ public partial class MainWindow : Window
         }
         if (!found.ContainsKey("s") || !found.ContainsKey("a") || !found.TryGetValue("d", out var length) || length.Length > 5 || !length.All(char.IsAsciiDigit)) return null;
         return new Uri("https://api.betterlyrics.org/getLyrics?" + string.Join("&", found.Select(p => p.Key + "=" + Uri.EscapeDataString(p.Value))));
+    }
+
+    // ---------- lyrics from lrc.red ----------
+    // Its terms ask apps to name themselves, with a link and a way to reach whoever made them, and to
+    // link to lrc.red wherever its lyrics show (the lyrics' credit line does). Only a search by the
+    // song's name and artist, or one song's lyrics file, is asked for; the lyrics aren't logged.
+    static readonly HttpClient lrcRedHttp = CreateLrcRedHttp();
+
+    static HttpClient CreateLrcRedHttp()
+    {
+        var http = new HttpClient { Timeout = TimeSpan.FromSeconds(7), MaxResponseContentBufferSize = 2_000_000 };
+        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "telnes/1.0 (+https://github.com/telneshr; itanafygk@mozmail.com)");
+        return http;
+    }
+
+    async Task AskLrcRed(string request)
+    {
+        var at = request.IndexOf('|');
+        if (at is < 1 or > 16) return;
+        var reqId = request[..at];
+        var status = 0;
+        double? retryAfter = null;
+        var body = "";
+        try
+        {
+            var url = LrcRedUrl(request[(at + 1)..]);
+            if (url != null)
+            {
+                using var res = await lrcRedHttp.GetAsync(url);
+                status = (int)res.StatusCode;
+                retryAfter = res.Headers.RetryAfter?.Delta?.TotalSeconds;
+                if (res.IsSuccessStatusCode) body = await res.Content.ReadAsStringAsync();
+            }
+        }
+        catch (Exception ex) { status = 0; body = ""; Log("lrc.red failed: " + ex.GetType().Name); }
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "lrcRedResult", reqId, status, retryAfter = retryAfter?.ToString(System.Globalization.CultureInfo.InvariantCulture), body }));
+    }
+
+    // Only a search (rebuilt here from its words) or one song's TTML file: nothing else reaches the address.
+    static Uri? LrcRedUrl(string path)
+    {
+        if (System.Text.RegularExpressions.Regex.IsMatch(path, @"\As/[A-Z]{2}[A-Z0-9]{3}[0-9]{7}\.ttml\z"))
+            return new Uri("https://lrc.red/" + path);
+        const string search = "search.json?q=";
+        if (!path.StartsWith(search, StringComparison.Ordinal)) return null;
+        var rest = path[search.Length..];
+        if (rest.Contains('&') || rest.Contains('#')) return null;
+        string words;
+        try { words = Uri.UnescapeDataString(rest.Replace('+', ' ')).Trim(); } catch { return null; }
+        if (words.Length is 0 or > 300) return null;
+        return new Uri("https://lrc.red/" + search + Uri.EscapeDataString(words));
     }
 
     // ---------- reporting wrong lyrics to LRCLIB ----------

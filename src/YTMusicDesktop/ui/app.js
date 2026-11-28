@@ -143,7 +143,7 @@ const stored = (key, fallback) => {
 };
 const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false) };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false) };
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '';
 
@@ -200,6 +200,7 @@ function setUpLyricsView() {
     };
     api.engine.reporter = reportToLrclib;
     api.engine.betterApi.useFetch(askBetterLyrics);
+    api.engine.lrcRed.useFetch(askLrcRed);
     api.view.onLatinChange = (on) => {
       settings.latinLetters = on;
       store('latinLetters', on);
@@ -211,6 +212,7 @@ function setUpLyricsView() {
     api.view.onUnison = openUnisonPage;
     api.view.onLrclib = (id) => send('openLrclib', 0, String(id));
     api.view.onBetterLyrics = () => send('openBetterLyrics', 0, '');
+    api.view.onLrcRed = (isrc) => send('openLrcRed', 0, String(isrc));
     api.view.onButtons = () => { showLyricTools(); lyricsOrVis(); };
     api.view.onBars = (moving) => Vis.lyricBars(moving);
     if (api.view.useOwnButtons) api.view.useOwnButtons(true);
@@ -239,6 +241,26 @@ function askBetterLyrics(url) {
       });
     });
     send('betterLyrics', 0, reqId + '?' + url.slice(url.indexOf('?') + 1));
+  });
+}
+
+// lrc.red asks apps to say who they are, so the app asks it, naming itself, and hands back the
+// answer. Only the path goes (a search, or one song's lyrics file); the app checks it.
+const LRC_RED = 'https://lrc.red/';
+function askLrcRed(url) {
+  return new Promise((resolve, reject) => {
+    if (!url.startsWith(LRC_RED)) { reject(new Error('not lrc.red')); return; }
+    const reqId = 'r' + nextBetter++;
+    const timer = setTimeout(() => { pendingBetter.delete(reqId); reject(new Error('no answer')); }, BETTER_ANSWER_MS);
+    pendingBetter.set(reqId, (m) => {
+      clearTimeout(timer);
+      resolve({
+        status: m.status, ok: m.status >= 200 && m.status < 300,
+        headers: { get: (name) => (name === 'Retry-After' ? m.retryAfter : null) },
+        json: async () => JSON.parse(m.body), text: async () => m.body,
+      });
+    });
+    send('lrcRed', 0, reqId + '|' + url.slice(LRC_RED.length));
   });
 }
 
@@ -1591,6 +1613,7 @@ $('keyRemove').addEventListener('click', () => send('setKey', 0, ''));
 
 $('trLang').value = settings.translateTo;
 $('showTr').checked = settings.showTranslations;
+$('lineByLine').checked = settings.lineByLine;
 $('offset').value = settings.offsetMs;
 $('trLang').addEventListener('change', () => {
   settings.translateTo = $('trLang').value.trim() || 'English';
@@ -1601,6 +1624,11 @@ $('trLang').addEventListener('change', () => {
 $('showTr').addEventListener('change', () => {
   settings.showTranslations = $('showTr').checked;
   store('showTranslations', settings.showTranslations);
+  applyLyricsOptions();
+});
+$('lineByLine').addEventListener('change', () => {
+  settings.lineByLine = $('lineByLine').checked;
+  store('lineByLine', settings.lineByLine);
   applyLyricsOptions();
 });
 $('offset').addEventListener('change', () => {
@@ -1769,7 +1797,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     if (api) api.setGeminiKey(geminiKey);
     showKeyStatus();
   }
-  else if (m.type === 'betterLyricsResult') {
+  else if (m.type === 'betterLyricsResult' || m.type === 'lrcRedResult') {
     const done = pendingBetter.get(m.reqId);
     pendingBetter.delete(m.reqId);
     if (done) done(m);
@@ -1804,14 +1832,14 @@ setInterval(() => {
   let key, message;
   if (m.kind === 'synced' && m.items.length) {
     const i = e.indexAt(e.lyricTime() + 0.15);
-    key = [e.key, m.trackId, m.shift, i, settings.latinLetters].join('|');
+    key = [e.key, m.trackId, m.shift, i, settings.latinLetters, settings.lineByLine].join('|');
     if (key === miniKey) return;
     const it = m.items[i], next = m.items.slice(i + 1).find((x) => !x.gap && x.text);
     const end = it ? it.end : 0;
-    const shown = it && (it.show || it.words || it.est);
+    const shown = it && (it.show || it.words || (settings.lineByLine ? null : it.est));
     const words = !it || it.gap ? [] : shown && shown.length
       ? shown.filter((w) => w.text.trim()).map((w, j, a) => ({ text: e.shown(w.text).trim(), t: w.t, end: w.end, joined: !/\s$/.test(w.text) && !!a[j + 1] && !/^\s/.test(a[j + 1].text) }))
-      : [{ text: e.shown(it.text), t: it.t, end }];
+      : [{ text: e.shown(it.text), t: it.t, end: settings.lineByLine ? it.t : end }];
     message = { type: 'line', offset, gap: !it || !!it.gap, words, next: next ? e.shown(next.text) : '' };
   } else {
     const text = !e.key ? '' : m.kind === 'plain' ? 'Unsynced lyrics' : e.statusText();

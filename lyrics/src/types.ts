@@ -94,6 +94,8 @@ export interface UnisonCredit {
   timing: 'syllable' | 'word' | 'line' | 'plain';
   /** From the Better Lyrics API rather than a Unison entry: no page or submitter to link to. */
   api?: boolean;
+  /** From lrc.red (api is set too): the song's ISRC, for the link to its page there. */
+  lrcred?: string;
   /** Finer than plain word timing: split into syllables, several singers marked, or background vocals timed. */
   detailed?: boolean;
 }

@@ -2,14 +2,16 @@
    and handles translations. It draws nothing itself (see view.ts), so it also runs in tests. */
 import { Lrclib, type FetchLike } from './lrclib.ts';
 import { BetterLyricsApi } from './betterlyrics.ts';
-import { FIRST_API, FIRST_LRCLIB, Unison, chooseLyrics, rankOf } from './unison.ts';
+import { LrcRed } from './lrcred.ts';
+import { FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics, rankOf } from './unison.ts';
+import { asLineTimed } from './timing.ts';
 import { Store, type KeyValueStorage } from './cache.ts';
 import { Gemini, trFor } from './gemini.ts';
 import { Finder, ALT_VERSION, cacheKeyOf, type CacheEntry } from './lookup.ts';
 import { buildLyrics } from './lyrics.ts';
 import { PlaybackClock } from './clock.ts';
 import { VersionPicker } from './picker.ts';
-import { hasSynced } from './record.ts';
+import { hasAny, hasSynced, hasWordTiming } from './record.ts';
 import { hasOtherLetters, toLatin } from './latin.ts';
 import { cleanText, lineLike, norm, plainlyNotIn, sameLine } from './text.ts';
 import type { LyricsHost, LyricsOptions, PlaybackInfo, TrackInfo } from './host.ts';
@@ -46,7 +48,33 @@ const textItemsOf = (m: LyricsModel): TextItem[] => (m.kind === 'plain' ? m.plai
 const trackKey = (artist: string, title: string) => (artist + '|' + title).toLowerCase();
 const shortHash = (text: string) => { let h = 5381; for (let i = 0; i < text.length; i++) h = (h * 33 + text.charCodeAt(i)) >>> 0; return h.toString(36); };
 
-export type ChangeKind = 'lyrics' | 'status' | 'translation' | 'track';
+export type ChangeKind = 'lyrics' | 'status' | 'translation' | 'track' | 'choices';
+
+/** One of the answers "Search again" offers to choose from. */
+export interface LyricsChoice {
+  key: string;
+  /** Where they're from ("Unison", "LRCLIB"…), or "Automatic" for the one LYRICS_PRIORITY picks. */
+  source: string;
+  /** How they're timed, and anything else that tells them apart ("another upload · 3:52"). */
+  detail: string;
+  /** Shown now. */
+  current: boolean;
+}
+// The lyrics a person picked for a song stay its lyrics until they pick "Automatic" (or for this long
+// unplayed: the store keeps the songs played most recently).
+interface OwnPick { at: number; r: LrcRecord; k: string }
+const OFFER_MAX = 10;
+const lengthText = (s: number | undefined) => (s && s > 0 ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : '');
+// Tells apart the same upload timed by word and by line.
+export const choiceKeyOf = (r: LrcRecord) => String(r.id) + (hasWordTiming(r) ? ':w' : hasSynced(r) ? ':l' : ':p');
+const sourceOf = (r: LrcRecord) => (!r.unison ? 'LRCLIB' : r.unison.lrcred ? 'lrc.red' : r.unison.api ? 'Better Lyrics' : 'Unison');
+/** How an answer is timed, in words. */
+export function timingText(r: LrcRecord): string {
+  const t = r.unison ? r.unison.timing : hasWordTiming(r) ? 'word' : hasSynced(r) ? 'line' : 'plain';
+  if (r.fit) return 'timing fitted from another version';
+  if (t === 'plain') return r.instrumental ? 'instrumental' : 'not timed';
+  return 'timed by ' + t;
+}
 
 export interface EngineOptions {
   fetch?: FetchLike;
@@ -81,7 +109,15 @@ export class LyricsEngine implements LyricsHost {
   readonly gemini: Gemini;
   readonly unison: Unison;
   readonly betterApi: BetterLyricsApi;
+  readonly lrcRed: LrcRed;
   readonly finder: Finder;
+  /** After "Search again": the answers to choose from, once every source has answered (null: none). */
+  choices: LyricsChoice[] | null = null;
+  /** "Search again" is still waiting for some source, before offering the choice. */
+  gathering = false;
+  /** The lyrics shown are the ones the person picked for this song. */
+  ownPick = false;
+  private offered: { key: string; auto: LrcRecord | null; recs: Map<string, LrcRecord> } | null = null;
   readonly clock = new PlaybackClock();
   readonly picker: VersionPicker;
   readonly media: Media = { title: '', artist: '', album: '', duration: 0 };
@@ -89,7 +125,7 @@ export class LyricsEngine implements LyricsHost {
   key = '';
   model: LyricsModel = emptyModel(null);
   private showing: LrcRecord | null = null; // the record behind the model
-  options: Required<LyricsOptions> = { translateTo: 'English', showTranslations: true, offsetMs: 0, latinLetters: false };
+  options: Required<LyricsOptions> = { translateTo: 'English', showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false };
   private tr = { key: '', on: null as boolean | null, busy: false };
   private trFill: unknown = null;
   private searchedAgainAt = -Infinity;
@@ -127,6 +163,7 @@ export class LyricsEngine implements LyricsHost {
     this.gemini = new Gemini(this.store, { fetch: o.fetch, now: this.now });
     this.unison = new Unison(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
     this.betterApi = new BetterLyricsApi(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
+    this.lrcRed = new LrcRed(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
     this.finder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.media, now: this.now, durationWaitMs: o.durationWaitMs });
     // Its own idea of "the song", sharing LRCLIB's one-at-a-time queue and the saved results.
     this.upcomingFinder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.upcomingMedia, now: this.now, durationWaitMs: o.durationWaitMs });
@@ -163,6 +200,8 @@ export class LyricsEngine implements LyricsHost {
     }
     this.key = key;
     this.reportedKey = '';
+    this.dropChoices();
+    this.ownPick = false;
     this.picker.stop();
     Object.assign(this.media, { title, artist, album, duration, videoId });
     this.showing = null;
@@ -186,7 +225,7 @@ export class LyricsEngine implements LyricsHost {
     // Songs looked up before load straight away; new ones after a moment, so a quick skip doesn't
     // start a lookup. The song's length is waited for inside the lookup, while the first searches run.
     const known = this.store.get<CacheEntry>(cacheKeyOf(artist, title));
-    const instant = !!(known && known.hit && known.r && known.r.altv === ALT_VERSION);
+    const instant = !!(known && known.hit && known.r && known.r.altv === ALT_VERSION) || !!this.ownPickFor(key);
     this.timer = setTimeout(() => this.runLookup({ title, artist, key, ctl, attempt: 0 }), instant ? 0 : this.debounceMs);
   }
 
@@ -237,10 +276,12 @@ export class LyricsEngine implements LyricsHost {
       if (!ctl.signal.aborted) this.preparedKey = next.key;
     };
     this.prep = job;
-    job.done = Promise.all([
+    // (A song with lyrics the person picked needs nobody asked.)
+    job.done = this.ownPickFor(next.key) ? Promise.resolve().then(finished) : Promise.all([
       this.upcomingFinder.lookup({ title: next.title, artist: next.artist, album: next.album }, ctl.signal),
       this.unison.find(this.upcomingMedia, ctl.signal),
       this.betterApi.find(this.upcomingMedia, ctl.signal),
+      this.lrcRed.find(this.upcomingMedia, ctl.signal),
     ]).then(finished, finished);
   }
 
@@ -273,6 +314,7 @@ export class LyricsEngine implements LyricsHost {
     if (typeof o.showTranslations === 'boolean') this.options.showTranslations = o.showTranslations;
     if (typeof o.offsetMs === 'number' && Number.isFinite(o.offsetMs)) this.options.offsetMs = o.offsetMs;
     if (typeof o.latinLetters === 'boolean') this.options.latinLetters = o.latinLetters;
+    if (typeof o.lineByLine === 'boolean') this.options.lineByLine = o.lineByLine;
     this.onChange('translation');
   }
 
@@ -328,7 +370,7 @@ export class LyricsEngine implements LyricsHost {
     switch (m.kind) {
       case 'loading': return 'Finding lyrics…';
       case 'none': return this.reportedKey && this.reportedKey === this.key ? 'Lyrics reported · hidden for this play'
-        : 'No lyrics on LRCLIB, Unison or Better Lyrics' + (this.gemini.problem ? ' · ' + this.gemini.problem : '');
+        : 'No lyrics on LRCLIB, Unison, Better Lyrics or lrc.red' + (this.gemini.problem ? ' · ' + this.gemini.problem : '');
       case 'instrumental': return 'Instrumental';
       case 'plain': return 'Unsynced lyrics';
       case 'error': return 'Waiting for LRCLIB…';
@@ -383,13 +425,85 @@ export class LyricsEngine implements LyricsHost {
     this.store.remove(cacheKeyOf(asked.artist, asked.title));
     this.unison.forget(this.media);
     this.betterApi.forget(this.media);
+    this.lrcRed.forget(this.media);
+    this.dropChoices();
     this.showing = null;
     this.recheckKey = '';
     this.reportedKey = '';
     this.model = emptyModel('loading');
     this.onChange('lyrics');
     const ctl = this.ctl = new AbortController();
-    void this.runLookup({ ...asked, key: song, ctl, attempt: 0 });
+    void this.runLookup({ ...asked, key: song, ctl, attempt: 0, offer: true });
+  }
+
+  /* ---------- choosing the lyrics ---------- */
+
+  private pickKey(song: string) { return 'pick|' + song; }
+  private ownPickFor(song: string): OwnPick | null {
+    const p = song ? this.store.get<OwnPick>(this.pickKey(song)) : null;
+    return p && p.r && typeof p.k === 'string' ? p : null;
+  }
+  private dropChoices() {
+    const had = !!this.choices || this.gathering;
+    this.choices = null; this.offered = null; this.gathering = false;
+    if (had) this.onChange('choices');
+  }
+
+  // Every answer the sources gave, best first as LYRICS_PRIORITY ranks them, plus the line timing of
+  // an upload timed by word (LRCLIB's word timing is sometimes off where its line timing isn't), and
+  // LRCLIB's other uploads of the song. Labelled by source and timing only.
+  private offerChoices(auto: LrcRecord | null, answers: [string, LrcRecord | null | undefined][]) {
+    const recs = new Map<string, LrcRecord>(), list: LyricsChoice[] = [];
+    const add = (r: LrcRecord | null | undefined, source: string, extra = '') => {
+      if (!r || !hasAny(r) || list.length >= OFFER_MAX) return;
+      const key = choiceKeyOf(r);
+      if (recs.has(key)) return;
+      const few = r.unison && !r.unison.api && r.unison.confidence === 'low' ? 'few votes so far' : '';
+      recs.set(key, r);
+      list.push({ key, source, detail: [timingText(r), extra, few, lengthText(r.duration)].filter(Boolean).join(' · '), current: false });
+    };
+    const withLines = (r: LrcRecord | null | undefined, source: string, extra = '') => {
+      add(r, source, extra);
+      if (r && hasWordTiming(r) && r.syncedLyrics) add(asLineTimed(r), source, extra || 'same upload');
+    };
+    for (const [source, r] of answers) {
+      if (source !== 'LRCLIB') { add(r, source); continue; }
+      withLines(r, source);
+      for (const x of (r && r.alts) || []) withLines(x, source, 'another upload');
+    }
+    list.sort((x, y) => rankOf(recs.get(x.key)) - rankOf(recs.get(y.key)) || 0);
+    this.offered = { key: this.key, auto, recs };
+    this.choices = list.length > 1 || (list.length === 1 && this.ownPick) ? [{ key: 'auto', source: 'Automatic', detail: auto ? sourceOf(auto) + ', ' + timingText(auto) : 'none found', current: false }, ...list] : null;
+    this.markCurrent();
+  }
+  private markCurrent() {
+    if (!this.choices) return;
+    const k = this.ownPick && this.showing ? choiceKeyOf(this.showing) : 'auto';
+    for (const c of this.choices) c.current = c.key === k;
+  }
+
+  /** Shows these lyrics (a key of choices), and keeps them for this song; "auto" goes back to the ranking. */
+  choose(key: string): void {
+    const o = this.offered, asked = this.asked;
+    if (!o || o.key !== this.key || !asked) return;
+    const r = key === 'auto' ? o.auto : o.recs.get(key);
+    if (key !== 'auto' && !r) return;
+    this.picker.stop();
+    if (key === 'auto') {
+      this.store.remove(this.pickKey(this.key));
+      this.ownPick = false;
+    } else {
+      const { alts: _alts, picked: _picked, ...keep } = r!;
+      this.store.set(this.pickKey(this.key), { at: this.now(), r: keep, k: key } satisfies OwnPick);
+      this.ownPick = true;
+    }
+    this.showing = r || null;
+    this.model = buildLyrics(r || null, this.media);
+    if (!this.ownPick && this.model.kind === 'synced' && r) this.picker.start(r, cacheKeyOf(asked.artist, asked.title));
+    this.markCurrent();
+    this.applyCachedTr();
+    this.onChange('lyrics');
+    this.onChange('choices');
   }
 
   /** Lyrics whose timing was fitted here from another version: shown as unsynced lines for this play instead. */
@@ -415,6 +529,8 @@ export class LyricsEngine implements LyricsHost {
     this.abort();
     this.cancelPrep();
     this.picker.stop();
+    this.dropChoices();
+    this.ownPick = false;
     this.key = '';
     Object.assign(this.media, { title: '', artist: '', album: '', duration: 0 });
     this.model = emptyModel(null);
@@ -428,7 +544,7 @@ export class LyricsEngine implements LyricsHost {
   // with the length known, the right upload is usually there.
   private durationKnown() {
     const m = this.model;
-    if (!this.key || !this.asked || m.kind !== 'synced' || this.recheckKey === this.key) return;
+    if (!this.key || !this.asked || m.kind !== 'synced' || this.recheckKey === this.key || this.ownPick) return;
     if (!(this.media.duration > 0) || (!this.finder.lengthOff(m.matchDuration) && !(m.timingEnd > this.media.duration + 2))) return;
     const c = this.store.get<CacheEntry>(cacheKeyOf(this.asked.artist, this.asked.title));
     if (c && c.durFor && Math.abs(c.durFor - this.media.duration) <= 2) return; // already looked with this length
@@ -438,17 +554,25 @@ export class LyricsEngine implements LyricsHost {
     void this.runLookup({ ...this.asked, key: this.key, ctl, attempt: 0, recheck: true });
   }
 
-  private async runLookup(job: { title: string; artist: string; key: string; ctl: AbortController; attempt: number; recheck?: boolean }): Promise<void> {
+  // (offer: "Search again", which offers every answer to choose from once all have come.)
+  private async runLookup(job: { title: string; artist: string; key: string; ctl: AbortController; attempt: number; recheck?: boolean; offer?: boolean }): Promise<void> {
     const { title, artist, key, ctl } = job;
     let failed = false;
     try {
-      const r = await this.allSources({ title, artist, key, ctl });
+      // Lyrics the person picked for this song are shown without asking anyone (unless searching
+      // again, when they stay shown while the others are gathered).
+      const own = job.recheck ? null : this.ownPickFor(key);
+      if (own) { own.at = this.now(); this.store.set(this.pickKey(key), own); }
+      const r = own && !job.offer ? own.r : await this.allSources({ title, artist, key, ctl, offer: job.offer });
       if (ctl.signal.aborted || this.key !== key) return;
       // Looked again with the song's length known: only switch if that found a different upload.
       if (job.recheck && (!r || !hasSynced(r) || (r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0)))) return;
-      this.showing = r;
-      this.model = buildLyrics(r, this.media);
-      if (this.model.kind === 'synced') this.picker.start(r, cacheKeyOf(artist, title));
+      const shown = own ? own.r : r;
+      this.ownPick = !!own;
+      this.showing = shown;
+      this.model = buildLyrics(shown, this.media);
+      this.markCurrent();
+      if (this.model.kind === 'synced' && !own) this.picker.start(shown, cacheKeyOf(artist, title));
       else this.picker.stop();
     } catch (err) {
       if (ctl.signal.aborted || this.key !== key) return;
@@ -468,30 +592,44 @@ export class LyricsEngine implements LyricsHost {
     if (!job.recheck && this.model.kind === 'synced') this.durationKnown(); // the length may have arrived meanwhile
   }
 
-  // Every song is asked of Unison, the Better Lyrics API and LRCLIB at the same time, and
+  // Every song is asked of Unison, the Better Lyrics API, lrc.red and LRCLIB at the same time, and
   // LYRICS_PRIORITY says which is shown. An answer no source still to answer could beat shows at
   // once (LRCLIB's lookup still finishes, and is saved). Once LRCLIB has answered, the others get a
   // moment; if one takes longer, its lyrics replace those shown only if they rank higher.
-  private async allSources(job: { title: string; artist: string; key: string; ctl: AbortController }): Promise<LrcRecord | null> {
+  private async allSources(job: { title: string; artist: string; key: string; ctl: AbortController; offer?: boolean }): Promise<LrcRecord | null> {
     const { title, artist, key, ctl } = job, signal = ctl.signal;
-    let u: LrcRecord | null | undefined, a: LrcRecord | null | undefined, l: LrcRecord | null | undefined; // (undefined: not heard from yet)
+    // (undefined: not heard from yet)
+    let u: LrcRecord | null | undefined, a: LrcRecord | null | undefined, d: LrcRecord | null | undefined, l: LrcRecord | null | undefined;
     let failed = false, failure: unknown = null;
     const fromUnison = this.unison.find(this.media, signal).then((r) => (u = r));
     const fromApi = this.betterApi.find(this.media, signal).then((r) => (a = r));
+    const fromRed = this.lrcRed.find(this.media, signal).then((r) => (d = r));
     const fromLrclib = this.finder.lookup({ title, artist, album: this.media.album }, signal).catch((e) => { failed = true; failure = e; return null; }).then((r) => (l = r));
-    const best = () => chooseLyrics(chooseLyrics(u, a, this.media.duration), l, this.media.duration);
+    const dur = () => this.media.duration;
+    const best = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), l, dur());
+    if (job.offer) {
+      this.gathering = true;
+      this.onChange('choices');
+      void Promise.all([fromUnison, fromApi, fromRed, fromLrclib]).then(() => {
+        if (signal.aborted || this.key !== key) return;
+        this.gathering = false;
+        this.offerChoices(best(), [['Unison', u], ['Better Lyrics', a], ['lrc.red', d], ['LRCLIB', l]]);
+        this.onChange('choices');
+      });
+    }
     await new Promise<void>((resolve) => {
       let grace: ReturnType<typeof setTimeout> | 0 = 0;
       const check = () => {
-        const couldBeat = Math.min(u === undefined ? 0 : Infinity, a === undefined ? FIRST_API : Infinity, l === undefined ? FIRST_LRCLIB : Infinity);
+        const couldBeat = Math.min(u === undefined ? 0 : Infinity, a === undefined ? FIRST_API : Infinity,
+          d === undefined ? FIRST_LRCRED : Infinity, l === undefined ? FIRST_LRCLIB : Infinity);
         const b = best();
         if (couldBeat === Infinity || (b && rankOf(b) < couldBeat)) { if (grace) clearTimeout(grace); resolve(); }
         else if (l !== undefined && !grace) grace = setTimeout(resolve, UNISON_GRACE_MS);
       };
-      for (const heard of [fromUnison, fromApi, fromLrclib]) void heard.then(check);
+      for (const heard of [fromUnison, fromApi, fromRed, fromLrclib]) void heard.then(check);
     });
     const replaceIfBetter = (late: LrcRecord | null) => {
-      if (signal.aborted || this.key !== key || !late || chooseLyrics(late, this.showing, this.media.duration) !== late) return;
+      if (signal.aborted || this.key !== key || this.ownPick || !late || chooseLyrics(late, this.showing, dur()) !== late) return;
       this.showing = late;
       this.picker.stop();
       this.model = buildLyrics(late, this.media);
@@ -500,6 +638,7 @@ export class LyricsEngine implements LyricsHost {
     };
     if (u === undefined) void fromUnison.then(replaceIfBetter);
     if (a === undefined) void fromApi.then(replaceIfBetter);
+    if (d === undefined) void fromRed.then(replaceIfBetter);
     const chosen = best();
     if (failed && !chosen) throw failure;
     return chosen;

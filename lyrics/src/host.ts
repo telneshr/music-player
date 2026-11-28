@@ -31,6 +31,8 @@ export interface LyricsOptions {
   latinLetters?: boolean;
   /** Moves the lyrics: positive = earlier, in milliseconds (default 0). */
   offsetMs?: number;
+  /** Lyrics timed by line light up a line at a time, instead of word by word at guessed times (default false). */
+  lineByLine?: boolean;
 }
 
 /** Everything the host can call. */

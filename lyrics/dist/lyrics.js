@@ -3960,16 +3960,19 @@ ${exception.mark.snippet}`;
     return { ...base, lyricsfile: toLyricsfile(lines), hasWordSync: credit.timing !== "line" };
   }
   var uni = (r) => !!r.unison && !r.unison.api;
-  var api = (r) => !!r.unison && !!r.unison.api;
+  var api = (r) => !!r.unison && !!r.unison.api && !r.unison.lrcred;
+  var red = (r) => !!r.unison && !!r.unison.lrcred;
   var vetted = (r) => r.unison.confidence !== "low";
   var LYRICS_PRIORITY = [
     ["Unison: timed by word or syllable", (r) => uni(r) && hasWordTiming(r) && vetted(r)],
     ["Unison: few votes so far, but timed by syllable, or marking the singers or background vocals", (r) => uni(r) && hasWordTiming(r) && !!r.unison.detailed],
     ["Better Lyrics: timed by word or syllable", (r) => api(r) && hasWordTiming(r)],
+    ["lrc.red: timed by word or syllable", (r) => red(r) && hasWordTiming(r)],
     ["LRCLIB: timed by word", (r) => !r.unison && hasWordTiming(r) && !r.fit],
     ["Unison: timed by word or syllable, few votes so far", (r) => uni(r) && hasWordTiming(r)],
     ["Unison: timed by line", (r) => uni(r) && hasSynced(r) && vetted(r)],
     ["Better Lyrics: timed by line", (r) => api(r) && hasSynced(r)],
+    ["lrc.red: timed by line", (r) => red(r) && hasSynced(r)],
     ["LRCLIB: timed by line", (r) => !r.unison && hasSynced(r) && !r.fit],
     ["Unison: timed by line, few votes so far", (r) => uni(r) && hasSynced(r)],
     ["LRCLIB: another version’s timing, fitted to this one", (r) => !r.unison && hasSynced(r)],
@@ -3977,6 +3980,7 @@ ${exception.mark.snippet}`;
     ["Unison: not timed", (r) => uni(r) && hasAny(r)]
   ];
   var FIRST_API = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("Better Lyrics"));
+  var FIRST_LRCRED = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("lrc.red"));
   var FIRST_LRCLIB = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("LRCLIB"));
   function rankOf(r) {
     const i = r ? LYRICS_PRIORITY.findIndex(([, fits]) => fits(r)) : -1;
@@ -4181,6 +4185,123 @@ ${exception.mark.snippet}`;
         if (!res.ok && !missing) throw new Error("Better Lyrics HTTP " + res.status);
         const body = missing ? null : await res.json();
         return body && typeof body.ttml === "string" ? apiRecordOf(body.ttml, { ...m, duration }) : null;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", stop);
+      }
+    }
+  };
+
+  // src/lrcred.ts
+  var LRC_RED = "https://lrc.red";
+  var DAY_MS2 = 24 * 60 * 60 * 1e3;
+  var KEEP_MS2 = 30 * DAY_MS2;
+  var MISS_MS2 = DAY_MS2;
+  var TIMEOUT_MS3 = 6e3;
+  var MATCH_MIN = 90;
+  var LENGTH_OFF_S = 3;
+  var isIsrc = (s) => typeof s === "string" && /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(s);
+  function pickHit(hits, media, duration) {
+    const c = nameToAsk({ title: media.title, artist: media.artist, album: "", duration });
+    if (!c || !(duration > 0)) return null;
+    let best = null, bestScore = -Infinity;
+    for (const h of hits) {
+      if (!h || !isIsrc(h.isrc) || typeof h.title !== "string" || typeof h.artist !== "string") continue;
+      const len = Number(h.duration);
+      if (!(len > 0) || Math.abs(len - duration) > LENGTH_OFF_S) continue;
+      const s = scoreResult({ trackName: h.title, artistName: h.artist, duration: len, plainLyrics: h.title }, c, duration) - Math.abs(len - duration);
+      if (s >= MATCH_MIN && s > bestScore) {
+        best = h;
+        bestScore = s;
+      }
+    }
+    return best;
+  }
+  function lrcRedRecordOf(ttml, hit) {
+    const lines = parseTTML(ttml);
+    if (!lines.some((l) => l.text)) return null;
+    const timing = timingOf(lines);
+    const credit = { id: 0, video: "", name: "", key: "", confidence: "high", timing, api: true, lrcred: hit.isrc };
+    const len = Number(hit.duration);
+    return {
+      id: "lrcred:" + hit.isrc,
+      trackName: typeof hit.title === "string" ? hit.title : void 0,
+      artistName: typeof hit.artist === "string" ? hit.artist : void 0,
+      albumName: typeof hit.album === "string" ? hit.album : void 0,
+      duration: len > 0 ? Math.round(len * 100) / 100 : void 0,
+      instrumental: false,
+      syncedLyrics: null,
+      plainLyrics: null,
+      lyricsfile: toLyricsfile(lines),
+      hasWordSync: timing !== "line",
+      unison: credit
+    };
+  }
+  var LrcRed = class {
+    store;
+    fetchFn;
+    now;
+    base;
+    durationWaitMs;
+    pauseUntil = 0;
+    constructor(store, o = {}) {
+      this.store = store;
+      this.fetchFn = o.fetch || ((url, init) => globalThis.fetch(url, init));
+      this.now = o.now || (() => Date.now());
+      this.base = o.base || LRC_RED;
+      this.durationWaitMs = o.durationWaitMs ?? 2500;
+    }
+    keyOf(m) {
+      return "lrcred|" + (m.videoId || norm(m.artist) + "|" + norm(m.title));
+    }
+    /** Forgets what was saved for this song, so it's asked anew (the "Search again" button). */
+    forget(m) {
+      this.store.remove(this.keyOf(m));
+    }
+    /** Set by the host: it asks, so it can name the app as lrc.red's terms ask. */
+    useFetch(fetch) {
+      this.fetchFn = fetch;
+    }
+    /** Its lyrics for this song, or null. Never fails: without it, the other sources' answers stand. */
+    async find(media, signal) {
+      if (!media.title || !media.artist) return null;
+      const m = { ...media }, key = this.keyOf(m);
+      const saved = this.store.get(key);
+      if (saved && this.now() - saved.at < (saved.r ? KEEP_MS2 : MISS_MS2)) return saved.r;
+      try {
+        if (this.now() < this.pauseUntil) return saved ? saved.r : null;
+        if (!(media.duration > 0)) await lengthKnown(media, signal, this.durationWaitMs, this.now);
+        const duration = media.duration > 0 ? media.duration : 0;
+        const c = duration && !signal.aborted ? nameToAsk(m) : null;
+        if (!c) return saved ? saved.r : null;
+        const found = await this.ask(`/search.json?q=${encodeURIComponent(c.t + " " + c.a)}`, signal, "json");
+        const hit = found && Array.isArray(found.hits) ? pickHit(found.hits, m, duration) : null;
+        let r = null;
+        if (hit && !signal.aborted) {
+          const ttml = await this.ask(`/s/${hit.isrc}.ttml`, signal, "text");
+          r = typeof ttml === "string" ? lrcRedRecordOf(ttml, hit) : null;
+        }
+        if (signal.aborted) return saved ? saved.r : null;
+        this.store.set(key, { at: this.now(), r });
+        return r;
+      } catch {
+        return saved ? saved.r : null;
+      }
+    }
+    // The answer, or null when lrc.red hasn't got it. Throws when it couldn't be asked.
+    async ask(path, signal, as) {
+      const ctl = new AbortController(), stop = () => ctl.abort();
+      signal.addEventListener("abort", stop, { once: true });
+      const timer = setTimeout(stop, TIMEOUT_MS3);
+      try {
+        const res = await this.fetchFn(this.base + path, { signal: ctl.signal });
+        if (res.status === 429) {
+          const wait = Number(res.headers.get("Retry-After"));
+          this.pauseUntil = this.now() + (wait > 0 ? wait : 60) * 1e3;
+        }
+        if (res.status === 404) return null;
+        if (!res.ok) throw new Error("lrc.red HTTP " + res.status);
+        return as === "json" ? await res.json() : await res.text();
       } finally {
         clearTimeout(timer);
         signal.removeEventListener("abort", stop);
@@ -5783,6 +5904,16 @@ ${JSON.stringify(lines)}` }] }],
     for (let i = 0; i < text.length; i++) h = h * 33 + text.charCodeAt(i) >>> 0;
     return h.toString(36);
   };
+  var OFFER_MAX = 10;
+  var lengthText = (s) => s && s > 0 ? Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0") : "";
+  var choiceKeyOf = (r) => String(r.id) + (hasWordTiming(r) ? ":w" : hasSynced(r) ? ":l" : ":p");
+  var sourceOf = (r) => !r.unison ? "LRCLIB" : r.unison.lrcred ? "lrc.red" : r.unison.api ? "Better Lyrics" : "Unison";
+  function timingText(r) {
+    const t = r.unison ? r.unison.timing : hasWordTiming(r) ? "word" : hasSynced(r) ? "line" : "plain";
+    if (r.fit) return "timing fitted from another version";
+    if (t === "plain") return r.instrumental ? "instrumental" : "not timed";
+    return "timed by " + t;
+  }
   var emptyModel2 = (kind) => ({ kind, items: [], plain: [], hasWords: false, source: "", matchDuration: 0, trackId: 0, shift: 0, timingEnd: 0, fit: false });
   var UNISON_GRACE_MS = 1200;
   var SEARCH_AGAIN_GAP_MS = 1e4;
@@ -5796,7 +5927,15 @@ ${JSON.stringify(lines)}` }] }],
     gemini;
     unison;
     betterApi;
+    lrcRed;
     finder;
+    /** After "Search again": the answers to choose from, once every source has answered (null: none). */
+    choices = null;
+    /** "Search again" is still waiting for some source, before offering the choice. */
+    gathering = false;
+    /** The lyrics shown are the ones the person picked for this song. */
+    ownPick = false;
+    offered = null;
     clock = new PlaybackClock();
     picker;
     media = { title: "", artist: "", album: "", duration: 0 };
@@ -5805,7 +5944,7 @@ ${JSON.stringify(lines)}` }] }],
     model = emptyModel2(null);
     showing = null;
     // the record behind the model
-    options = { translateTo: "English", showTranslations: true, offsetMs: 0, latinLetters: false };
+    options = { translateTo: "English", showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false };
     tr = { key: "", on: null, busy: false };
     trFill = null;
     searchedAgainAt = -Infinity;
@@ -5844,6 +5983,7 @@ ${JSON.stringify(lines)}` }] }],
       this.gemini = new Gemini(this.store, { fetch: o.fetch, now: this.now });
       this.unison = new Unison(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
       this.betterApi = new BetterLyricsApi(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
+      this.lrcRed = new LrcRed(this.store, { fetch: o.fetch, now: this.now, durationWaitMs: o.durationWaitMs });
       this.finder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.media, now: this.now, durationWaitMs: o.durationWaitMs });
       this.upcomingFinder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.upcomingMedia, now: this.now, durationWaitMs: o.durationWaitMs });
       this.picker = new VersionPicker({
@@ -5892,6 +6032,8 @@ ${JSON.stringify(lines)}` }] }],
       }
       this.key = key;
       this.reportedKey = "";
+      this.dropChoices();
+      this.ownPick = false;
       this.picker.stop();
       Object.assign(this.media, { title, artist, album, duration, videoId });
       this.showing = null;
@@ -5914,7 +6056,7 @@ ${JSON.stringify(lines)}` }] }],
       }
       this.cancelPrep();
       const known = this.store.get(cacheKeyOf(artist, title));
-      const instant = !!(known && known.hit && known.r && known.r.altv === ALT_VERSION);
+      const instant = !!(known && known.hit && known.r && known.r.altv === ALT_VERSION) || !!this.ownPickFor(key);
       this.timer = setTimeout(() => this.runLookup({ title, artist, key, ctl, attempt: 0 }), instant ? 0 : this.debounceMs);
     }
     setPlayback(p) {
@@ -5959,10 +6101,11 @@ ${JSON.stringify(lines)}` }] }],
         if (!ctl.signal.aborted) this.preparedKey = next.key;
       };
       this.prep = job;
-      job.done = Promise.all([
+      job.done = this.ownPickFor(next.key) ? Promise.resolve().then(finished) : Promise.all([
         this.upcomingFinder.lookup({ title: next.title, artist: next.artist, album: next.album }, ctl.signal),
         this.unison.find(this.upcomingMedia, ctl.signal),
-        this.betterApi.find(this.upcomingMedia, ctl.signal)
+        this.betterApi.find(this.upcomingMedia, ctl.signal),
+        this.lrcRed.find(this.upcomingMedia, ctl.signal)
       ]).then(finished, finished);
     }
     translateUpcoming(next) {
@@ -5993,6 +6136,7 @@ ${JSON.stringify(lines)}` }] }],
       if (typeof o.showTranslations === "boolean") this.options.showTranslations = o.showTranslations;
       if (typeof o.offsetMs === "number" && Number.isFinite(o.offsetMs)) this.options.offsetMs = o.offsetMs;
       if (typeof o.latinLetters === "boolean") this.options.latinLetters = o.latinLetters;
+      if (typeof o.lineByLine === "boolean") this.options.lineByLine = o.lineByLine;
       this.onChange("translation");
     }
     /** Text as it's shown: in Latin letters when that's turned on. Only ever for showing, never for looking up lyrics. */
@@ -6050,7 +6194,7 @@ ${JSON.stringify(lines)}` }] }],
         case "loading":
           return "Finding lyrics…";
         case "none":
-          return this.reportedKey && this.reportedKey === this.key ? "Lyrics reported · hidden for this play" : "No lyrics on LRCLIB, Unison or Better Lyrics" + (this.gemini.problem ? " · " + this.gemini.problem : "");
+          return this.reportedKey && this.reportedKey === this.key ? "Lyrics reported · hidden for this play" : "No lyrics on LRCLIB, Unison, Better Lyrics or lrc.red" + (this.gemini.problem ? " · " + this.gemini.problem : "");
         case "instrumental":
           return "Instrumental";
         case "plain":
@@ -6102,13 +6246,88 @@ ${JSON.stringify(lines)}` }] }],
       this.store.remove(cacheKeyOf(asked.artist, asked.title));
       this.unison.forget(this.media);
       this.betterApi.forget(this.media);
+      this.lrcRed.forget(this.media);
+      this.dropChoices();
       this.showing = null;
       this.recheckKey = "";
       this.reportedKey = "";
       this.model = emptyModel2("loading");
       this.onChange("lyrics");
       const ctl = this.ctl = new AbortController();
-      void this.runLookup({ ...asked, key: song, ctl, attempt: 0 });
+      void this.runLookup({ ...asked, key: song, ctl, attempt: 0, offer: true });
+    }
+    /* ---------- choosing the lyrics ---------- */
+    pickKey(song) {
+      return "pick|" + song;
+    }
+    ownPickFor(song) {
+      const p = song ? this.store.get(this.pickKey(song)) : null;
+      return p && p.r && typeof p.k === "string" ? p : null;
+    }
+    dropChoices() {
+      const had = !!this.choices || this.gathering;
+      this.choices = null;
+      this.offered = null;
+      this.gathering = false;
+      if (had) this.onChange("choices");
+    }
+    // Every answer the sources gave, best first as LYRICS_PRIORITY ranks them, plus the line timing of
+    // an upload timed by word (LRCLIB's word timing is sometimes off where its line timing isn't), and
+    // LRCLIB's other uploads of the song. Labelled by source and timing only.
+    offerChoices(auto, answers) {
+      const recs = /* @__PURE__ */ new Map(), list = [];
+      const add = (r, source, extra = "") => {
+        if (!r || !hasAny(r) || list.length >= OFFER_MAX) return;
+        const key = choiceKeyOf(r);
+        if (recs.has(key)) return;
+        const few = r.unison && !r.unison.api && r.unison.confidence === "low" ? "few votes so far" : "";
+        recs.set(key, r);
+        list.push({ key, source, detail: [timingText(r), extra, few, lengthText(r.duration)].filter(Boolean).join(" · "), current: false });
+      };
+      const withLines = (r, source, extra = "") => {
+        add(r, source, extra);
+        if (r && hasWordTiming(r) && r.syncedLyrics) add(asLineTimed(r), source, extra || "same upload");
+      };
+      for (const [source, r] of answers) {
+        if (source !== "LRCLIB") {
+          add(r, source);
+          continue;
+        }
+        withLines(r, source);
+        for (const x of r && r.alts || []) withLines(x, source, "another upload");
+      }
+      list.sort((x, y) => rankOf(recs.get(x.key)) - rankOf(recs.get(y.key)) || 0);
+      this.offered = { key: this.key, auto, recs };
+      this.choices = list.length > 1 || list.length === 1 && this.ownPick ? [{ key: "auto", source: "Automatic", detail: auto ? sourceOf(auto) + ", " + timingText(auto) : "none found", current: false }, ...list] : null;
+      this.markCurrent();
+    }
+    markCurrent() {
+      if (!this.choices) return;
+      const k = this.ownPick && this.showing ? choiceKeyOf(this.showing) : "auto";
+      for (const c of this.choices) c.current = c.key === k;
+    }
+    /** Shows these lyrics (a key of choices), and keeps them for this song; "auto" goes back to the ranking. */
+    choose(key) {
+      const o = this.offered, asked = this.asked;
+      if (!o || o.key !== this.key || !asked) return;
+      const r = key === "auto" ? o.auto : o.recs.get(key);
+      if (key !== "auto" && !r) return;
+      this.picker.stop();
+      if (key === "auto") {
+        this.store.remove(this.pickKey(this.key));
+        this.ownPick = false;
+      } else {
+        const { alts: _alts, picked: _picked, ...keep } = r;
+        this.store.set(this.pickKey(this.key), { at: this.now(), r: keep, k: key });
+        this.ownPick = true;
+      }
+      this.showing = r || null;
+      this.model = buildLyrics(r || null, this.media);
+      if (!this.ownPick && this.model.kind === "synced" && r) this.picker.start(r, cacheKeyOf(asked.artist, asked.title));
+      this.markCurrent();
+      this.applyCachedTr();
+      this.onChange("lyrics");
+      this.onChange("choices");
     }
     /** Lyrics whose timing was fitted here from another version: shown as unsynced lines for this play instead. */
     unsync() {
@@ -6130,6 +6349,8 @@ ${JSON.stringify(lines)}` }] }],
       this.abort();
       this.cancelPrep();
       this.picker.stop();
+      this.dropChoices();
+      this.ownPick = false;
       this.key = "";
       Object.assign(this.media, { title: "", artist: "", album: "", duration: 0 });
       this.model = emptyModel2(null);
@@ -6142,7 +6363,7 @@ ${JSON.stringify(lines)}` }] }],
     // with the length known, the right upload is usually there.
     durationKnown() {
       const m = this.model;
-      if (!this.key || !this.asked || m.kind !== "synced" || this.recheckKey === this.key) return;
+      if (!this.key || !this.asked || m.kind !== "synced" || this.recheckKey === this.key || this.ownPick) return;
       if (!(this.media.duration > 0) || !this.finder.lengthOff(m.matchDuration) && !(m.timingEnd > this.media.duration + 2)) return;
       const c = this.store.get(cacheKeyOf(this.asked.artist, this.asked.title));
       if (c && c.durFor && Math.abs(c.durFor - this.media.duration) <= 2) return;
@@ -6151,16 +6372,25 @@ ${JSON.stringify(lines)}` }] }],
       const ctl = this.ctl = new AbortController();
       void this.runLookup({ ...this.asked, key: this.key, ctl, attempt: 0, recheck: true });
     }
+    // (offer: "Search again", which offers every answer to choose from once all have come.)
     async runLookup(job) {
       const { title, artist, key, ctl } = job;
       let failed = false;
       try {
-        const r = await this.allSources({ title, artist, key, ctl });
+        const own = job.recheck ? null : this.ownPickFor(key);
+        if (own) {
+          own.at = this.now();
+          this.store.set(this.pickKey(key), own);
+        }
+        const r = own && !job.offer ? own.r : await this.allSources({ title, artist, key, ctl, offer: job.offer });
         if (ctl.signal.aborted || this.key !== key) return;
         if (job.recheck && (!r || !hasSynced(r) || r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0))) return;
-        this.showing = r;
-        this.model = buildLyrics(r, this.media);
-        if (this.model.kind === "synced") this.picker.start(r, cacheKeyOf(artist, title));
+        const shown = own ? own.r : r;
+        this.ownPick = !!own;
+        this.showing = shown;
+        this.model = buildLyrics(shown, this.media);
+        this.markCurrent();
+        if (this.model.kind === "synced" && !own) this.picker.start(shown, cacheKeyOf(artist, title));
         else this.picker.stop();
       } catch (err) {
         if (ctl.signal.aborted || this.key !== key) return;
@@ -6181,36 +6411,53 @@ ${JSON.stringify(lines)}` }] }],
       this.followTranslation();
       if (!job.recheck && this.model.kind === "synced") this.durationKnown();
     }
-    // Every song is asked of Unison, the Better Lyrics API and LRCLIB at the same time, and
+    // Every song is asked of Unison, the Better Lyrics API, lrc.red and LRCLIB at the same time, and
     // LYRICS_PRIORITY says which is shown. An answer no source still to answer could beat shows at
     // once (LRCLIB's lookup still finishes, and is saved). Once LRCLIB has answered, the others get a
     // moment; if one takes longer, its lyrics replace those shown only if they rank higher.
     async allSources(job) {
       const { title, artist, key, ctl } = job, signal = ctl.signal;
-      let u, a, l;
+      let u, a, d, l;
       let failed = false, failure = null;
       const fromUnison = this.unison.find(this.media, signal).then((r) => u = r);
       const fromApi = this.betterApi.find(this.media, signal).then((r) => a = r);
+      const fromRed = this.lrcRed.find(this.media, signal).then((r) => d = r);
       const fromLrclib = this.finder.lookup({ title, artist, album: this.media.album }, signal).catch((e) => {
         failed = true;
         failure = e;
         return null;
       }).then((r) => l = r);
-      const best = () => chooseLyrics(chooseLyrics(u, a, this.media.duration), l, this.media.duration);
+      const dur = () => this.media.duration;
+      const best = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), l, dur());
+      if (job.offer) {
+        this.gathering = true;
+        this.onChange("choices");
+        void Promise.all([fromUnison, fromApi, fromRed, fromLrclib]).then(() => {
+          if (signal.aborted || this.key !== key) return;
+          this.gathering = false;
+          this.offerChoices(best(), [["Unison", u], ["Better Lyrics", a], ["lrc.red", d], ["LRCLIB", l]]);
+          this.onChange("choices");
+        });
+      }
       await new Promise((resolve) => {
         let grace = 0;
         const check = () => {
-          const couldBeat = Math.min(u === void 0 ? 0 : Infinity, a === void 0 ? FIRST_API : Infinity, l === void 0 ? FIRST_LRCLIB : Infinity);
+          const couldBeat = Math.min(
+            u === void 0 ? 0 : Infinity,
+            a === void 0 ? FIRST_API : Infinity,
+            d === void 0 ? FIRST_LRCRED : Infinity,
+            l === void 0 ? FIRST_LRCLIB : Infinity
+          );
           const b = best();
           if (couldBeat === Infinity || b && rankOf(b) < couldBeat) {
             if (grace) clearTimeout(grace);
             resolve();
           } else if (l !== void 0 && !grace) grace = setTimeout(resolve, UNISON_GRACE_MS);
         };
-        for (const heard of [fromUnison, fromApi, fromLrclib]) void heard.then(check);
+        for (const heard of [fromUnison, fromApi, fromRed, fromLrclib]) void heard.then(check);
       });
       const replaceIfBetter = (late) => {
-        if (signal.aborted || this.key !== key || !late || chooseLyrics(late, this.showing, this.media.duration) !== late) return;
+        if (signal.aborted || this.key !== key || this.ownPick || !late || chooseLyrics(late, this.showing, dur()) !== late) return;
         this.showing = late;
         this.picker.stop();
         this.model = buildLyrics(late, this.media);
@@ -6219,6 +6466,7 @@ ${JSON.stringify(lines)}` }] }],
       };
       if (u === void 0) void fromUnison.then(replaceIfBetter);
       if (a === void 0) void fromApi.then(replaceIfBetter);
+      if (d === void 0) void fromRed.then(replaceIfBetter);
       const chosen = best();
       if (failed && !chosen) throw failure;
       return chosen;
@@ -6541,6 +6789,10 @@ ${JSON.stringify(lines)}` }] }],
     onLrclib = null;
     /** Set by the host: opens the Better Lyrics site in the browser. */
     onBetterLyrics = null;
+    /** Opens the song's page on lrc.red (given its ISRC). */
+    onLrcRed = null;
+    reopenChoices = false;
+    offeredList = null;
     /** Whenever a break's bars start or stop moving with the music, so the host can send the levels more often meanwhile. */
     onBars = null;
     /** Whenever what the buttons can do might have changed. */
@@ -6646,11 +6898,20 @@ ${JSON.stringify(lines)}` }] }],
       if (what === "lyrics" || what === "translation") {
         if (what === "lyrics" && this.lastKind === "synced" && this.engine.model.kind === "synced") this.fadeNext = true;
         this.lastKind = this.engine.model.kind;
+        const choicesOpen = !this.menu.hidden && !!this.menu.querySelector(".lmenu-choice");
         this.render();
+        if (choicesOpen && this.engine.choices) this.openChoices();
       }
       if (what === "track") {
         this.markLonger();
         if (this.nodes.length && !this.jumping) this.layoutTo(this.idx);
+      }
+      if (what === "choices") {
+        this.showCredit();
+        const list = this.engine.choices;
+        if (list && (this.reopenChoices || this.offeredList !== list)) this.openChoices();
+        this.offeredList = list;
+        this.reopenChoices = false;
       }
       this.updateChrome();
     }
@@ -6753,7 +7014,7 @@ ${JSON.stringify(lines)}` }] }],
       }
       if (m.kind !== "synced") return;
       for (const it of m.items) {
-        it.show = it.gap ? null : it.words ? it.words : it.est ? it.est : null;
+        it.show = it.gap ? null : it.words ? it.words : it.est && !e.options.lineByLine ? it.est : null;
         const n = el("div");
         if (it.gap) {
           n.className = "line gap";
@@ -6864,15 +7125,53 @@ ${JSON.stringify(lines)}` }] }],
         if (this.onUnison) this.onUnison(page);
       };
       const src = el("span", "credit-src");
-      src.append("Lyrics from ", c && c.api ? link("Better Lyrics", () => {
+      const red2 = c && c.lrcred;
+      src.append("Lyrics from ", red2 ? link("lrc.red", () => {
+        if (this.onLrcRed) this.onLrcRed(red2);
+      }) : c && c.api ? link("Better Lyrics", () => {
         if (this.onBetterLyrics) this.onBetterLyrics();
       }) : c ? link("Unison", unison(unisonPage(c))) : link("LRCLIB", () => {
         if (this.onLrclib) this.onLrclib(id);
       }));
       if (c && c.name && c.key) src.append(" · submitted by ", link(c.name, unison(unisonCurator(c))));
-      const again = this.button("credit-link credit-again", "Search again", () => this.engine.searchAgain());
-      again.title = "Look this song up again on Unison, Better Lyrics and LRCLIB";
+      if (this.engine.ownPick) src.append(" · your pick");
+      const e = this.engine;
+      const again = e.gathering ? el("span", "credit-wait", "Asking every source…") : e.choices ? this.button("credit-link credit-again", "Choose lyrics", () => this.openChoices()) : this.button("credit-link credit-again", "Search again", () => e.searchAgain());
+      if (!e.gathering) again.title = e.choices ? "Pick which source’s lyrics to show for this song" : "Look this song up again on Unison, Better Lyrics, lrc.red and LRCLIB, and choose which lyrics to show";
+      again.classList.add("credit-again");
       box.append(src, el("span", "credit-dot", "·"), again);
+    }
+    // "Search again" found these: every source's lyrics for the song, with the one shown ticked.
+    // Picking one shows it at once and keeps the menu open, so they can be compared; the pick stays
+    // for this song ("Automatic" goes back to the usual order).
+    openChoices() {
+      const e = this.engine, list = e.choices;
+      if (!list) return;
+      this.closeMenu();
+      const near = this.credit.querySelector(".credit-again");
+      const items = list.map((ch) => {
+        const b2 = this.button("lmenu-item lmenu-choice", "", () => {
+          this.reopenChoices = true;
+          e.choose(ch.key);
+        });
+        b2.setAttribute("role", "menuitemradio");
+        b2.setAttribute("aria-checked", String(ch.current));
+        b2.append(el("span", "lmenu-tick"), el("span", "lmenu-src", ch.source), el("span", "lmenu-detail", ch.detail));
+        return b2;
+      });
+      this.menu.replaceChildren(
+        el("div", "lmenu-note", "Lyrics for this song from every source. The one you pick stays for this song."),
+        ...items,
+        this.menuEntry("Done", () => {
+        })
+      );
+      this.menu.hidden = false;
+      const r = this.menu.getBoundingClientRect(), b = near ? near.getBoundingClientRect() : this.credit.getBoundingClientRect();
+      this.menu.style.left = Math.max(8, Math.min(b.right - r.width, innerWidth - r.width - 8)) + "px";
+      const above = b.top - r.height - 8;
+      this.menu.style.top = (above >= 8 ? above : Math.max(8, Math.min(b.bottom + 8, innerHeight - r.height - 8))) + "px";
+      const focus = this.menu.querySelector('[aria-checked="true"]') || this.menu.querySelector("button");
+      focus.focus({ preventScroll: true });
     }
     // Lyrics timed for a longer version: their lines run past this song's end. The first line that
     // can't come any more gets a small "Lyrics from a longer version" label, and from there on the
