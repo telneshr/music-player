@@ -22,6 +22,12 @@ public partial class App : Application
             Shutdown(AiTiming.RunCheck(e.Args.Skip(aiCheck + 1).ToArray()));
             return;
         }
+        var aiWrite = Array.IndexOf(e.Args, "--ai-write");
+        if (aiWrite >= 0)
+        {
+            Shutdown(AiWords.RunCheck(e.Args.Skip(aiWrite + 1).ToArray()));
+            return;
+        }
         SetCurrentProcessExplicitAppUserModelID(AppId);
         var name = InstanceName;
 #if DEBUG

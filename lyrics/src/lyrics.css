@@ -220,6 +220,15 @@ html.big.hidecursor .credit { bottom: 24px; } /* the bar has gone: down into its
 }
 .lmenu-item:hover, .lmenu-item:focus-visible { background: rgba(255, 255, 255, .1); outline: 0; }
 .lmenu { max-height: calc(100vh - 16px); overflow-y: auto; }
+/* Writing the words again: the hint box. */
+.lmenu-hint {
+  display: block; box-sizing: border-box; width: 300px; max-width: calc(100vw - 40px); margin: 8px 6px; padding: 9px 11px;
+  border: 1px solid rgba(255, 255, 255, .16); border-radius: 10px; background: rgba(0, 0, 0, .25);
+  color: #fff; font: 500 14px/1.4 var(--font); resize: vertical;
+}
+.lmenu-hint:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: 2px; }
+.lmenu-go { color: var(--accent, #ffd23f); }
+.np .aiwrite { pointer-events: auto; margin-top: 14px; }
 /* The "Search again" choice: a tick, the source, and under it how it's timed. */
 .lmenu-choice { display: grid; grid-template-columns: 20px 1fr; column-gap: 6px; max-width: 300px; }
 .lmenu-tick { grid-row: span 2; align-self: center; width: 8px; height: 8px; margin-left: 4px; border: 2px solid rgba(255, 255, 255, .5); border-radius: 50%; }

@@ -5,41 +5,60 @@ using System.Text.Json;
 namespace YTMusicDesktop;
 
 /// <summary>
-/// Timing a song's words by AI, from the interface's ask to its answer. The interface sends the song's
-/// video and LRCLIB's lines; the YouTube page then passes that song's sound here as it plays (see
-/// player-bridge.js), keyed by where in the song it is; once every line's stretch has been heard (or the
-/// song is left part-heard), AiTiming times the words and the interface gets when each word starts.
-/// The sound is held in memory only, for one song, and let go once timed: never saved or sent anywhere.
+/// Timing a song's words by AI (or writing them down, for a song with no lyrics), from the interface's
+/// ask to its answer. The interface sends the song's video and LRCLIB's lines; the YouTube page then
+/// passes that song's sound here as it plays (see player-bridge.js), keyed by where in the song it is;
+/// once every line's stretch has been heard (or the song is left part-heard), AiTiming times the words
+/// and the interface gets when each word starts.
+/// The sound is held in memory only, never saved or sent anywhere. What the AI heard of the last song
+/// it worked on (the vocals, and the letters it heard in them) is kept a while, so asking again (with
+/// extra words, say) needn't play the song again: until another song is heard, or 15 minutes.
 /// The automatic timing waits while a game runs (or anything full screen); asked from the menu, it doesn't.
 /// </summary>
 sealed class AiListen
 {
     readonly Action<string> toUi, toPlayer, log;
+    readonly Action<Action> toUiThread;
     readonly Func<bool> gameRunning;
     readonly SemaphoreSlim one = new(1, 1); // the models, one song at a time
     Job? job;
+    Kept? kept;
+    static readonly TimeSpan KeptFor = TimeSpan.FromMinutes(15);
 
-    sealed class Job
+    /// <summary>What's wanted of a song: its lines timed, or (Lines null) its words written down.</summary>
+    sealed class Ask_
     {
         public required string Video, Key;
         public required bool Auto;
-        public required List<AiTiming.LineIn> Lines;
+        public List<AiTiming.LineIn>? Lines;
+        public string? Hint;
         public required List<(double from, double to)> Needed;
         public double Length;
+        public bool Whole => Lines == null || Lines.All(l => l.T == null);
+    }
+
+    sealed class Job
+    {
+        public required Ask_ Want;
         public int Rate;
         public float[] L = [], R = [];
+        public bool Ending; // (the song is over: its last pieces are awaited)
         public readonly List<(double from, double to)> Heard = [];
     }
 
-    public AiListen(Action<string> toUi, Action<string> toPlayer, Action<string> log, Func<bool> gameRunning)
+    sealed record Kept(string Video, AiTiming.Voice Voice, List<(double from, double to)> Heard, DateTime At);
+
+    public AiListen(Action<string> toUi, Action<string> toPlayer, Action<string> log, Func<bool> gameRunning, Action<Action> toUiThread)
     {
-        this.toUi = toUi; this.toPlayer = toPlayer; this.log = log; this.gameRunning = gameRunning;
+        this.toUi = toUi; this.toPlayer = toPlayer; this.log = log; this.gameRunning = gameRunning; this.toUiThread = toUiThread;
     }
 
     void Say(string key, string state, bool auto) => toUi(JsonSerializer.Serialize(new { type = "aiStatus", key, state, auto }));
     void Listen(string video) => toPlayer(JsonSerializer.Serialize(new { cmd = "aiListen", value = 0, id = video }));
 
-    /// <summary>The interface asks: {video, key, length, lines:[{t, words}]}.</summary>
+    static bool Covers(List<(double from, double to)> heard, (double from, double to) w) => heard.Any(h => h.from <= w.from + 0.05 && h.to >= w.to - 0.05);
+
+    /// <summary>The interface asks for a song's words to be timed: {video, key, length, lines:[{t, words}]}.</summary>
     public void Ask(string json, bool auto)
     {
         using var doc = JsonDocument.Parse(json);
@@ -51,13 +70,52 @@ sealed class AiListen
         var lines = root.GetProperty("lines").EnumerateArray().Select(e => new AiTiming.LineIn(
             e.TryGetProperty("t", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetDouble() : null,
             e.GetProperty("words").EnumerateArray().Select(w => w.GetString() ?? "").ToArray())).ToList();
-        if (job != null && job.Video == video && job.Key == key) { if (!auto) Say(key, "listening", false); return; }
-        if (job != null) Finish(job); // (the one before, with what was heard of it)
         var length = root.TryGetProperty("length", out var l) && l.ValueKind == JsonValueKind.Number ? l.GetDouble() : 0;
-        job = new Job { Video = video, Key = key, Auto = auto, Lines = lines, Needed = AiTiming.Windows(lines, length), Length = length };
-        log($"ai listening ({(auto ? "auto" : "asked")}, {lines.Count} lines)"); // (no lyrics, no title)
-        Listen(video);
-        if (!auto) Say(key, "listening", false);
+        var needed = AiTiming.Windows(lines, length);
+        if (needed.Count == 0) { if (!auto) Say(key, "failed", false); return; }
+        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length });
+    }
+
+    /// <summary>The interface asks for a song's words to be written down (it has no lyrics):
+    /// {video, key, length, hint}. Never automatic.</summary>
+    public void AskWrite(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var video = root.GetProperty("video").GetString() ?? "";
+        var key = root.GetProperty("key").GetString() ?? "";
+        if (video.Length is < 6 or > 20 || key.Length == 0) return;
+        if (!AiTiming.ModelsPresent().aligner || !AiWords.Present()) { Say(key, "missing", false); return; }
+        var length = root.TryGetProperty("length", out var l) && l.ValueKind == JsonValueKind.Number ? l.GetDouble() : 0;
+        var hint = root.TryGetProperty("hint", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() : null;
+        var needed = AiTiming.Windows([new AiTiming.LineIn(null, [])], length);
+        if (needed.Count == 0) { Say(key, "failed", false); return; }
+        Start(new Ask_ { Video = video, Key = key, Auto = false, Hint = hint, Needed = needed, Length = length });
+    }
+
+    void Start(Ask_ want)
+    {
+        // Heard already (asked again): no need to play it again.
+        var k = kept;
+        if (k != null && (DateTime.Now - k.At > KeptFor)) kept = k = null;
+        if (k != null && k.Video == want.Video && want.Needed.All(w => Covers(k.Heard, w)))
+        {
+            log($"ai: {(want.Lines == null ? "writing" : "timing")} again from what was heard");
+            if (!want.Auto) Say(want.Key, "working", false);
+            _ = Task.Run(() => Run(want, k, null));
+            return;
+        }
+        if (job != null && job.Want.Video == want.Video && job.Want.Key == want.Key && (job.Want.Lines == null) == (want.Lines == null))
+        {
+            if (want.Lines == null) job.Want.Hint = want.Hint;
+            if (!want.Auto) Say(want.Key, want.Whole ? "listeningWhole" : "listening", false);
+            return;
+        }
+        if (job != null) Finish(job); // (the one before, with what was heard of it)
+        job = new Job { Want = want };
+        log($"ai listening ({(want.Auto ? "auto" : "asked")}, {(want.Lines == null ? "to write the words" : want.Lines.Count + " lines")})"); // (no lyrics, no title)
+        Listen(want.Video);
+        if (!want.Auto) Say(want.Key, want.Whole ? "listeningWhole" : "listening", false);
     }
 
     /// <summary>A few seconds of the song: {id, at, rate, data} (16-bit stereo, base64).</summary>
@@ -67,7 +125,7 @@ sealed class AiListen
         if (j == null) return;
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
-        if (root.GetProperty("id").GetString() != j.Video) return;
+        if (root.GetProperty("id").GetString() != j.Want.Video) return;
         double at = root.GetProperty("at").GetDouble();
         int rate = root.GetProperty("rate").GetInt32();
         var bytes = Convert.FromBase64String(root.GetProperty("data").GetString() ?? "");
@@ -75,7 +133,7 @@ sealed class AiListen
         if (j.Rate != rate)
         {
             // (A new sound card rate: what was heard at the old one goes.)
-            double len = Math.Max(j.Length, j.Needed.Count > 0 ? j.Needed[^1].to : 0) + 15;
+            double len = Math.Max(j.Want.Length, j.Want.Needed.Count > 0 ? j.Want.Needed[^1].to : 0) + 15;
             if (len > 1200) return; // (twenty minutes at most: no song this long is worth the memory)
             j.Rate = rate; j.L = new float[(int)(len * rate)]; j.R = new float[j.L.Length]; j.Heard.Clear();
         }
@@ -85,14 +143,17 @@ sealed class AiListen
         if (n <= 0) return;
         for (int i = 0; i < n; i++) { j.L[start + i] = pcm[2 * i] / 32768f; j.R[start + i] = pcm[2 * i + 1] / 32768f; }
         AddRange(j.Heard, (at, at + n / (double)rate));
-        if (j.Needed.All(w => j.Heard.Any(h => h.from <= w.from + 0.05 && h.to >= w.to - 0.05))) Finish(j);
+        if (j.Want.Needed.All(w => Covers(j.Heard, w))) Finish(j);
     }
 
-    /// <summary>The page's state: another song means the one listened to is over.</summary>
+    /// <summary>The page's state: another song means the one listened to is over. Its last seconds are
+    /// still on their way from the page (it sends every few seconds), so they're waited for first.</summary>
     public void OnSong(string video)
     {
         var j = job;
-        if (j != null && video.Length > 0 && video != j.Video) Finish(j);
+        if (j == null || video.Length == 0 || video == j.Want.Video || j.Ending) return;
+        j.Ending = true;
+        _ = Task.Delay(TimeSpan.FromSeconds(1.5)).ContinueWith(_ => toUiThread(() => { if (job == j) Finish(j); }));
     }
 
     /// <summary>The page can't give its sound (it's been turned off there).</summary>
@@ -101,7 +162,7 @@ sealed class AiListen
         var j = job;
         if (j == null) return;
         job = null;
-        Say(j.Key, "failed", j.Auto);
+        Say(j.Want.Key, "failed", j.Want.Auto);
     }
 
     // Pieces closer than this count as one stretch heard: the page re-reads the player's clock now and
@@ -123,41 +184,70 @@ sealed class AiListen
     void Finish(Job j)
     {
         if (job == j) { job = null; Listen(""); }
-        bool any = j.Rate > 0 && j.Needed.Any(w => j.Heard.Any(h => h.from <= w.from + 0.05 && h.to >= w.to - 0.05));
-        if (!any) { log("ai: not enough heard"); if (!j.Auto) Say(j.Key, "partly", false); return; }
-        _ = Task.Run(() => Run(j));
+        bool any = j.Rate > 0 && j.Want.Needed.Any(w => Covers(j.Heard, w));
+        if (!any) { log("ai: not enough heard"); if (!j.Want.Auto) Say(j.Want.Key, j.Want.Whole ? "partlyWhole" : "partly", false); return; }
+        _ = Task.Run(() => Run(j.Want, null, j));
     }
 
-    async Task Run(Job j)
+    // Hears the song (from the job's sound) or uses what was kept of it, then does what's wanted.
+    async Task Run(Ask_ want, Kept? k, Job? j)
     {
         await one.WaitAsync();
         try
         {
             Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
-            if (j.Auto) while (gameRunning()) await Task.Delay(TimeSpan.FromSeconds(20));
-            // Nothing heard (the sound off): no use timing silence.
-            double sum = 0; long count = 0;
-            foreach (var (from, to) in j.Heard)
-                for (long i = (long)(from * j.Rate); i < Math.Min(j.L.Length, (long)(to * j.Rate)); i += 7) { sum += j.L[i] * j.L[i] + j.R[i] * j.R[i]; count += 2; }
-            if (count == 0 || Math.Sqrt(sum / count) < 1e-4) { Say(j.Key, "silent", j.Auto); return; }
-            var heard = j.Heard.ToList();
-            var res = AiTiming.Time(j.L, j.R, j.Rate, j.Lines, heard, length: j.Length);
-            j.L = []; j.R = []; // (the sound goes now)
-            bool partly = j.Needed.Any(w => !heard.Any(h => h.from <= w.from + 0.05 && h.to >= w.to - 0.05));
+            if (want.Auto) while (gameRunning()) await Task.Delay(TimeSpan.FromSeconds(20));
+            var seconds = new Dictionary<string, double>();
+            if (k == null)
+            {
+                // Nothing heard (the sound off): no use timing silence.
+                double sum = 0; long count = 0;
+                foreach (var (from, to) in j!.Heard)
+                    for (long i = (long)(from * j.Rate); i < Math.Min(j.L.Length, (long)(to * j.Rate)); i += 7) { sum += j.L[i] * j.L[i] + j.R[i] * j.R[i]; count += 2; }
+                if (count == 0 || Math.Sqrt(sum / count) < 1e-4) { Say(want.Key, "silent", want.Auto); return; }
+                var voice = AiTiming.Listen(j.L, j.R, j.Rate, true, seconds);
+                j.L = []; j.R = []; // (the sound goes now: only what the AI heard in it is kept)
+                k = kept = new Kept(want.Video, voice, j.Heard.ToList(), DateTime.Now);
+                var mine = k;
+                _ = Task.Delay(KeptFor).ContinueWith(_ => { if (kept == mine) kept = null; });
+            }
+            var heard = k.Heard;
+            if (want.Lines == null) { await WriteWords(want, k, seconds); return; }
+            var res = AiTiming.Place(k.Voice, want.Lines, heard, want.Length, seconds);
+            bool partly = want.Needed.Any(w => !Covers(heard, w));
             log($"ai timed on {res.Device}, vocals {(res.Separated ? "separated" : "not separated")}, " + string.Join(", ", res.Seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s")));
-            log($"ai: {res.Starts.Count(s => s != null)} of {j.Needed.Count} lines timed, heard in {heard.Count} stretch(es)"); // (counts only)
-            toUi(JsonSerializer.Serialize(new { type = "aiTimed", key = j.Key, auto = j.Auto, partly, starts = res.Starts }));
+            log($"ai: {res.Starts.Count(s => s != null)} of {want.Lines.Count} lines timed, heard in {heard.Count} stretch(es)"); // (counts only)
+            toUi(JsonSerializer.Serialize(new { type = "aiTimed", key = want.Key, auto = want.Auto, partly, starts = res.Starts, ends = res.Ends }));
         }
         catch (Exception e)
         {
             log("ai failed: " + e.GetType().Name);
-            Say(j.Key, "failed", j.Auto);
+            Say(want.Key, "failed", want.Auto);
         }
         finally
         {
-            j.L = []; j.R = [];
+            if (j != null) { j.L = []; j.R = []; }
             one.Release();
         }
+    }
+
+    // A song with no lyrics: Whisper writes its words down, then they're timed like LRCLIB's.
+    async Task WriteWords(Ask_ want, Kept k, Dictionary<string, double> seconds)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var (lines, language) = await AiWords.Write(k.Voice.Samples, k.Voice.Level, want.Hint);
+        seconds["write words"] = Math.Round(clock.Elapsed.TotalSeconds, 2);
+        if (lines.Count == 0) { log("ai: no words heard"); Say(want.Key, "noWords", false); return; }
+        var latin = AiWords.Latin(lines);
+        var res = latin
+            ? AiWords.Time(k.Voice, lines, k.Heard, want.Length, seconds)
+            : null;
+        log($"ai wrote {lines.Count} lines ({language}, {(latin ? "timed" : "not Latin letters: by line only")}), " + string.Join(", ", seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s"))); // (no words)
+        toUi(JsonSerializer.Serialize(new
+        {
+            type = "aiWritten", key = want.Key, language, hint = want.Hint ?? "",
+            lines = lines.Select((x, i) => new { t = x.Start, end = x.End, text = x.Text, starts = res?.Starts[i], lineEnd = res?.Ends[i] }),
+        }));
     }
 
     // ---------- a full-screen program (a game, a film, a presentation) ----------

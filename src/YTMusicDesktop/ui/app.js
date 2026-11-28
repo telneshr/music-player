@@ -217,6 +217,8 @@ function setUpLyricsView() {
     api.view.onSaveTiming = (name, text) => send('saveTiming', 0, JSON.stringify({ name, text }));
     // Timing the words by AI, on this PC: the app listens to the song as it plays, then times them.
     api.view.onAiTime = (req) => askAi(req, false);
+    // A song no source has lyrics for: the AI writes its words down (a test), with words to listen for.
+    api.view.onAiWrite = (req) => { if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint })); };
     // Timing words by hand plays a few seconds at a time, and pauses to step through them. The player only
     // toggles, and says what it's doing a moment later: what was asked last counts until then.
     let askedPlaying = false, askedAt = -Infinity;
@@ -241,7 +243,8 @@ function openUnisonPage(page) { send('openUnison', 0, page); }
 // ---------- timing the words by AI (the app's AiTiming) ----------
 // Only the song's video and LRCLIB's lines (with their times, split into words) go to the app; it listens
 // to the song as it plays and answers with when each word starts. Asked by the lyrics' menu, or, with
-// the setting on, for each song with LRCLIB's lyrics (once per song while the app runs).
+// the setting on, for each song with LRCLIB's lyrics (once per song while the app runs). For a song with
+// no lyrics, the app can write the words down too (a test, only when asked): the hint is the person's.
 const aiAskedFor = new Set();
 function askAi(req, auto) {
   if (!state.id) return;
@@ -257,7 +260,11 @@ function aiAutoCheck() {
 setInterval(aiAutoCheck, 4000);
 const AI_SAYS = {
   listening: 'Listening to the song: its words are timed once it has played through.',
+  listeningWhole: 'Listening to the song: play it from start to end, and its words follow once it ends.',
+  working: 'The AI is on it: its words follow in a minute.',
   partly: 'Only part of the song was heard. Its words are timed there, and the rest next time it plays.',
+  partlyWhole: 'Not all of the song was heard. Play it from its start to its end, and ask again.',
+  noWords: 'The AI heard no words in this song.',
   missing: 'The AI word timing needs its files, which aren’t on this PC yet.',
   silent: 'Nothing was heard (the sound is off), so the words weren’t timed.',
   failed: 'The words couldn’t be timed this time.',
@@ -266,8 +273,13 @@ const AI_SAYS = {
 function onAiMessage(m) {
   const api = lyricsApi();
   if (m.type === 'aiTimed') {
-    const kept = api && api.engine.saveAiTiming(m.key, m.starts);
+    const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends);
     if (kept && !m.auto && api) api.view.toast(m.partly ? AI_SAYS.partly : AI_SAYS.done, 4000);
+    return;
+  }
+  if (m.type === 'aiWritten') {
+    const kept = api && Array.isArray(m.lines) && api.engine.saveAiWritten(m.key, m.lines, m.hint || '', m.language || '');
+    if (kept) api.view.toast('The AI wrote this song’s words down. They may be wrong: right-click a line to write them again with a hint.', 6000);
     return;
   }
   // (The automatic timing works quietly, but says when it can't work at all.)
@@ -1859,7 +1871,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     pendingActs.delete(m.reqId);
     if (done) done(m);
   }
-  else if (m.type === 'aiTimed' || m.type === 'aiStatus') onAiMessage(m);
+  else if (m.type === 'aiTimed' || m.type === 'aiWritten' || m.type === 'aiStatus') onAiMessage(m);
   else if (m.type === 'audio') {
     const api = lyricsApi();
     if (api) api.engine.pushAudio(m.t, m.e);

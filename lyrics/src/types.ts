@@ -115,6 +115,8 @@ export interface LrcRecord {
   lyricsfile?: string | null;
   hasWordSync?: boolean;
   // Added here:
+  /** Words the AI wrote down here, for a song no source had lyrics for (a test). */
+  aiWritten?: boolean;
   fit?: Fit;
   shift?: number;
   trs?: Record<string, string>;

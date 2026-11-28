@@ -25,13 +25,15 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
     <!-- Runs the AI word timing's models on the graphics card (DirectX 12), or the processor. -->
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.1" />
   </ItemGroup>
 
   <ItemGroup>
     <Content Include="ui\**\*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="bridge\**\*" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\..\lyrics\dist\**\*" Exclude="..\..\lyrics\dist\demo.*"
-             Link="ui\lyrics\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\lyrics\dist\**\*" Exclude="..\..\lyrics\dist\demo.*" Link="ui\lyrics\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

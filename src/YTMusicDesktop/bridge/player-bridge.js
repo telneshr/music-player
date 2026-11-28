@@ -734,10 +734,12 @@
   };
 
   // ---------- the song's sound for the AI word timing, only when asked ----------
-  // When the app is asked to time a song's words by AI (the lyrics' menu, or its setting), the sound of
-  // that one song goes to the app as it plays, three seconds at a time, with where in the song it is.
-  // The app keeps it in memory only, for that song only, lets it go once the words are timed or the
-  // song is left, and never saves or sends it on. Nothing is downloaded: it's the sound already playing
+  // When the app is asked to time a song's words by AI (the lyrics' menu, or its setting), or to write
+  // them down (a song with no lyrics), the sound of that one song goes to the app as it plays, three
+  // seconds at a time, with where in the song it is. The app keeps it in memory only, for that song
+  // only: the sound goes once the AI has heard it, and what the AI heard in it (the vocals) is kept a
+  // while, so asking again needn't play the song again (until another song is heard, or 15 minutes).
+  // It's never saved or sent on. Nothing is downloaded: it's the sound already playing
   // here, taken before the equalizer. It stops for an ad, a pause or another song; a seek starts a new
   // stretch. Otherwise nothing of the sound leaves this page but the levels above.
   const listen = { id: '', node: null, chunks: [], n: 0, from: -1, next: -1 };

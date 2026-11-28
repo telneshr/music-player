@@ -89,9 +89,9 @@ test('a changed text: still used when every line has as many words, not otherwis
 /* ---------- marking words ---------- */
 
 const until = async (cond: () => boolean) => { const t0 = Date.now(); while (!cond()) { if (Date.now() - t0 > 4000) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 10)); } };
-function engine(storage = new MemoryStorage()) {
+function engine(storage = new MemoryStorage(), found: LrcRecord | null = upload) {
   const fetch = (async (url: string) => {
-    if (url.includes('lrclib')) return fakeResponse({ status: 200, body: url.includes('/search') ? [upload] : upload });
+    if (url.includes('lrclib') && found) return fakeResponse({ status: 200, body: url.includes('/search') ? [found] : found });
     return fakeResponse({ status: 404, body: {} });
   }) as unknown as FetchLike;
   return new LyricsEngine({ fetch, storage, debounceMs: 0, durationWaitMs: 0 });
@@ -196,7 +196,7 @@ test('the AI is asked for LRCLIB\'s lines with their times, and its answer is ke
   const req = e.aiRequest()!;
   assert.ok(req && e.aiWanted());
   assert.deepEqual(req.lines.map((l) => l.t), [2, 5, 6]);
-  assert.deepEqual(req.lines.map((l) => l.words.length), [5, 1, 2]);
+  assert.deepEqual(req.lines.map((l) => l.words.length), [5, 0, 2]); // (a heading isn't sung: no words to time)
   // Heard only part of the song: the first and last lines.
   assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, null, 3.2, 3.6], null, null]), true);
   assert.equal(e.model.mine, 123456);
@@ -204,10 +204,71 @@ test('the AI is asked for LRCLIB\'s lines with their times, and its answer is ke
   assert.equal(e.aiWanted(), true); // (a line it can still time)
   // Next time, the rest; what it timed before stays.
   assert.ok(e.aiRequest());
-  assert.equal(e.saveAiTiming(req.key, [null, [5.1], [6.2, 6.7]]), true);
+  assert.equal(e.saveAiTiming(req.key, [null, [], [6.2, 6.7]]), true);
   const f = parseTiming(e.ownTimingFile()!.text)!;
-  assert.deepEqual(f.lines.map((l) => (l ? l.map((x) => x.t) : null)), [[2.1, 2.5, null, 3.2, 3.6], [5.1], [6.2, 6.7]]);
+  assert.deepEqual(f.lines.map((l) => (l ? l.map((x) => x.t) : null)), [[2.1, 2.5, null, 3.2, 3.6], null, [6.2, 6.7]]);
   assert.equal(e.aiWanted(), false);
+});
+
+test("the AI marks where a line’s last word ends", async () => {
+  const e = engine();
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, null, 3.2, 3.6], [], [6.2, 6.7]], [4.4, null, 7.3]), true);
+  const f = parseTiming(e.ownTimingFile()!.text)!;
+  assert.equal(f.lines[0]![4].end, 4.4);
+  assert.equal(f.lines[2]![1].end, 7.3);
+  const items = e.model.items.filter((l) => l.words);
+  assert.equal(items[0].end, 4.4); // (not held on until the next line)
+  assert.equal(items[1].end, 7.3);
+});
+
+test('lyrics not timed by line: the AI is asked for them all, to find the lines itself', async () => {
+  const plain: LrcRecord = { ...upload, syncedLyrics: null, plainLyrics: ['Paper boats on the river', '[Chorus]', 'drift  away', 'smooth stones, sisters, sand'].join(String.fromCharCode(10)) };
+  const e = engine(new MemoryStorage(), plain);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'plain');
+  const req = e.aiRequest()!;
+  assert.ok(req); // (an "s" is a letter too: the check is on letters, not spaces)
+  assert.deepEqual(req.lines.map((l) => l.t), [null, null, null, null]);
+  assert.deepEqual(req.lines.map((l) => l.words.length), [5, 0, 2, 4]);
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7], [8, 8.5, 9.1, 9.6]], [4.2, null, 7.1, 10.4]), true);
+  assert.equal(e.model.kind, 'synced');
+  assert.deepEqual(e.model.items.filter((l) => l.words).map((l) => l.t), [2.1, 6.2, 8]); // (the heading is left out)
+});
+
+test('a song with no lyrics: the AI can write its words down, kept until a source has some', async () => {
+  const storage = new MemoryStorage();
+  const e = engine(storage, null);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'none');
+  const req = e.aiWriteRequest()!;
+  assert.deepEqual(req, { key: req.key, length: 30, hint: '' });
+  assert.equal(e.saveAiWritten(req.key, [
+    { t: 2, end: 4.5, text: 'Paper boats on the river', starts: [2.1, 2.5, null, 3.2, 3.6], lineEnd: 4.4 },
+    { t: 6, end: 7.5, text: 'drift away', starts: null, lineEnd: null },
+  ], 'boats', 'en'), true);
+  assert.equal(e.model.kind, 'synced');
+  assert.equal(e.statusText(), 'Words written by AI · a test, may be wrong');
+  assert.equal(e.model.items.filter((l) => (l.text || '').trim()).length, 2);
+  assert.equal(e.aiWriteRequest()!.hint, 'boats'); // (to write them again)
+  assert.equal(e.aiRequest(), null); // (not LRCLIB's: the AI times its own words as it writes them)
+  // Played again: still there.
+  const again = engine(storage, null);
+  again.setTrack(song);
+  await until(() => again.model.kind === 'synced');
+  assert.equal(again.statusText(), 'Words written by AI · a test, may be wrong');
+  // A source has lyrics: those are shown, never the AI's words over them.
+  const found = engine();
+  found.setTrack(song);
+  await until(() => found.model.kind === 'synced');
+  assert.equal(found.aiWriteRequest(), null);
+  assert.equal(found.saveAiWritten(req.key, [{ t: 2, end: 4.5, text: 'Paper boats', starts: null, lineEnd: null }], '', 'en'), true);
+  assert.equal(found.model.trackId, 123456);
+  // And they can be deleted.
+  again.deleteAiWritten();
+  await until(() => again.model.kind === 'none');
 });
 
 test('the AI never times over words timed by hand', async () => {

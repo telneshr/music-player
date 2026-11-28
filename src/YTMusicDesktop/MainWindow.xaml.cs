@@ -392,7 +392,8 @@ public partial class MainWindow : Window
         json => Dispatcher.BeginInvoke(() => { if (uiReady) Ui.CoreWebView2?.PostWebMessageAsJson(json); }),
         json => Dispatcher.BeginInvoke(() => Player.CoreWebView2?.PostWebMessageAsJson(json)),
         line => Dispatcher.BeginInvoke(() => Log(line)),
-        () => gamePid != 0 || AiListen.FullScreenNow());
+        () => gamePid != 0 || AiListen.FullScreenNow(),
+        act => Dispatcher.BeginInvoke(act));
 
     // ---------- messages between the two views ----------
     void OnPlayerMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -560,6 +561,9 @@ public partial class MainWindow : Window
                 return;
             case "aiTime":
                 try { Ai.Ask(id ?? "", value == 1); } catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException) { }
+                return;
+            case "aiWrite":
+                try { Ai.AskWrite(id ?? ""); } catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException) { }
                 return;
             case "openLrcRed":
                 // Always one song's page there, by its ISRC.
