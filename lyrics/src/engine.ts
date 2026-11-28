@@ -398,6 +398,10 @@ export class LyricsEngine implements LyricsHost {
     this.abort();
     this.picker.stop();
     this.store.remove(cacheKeyOf(asked.artist, asked.title));
+    // (A pick of these lyrics goes too: the next play looks the song up again.)
+    this.store.remove(this.pickKey(song));
+    this.ownPick = false;
+    this.dropChoices();
     this.reportedKey = song;
     this.model = emptyModel('none');
     this.onChange('lyrics');

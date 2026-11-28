@@ -158,6 +158,25 @@ test('"Search again" offers every answer, and a pick stays for the song', async 
   assert.equal(third.ownPick, false);
 });
 
+test('reporting picked lyrics forgets the pick, so the next play looks the song up again', async () => {
+  const storage = new MemoryStorage();
+  const e = engine({ storage });
+  e.reporter = async () => true;
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced' && e.canSearchAgain());
+  e.searchAgain();
+  await until(() => !!e.choices);
+  e.choose(e.choices!.find((c) => c.detail.includes('same upload'))!.key);
+  assert.equal(e.ownPick, true);
+  await e.report();
+  assert.equal(e.ownPick, false);
+  assert.equal(e.choices, null);
+  const next = engine({ storage });
+  next.setTrack(song);
+  await until(() => next.model.kind === 'synced');
+  assert.equal(next.ownPick, false);
+});
+
 test('a new song drops the choice', async () => {
   const e = engine();
   e.setTrack(song);

@@ -6221,6 +6221,9 @@ ${JSON.stringify(lines)}` }] }],
       this.abort();
       this.picker.stop();
       this.store.remove(cacheKeyOf(asked.artist, asked.title));
+      this.store.remove(this.pickKey(song));
+      this.ownPick = false;
+      this.dropChoices();
       this.reportedKey = song;
       this.model = emptyModel2("none");
       this.onChange("lyrics");
