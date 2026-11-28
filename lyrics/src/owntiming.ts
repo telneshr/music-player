@@ -17,7 +17,9 @@
    between spaces): "start-end", "start" (no end marked) or "~" (not timed). "-": no word of that
    line timed. Words not timed are spread out between the ones that are, and a line with none keeps
    the upload's line timing. "check" tells a changed text apart: the timing is still used when every
-   line has as many words as before, and not otherwise. Files from before ("telnes timing 1": a start
+   line has as many words as before, and not otherwise. "made: ai" (after "check") marks a timing the
+   AI on this PC made (see the app's AiTiming): it only stands in for LRCLIB's lyrics, and never for a
+   timing done by hand. Files from before ("telnes timing 1": a start
    per word and "| end" for the line) are still read. */
 import { parseLyricsfile } from './parse.ts';
 import { toLyricsfile } from './unison.ts';
@@ -36,6 +38,8 @@ export interface OwnTiming {
   /** The LRCLIB upload whose text was timed. */
   lrclib: number;
   check: string;
+  /** Made by the AI here (not by hand). */
+  made?: 'ai';
   /** Per line of that text: each word's start and end (seconds, or null when not marked); null: none timed. */
   lines: (WordTime[] | null)[];
 }
@@ -76,7 +80,7 @@ const timed = (l: WordTime[] | null | undefined) => !!l && l.some((w) => w.t != 
 
 export function formatTiming(f: OwnTiming): string {
   const out = [TIMING_FIRST_LINE, 'song: ' + oneLine(f.song), 'artist: ' + oneLine(f.artist), 'length: ' + sec(f.length),
-    'text: lrclib ' + f.lrclib, 'check: ' + f.check];
+    'text: lrclib ' + f.lrclib, 'check: ' + f.check, ...(f.made === 'ai' ? ['made: ai'] : [])];
   f.lines.forEach((l, i) => out.push(`L${i + 1} ` + (timed(l) ? l!.map((w) => (w.t == null ? '~' : sec(w.t) + (w.end != null ? '-' + sec(w.end) : ''))).join(' ') : '-')));
   return out.join('\n') + '\n';
 }
@@ -117,7 +121,7 @@ export function parseTiming(text: string): OwnTiming | null {
   if (!(id > 0) || !/^[0-9a-f]{8}$/.test(head.check || '') || !lines.length) return null;
   const all = lines.flatMap((l) => (l ? l.map((w) => w.t).filter((t): t is number => t != null) : []));
   if (all.some((t, i) => i > 0 && t < all[i - 1])) return null;
-  return { song: head.song || '', artist: head.artist || '', length: Number(head.length) || 0, lrclib: id, check: head.check, lines };
+  return { song: head.song || '', artist: head.artist || '', length: Number(head.length) || 0, lrclib: id, check: head.check, ...(head.made === 'ai' ? { made: 'ai' as const } : {}), lines };
 }
 
 /** The words timed here, with those left untimed spread out between the ones that are. */

@@ -158,6 +158,9 @@ export class LyricsView {
   onAmll: ((login: string) => void) | null = null;
   /** Saves a timing file (no lyrics in it) where the person chooses. */
   onSaveTiming: ((name: string, text: string) => void) | null = null;
+  /** Set by the host when it can time words by AI: given what engine.aiRequest() says, it listens to the
+   *  song and hands back the starts (engine.saveAiTiming). */
+  onAiTime: ((req: NonNullable<ReturnType<LyricsEngine['aiRequest']>>) => void) | null = null;
   /** Set by the host: plays (true) or pauses (false) the song. */
   onPlaying: ((playing: boolean) => void) | null = null;
   // Timing the words by hand (see engine.startTiming): pick a line, click a word, mark Start and End.
@@ -549,6 +552,12 @@ export class LyricsView {
 
   /* ---------- timing the words by hand ---------- */
 
+  private aiTime() {
+    const req = this.engine.aiRequest();
+    if (!req || !this.onAiTime) return;
+    this.onAiTime(req);
+  }
+
   private startTiming() {
     if (!this.engine.startTiming()) return;
     this.toast('Pick a line, then click a word to mark where it starts and ends', 5000);
@@ -892,6 +901,7 @@ export class LyricsView {
       this.menuEntry('Explain line', () => this.explainLines([i])),
       this.menuEntry('Choose more lines', () => this.startChoosing(i)),
       e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again' : 'Time the words yourself', () => this.startTiming()) : null,
+      this.onAiTime && e.aiRequest() ? this.menuEntry(mine ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
       mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
       mine ? this.menuEntry('Delete your timing', () => e.deleteOwnTiming()) : null,
       this.menuEntry('Cancel', () => {}),

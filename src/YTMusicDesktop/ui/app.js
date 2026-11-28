@@ -143,7 +143,7 @@ const stored = (key, fallback) => {
 };
 const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false) };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), aiAuto: stored('aiAuto', false) };
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '';
 
@@ -215,6 +215,8 @@ function setUpLyricsView() {
     api.view.onLrcRed = (isrc) => send('openLrcRed', 0, String(isrc));
     api.view.onAmll = (login) => send('openAmll', 0, String(login || ''));
     api.view.onSaveTiming = (name, text) => send('saveTiming', 0, JSON.stringify({ name, text }));
+    // Timing the words by AI, on this PC: the app listens to the song as it plays, then times them.
+    api.view.onAiTime = (req) => askAi(req, false);
     // Timing words by hand plays a few seconds at a time, and pauses to step through them. The player only
     // toggles, and says what it's doing a moment later: what was asked last counts until then.
     let askedPlaying = false, askedAt = -Infinity;
@@ -235,6 +237,42 @@ function setUpLyricsView() {
 }
 
 function openUnisonPage(page) { send('openUnison', 0, page); }
+
+// ---------- timing the words by AI (the app's AiTiming) ----------
+// Only the song's video and LRCLIB's lines (with their times, split into words) go to the app; it listens
+// to the song as it plays and answers with when each word starts. Asked by the lyrics' menu, or, with
+// the setting on, for each song with LRCLIB's lyrics (once per song while the app runs).
+const aiAskedFor = new Set();
+function askAi(req, auto) {
+  if (!state.id) return;
+  aiAskedFor.add(req.key);
+  send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines }));
+}
+function aiAutoCheck() {
+  const api = lyricsApi();
+  if (!settings.aiAuto || !api || !api.engine.key || aiAskedFor.has(api.engine.key) || !api.engine.aiWanted()) return;
+  const req = api.engine.aiRequest();
+  if (req) askAi(req, true);
+}
+setInterval(aiAutoCheck, 4000);
+const AI_SAYS = {
+  listening: 'Listening to the song: its words are timed once it has played through.',
+  partly: 'Only part of the song was heard. Its words are timed there, and the rest next time it plays.',
+  missing: 'The AI word timing needs its files, which aren’t on this PC yet.',
+  silent: 'Nothing was heard (the sound is off), so the words weren’t timed.',
+  failed: 'The words couldn’t be timed this time.',
+  done: 'Words timed by AI. They show for this song from now on.',
+};
+function onAiMessage(m) {
+  const api = lyricsApi();
+  if (m.type === 'aiTimed') {
+    const kept = api && api.engine.saveAiTiming(m.key, m.starts);
+    if (kept && !m.auto && api) api.view.toast(m.partly ? AI_SAYS.partly : AI_SAYS.done, 4000);
+    return;
+  }
+  // (The automatic timing works quietly, but says when it can't work at all.)
+  if (api && AI_SAYS[m.state] && (!m.auto || m.state === 'missing')) api.view.toast(AI_SAYS[m.state], 4000);
+}
 
 // The Better Lyrics API answers apps, not this page, so the app asks it and hands back the answer.
 const BETTER_ANSWER_MS = 8000;
@@ -1654,6 +1692,12 @@ $('showTr').addEventListener('change', () => {
   store('showTranslations', settings.showTranslations);
   applyLyricsOptions();
 });
+$('aiAuto').checked = settings.aiAuto;
+$('aiAuto').addEventListener('change', () => {
+  settings.aiAuto = $('aiAuto').checked;
+  store('aiAuto', settings.aiAuto);
+  if (settings.aiAuto) aiAutoCheck();
+});
 $('lineByLine').addEventListener('change', () => {
   settings.lineByLine = $('lineByLine').checked;
   store('lineByLine', settings.lineByLine);
@@ -1815,6 +1859,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     pendingActs.delete(m.reqId);
     if (done) done(m);
   }
+  else if (m.type === 'aiTimed' || m.type === 'aiStatus') onAiMessage(m);
   else if (m.type === 'audio') {
     const api = lyricsApi();
     if (api) api.engine.pushAudio(m.t, m.e);

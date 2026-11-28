@@ -4562,7 +4562,8 @@ ${exception.mark.snippet}`;
       "artist: " + oneLine(f.artist),
       "length: " + sec(f.length),
       "text: lrclib " + f.lrclib,
-      "check: " + f.check
+      "check: " + f.check,
+      ...f.made === "ai" ? ["made: ai"] : []
     ];
     f.lines.forEach((l, i) => out.push(`L${i + 1} ` + (timed(l) ? l.map((w) => w.t == null ? "~" : sec(w.t) + (w.end != null ? "-" + sec(w.end) : "")).join(" ") : "-")));
     return out.join("\n") + "\n";
@@ -4607,7 +4608,7 @@ ${exception.mark.snippet}`;
     if (!(id > 0) || !/^[0-9a-f]{8}$/.test(head.check || "") || !lines.length) return null;
     const all = lines.flatMap((l) => l ? l.map((w) => w.t).filter((t) => t != null) : []);
     if (all.some((t, i) => i > 0 && t < all[i - 1])) return null;
-    return { song: head.song || "", artist: head.artist || "", length: Number(head.length) || 0, lrclib: id, check: head.check, lines };
+    return { song: head.song || "", artist: head.artist || "", length: Number(head.length) || 0, lrclib: id, check: head.check, ...head.made === "ai" ? { made: "ai" } : {}, lines };
   }
   function fillLine(ws, lineStart, nextStart) {
     const known = ws.map((w, j) => w.t != null ? j : -1).filter((j) => j >= 0);
@@ -6833,6 +6834,92 @@ ${JSON.stringify(lines)}` }] }],
       if (!e || !parseTiming(e.file)) return null;
       return { name: [this.media.artist, this.media.title].filter(Boolean).join(" - ") || "timing", text: e.file };
     }
+    /* ---------- timing the words by AI, on this PC (the app's AiTiming) ---------- */
+    /** Whether this song's own timing was made by hand or by the AI (null: there's none). */
+    ownTimingMade(song) {
+      const e = song ? this.store.get(this.timingKey(song)) : null;
+      const f = e ? parseTiming(e.file) : null;
+      return f ? f.made === "ai" ? "ai" : "hand" : null;
+    }
+    // What was asked of the AI, by song: the upload whose words it times (the answer can come after the song).
+    aiAsked = /* @__PURE__ */ new Map();
+    // Shown: LRCLIB's lyrics, or the AI's timing (never a source timed by people, nor a timing by hand).
+    aiMayTime(key) {
+      const s = this.showing, made = this.ownTimingMade(key);
+      if (!s || made === "hand") return false;
+      return s.mine ? made === "ai" : !s.unison && Number(s.id) > 0;
+    }
+    /** What the AI needs to time this song's words: LRCLIB's lines, each with when it starts (as shown, so
+     *  in the song's own time), split into words as a timing numbers them. Null when it mustn't: only over
+     *  LRCLIB's lyrics (its word timing is often rough) or a timing the AI made here; never over Unison,
+     *  Better Lyrics, lrc.red or AMLL, nor over words timed by hand; and only for words in Latin letters
+     *  (the model knows a to z). */
+    aiRequest() {
+      const key = this.key;
+      if (!key || this.timing || !this.aiMayTime(key)) return null;
+      const base = this.timingBase();
+      if (!base) return null;
+      const lines = textLines(base), times = textLineTimes(base), sh = base.shift || 0;
+      if (!times.some((t) => t != null)) return null;
+      const all = lines.join(" ").normalize("NFKD").toLowerCase().replace(/s+/g, "");
+      if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
+      this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0 });
+      return {
+        key,
+        lrclib: Number(base.id),
+        length: this.media.duration || base.duration || 0,
+        lines: lines.map((l, i) => ({ t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: wordsOf(l).map((w) => w.trim()) }))
+      };
+    }
+    /** Should the automatic AI timing do this song: it may, and hasn't timed every line it can yet. */
+    aiWanted() {
+      const key = this.key, s = this.showing;
+      if (!key || !s || !this.aiMayTime(key)) return false;
+      const base = this.timingBase();
+      if (!base) return false;
+      if (!s.mine) return true;
+      const e = this.store.get(this.timingKey(key)), f = e ? parseTiming(e.file) : null;
+      if (!f || f.lrclib !== Number(base.id)) return true;
+      const times = textLineTimes(base);
+      return f.lines.some((l, i) => !l && times[i] != null);
+    }
+    /** Keeps what the AI timed: each word's start (null where it couldn't place it; a line null when it
+     *  heard too little of it), with what it timed before for lines it didn't hear this time. Shows it
+     *  at once when that song is still on. False when nothing was kept. */
+    saveAiTiming(key, starts) {
+      const asked = this.aiAsked.get(key);
+      if (!asked || this.ownTimingMade(key) === "hand") return false;
+      const { base } = asked, lines = textLines(base);
+      if (starts.length !== lines.length) return false;
+      const e = this.store.get(this.timingKey(key)), before = e ? parseTiming(e.file) : null;
+      const old = before && before.made === "ai" && before.lrclib === Number(base.id) && before.lines.length === lines.length ? before : null;
+      const f = {
+        song: asked.song,
+        artist: asked.artist,
+        length: asked.length,
+        lrclib: Number(base.id),
+        check: textCheck(lines),
+        made: "ai",
+        lines: lines.map((l, i) => {
+          const st = starts[i], n = wordsOf(l).length;
+          if (st && st.length === n && st.some((t) => t != null)) return st.map((t) => ({ t, end: null }));
+          return old ? old.lines[i] : null;
+        })
+      };
+      const r = applyTiming(base, f);
+      if (!r) return false;
+      this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(f), r });
+      if (key !== this.key || this.timing || !this.aiMayTime(key)) return true;
+      this.ownPick = false;
+      this.dropChoices();
+      this.picker.stop();
+      this.showing = r;
+      this.model = buildLyrics(r, this.media);
+      this.markCurrent();
+      this.applyCachedTr();
+      this.onChange("lyrics");
+      return true;
+    }
     /** Forgets the words timed here for this song, and looks it up as usual. */
     deleteOwnTiming() {
       const asked = this.asked;
@@ -6975,8 +7062,10 @@ ${JSON.stringify(lines)}` }] }],
           this.store.set(this.pickKey(key), own);
         }
         const mine = job.recheck ? null : this.ownTimingFor(key);
-        const fixed = own ? own.r : mine;
-        const r = fixed && !job.offer ? fixed : await this.allSources({ title, artist, key, ctl, offer: job.offer });
+        const byAi = !!mine && this.ownTimingMade(key) === "ai";
+        const fixed = own ? own.r : byAi ? null : mine;
+        const found = fixed && !job.offer ? fixed : await this.allSources({ title, artist, key, ctl, offer: job.offer });
+        const r = byAi && !own && (!found || !found.unison && Number(found.id) > 0) ? mine : found;
         if (ctl.signal.aborted || this.key !== key) return;
         if (job.recheck && (!r || !hasSynced(r) || r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0))) return;
         const shown = fixed || r;
@@ -6984,7 +7073,7 @@ ${JSON.stringify(lines)}` }] }],
         this.showing = shown;
         this.model = buildLyrics(shown, this.media);
         this.markCurrent();
-        if (this.model.kind === "synced" && !fixed) this.picker.start(shown, cacheKeyOf(artist, title));
+        if (this.model.kind === "synced" && !fixed && !shown.mine) this.picker.start(shown, cacheKeyOf(artist, title));
         else this.picker.stop();
       } catch (err) {
         if (ctl.signal.aborted || this.key !== key) return;
@@ -7397,6 +7486,9 @@ ${JSON.stringify(lines)}` }] }],
     onAmll = null;
     /** Saves a timing file (no lyrics in it) where the person chooses. */
     onSaveTiming = null;
+    /** Set by the host when it can time words by AI: given what engine.aiRequest() says, it listens to the
+     *  song and hands back the starts (engine.saveAiTiming). */
+    onAiTime = null;
     /** Set by the host: plays (true) or pauses (false) the song. */
     onPlaying = null;
     // Timing the words by hand (see engine.startTiming): pick a line, click a word, mark Start and End.
@@ -7806,6 +7898,11 @@ ${JSON.stringify(lines)}` }] }],
       box.append(src, el("span", "credit-dot", "·"), again);
     }
     /* ---------- timing the words by hand ---------- */
+    aiTime() {
+      const req = this.engine.aiRequest();
+      if (!req || !this.onAiTime) return;
+      this.onAiTime(req);
+    }
     startTiming() {
       if (!this.engine.startTiming()) return;
       this.toast("Pick a line, then click a word to mark where it starts and ends", 5e3);
@@ -8160,6 +8257,7 @@ ${JSON.stringify(lines)}` }] }],
         this.menuEntry("Explain line", () => this.explainLines([i])),
         this.menuEntry("Choose more lines", () => this.startChoosing(i)),
         e.canTimeWords() ? this.menuEntry(mine ? "Time the words again" : "Time the words yourself", () => this.startTiming()) : null,
+        this.onAiTime && e.aiRequest() ? this.menuEntry(mine ? "Time the words with AI again" : "Time the words with AI", () => this.aiTime()) : null,
         mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
         mine ? this.menuEntry("Delete your timing", () => e.deleteOwnTiming()) : null,
         this.menuEntry("Cancel", () => {

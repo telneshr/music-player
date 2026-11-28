@@ -178,3 +178,50 @@ test('words timed here are kept when the store makes room', async () => {
   e.store.prune(0.0001);
   assert.ok(e.ownTimingFile());
 });
+
+/* ---------- timed by the AI on this PC ---------- */
+
+test('a timing made by the AI says so, and reads back', () => {
+  const text = formatTiming(timing({ made: 'ai' }));
+  assert.match(text, /\nmade: ai\n/);
+  assert.equal(parseTiming(text)!.made, 'ai');
+  assert.equal(parseTiming(formatTiming(timing()))!.made, undefined);
+});
+
+test('the AI is asked for LRCLIB\'s lines with their times, and its answer is kept and shown', async () => {
+  const storage = new MemoryStorage();
+  const e = engine(storage);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.ok(req && e.aiWanted());
+  assert.deepEqual(req.lines.map((l) => l.t), [2, 5, 6]);
+  assert.deepEqual(req.lines.map((l) => l.words.length), [5, 1, 2]);
+  // Heard only part of the song: the first and last lines.
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, null, 3.2, 3.6], null, null]), true);
+  assert.equal(e.model.mine, 123456);
+  assert.equal(e.ownTimingMade(req.key), 'ai');
+  assert.equal(e.aiWanted(), true); // (a line it can still time)
+  // Next time, the rest; what it timed before stays.
+  assert.ok(e.aiRequest());
+  assert.equal(e.saveAiTiming(req.key, [null, [5.1], [6.2, 6.7]]), true);
+  const f = parseTiming(e.ownTimingFile()!.text)!;
+  assert.deepEqual(f.lines.map((l) => (l ? l.map((x) => x.t) : null)), [[2.1, 2.5, null, 3.2, 3.6], [5.1], [6.2, 6.7]]);
+  assert.equal(e.aiWanted(), false);
+});
+
+test('the AI never times over words timed by hand', async () => {
+  const storage = new MemoryStorage();
+  const e = engine(storage);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.startTiming(), true);
+  e.pickLine(0); e.pickWord(0, 0);
+  e.markStart(2.05);
+  assert.equal(e.saveTiming(), true);
+  assert.equal(e.aiRequest(), null);
+  assert.equal(e.aiWanted(), false);
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, null, 3.2, 3.6], null, null]), false);
+  assert.equal(e.ownTimingMade(req.key), 'hand');
+});

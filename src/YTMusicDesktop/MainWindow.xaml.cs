@@ -386,11 +386,25 @@ public partial class MainWindow : Window
         ShowPage(false);
     }
 
+    // ---------- timing the words by AI (AiListen.cs, AiTiming.cs) ----------
+    AiListen? aiListen;
+    AiListen Ai => aiListen ??= new AiListen(
+        json => Dispatcher.BeginInvoke(() => { if (uiReady) Ui.CoreWebView2?.PostWebMessageAsJson(json); }),
+        json => Dispatcher.BeginInvoke(() => Player.CoreWebView2?.PostWebMessageAsJson(json)),
+        line => Dispatcher.BeginInvoke(() => Log(line)),
+        () => gamePid != 0 || AiListen.FullScreenNow());
+
     // ---------- messages between the two views ----------
     void OnPlayerMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (HostOf(e.Source) != "music.youtube.com") return;
         var json = e.WebMessageAsJson;
+        // The song's sound for the AI word timing (only while asked): kept here, in memory, never passed on.
+        if (json.StartsWith("{\"type\":\"aiAudio\"", StringComparison.Ordinal))
+        {
+            aiListen?.AddAudio(json);
+            return;
+        }
         // Visualizer levels come many times a second, so they skip everything below.
         if (json.StartsWith("{\"type\":\"vis\"", StringComparison.Ordinal))
         {
@@ -404,6 +418,7 @@ public partial class MainWindow : Window
         if (type == "state")
         {
             if (!stateKnown) { stateKnown = true; UpdateOwnBar(); }
+            aiListen?.OnSong(root.TryGetProperty("id", out var vid) ? vid.GetString() ?? "" : "");
             var now = root.GetProperty("signedIn").GetBoolean();
 #if DEBUG
             if (GfxTest != null) now = true; // (the interface must show, though nobody is signed in there)
@@ -458,6 +473,11 @@ public partial class MainWindow : Window
         else if (type == "audioOff")
         {
             Log("audio levels turned off");
+        }
+        else if (type == "aiListen")
+        {
+            aiListen?.NoSound();
+            return;
         }
         else if (type == "error")
         {
@@ -537,6 +557,9 @@ public partial class MainWindow : Window
                 return;
             case "saveTiming":
                 SaveTimingFile(id ?? "");
+                return;
+            case "aiTime":
+                try { Ai.Ask(id ?? "", value == 1); } catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException) { }
                 return;
             case "openLrcRed":
                 // Always one song's page there, by its ISRC.

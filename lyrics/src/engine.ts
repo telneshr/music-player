@@ -628,6 +628,88 @@ export class LyricsEngine implements LyricsHost {
     if (!e || !parseTiming(e.file)) return null;
     return { name: [this.media.artist, this.media.title].filter(Boolean).join(' - ') || 'timing', text: e.file };
   }
+  /* ---------- timing the words by AI, on this PC (the app's AiTiming) ---------- */
+
+  /** Whether this song's own timing was made by hand or by the AI (null: there's none). */
+  ownTimingMade(song: string): 'hand' | 'ai' | null {
+    const e = song ? this.store.get<OwnTimingEntry>(this.timingKey(song)) : null;
+    const f = e ? parseTiming(e.file) : null;
+    return f ? (f.made === 'ai' ? 'ai' : 'hand') : null;
+  }
+  // What was asked of the AI, by song: the upload whose words it times (the answer can come after the song).
+  private aiAsked = new Map<string, { base: LrcRecord; song: string; artist: string; length: number }>();
+  // Shown: LRCLIB's lyrics, or the AI's timing (never a source timed by people, nor a timing by hand).
+  private aiMayTime(key: string): boolean {
+    const s = this.showing, made = this.ownTimingMade(key);
+    if (!s || made === 'hand') return false;
+    return s.mine ? made === 'ai' : !s.unison && Number(s.id) > 0;
+  }
+
+  /** What the AI needs to time this song's words: LRCLIB's lines, each with when it starts (as shown, so
+   *  in the song's own time), split into words as a timing numbers them. Null when it mustn't: only over
+   *  LRCLIB's lyrics (its word timing is often rough) or a timing the AI made here; never over Unison,
+   *  Better Lyrics, lrc.red or AMLL, nor over words timed by hand; and only for words in Latin letters
+   *  (the model knows a to z). */
+  aiRequest(): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[] }[] } | null {
+    const key = this.key;
+    if (!key || this.timing || !this.aiMayTime(key)) return null;
+    const base = this.timingBase();
+    if (!base) return null;
+    const lines = textLines(base), times = textLineTimes(base), sh = base.shift || 0;
+    if (!times.some((t) => t != null)) return null; // LRCLIB's line times say where to listen
+    const all = lines.join(' ').normalize('NFKD').toLowerCase().replace(/s+/g, '');
+    if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
+    this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0 });
+    return {
+      key, lrclib: Number(base.id), length: this.media.duration || base.duration || 0,
+      lines: lines.map((l, i) => ({ t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: wordsOf(l).map((w) => w.trim()) })),
+    };
+  }
+  /** Should the automatic AI timing do this song: it may, and hasn't timed every line it can yet. */
+  aiWanted(): boolean {
+    const key = this.key, s = this.showing;
+    if (!key || !s || !this.aiMayTime(key)) return false;
+    const base = this.timingBase();
+    if (!base) return false;
+    if (!s.mine) return true;
+    const e = this.store.get<OwnTimingEntry>(this.timingKey(key)), f = e ? parseTiming(e.file) : null;
+    if (!f || f.lrclib !== Number(base.id)) return true;
+    const times = textLineTimes(base);
+    return f.lines.some((l, i) => !l && times[i] != null);
+  }
+  /** Keeps what the AI timed: each word's start (null where it couldn't place it; a line null when it
+   *  heard too little of it), with what it timed before for lines it didn't hear this time. Shows it
+   *  at once when that song is still on. False when nothing was kept. */
+  saveAiTiming(key: string, starts: ((number | null)[] | null)[]): boolean {
+    const asked = this.aiAsked.get(key);
+    if (!asked || this.ownTimingMade(key) === 'hand') return false;
+    const { base } = asked, lines = textLines(base);
+    if (starts.length !== lines.length) return false;
+    const e = this.store.get<OwnTimingEntry>(this.timingKey(key)), before = e ? parseTiming(e.file) : null;
+    const old = before && before.made === 'ai' && before.lrclib === Number(base.id) && before.lines.length === lines.length ? before : null;
+    const f: OwnTiming = {
+      song: asked.song, artist: asked.artist, length: asked.length, lrclib: Number(base.id), check: textCheck(lines), made: 'ai',
+      lines: lines.map((l, i) => {
+        const st = starts[i], n = wordsOf(l).length;
+        if (st && st.length === n && st.some((t) => t != null)) return st.map((t) => ({ t, end: null }));
+        return old ? old.lines[i] : null;
+      }),
+    };
+    const r = applyTiming(base, f);
+    if (!r) return false;
+    this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(f), r } satisfies OwnTimingEntry);
+    if (key !== this.key || this.timing || !this.aiMayTime(key)) return true; // (people's timing came in meanwhile)
+    this.ownPick = false;
+    this.dropChoices();
+    this.picker.stop();
+    this.showing = r;
+    this.model = buildLyrics(r, this.media);
+    this.markCurrent();
+    this.applyCachedTr();
+    this.onChange('lyrics');
+    return true;
+  }
+
   /** Forgets the words timed here for this song, and looks it up as usual. */
   deleteOwnTiming(): void {
     const asked = this.asked;
@@ -772,8 +854,12 @@ export class LyricsEngine implements LyricsHost {
       if (own) { own.at = this.now(); this.store.set(this.pickKey(key), own); }
       // Then words timed here: shown before any source's.
       const mine = job.recheck ? null : this.ownTimingFor(key);
-      const fixed = own ? own.r : mine;
-      const r = fixed && !job.offer ? fixed : await this.allSources({ title, artist, key, ctl, offer: job.offer });
+      // A timing the AI made here only stands in for LRCLIB's lyrics: a source timed by people (Unison,
+      // Better Lyrics, lrc.red, AMLL) found since is shown instead.
+      const byAi = !!mine && this.ownTimingMade(key) === 'ai';
+      const fixed = own ? own.r : byAi ? null : mine;
+      const found = fixed && !job.offer ? fixed : await this.allSources({ title, artist, key, ctl, offer: job.offer });
+      const r = byAi && !own && (!found || (!found.unison && Number(found.id) > 0)) ? mine : found;
       if (ctl.signal.aborted || this.key !== key) return;
       // Looked again with the song's length known: only switch if that found a different upload.
       if (job.recheck && (!r || !hasSynced(r) || (r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0)))) return;
@@ -782,7 +868,7 @@ export class LyricsEngine implements LyricsHost {
       this.showing = shown;
       this.model = buildLyrics(shown, this.media);
       this.markCurrent();
-      if (this.model.kind === 'synced' && !fixed) this.picker.start(shown, cacheKeyOf(artist, title));
+      if (this.model.kind === 'synced' && !fixed && !shown!.mine) this.picker.start(shown, cacheKeyOf(artist, title));
       else this.picker.stop();
     } catch (err) {
       if (ctl.signal.aborted || this.key !== key) return;

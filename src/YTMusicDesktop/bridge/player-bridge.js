@@ -722,6 +722,7 @@
     if (audio.element !== v) {
       audio.source = audio.ctx.createMediaElementSource(v);
       audio.source.connect(audio.analyser);
+      if (listen.node) audio.source.connect(listen.node);
       audio.element = v;
       meter.on = false;
       setMeter(vis.fps > 0);
@@ -730,6 +731,68 @@
     }
     audio.ctx.resume();
     return true;
+  };
+
+  // ---------- the song's sound for the AI word timing, only when asked ----------
+  // When the app is asked to time a song's words by AI (the lyrics' menu, or its setting), the sound of
+  // that one song goes to the app as it plays, three seconds at a time, with where in the song it is.
+  // The app keeps it in memory only, for that song only, lets it go once the words are timed or the
+  // song is left, and never saves or sends it on. Nothing is downloaded: it's the sound already playing
+  // here, taken before the equalizer. It stops for an ad, a pause or another song; a seek starts a new
+  // stretch. Otherwise nothing of the sound leaves this page but the levels above.
+  const listen = { id: '', node: null, chunks: [], n: 0, from: -1, next: -1 };
+  const LISTEN_SEND_S = 3;
+  const adOn = () => { const m = document.querySelector('#movie_player'); return !!(m && m.classList.contains('ad-showing')); };
+
+  const flushListen = () => {
+    if (listen.n && listen.from >= 0 && listen.id) {
+      const pcm = new Int16Array(listen.n * 2);
+      let o = 0;
+      for (const c of listen.chunks) { pcm.set(c, o); o += c.length; }
+      const bytes = new Uint8Array(pcm.buffer);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      post({ type: 'aiAudio', id: listen.id, at: Math.round(listen.from * 1000) / 1000, rate: audio.ctx.sampleRate, data: btoa(bin) });
+    }
+    listen.chunks = []; listen.n = 0; listen.from = -1;
+  };
+
+  const onListen = (ev) => {
+    const p = player(), v = audio.element, buf = ev.inputBuffer, size = buf.length, rate = audio.ctx.sampleRate;
+    const id = p && p.getVideoData ? p.getVideoData().video_id || '' : '';
+    if (!v || v.paused || v.seeking || id !== listen.id || adOn()) { flushListen(); listen.next = -1; return; }
+    const start = songTime(p, v) - size / rate; // (what's here has just played)
+    if (listen.next >= 0 && Math.abs(start - listen.next) > 0.25) flushListen(); // a seek, or a stall
+    if (listen.from < 0) listen.from = Math.max(0, start);
+    const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
+    const c = new Int16Array(size * 2);
+    for (let i = 0; i < size; i++) {
+      c[2 * i] = Math.max(-1, Math.min(1, l[i])) * 32767;
+      c[2 * i + 1] = Math.max(-1, Math.min(1, r[i])) * 32767;
+    }
+    listen.chunks.push(c); listen.n += size; listen.next = start + size / rate;
+    if (listen.n >= LISTEN_SEND_S * rate) flushListen();
+  };
+
+  // Listens to this video's song (its id), or stops ('').
+  const setListen = (id) => {
+    id = typeof id === 'string' && /^[\w-]{6,20}$/.test(id) ? id : '';
+    if (id === listen.id && (listen.node || !id)) return;
+    if (listen.node) {
+      flushListen();
+      listen.node.onaudioprocess = null;
+      try { audio.source.disconnect(listen.node); } catch (err) { /* (already apart) */ }
+      listen.node.disconnect();
+      listen.node = null;
+    }
+    listen.id = id; listen.next = -1;
+    if (!id) return;
+    if (!connectAudio()) { listen.id = ''; post({ type: 'aiListen', ok: false }); return; }
+    const node = audio.ctx.createScriptProcessor(4096, 2, 2);
+    node.onaudioprocess = onListen;
+    audio.source.connect(node);
+    node.connect(audio.ctx.destination); // (it passes no sound on: connected only so it runs)
+    listen.node = node;
   };
 
   // ---------- the equalizer: ten bands from bass to treble, only while it's on ----------
@@ -833,6 +896,7 @@
     audio: (c) => { audio.on = !!c.value && connectAudio(); },
     vis: (c) => { vis.fps = c.value > 0 && connectAudio() ? c.value : 0; setMeter(vis.fps > 0); },
     eq: (c) => setEq(c.id),
+    aiListen: (c) => setListen(c.id),
     fetch: (c) => fetchData(JSON.parse(c.id)),
     act: (c) => runAction(JSON.parse(c.id)),
     play: (c) => playEndpoint(JSON.parse(c.id)),

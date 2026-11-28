@@ -40,7 +40,7 @@ public static class AiTiming
     /// that were really captured; a line whose window isn't inside one is left out. Null: all of it.
     /// </summary>
     public static Result Time(float[] left, float[] right, int rate, IReadOnlyList<LineIn> lines,
-        IReadOnlyList<(double from, double to)>? covered = null, bool separate = true, Action<string>? progress = null, CancellationToken ct = default)
+        IReadOnlyList<(double from, double to)>? covered = null, bool separate = true, double length = 0, Action<string>? progress = null, CancellationToken ct = default)
     {
         var seconds = new Dictionary<string, double>();
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -68,7 +68,7 @@ public static class AiTiming
         var vocab = LoadVocab();
         var em = Emissions(voice16, ref device, ct);
         Lap("letter model");
-        var starts = PlaceLines(em, lines, vocab, covered);
+        var starts = PlaceLines(em, lines, vocab, covered, length);
         Lap("place words");
         return new Result(starts, separated, device, seconds);
     }
@@ -175,7 +175,7 @@ public static class AiTiming
         return y;
     }
 
-    static readonly float[] Window = Enumerable.Range(0, NFft).Select(i => (float)(0.5 - 0.5 * Math.Cos(2 * Math.PI * i / NFft))).ToArray();
+    static readonly float[] Hann = Enumerable.Range(0, NFft).Select(i => (float)(0.5 - 0.5 * Math.Cos(2 * Math.PI * i / NFft))).ToArray();
     static readonly Fft Fft2048 = new(NFft);
 
     // One channel's STFT into channels ch (real) and ch+1 (imaginary) of spec[4, Bins, Frames]:
@@ -187,7 +187,7 @@ public static class AiTiming
         {
             var (re, im) = buf;
             int s0 = t * Hop - half;
-            for (int k = 0; k < NFft; k++) { re[k] = x[Mirror(s0 + k, x.Length)] * Window[k]; im[k] = 0; }
+            for (int k = 0; k < NFft; k++) { re[k] = x[Mirror(s0 + k, x.Length)] * Hann[k]; im[k] = 0; }
             Fft2048.Run(re, im, false);
             for (int f = 0; f < Bins; f++)
             {
@@ -215,7 +215,7 @@ public static class AiTiming
             for (int f = Bins; f < NFft; f++) { re[f] = re[NFft - f]; im[f] = -im[NFft - f]; }
             Fft2048.Run(re, im, true);
             var fr = new float[NFft];
-            for (int k = 0; k < NFft; k++) fr[k] = (float)(re[k] / NFft) * Window[k];
+            for (int k = 0; k < NFft; k++) fr[k] = (float)(re[k] / NFft) * Hann[k];
             frames[t] = fr;
             return buf;
         }, _ => { });
@@ -223,7 +223,7 @@ public static class AiTiming
         for (int t = 0; t < Frames; t++)
         {
             int s = t * Hop; var fr = frames[t];
-            for (int k = 0; k < NFft; k++) { y[s + k] += fr[k]; w[s + k] += Window[k] * Window[k]; }
+            for (int k = 0; k < NFft; k++) { y[s + k] += fr[k]; w[s + k] += Hann[k] * Hann[k]; }
         }
         var outp = new float[Piece];
         for (int i = 0; i < Piece; i++) outp[i] = y[i + half] / Math.Max(w[i + half], 1e-8f);
@@ -301,19 +301,33 @@ public static class AiTiming
         return ids.ToArray();
     }
 
-    static double?[]?[] PlaceLines(float[,] em, IReadOnlyList<LineIn> lines, Dictionary<char, int> vocab, IReadOnlyList<(double from, double to)>? covered)
+    /// <summary>Where a line's words are looked for: from half a second before its LRCLIB time to half a
+    /// second after the next line's (at most 15 s), and not past the song's end (<paramref name="length"/>,
+    /// when known). Null: the line has no time.</summary>
+    public static (double from, double to)? Window(IReadOnlyList<LineIn> lines, int k, double length = 0)
+    {
+        if (lines[k].T is not double t0) return null;
+        double? next = null;
+        for (int j = k + 1; j < lines.Count; j++) if (lines[j].T is double tj && tj > t0) { next = tj; break; }
+        double from = Math.Max(0, t0 - 0.5);
+        double to = Math.Min(next is double nx ? nx + 0.5 : from + 12, from + 15);
+        if (length > 0) to = Math.Min(to, length);
+        return to > from ? (from, to) : null;
+    }
+
+    /// <summary>Every timed line's window, in order: the stretches of the song that must be heard.</summary>
+    public static List<(double from, double to)> Windows(IReadOnlyList<LineIn> lines, double length = 0) =>
+        Enumerable.Range(0, lines.Count).Select(k => Window(lines, k, length)).OfType<(double, double)>().ToList();
+
+    static double?[]?[] PlaceLines(float[,] em, IReadOnlyList<LineIn> lines, Dictionary<char, int> vocab, IReadOnlyList<(double from, double to)>? covered, double length)
     {
         int frames = em.GetLength(0);
         var result = new double?[]?[lines.Count];
         for (int k = 0; k < lines.Count; k++)
         {
             var line = lines[k];
-            if (line.T is not double t0) continue;
-            double? next = null;
-            for (int j = k + 1; j < lines.Count; j++) if (lines[j].T is double tj && tj > t0) { next = tj; break; }
-            double from = Math.Max(0, t0 - 0.5);
-            double to = Math.Min(next is double nx ? nx + 0.5 : from + 12, from + 15);
-            if (covered != null && !covered.Any(c => c.from <= from && c.to >= Math.Min(to, frames / (double)Fps))) continue;
+            if (Window(lines, k, length) is not var (from, to)) continue;
+            if (covered != null && !covered.Any(c => c.from <= from + 0.05 && c.to >= Math.Min(to, frames / (double)Fps) - 0.05)) continue;
             int f0 = (int)(from * Fps), f1 = Math.Min(frames, (int)(to * Fps));
             var tok = new List<int>(); var owner = new List<int>();
             for (int w = 0; w < line.Words.Length; w++)
