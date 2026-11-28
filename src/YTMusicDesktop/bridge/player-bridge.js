@@ -771,7 +771,9 @@
       c[2 * i + 1] = Math.max(-1, Math.min(1, r[i])) * 32767;
     }
     listen.chunks.push(c); listen.n += size; listen.next = start + size / rate;
-    if (listen.n >= LISTEN_SEND_S * rate) flushListen();
+    // (The next piece goes on from where this one ends: the player's clock wobbles a little, and
+    // re-reading it for every piece would leave small gaps between them.)
+    if (listen.n >= LISTEN_SEND_S * rate) { flushListen(); listen.from = listen.next; }
   };
 
   // Listens to this video's song (its id), or stops ('').

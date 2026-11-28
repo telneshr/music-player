@@ -104,12 +104,16 @@ sealed class AiListen
         Say(j.Key, "failed", j.Auto);
     }
 
+    // Pieces closer than this count as one stretch heard: the page re-reads the player's clock now and
+    // then (after a stall, or as it drifts), and the gap that leaves is silence too short to matter.
+    const double Join = 0.35;
+
     static void AddRange(List<(double from, double to)> list, (double from, double to) r)
     {
         list.Add(r);
         list.Sort((a, b) => a.from.CompareTo(b.from));
         for (int i = list.Count - 1; i > 0; i--)
-            if (list[i].from <= list[i - 1].to + 0.05)
+            if (list[i].from <= list[i - 1].to + Join)
             {
                 list[i - 1] = (list[i - 1].from, Math.Max(list[i - 1].to, list[i].to));
                 list.RemoveAt(i);
@@ -141,6 +145,7 @@ sealed class AiListen
             j.L = []; j.R = []; // (the sound goes now)
             bool partly = j.Needed.Any(w => !heard.Any(h => h.from <= w.from + 0.05 && h.to >= w.to - 0.05));
             log($"ai timed on {res.Device}, vocals {(res.Separated ? "separated" : "not separated")}, " + string.Join(", ", res.Seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s")));
+            log($"ai: {res.Starts.Count(s => s != null)} of {j.Needed.Count} lines timed, heard in {heard.Count} stretch(es)"); // (counts only)
             toUi(JsonSerializer.Serialize(new { type = "aiTimed", key = j.Key, auto = j.Auto, partly, starts = res.Starts }));
         }
         catch (Exception e)
