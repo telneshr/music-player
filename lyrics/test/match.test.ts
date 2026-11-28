@@ -132,6 +132,36 @@ test('real word timing wins over line timing within about half a second', async 
   assert.ok(model.hasWords && model.source === 'lyricsfile');
 });
 
+test('an upload of the right length wins over a longer one timed word by word', async () => {
+  const words = placeholderLines(16);
+  const T = times(16, 10);
+  const lineOnly = synced('Lantern Song', ARTIST, 200, words, T);
+  for (const longer of [204, 202, 201]) {
+    const wordTimed = synced('Lantern Song', ARTIST, longer, words, T.map((t) => t + 0.3), {
+      hasWordSync: true, lyricsfile: toLyricsfile(words.map((x, i): [number, string] => [T[i] + 0.3, x]), 'Lantern Song', ARTIST),
+    });
+    for (const order of [[wordTimed, lineOnly], [lineOnly, wordTimed]]) {
+      const { r } = await find(order, { title: 'Lantern Song', duration: 200 });
+      assert.equal(r!.duration, 200, `${longer} s upload, ${order[0] === lineOnly ? 'line timing' : 'word timing'} first`);
+    }
+  }
+  // Saved before with the longer word-timed upload: looked up once more, unless it was the listener's pick.
+  const long = synced('Lantern Song', ARTIST, 204, words, T.map((t) => t + 0.3), {
+    hasWordSync: true, lyricsfile: toLyricsfile(words.map((x, i): [number, string] => [T[i] + 0.3, x]), 'Lantern Song', ARTIST),
+  });
+  for (const picked of [false, true]) {
+    const store = new Store(new MemoryStorage());
+    store.set(cacheKeyOf(ARTIST, 'Lantern Song'), { hit: true, at: Date.now(), r: { ...long, altv: ALT_VERSION, picked: picked || undefined }, durFor: 200, ws: SPLIT_VERSION, wv: 1 });
+    const { r } = await find([long, lineOnly], { title: 'Lantern Song', duration: 200 }, store);
+    assert.equal(r!.duration, picked ? 204 : 200, picked ? 'picked' : 'saved');
+  }
+  // Of the same length, the word timing still wins.
+  const same = synced('Lantern Song', ARTIST, 200, words, T.map((t) => t + 0.3), {
+    hasWordSync: true, lyricsfile: toLyricsfile(words.map((x, i): [number, string] => [T[i] + 0.3, x]), 'Lantern Song', ARTIST),
+  });
+  assert.equal(pick([lineOnly, same], { t: 'Lantern Song', a: ARTIST }, 200)!.id, same.id);
+});
+
 test('word timing the search leaves out is still found through the exact match', async () => {
   const words = placeholderLines(16);
   const T = times(16, 10);

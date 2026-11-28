@@ -58,14 +58,17 @@ export function scoreResult(r: LrcRecord, c: Cand, duration: number): number {
   // The version name in brackets: the same one, none, or another. (Not when the brackets are the title.)
   if (!named) s += [-12, -4, 0, 8][tagMatch(c.t, r.trackName) + 2];
   if (hasSynced(r)) s += 30; else if (r.instrumental) s += 5;
-  if (hasWordTiming(r)) s += 10;
+  // Word timing only settles a tie: LRCLIB's word timing is often rough, and an upload that fits the
+  // song's length better is worth more (telnes can time the words itself).
+  if (hasWordTiming(r)) s += 1;
   // Songs almost always contain their own title; translations usually don't.
   const sung = named ? norm(r.trackName) : tq;
   if (!r.instrumental && sung.length >= 3) {
     const lt = lyricsText(r);
     if (lt.includes(sung)) s += 15; else if ([...tokens(sung)].every((w) => w.length < 3 || lt.includes(w))) s += 8; else s -= 10;
   }
-  if (duration > 0 && r.duration) { const d = Math.abs(r.duration - duration); s += d <= 2 ? 15 : d <= 5 ? 5 : d <= 15 ? -15 : -45; }
+  // The closer the length, the better, a little even within 2 s (whole seconds: LRCLIB's lengths are rounded).
+  if (duration > 0 && r.duration) { const d = Math.abs(r.duration - duration); s += d <= 2 ? 15 - 2 * Math.floor(d) : d <= 5 ? 5 : d <= 15 ? -15 : -45; }
   if (overruns(r, duration)) s -= 60; // timed for a longer version
   return s;
 }

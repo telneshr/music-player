@@ -3769,7 +3769,7 @@ ${exception.mark.snippet}`;
     if (!named) s += [-12, -4, 0, 8][tagMatch(c.t, r.trackName) + 2];
     if (hasSynced(r)) s += 30;
     else if (r.instrumental) s += 5;
-    if (hasWordTiming(r)) s += 10;
+    if (hasWordTiming(r)) s += 1;
     const sung = named ? norm(r.trackName) : tq;
     if (!r.instrumental && sung.length >= 3) {
       const lt = lyricsText(r);
@@ -3779,7 +3779,7 @@ ${exception.mark.snippet}`;
     }
     if (duration > 0 && r.duration) {
       const d = Math.abs(r.duration - duration);
-      s += d <= 2 ? 15 : d <= 5 ? 5 : d <= 15 ? -15 : -45;
+      s += d <= 2 ? 15 - 2 * Math.floor(d) : d <= 5 ? 5 : d <= 15 ? -15 : -45;
     }
     if (overruns(r, duration)) s -= 60;
     return s;
@@ -5056,7 +5056,13 @@ ${JSON.stringify(lines)}` }] }],
   var MISS_VERSION = 2;
   var SPLIT_VERSION = 1;
   var WORD_VERSION = 1;
+  var WORD_LENGTH_VERSION = 1;
   var WEEK = 7 * 864e5;
+  function lengthNoWorse(x, base, ref) {
+    if (!(ref > 0) || !x.duration) return true;
+    const off = (y) => y.duration ? Math.abs(y.duration - ref) : 0;
+    return off(x) <= off(base) + 0.5 || x.duration < ref - 3;
+  }
   var cacheKeyOf = (artist, title) => norm(artist) + "|" + norm(title);
   function lyricsfileNeeded(r) {
     if (!r.lyricsfile) return false;
@@ -5116,7 +5122,7 @@ ${JSON.stringify(lines)}` }] }],
       const slim = slimOf(r);
       if (alts && alts.length) slim.alts = alts.map(slimOf);
       slim.altv = ALT_VERSION;
-      this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0, ws: SPLIT_VERSION, wv: WORD_VERSION });
+      this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0, ws: SPLIT_VERSION, wv: WORD_VERSION, wl: WORD_LENGTH_VERSION });
       return slim;
     }
     // Is this upload's length clearly different from the song playing (when we know it)?
@@ -5179,6 +5185,13 @@ ${JSON.stringify(lines)}` }] }],
           return old;
         });
       }
+      if (cached && cached.hit && cached.r && hasWordTiming(cached.r) && !cached.r.picked && cached.wl !== WORD_LENGTH_VERSION && (cached.durFor || 0) > 0 && (cached.r.duration || 0) > 0 && Math.abs(cached.r.duration - cached.durFor) > 1) {
+        const old = cached.r;
+        return again(() => {
+          store.set(cacheKey, { ...cached, wl: WORD_LENGTH_VERSION });
+          return old;
+        });
+      }
       if (cached && cached.hit && cached.r && !cached.r.instrumental && (!hasSynced(cached.r) || cached.r.fit) && ((cached.r.altv || 0) !== ALT_VERSION || this.now() - (cached.at || 0) > WEEK)) {
         const old = cached.r;
         return again(() => {
@@ -5238,7 +5251,7 @@ ${JSON.stringify(lines)}` }] }],
         const ref = media.duration || r2.duration || 0;
         const lengthFits = (x) => !(ref && x.duration && Math.abs(x.duration - ref) > 3);
         const sameTiming = (x) => closeTiming(r2, asLineTimed(x)) && !overruns(x, media.duration);
-        const fits = (x) => hasWordTiming(x) && !otherRecording(r2, x) && (lengthFits(x) ? scoreResult(x, c, ref) >= 60 : sameTiming(x) && scoreResult(x, c, 0) >= 60);
+        const fits = (x) => hasWordTiming(x) && !otherRecording(r2, x) && lengthNoWorse(x, r2, ref) && (lengthFits(x) ? scoreResult(x, c, ref) >= 60 : sameTiming(x) && scoreResult(x, c, 0) >= 60);
         try {
           const s = await api2("search", { track_name: searchTitle(r2.trackName || c.t), artist_name: r2.artistName || c.a });
           const better = Array.isArray(s) ? s.filter(fits) : [];
@@ -5568,7 +5581,7 @@ ${JSON.stringify(lines)}` }] }],
       alts = alts.map((a) => lineConsensus(a, reps.filter((x) => x.id !== a.id)));
       if (!hasWordTiming(primary)) {
         const pp = primary;
-        const agrees = (a) => hasWordTiming(a) && (closeTiming(pp, a) || closeTiming(pp, asLineTimed(a)));
+        const agrees = (a) => hasWordTiming(a) && lengthNoWorse(a, pp, ref) && (closeTiming(pp, a) || closeTiming(pp, asLineTimed(a)));
         const w = alts.find(agrees) || res.find((a) => a.id !== pp.id && !otherRecording(pp, a) && !otherVersion(a) && !overruns(a, ref) && variantOf(a.trackName) === variantOf(r.trackName) && scoreResult(songPart(a), c, 0) >= 60 && agrees(a));
         if (w) {
           const o = textOffset(w, primary) || textOffset(asLineTimed(w), primary);
