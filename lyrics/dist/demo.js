@@ -7534,7 +7534,11 @@ ${JSON.stringify(lines)}` }] }],
       this.timingCount.textContent = finished ? "All words tapped" : `Word ${done + 1} of ${total}`;
       this.timingSave.disabled = !finished;
       const cur = this.timingLines.children[Math.min(s.line, s.lines.length - 1)];
-      if (cur) cur.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      if (cur) {
+        const box = this.timingLines, at = box.getBoundingClientRect(), row = cur.getBoundingClientRect();
+        const top = box.scrollTop + row.top - at.top - (box.clientHeight - row.height) / 2;
+        box.scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      }
     }
     // "Search again" found these: every source's lyrics for the song, with the one shown ticked.
     // Picking one shows it at once and keeps the menu open, so they can be compared; the pick stays
