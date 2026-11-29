@@ -496,3 +496,27 @@ test('the AI’s timing picked in "Choose lyrics" shows as it is now: timed agai
   await until(() => again.model.kind === 'synced' && !again.model.mine);
   assert.equal(store(again).get('pick|' + req.key), null);
 });
+
+test('lyrics put right keep the AI’s word timing for the words that stay', async () => {
+  const e = engine(new MemoryStorage());
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]]), true);
+  // A word taken out of the first line, one added to the last.
+  const draft = e.yourWordsDraft().replace('on the river', 'the river').replace('drift away', 'drift far away');
+  assert.equal(e.saveYourWords(draft), true);
+  assert.equal(e.model.kind, 'synced');
+  assert.deepEqual(e.yourWordsShown(), { timed: true });
+  const lines = e.model.items.filter((it) => it.words);
+  assert.deepEqual(lines[0].words!.map((w) => w.t), [2.1, 2.5, 3.2, 3.6]);
+  assert.equal(lines[1].words![0].t, 6.2);
+  assert.equal(lines[1].words![2].t, 6.7);
+  assert.ok(e.localSync()); // (timed here by the AI: t-sync-test until checked)
+  // Lyrics given with only their lines timed: no word timing here, so no t-sync label.
+  const plainEngine = engine(new MemoryStorage());
+  plainEngine.setTrack(song);
+  await until(() => plainEngine.model.kind === 'synced');
+  assert.equal(plainEngine.saveYourWords('[00:02.00]Paper boats the river\n[00:06.00]drift away'), true);
+  assert.equal(plainEngine.localSync(), null);
+});

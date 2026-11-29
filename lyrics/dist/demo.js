@@ -6362,6 +6362,35 @@ ${JSON.stringify(lines)}` }] }],
     const e = en[j], next = st.slice(j + 1).find((x) => x != null);
     return { t, end: t != null && e != null && e > t && (next == null || e <= next) ? e : null };
   });
+  var wordKey2 = (w) => w.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  function carryTiming(oldLines, oldTimed, newLines) {
+    let p = 0;
+    return newLines.map((l) => {
+      if (HEADING.test(l)) return null;
+      const nw = wordsOf(l).map(wordKey2);
+      for (let j = p; j < Math.min(oldLines.length, p + 6); j++) {
+        const o = oldLines[j], ot = oldTimed[j];
+        if (HEADING.test(o) || !(norm(o) === norm(l) || lineLike(o, l) >= 0.5)) continue;
+        p = j + 1;
+        const ow = wordsOf(o).map(wordKey2);
+        if (!ot || ot.length !== ow.length) return null;
+        const L = Array.from({ length: nw.length + 1 }, () => new Array(ow.length + 1).fill(0));
+        for (let a = nw.length - 1; a >= 0; a--) for (let b = ow.length - 1; b >= 0; b--)
+          L[a][b] = nw[a] && nw[a] === ow[b] ? L[a + 1][b + 1] + 1 : Math.max(L[a + 1][b], L[a][b + 1]);
+        const out = nw.map(() => ({ t: null, end: null }));
+        for (let a = 0, b = 0; a < nw.length && b < ow.length; ) {
+          if (nw[a] && nw[a] === ow[b]) {
+            out[a] = { ...ot[b] };
+            a++;
+            b++;
+          } else if (L[a + 1][b] >= L[a][b + 1]) a++;
+          else b++;
+        }
+        return out.some((w) => w.t != null) ? out : null;
+      }
+      return null;
+    });
+  }
   var PICK_BEFORE_S = 0.5;
   var OFFER_MAX = 10;
   var lengthText = (s) => s && s > 0 ? Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0") : "";
@@ -7214,6 +7243,18 @@ ${JSON.stringify(lines)}` }] }],
       }
       return textLines(s).join("\n");
     }
+    // The AI's word timing of the lyrics shown, with their lines: of the person's lyrics, or of LRCLIB's.
+    aiTimingShown(key) {
+      const s = this.showing;
+      if (!s) return null;
+      if (s.yourWords) {
+        const y = this.yourWordsFor(key);
+        return y && y.timed ? { lines: textLines(this.yourRecord(y.text)), timed: y.timed } : null;
+      }
+      if (!s.mine || this.ownTimingMade(key) !== "ai") return null;
+      const e = this.store.get(this.timingKey(key)), f = e ? parseTiming(e.file) : null, lines = e ? textLines(e.r) : [];
+      return f && f.lines.length === lines.length ? { lines, timed: f.lines } : null;
+    }
     /** Keeps the lyrics the person gave for this song, and shows them: from then on over any source's (a
      *  source can still be chosen in "Choose lyrics"). Empty: forgets them. False when there's nothing to keep. */
     saveYourWords(text) {
@@ -7224,9 +7265,20 @@ ${JSON.stringify(lines)}` }] }],
         if (this.yourWordsFor(key)) this.deleteYourWords();
         return false;
       }
-      const r = this.yourRecord(clean);
-      if (!textLines(r).length) return false;
-      this.store.set(this.yourKey(key), { at: this.now(), text: clean, timed: null, r });
+      let r = this.yourRecord(clean), timed2 = null;
+      const lines = textLines(r);
+      if (!lines.length) return false;
+      const before = this.aiTimingShown(key);
+      if (before) {
+        const carried = carryTiming(before.lines, before.timed, lines);
+        const f = { song: this.media.title, artist: this.media.artist, length: r.duration || 0, lrclib: 0, check: textCheck(lines), made: "ai", lines: carried };
+        const applied = carried.some((l) => l) ? applyTiming(r, f) : null;
+        if (applied) {
+          r = { ...applied, id: "your-words", mine: void 0, yourWords: true };
+          timed2 = carried;
+        }
+      }
+      this.store.set(this.yourKey(key), { at: this.now(), text: clean, timed: timed2, r });
       this.store.remove(this.pickKey(key));
       this.ownPick = false;
       this.picker.stop();
@@ -7305,7 +7357,7 @@ ${JSON.stringify(lines)}` }] }],
     localKey() {
       const s = this.showing, key = this.key;
       if (!key || !s || this.model.kind !== "synced") return null;
-      if (s.yourWords) return this.yourKey(key);
+      if (s.yourWords) return s.hasWordSync ? this.yourKey(key) : null;
       if (s.aiWritten) return this.writtenKey(key);
       if (s.mine) return this.timingKey(key);
       return null;

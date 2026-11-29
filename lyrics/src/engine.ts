@@ -6,7 +6,7 @@ import { LrcRed } from './lrcred.ts';
 import { Amll } from './amll.ts';
 import { FIRST_AMLL, FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics, rankOf } from './unison.ts';
 import { asLineTimed } from './timing.ts';
-import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming } from './owntiming.ts';
+import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming, type WordTime } from './owntiming.ts';
 import { toLyricsfile } from './unison.ts';
 import { parseLRC, parseLyricsfile } from './parse.ts';
 import type { UploadDraft } from './publish.ts';
@@ -102,6 +102,35 @@ const withEnds = (st: (number | null)[], en: (number | null)[]): { t: number | n
     const e = en[j], next = st.slice(j + 1).find((x) => x != null);
     return { t, end: t != null && e != null && e > t && (next == null || e <= next) ? e : null };
   });
+// A word as compared when lyrics are put right: letters and digits only, small.
+const wordKey = (w: string) => w.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+/** Word timing kept through a change of the lyrics: each new line takes the timing of the old line it
+ *  is (the same line, or a like one, in order), word for word where the words are the same; words
+ *  added get none, and a line with no word kept gets none (the AI can time those). */
+export function carryTiming(oldLines: string[], oldTimed: (WordTime[] | null)[], newLines: string[]): (WordTime[] | null)[] {
+  let p = 0;
+  return newLines.map((l) => {
+    if (HEADING.test(l)) return null;
+    const nw = wordsOf(l).map(wordKey);
+    for (let j = p; j < Math.min(oldLines.length, p + 6); j++) {
+      const o = oldLines[j], ot = oldTimed[j];
+      if (HEADING.test(o) || !(norm(o) === norm(l) || lineLike(o, l) >= 0.5)) continue;
+      p = j + 1;
+      const ow = wordsOf(o).map(wordKey);
+      if (!ot || ot.length !== ow.length) return null;
+      // The words both have, in order (longest common run of words).
+      const L = Array.from({ length: nw.length + 1 }, () => new Array<number>(ow.length + 1).fill(0));
+      for (let a = nw.length - 1; a >= 0; a--) for (let b = ow.length - 1; b >= 0; b--)
+        L[a][b] = nw[a] && nw[a] === ow[b] ? L[a + 1][b + 1] + 1 : Math.max(L[a + 1][b], L[a][b + 1]);
+      const out: WordTime[] = nw.map(() => ({ t: null, end: null }));
+      for (let a = 0, b = 0; a < nw.length && b < ow.length;) {
+        if (nw[a] && nw[a] === ow[b]) { out[a] = { ...ot[b] }; a++; b++; } else if (L[a + 1][b] >= L[a][b + 1]) a++; else b++;
+      }
+      return out.some((w) => w.t != null) ? out : null;
+    }
+    return null;
+  });
+}
 
 /** Timing the words by hand: a line is picked, then a word, then where it starts and ends. */
 export interface TimingSession {
@@ -938,6 +967,18 @@ export class LyricsEngine implements LyricsHost {
     }
     return textLines(s).join('\n');
   }
+  // The AI's word timing of the lyrics shown, with their lines: of the person's lyrics, or of LRCLIB's.
+  private aiTimingShown(key: string): { lines: string[]; timed: OwnTiming['lines'] } | null {
+    const s = this.showing;
+    if (!s) return null;
+    if (s.yourWords) {
+      const y = this.yourWordsFor(key);
+      return y && y.timed ? { lines: textLines(this.yourRecord(y.text)), timed: y.timed } : null;
+    }
+    if (!s.mine || this.ownTimingMade(key) !== 'ai') return null;
+    const e = this.store.get<OwnTimingEntry>(this.timingKey(key)), f = e ? parseTiming(e.file) : null, lines = e ? textLines(e.r) : [];
+    return f && f.lines.length === lines.length ? { lines, timed: f.lines } : null;
+  }
   /** Keeps the lyrics the person gave for this song, and shows them: from then on over any source's (a
    *  source can still be chosen in "Choose lyrics"). Empty: forgets them. False when there's nothing to keep. */
   saveYourWords(text: string): boolean {
@@ -945,9 +986,18 @@ export class LyricsEngine implements LyricsHost {
     if (!this.canGiveWords()) return false;
     const clean = String(text || '').replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 20000);
     if (!clean) { if (this.yourWordsFor(key)) this.deleteYourWords(); return false; }
-    const r = this.yourRecord(clean);
-    if (!textLines(r).length) return false;
-    this.store.set(this.yourKey(key), { at: this.now(), text: clean, timed: null, r } satisfies YourWordsEntry);
+    let r = this.yourRecord(clean), timed: OwnTiming['lines'] | null = null;
+    const lines = textLines(r);
+    if (!lines.length) return false;
+    // The AI's word timing of the lyrics shown stays for the words that stay.
+    const before = this.aiTimingShown(key);
+    if (before) {
+      const carried = carryTiming(before.lines, before.timed, lines);
+      const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: r.duration || 0, lrclib: 0, check: textCheck(lines), made: 'ai', lines: carried };
+      const applied = carried.some((l) => l) ? applyTiming(r, f) : null;
+      if (applied) { r = { ...applied, id: 'your-words', mine: undefined, yourWords: true }; timed = carried; }
+    }
+    this.store.set(this.yourKey(key), { at: this.now(), text: clean, timed, r } satisfies YourWordsEntry);
     this.store.remove(this.pickKey(key)); // (a source picked before would hide them)
     this.ownPick = false;
     this.picker.stop();
@@ -1017,7 +1067,7 @@ export class LyricsEngine implements LyricsHost {
   private localKey(): string | null {
     const s = this.showing, key = this.key;
     if (!key || !s || this.model.kind !== 'synced') return null;
-    if (s.yourWords) return this.yourKey(key);
+    if (s.yourWords) return s.hasWordSync ? this.yourKey(key) : null; // (lines the person timed themself: not t-sync)
     if (s.aiWritten) return this.writtenKey(key);
     if (s.mine) return this.timingKey(key);
     return null;
