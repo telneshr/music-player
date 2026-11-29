@@ -243,6 +243,22 @@ test('lyrics not timed by line: the AI is asked for them all, to find the lines 
   assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7], [8, 8.5, 9.1, 9.6], []], [4.2, null, 7.1, 10.4, null]), true); // (ends as before: the last word's)
   assert.equal(e.model.kind, 'synced');
   assert.deepEqual(e.model.items.filter((l) => l.words).map((l) => l.t), [2.1, 6.2, 8]); // (the heading is left out)
+  // Lines it couldn't time still show, placed between the lines around them, in order (a section's
+  // heading never shows).
+  const shown = e.model.items.filter((l) => (l.text || '').trim());
+  assert.deepEqual(shown.map((l) => (l.text || '').trim().slice(0, 5)), ['Paper', 'drift', '(smoo', 'x2']);
+  // Only part heard: the lines between stay, a guess, and aren't offered for upload as timed.
+  const part = engine(new MemoryStorage(), plain);
+  part.setTrack(song);
+  await until(() => part.model.kind === 'plain');
+  const req2 = part.aiRequest()!;
+  assert.equal(part.saveAiTiming(req2.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], null, [8, 8.5, 9.1, 9.6], []]), true);
+  const lines = part.model.items.filter((l) => (l.text || '').trim());
+  assert.equal(lines.length, 4); // (before, the line not heard was left out)
+  const drift = lines.find((l) => (l.text || '').startsWith('drift'))!;
+  assert.ok(drift.t > 3.6 && drift.t < 8);
+  assert.equal(part.uploadDraft(), null);
+  assert.ok(e.uploadDraft()); // (every sung line timed)
 });
 
 test('a song with no lyrics: the AI can write its words down, kept until a source has some', async () => {
@@ -304,6 +320,11 @@ test('a song with no lyrics: the person can give them, and the AI can time them'
   again.setTrack(song);
   await until(() => again.model.kind === 'synced');
   assert.equal(again.statusText(), 'Your lyrics · words timed by AI');
+  assert.deepEqual(again.yourWordsShown(), { timed: true });
+  // The AI's timing can go: the lyrics stay, as given.
+  again.deleteYourTiming();
+  assert.deepEqual(again.yourWordsShown(), { timed: false });
+  assert.equal(again.model.kind, 'plain');
   // Lyrics with times, as in an .lrc file, show timed straight away.
   assert.equal(again.saveYourWords('[00:02.00]Paper boats on the river\n[00:06.00]drift away'), true);
   assert.equal(again.model.kind, 'synced');

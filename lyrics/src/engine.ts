@@ -893,25 +893,49 @@ export class LyricsEngine implements LyricsHost {
       const ls = f ? f.lines : r.syncedLyrics ? parseLRC(r.syncedLyrics) : [];
       return ls.filter((l) => l.text.trim()).length ? ls.filter((l) => l.text.trim()) : null;
     };
-    const sung = (r: LrcRecord) => textLines(r).filter((l) => l.trim()).length;
+    // Every line has a time of its own: its words timed, or the lyrics' own line time (a line placed
+    // between others, its time only a guess, doesn't count), or it's a heading.
+    const complete = (r: LrcRecord, timed: OwnTiming['lines'] | null) => {
+      const ls = textLines(r), ts = textLineTimes(r);
+      return !!timed && timed.length === ls.length && ls.every((l, i) => HEADING.test(l) || ts[i] != null || (timed[i] && timed[i]!.some((w) => w.t != null)));
+    };
     const kind = (ls: Line[] | null): UploadDraft['timing'] => (!ls ? 'none' : ls.some((l) => l.words && l.words.length) ? 'word' : 'line');
     if (s.yourWords) {
       const y = this.yourWordsFor(key);
       if (!y) return null;
       const given = this.yourRecord(y.text);
-      let lines = timedLines(s);
-      if (!lines || lines.length < sung(given)) lines = timedLines(given); // (the AI timed only some lines)
+      // (The AI timed only some lines: they go as given.)
+      const lines = complete(given, y.timed) ? timedLines(s) : timedLines(given);
       return {
         trackName: asked.title, artistName: asked.artist, albumName: this.media.album || '', duration: this.media.duration || 0,
         plain: textLines(given).join('\n'), lines, timing: kind(lines), update: false,
       };
     }
     const base = this.timingBase(), lines = timedLines(s);
-    if (!base || !lines || lines.length < sung(base)) return null;
+    const own = this.store.get<OwnTimingEntry>(this.timingKey(key)), f = own ? parseTiming(own.file) : null;
+    if (!base || !lines || !f || !complete(base, f.lines)) return null;
     return {
       trackName: base.trackName || asked.title, artistName: base.artistName || asked.artist, albumName: base.albumName || this.media.album || '',
       duration: base.duration || this.media.duration || 0, plain: textLines(base).join('\n'), lines, timing: kind(lines), update: true,
     };
+  }
+  /** The person's own lyrics are shown: whether the AI timed their words. Null: they aren't. */
+  yourWordsShown(): { timed: boolean } | null {
+    const s = this.showing;
+    return s && s.yourWords ? { timed: !!s.hasWordSync } : null;
+  }
+  /** Forgets the AI's timing of the person's lyrics; the lyrics stay, as they gave them. */
+  deleteYourTiming(): void {
+    const key = this.key, y = this.yourWordsFor(key);
+    if (!y || !y.timed) return;
+    const r = this.yourRecord(y.text);
+    this.store.set(this.yourKey(key), { at: this.now(), text: y.text, timed: null, r } satisfies YourWordsEntry);
+    if (!(this.showing && this.showing.yourWords) || this.timing) return;
+    this.showing = r;
+    this.model = buildLyrics(r, this.media);
+    this.markCurrent();
+    this.applyCachedTr();
+    this.onChange('lyrics');
   }
   // What the AI timed of the person's lyrics: kept with them, and shown when that song is still on.
   private saveAiYourWords(key: string, base: LrcRecord, starts: ((number | null)[] | null)[], ends?: (number | (number | null)[] | null)[] | null): boolean {

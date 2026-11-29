@@ -532,7 +532,8 @@ export class LyricsView {
     const m = this.engine.model, c = m.credit, id = Number(m.trackId);
     const box = this.credit;
     box.textContent = '';
-    box.hidden = !(m.kind === 'synced' || m.kind === 'plain') || (!c && !(id > 0) && !m.mine);
+    const yours = this.engine.yourWordsShown();
+    box.hidden = !(m.kind === 'synced' || m.kind === 'plain') || (!c && !(id > 0) && !m.mine && !yours);
     if (box.hidden) return;
     const link = (text: string, open: () => void) => {
       const b = this.button('credit-link', text, open);
@@ -544,7 +545,8 @@ export class LyricsView {
     const src = el('span', 'credit-src');
     const red = c && c.lrcred, amll = c && c.amll, mine = m.mine;
     const amllLink = (text: string, login: string) => link(text, () => { if (this.onAmll) this.onAmll(login); });
-    if (mine) src.append('Timed by you · words from ', link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(mine); }));
+    if (yours) src.append(yours.timed ? 'Your lyrics · words timed by AI' : 'Your lyrics');
+    else if (mine) src.append(this.engine.ownTimingMade(this.engine.key) === 'ai' ? 'Timed by AI' : 'Timed by you', ' · words from ', link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(mine); }));
     else if (amll != null) {
       // AMLL asks for a link to it, or the name of whoever timed the lyrics: both are here.
       src.append('Lyrics from ', amllLink('AMLL TTML DB', ''));
@@ -564,7 +566,14 @@ export class LyricsView {
     if (!e.gathering) (again as HTMLElement).title = e.choices ? 'Pick which source’s lyrics to show for this song'
       : 'Look this song up again on Unison, Better Lyrics, lrc.red, AMLL and LRCLIB, and choose which lyrics to show';
     again.classList.add('credit-again');
-    box.append(src, el('span', 'credit-dot', '·'), again);
+    box.append(src);
+    // Timing the words (again), saving, uploading or deleting the timing: also in a line's right-click menu.
+    if (this.timingEntries(() => new DOMRect()).length) {
+      const t = this.button('credit-link credit-again', 'Word timing', () => this.openTimingMenu(t.getBoundingClientRect()));
+      t.title = 'Time the words with AI or yourself, save or upload the timing, or delete it';
+      box.append(el('span', 'credit-dot', '·'), t);
+    }
+    box.append(el('span', 'credit-dot', '·'), again);
   }
 
   /* ---------- timing the words by hand ---------- */
@@ -673,6 +682,31 @@ export class LyricsView {
     this.menu.style.left = Math.max(8, Math.min(near.left, innerWidth - r.width - 8)) + 'px';
     this.menu.style.top = Math.max(8, Math.min(near.bottom + 6, innerHeight - r.height - 8)) + 'px';
     box.focus({ preventScroll: true });
+  }
+
+  // What can be done with the timing of the lyrics shown (near: where a window that asks first opens).
+  private timingEntries(near: () => DOMRect): HTMLButtonElement[] {
+    const e = this.engine, mine = !!e.model.mine, yours = e.yourWordsShown(), byAi = mine && e.ownTimingMade(e.key) === 'ai';
+    const again = mine || !!(yours && yours.timed);
+    return [
+      this.onAiTime && e.aiRequest() ? this.menuEntry(again ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
+      e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again yourself' : 'Time the words yourself', () => this.startTiming()) : null,
+      mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
+      this.onUpload && e.uploadDraft() ? this.menuEntry('Upload to LRCLIB…', () => this.openUpload(near())) : null,
+      mine ? this.menuEntry(byAi ? 'Delete the AI’s timing' : 'Delete your timing', () => e.deleteOwnTiming()) : null,
+      yours && yours.timed ? this.menuEntry('Delete the AI’s timing', () => e.deleteYourTiming()) : null,
+    ].filter((b): b is HTMLButtonElement => !!b);
+  }
+  private openTimingMenu(near: DOMRect) {
+    const entries = this.timingEntries(() => near);
+    if (!entries.length) return;
+    this.closeMenu();
+    this.menu.replaceChildren(...entries, this.menuEntry('Cancel', () => {}));
+    this.menu.hidden = false;
+    const r = this.menu.getBoundingClientRect();
+    this.menu.style.left = Math.max(8, Math.min(near.right - r.width, innerWidth - r.width - 8)) + 'px';
+    this.menu.style.top = Math.max(8, Math.min(near.top - r.height - 6, innerHeight - r.height - 8)) + 'px';
+    (this.menu.firstElementChild as HTMLElement).focus({ preventScroll: true });
   }
 
   private aiTime() {
@@ -1019,19 +1053,15 @@ export class LyricsView {
     this.menuLine = i;
     this.startFree(false);
     this.nodes[i].classList.add('picked');
-    const e = this.engine, mine = !!e.model.mine;
+    const e = this.engine;
     this.menu.replaceChildren(...[
       this.menuEntry('Explain line', () => this.explainLines([i])),
       this.menuEntry('Choose more lines', () => this.startChoosing(i)),
-      e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again' : 'Time the words yourself', () => this.startTiming()) : null,
-      this.onAiTime && e.aiRequest() ? this.menuEntry(mine ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
+      ...this.timingEntries(() => this.nodes[i].getBoundingClientRect()),
       this.onAiWrite && e.aiWriteRequest() ? this.menuEntry('Write the words again with AI…', () => this.openAiHint(this.nodes[i].getBoundingClientRect())) : null,
       this.onAiWrite && e.aiWriteRequest() ? this.menuEntry('Delete the AI’s words', () => e.deleteAiWritten()) : null,
       e.canGiveWords() ? this.menuEntry(e.yourWordsText() ? 'Change your lyrics…' : 'Use your own lyrics instead…', () => this.openYourWords(this.nodes[i].getBoundingClientRect())) : null,
       e.canGiveWords() && e.yourWordsText() ? this.menuEntry('Delete your lyrics', () => e.deleteYourWords()) : null,
-      mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
-      this.onUpload && e.uploadDraft() ? this.menuEntry('Upload to LRCLIB…', () => this.openUpload(this.nodes[i].getBoundingClientRect())) : null,
-      mine ? this.menuEntry('Delete your timing', () => e.deleteOwnTiming()) : null,
       this.menuEntry('Cancel', () => {}),
     ].filter((b): b is HTMLButtonElement => !!b));
     this.menu.hidden = false;

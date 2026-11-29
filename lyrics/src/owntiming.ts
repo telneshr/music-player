@@ -166,12 +166,29 @@ export function applyTiming(r: LrcRecord, f: OwnTiming): LrcRecord | null {
   const nextOf = (i: number) => { for (let k = i + 1; k < text.length; k++) { const s = startOf(k); if (s != null) return s; } return null; };
   const out: Line[] = [];
   let anyWords = false;
+  // A line with no time at all (lyrics not timed by line, and no word of it timed): placed evenly
+  // between the lines around it, so it still shows (lit as a whole).
+  const guess: (number | null)[] = text.map((_, i) => startOf(i) ?? null);
+  for (let a = 0; a < text.length; a++) {
+    if (guess[a] != null) continue;
+    let b = a;
+    while (b + 1 < text.length && guess[b + 1] == null) b++;
+    const n = b - a + 1, prevLine = a > 0 ? f.lines[a - 1] : null;
+    const prevEnd = prevLine ? prevLine.reduce((m, w) => Math.max(m, w.end ?? w.t ?? -1), -1) : -1;
+    const next = b + 1 < text.length ? guess[b + 1]! : null;
+    let from = a > 0 ? Math.max(guess[a - 1]! + 0.5, prevEnd) : next != null ? Math.max(0, next - 2 * n) : 0;
+    const to = next != null ? next : from + 2 * n;
+    if (from > to) from = to;
+    for (let i = a; i <= b; i++) guess[i] = Math.round((from + ((to - from) * (i - a)) / n) * 100) / 100;
+    a = b;
+  }
   text.forEach((l, i) => {
     const lt = f.lines[i], ws = wordsOf(l);
     const filled = timed(lt) && lt!.length === ws.length ? fillLine(lt!, times[i], nextOf(i)) : null;
     if (!filled) {
-      // No word timed here: the upload's line timing, if it has one.
-      if (times[i] != null) out.push({ t: times[i]!, text: l, words: null });
+      // No word timed here: the upload's line timing, or a guess.
+      const t = times[i] ?? guess[i];
+      if (t != null) out.push({ t, text: l, words: null });
       return;
     }
     anyWords = true;
