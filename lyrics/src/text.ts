@@ -38,7 +38,23 @@ export const FEAT = /\s*[\(\[]\s*(feat\.?|ft\.?|featuring|with)\s+[^\)\]]*[\)\]]
 // Titles that look like a video's rather than a song's.
 export const MESSY = /[\(\[\|]|\s[-–—]\s|official|lyric|video|vevo|topic|remaster|\bhd\b|\bmv\b/i;
 // Section headers ("[Chorus]", "Verse 2:"), never sung.
-export const SECTION = /^[\[\(]?\s*(verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)\b[^\]\)]*[\]\)]?:?$/i;
+// A speaker's name written before their part, as some lyrics do ("Ana:" on a line of its own, or
+// "Marko: and then a line"): one to three capitalised words (joined by "i", "and", "&", "x") ending in
+// a colon, that aren't a heading ("Refren:").
+const NAME_LABEL = /^(\p{Lu}[\p{L}'’.-]*(?:\s+(?:\p{Lu}[\p{L}'’.-]*|i|and|&|x)){0,2})\s*:(?:\s+(.*))?$/u;
+/** The speakers lyrics name this way (their names as norm gives them): only when they name two or more
+ *  different ones, since one stray "Mama:" is more likely sung. */
+export function writtenSpeakers(texts: string[]): string[] {
+  const found = new Set<string>(), labels = new Set<string>();
+  for (const t of texts) {
+    const txt = cleanText(t), m = txt.match(NAME_LABEL);
+    if (!m || HEADING.test(txt) || LEAD_LABEL.test(m[1] + ':') || SECTION.test(m[1])) continue;
+    labels.add(norm(m[1]));
+    for (const w of norm(m[1]).split(' ')) if (w.length >= 2 && !['i', 'and', 'x'].includes(w)) found.add(w);
+  }
+  return labels.size >= 2 ? [...found] : [];
+}
+export const SECTION =/^[\[\(]?\s*(verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)\b[^\]\)]*[\]\)]?:?$/i;
 
 // Title without anything in brackets ("Song (Some Version)" -> "song").
 export function core(s: unknown): string {

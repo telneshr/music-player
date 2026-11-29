@@ -342,6 +342,17 @@
   var NOISE = /\s*[\(\[\{][^\)\]\}]*\b(official|video|audio|lyrics?|visuali[sz]er|music\s*video|mv|hd|hq|4k|remaster(ed)?|explicit|clean|color\s*coded|full\s*album|topic|live\s*performance|performance\s*video)\b[^\)\]\}]*[\)\]\}]/gi;
   var FEAT = /\s*[\(\[]\s*(feat\.?|ft\.?|featuring|with)\s+[^\)\]]*[\)\]]/gi;
   var MESSY = /[\(\[\|]|\s[-–—]\s|official|lyric|video|vevo|topic|remaster|\bhd\b|\bmv\b/i;
+  var NAME_LABEL = new RegExp("^(\\p{Lu}[\\p{L}'’.-]*(?:\\s+(?:\\p{Lu}[\\p{L}'’.-]*|i|and|&|x)){0,2})\\s*:(?:\\s+(.*))?$", "u");
+  function writtenSpeakers(texts) {
+    const found = /* @__PURE__ */ new Set(), labels = /* @__PURE__ */ new Set();
+    for (const t of texts) {
+      const txt = cleanText(t), m = txt.match(NAME_LABEL);
+      if (!m || HEADING.test(txt) || LEAD_LABEL.test(m[1] + ":") || SECTION.test(m[1])) continue;
+      labels.add(norm(m[1]));
+      for (const w of norm(m[1]).split(" ")) if (w.length >= 2 && !["i", "and", "x"].includes(w)) found.add(w);
+    }
+    return labels.size >= 2 ? [...found] : [];
+  }
   var SECTION = /^[\[\(]?\s*(verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)\b[^\]\)]*[\]\)]?:?$/i;
   function core(s) {
     return norm(String(s || "").replace(/\s*[\(\[\{][^\)\]\}]*[\)\]\}]/g, " "));
@@ -5729,6 +5740,7 @@ ${JSON.stringify(lines)}` }] }],
     for (const src of [media.artist, upArtist, feat && feat[1]]) {
       for (const t of norm(src || "").split(" ")) if (t.length >= 2 && !LABEL_JOIN.has(t)) names.add(t);
     }
+    if (!(r && r.unison)) for (const n of writtenSpeakers(lines.map((l) => l.text || ""))) names.add(n);
     if (!names.size) return lines;
     const isLabel = (txt) => {
       const t = norm(txt.replace(/^[\[\(]|[\]\)]:?$|:$/g, ""));
@@ -5767,35 +5779,51 @@ ${JSON.stringify(lines)}` }] }],
       return i % 4;
     };
     const out = [];
-    let who = "", sc = null;
+    let who = "", sc = null, speaker = "";
+    const one = (label) => colourOf(label) != null && colourOf(label) >= 0 ? label.trim() : "";
     for (const l of lines) {
       const txt = (l.text || "").trim();
-      if (txt && SECTION.test(txt)) {
+      if (!txt) {
+        speaker = "";
+        sc = null;
+        out.push(l);
+        continue;
+      }
+      if (SECTION.test(txt)) {
         const named = txt.match(/:\s*([^\]\)]+)[\]\)]?$/);
         if (named && isLabel(named[1])) {
           who = named[1].trim();
           sc = colourOf(who);
-        } else sc = null;
+          speaker = one(who);
+        } else {
+          sc = null;
+          speaker = "";
+        }
         continue;
       }
-      if (txt && labelLine(l, txt)) {
+      if (labelLine(l, txt)) {
         who = txt.replace(/^[\[\(]\s*|\s*[\]\)]:?$|\s*:$/g, "");
         sc = colourOf(who);
+        speaker = one(who);
         continue;
       }
       const m = txt.match(/^([^:]{2,40}):\s+(.+)$/);
       if (m && isLabel(m[1])) {
+        const k = m[1].trim().split(/\s+/).length;
+        const words = l.words && l.words.length > k ? l.words.slice(k) : null;
         sc = colourOf(m[1]);
-        out.push({ ...l, text: cleanText(m[2]), words: null, who: m[1].trim(), sc });
+        speaker = one(m[1]);
+        out.push({ ...l, t: words ? words[0].t : l.t, text: cleanText(m[2]), words, who: m[1].trim(), sc, speaker });
         who = "";
         continue;
       }
-      if (txt && who) {
-        out.push({ ...l, who, sc });
+      const sp = speaker ? { speaker } : {};
+      if (who) {
+        out.push({ ...l, who, sc, ...sp });
         who = "";
         continue;
       }
-      out.push(txt && sc != null ? { ...l, sc } : l);
+      out.push(sc != null ? { ...l, sc, ...sp } : speaker ? { ...l, ...sp } : l);
     }
     if (new Set(out.filter((l) => l.sc != null && l.sc >= 0).map((l) => l.sc)).size < 2) return out.map((l) => l.sc != null ? { ...l, sc: null } : l);
     return out;
@@ -5806,8 +5834,13 @@ ${JSON.stringify(lines)}` }] }],
   var onRight = (l) => l.agent === "v2" || l.agent === "v3";
   function sidesOf(lines) {
     const solo = lines.filter((l) => l.text && l.agent && l.agent !== "v1000");
-    if (!solo.some(onRight) || solo.every(onRight)) return () => void 0;
-    return (l) => !l.agent || l.agent === "v1000" ? void 0 : onRight(l) ? "right" : "left";
+    if (solo.length) {
+      if (!solo.some(onRight) || solo.every(onRight)) return () => void 0;
+      return (l) => !l.agent || l.agent === "v1000" ? void 0 : onRight(l) ? "right" : "left";
+    }
+    const order = [...new Set(lines.filter((l) => l.text && l.speaker).map((l) => norm(l.speaker)))];
+    if (order.length < 2) return () => void 0;
+    return (l) => !l.speaker ? void 0 : norm(l.speaker) === order[0] ? "left" : "right";
   }
   function buildItems(lines, duration) {
     const items = [];

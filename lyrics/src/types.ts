@@ -37,6 +37,8 @@ export interface Line {
   sc?: number | null;
   /** Who sings it, as the timing file says: v1, v2, ... and v1000 for everyone. */
   agent?: string;
+  /** Who sings it, as the lyrics name them ("Ana:" before their part) or as set by hand; '' for no one in particular. */
+  speaker?: string;
   /** Filled in from the complete text: timing guessed. */
   fill?: boolean;
   /** Word times borrowed from another upload (see applyAnchors). */

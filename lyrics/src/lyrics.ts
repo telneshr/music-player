@@ -3,7 +3,7 @@ import { parseLRC, parseLyricsfile, splitTranslations, borrowedTr } from './pars
 import { backgroundFlags, estimateWords, EST, leadingParens, lyricsLang, songRate, syllables } from './estimate.ts';
 import { applyAnchors, applyMoves, timingEnd } from './timing.ts';
 import { hasSynced } from './record.ts';
-import { cleanText, LEAD_LABEL, lineLike, norm, REPEAT_MARK, SECTION, sungPart } from './text.ts';
+import { cleanText, LEAD_LABEL, lineLike, norm, REPEAT_MARK, SECTION, sungPart, writtenSpeakers } from './text.ts';
 import type { Item, Line, LrcRecord, LyricsModel, Media, Word } from './types.ts';
 
 export const GAP_MIN = 5; // seconds of silence before showing the "•••" indicator
@@ -46,6 +46,9 @@ export function singerLabels(lines: Line[], r: LrcRecord | null, media: Pick<Med
   for (const src of [media.artist, upArtist, feat && feat[1]]) {
     for (const t of norm(src || '').split(' ')) if (t.length >= 2 && !LABEL_JOIN.has(t)) names.add(t);
   }
+  // Speakers the lyrics name themselves, though not credited ("Ana:" before her part, "Marko: ..."),
+  // where they name two or more (not in lyrics from Unison or Better Lyrics, which mark their own).
+  if (!(r && r.unison)) for (const n of writtenSpeakers(lines.map((l) => l.text || ''))) names.add(n);
   if (!names.size) return lines;
   const isLabel = (txt: string) => {
     const t = norm(txt.replace(/^[\[\(]|[\]\)]:?$|:$/g, ''));
@@ -87,20 +90,33 @@ export function singerLabels(lines: Line[], r: LrcRecord | null, media: Pick<Med
     let i = order.indexOf(who[0]); if (i < 0) { order.push(who[0]); i = order.length - 1; }
     return i % 4;
   };
-  const out: Line[] = []; let who = '', sc: number | null = null;
+  // Each singer's part goes on until the next label, a heading, or a break in the lyrics (an empty
+  // line: a pause in the music, or between verses): their lines carry their name (speaker), for sides.
+  const out: Line[] = []; let who = '', sc: number | null = null, speaker = '';
+  const one = (label: string) => (colourOf(label) != null && colourOf(label)! >= 0 ? label.trim() : '');
   for (const l of lines) {
     const txt = (l.text || '').trim();
-    if (txt && SECTION.test(txt)) {
+    if (!txt) { speaker = ''; sc = null; out.push(l); continue; }
+    if (SECTION.test(txt)) {
       // "[Chorus: Ana]" names the singer; a bare "[Chorus]" ends the previous singer's part.
       const named = txt.match(/:\s*([^\]\)]+)[\]\)]?$/);
-      if (named && isLabel(named[1])) { who = named[1].trim(); sc = colourOf(who); } else sc = null;
+      if (named && isLabel(named[1])) { who = named[1].trim(); sc = colourOf(who); speaker = one(who); } else { sc = null; speaker = ''; }
       continue;
     }
-    if (txt && labelLine(l, txt)) { who = txt.replace(/^[\[\(]\s*|\s*[\]\)]:?$|\s*:$/g, ''); sc = colourOf(who); continue; }
+    if (labelLine(l, txt)) { who = txt.replace(/^[\[\(]\s*|\s*[\]\)]:?$|\s*:$/g, ''); sc = colourOf(who); speaker = one(who); continue; }
     const m = txt.match(/^([^:]{2,40}):\s+(.+)$/);
-    if (m && isLabel(m[1])) { sc = colourOf(m[1]); out.push({ ...l, text: cleanText(m[2]), words: null, who: m[1].trim(), sc }); who = ''; continue; }
-    if (txt && who) { out.push({ ...l, who, sc }); who = ''; continue; }
-    out.push(txt && sc != null ? { ...l, sc } : l);
+    if (m && isLabel(m[1])) {
+      // (Its timed words go on without the name: the line starts where its first sung word does.)
+      const k = m[1].trim().split(/\s+/).length;
+      const words = l.words && l.words.length > k ? l.words.slice(k) : null;
+      sc = colourOf(m[1]); speaker = one(m[1]);
+      out.push({ ...l, t: words ? words[0].t : l.t, text: cleanText(m[2]), words, who: m[1].trim(), sc, speaker });
+      who = '';
+      continue;
+    }
+    const sp = speaker ? { speaker } : {};
+    if (who) { out.push({ ...l, who, sc, ...sp }); who = ''; continue; }
+    out.push(sc != null ? { ...l, sc, ...sp } : speaker ? { ...l, ...sp } : l);
   }
   // Colours tell singers apart: with fewer than two of them named, a colour would only tint the
   // whole song (one stray label at the start did that).
@@ -117,10 +133,17 @@ const HOLD_MIN = 0.1, HOLD_MAX = 15;
 // As on Unison: the second and third singers on the right, the first on the left, everyone together
 // in the middle. Only in a real duet: a song with one singer stays centred.
 const onRight = (l: Line) => l.agent === 'v2' || l.agent === 'v3';
+// Lyrics that name their speakers instead (or speakers set by hand): the first one named on the left,
+// the others on the right, lines no one in particular sings in the middle.
 function sidesOf(lines: Line[]): (l: Line) => Item['side'] {
   const solo = lines.filter((l) => l.text && l.agent && l.agent !== 'v1000');
-  if (!solo.some(onRight) || solo.every(onRight)) return () => undefined;
-  return (l) => (!l.agent || l.agent === 'v1000' ? undefined : onRight(l) ? 'right' : 'left');
+  if (solo.length) {
+    if (!solo.some(onRight) || solo.every(onRight)) return () => undefined;
+    return (l) => (!l.agent || l.agent === 'v1000' ? undefined : onRight(l) ? 'right' : 'left');
+  }
+  const order = [...new Set(lines.filter((l) => l.text && l.speaker).map((l) => norm(l.speaker)))];
+  if (order.length < 2) return () => undefined;
+  return (l) => (!l.speaker ? undefined : norm(l.speaker) === order[0] ? 'left' : 'right');
 }
 
 // Turn raw timed lines into display items: fill line ends, word ends, and silence gaps.

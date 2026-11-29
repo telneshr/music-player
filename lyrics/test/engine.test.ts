@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LyricsEngine } from '../src/engine.ts';
 import { MemoryStorage } from '../src/cache.ts';
-import { singerLabels, fillHoles, buildLyrics } from '../src/lyrics.ts';
+import { singerLabels, fillHoles, buildLyrics, buildItems } from '../src/lyrics.ts';
 import { handleHostMessage } from '../src/app.ts';
 import { fakeFetch, fakeResponse } from '../demo/fake-lrclib.ts';
 import { DEMO_SONGS } from '../demo/songs.ts';
@@ -155,6 +155,31 @@ test('singer labels: an artist calling out their own name is a sung line, not a 
   const record = { unison: { id: 0, video: '', name: '', key: '', confidence: 'high', timing: 'line', api: true } } as never;
   const theirs = singerLabels([{ t: 1, text: 'Ana' }, { t: 2, text: 'a line' }, { t: 3, text: 'Marko' }, { t: 4, text: 'a line' }], record, media);
   assert.deepEqual(texts(theirs), [['Ana', ''], ['a line', ''], ['Marko', ''], ['a line', '']]);
+});
+
+test('speakers the lyrics name themselves (not credited): names not lit, the first on the left, others on the right, until a break', () => {
+  const media = { title: 'Made Up Song', artist: 'The Placeholders' };
+  const lines = [
+    { t: 1, text: 'all of us together' },
+    { t: 3, text: 'Lina:' },
+    { t: 5, text: 'her first line here' },
+    { t: 7, text: 'her second line' },
+    { t: 9, text: '' },
+    { t: 15, text: 'the chorus again' },
+    { t: 17, text: 'Toma: his only line', words: [{ t: 17, text: 'Toma: ' }, { t: 18, text: 'his ' }, { t: 18.4, text: 'only ' }, { t: 18.8, text: 'line' }] },
+    { t: 20, text: 'and his next' },
+  ];
+  const items = buildItems(singerLabels(lines, null, media), 60).filter((x) => !x.gap);
+  assert.deepEqual(items.map((x) => x.text), ['all of us together', 'her first line here', 'her second line', 'the chorus again', 'his only line', 'and his next']);
+  assert.deepEqual(items.map((x) => x.side ?? ''), ['', 'left', 'left', '', 'right', 'right']);
+  assert.deepEqual(items.map((x) => x.who || ''), ['', 'Lina', '', '', 'Toma', '']);
+  // His line starts where its first sung word does, its words timed as they were.
+  const his = items[4];
+  assert.equal(his.t, 18);
+  assert.deepEqual(his.words!.map((w) => w.t), [18, 18.4, 18.8]);
+  // One name alone may be sung ("Mama: ..."): no speakers then.
+  const one = buildItems(singerLabels([{ t: 1, text: 'Mama: come home' }, { t: 3, text: 'a line' }], null, media), 60);
+  assert.deepEqual(one.filter((x) => !x.gap).map((x) => [x.text, x.side ?? '']), [['Mama: come home', ''], ['a line', '']]);
 });
 
 test('sections an upload left out are filled in from the complete text, marked as not timed', () => {
