@@ -448,6 +448,8 @@ public static class AiTiming
         var runOn = new HashSet<int>(); // (lines whose last word goes on into the next line)
         var score = new double?[lines.Count];
         var win = new (int f0, int f1)[lines.Count];
+        // (Per line: words in brackets not heard, the word before them, where it ends and the line's window does.)
+        var unheard = new List<(int p, int a, int b, double pEnd, double winEnd)>?[lines.Count];
         for (int k = 0; k < lines.Count; k++)
         {
             if (Window(lines, k, length) is not var (from, to)) continue;
@@ -582,7 +584,9 @@ public static class AiTiming
                 }
                 we[w] = Math.Round(Math.Max(stop, firstAt[w] + 5) / (double)Fps, 2);
             }
-            // Words in brackets not heard light up with the word before them, and go out with it.
+            // Words in brackets not heard light up with the word before them, and go out with it (but see
+            // Unheard, once the next line is placed).
+            unheard[k] = null;
             foreach (var (a, b) in optional)
             {
                 int p = a - 1;
@@ -591,6 +595,14 @@ public static class AiTiming
                 double? to = we[p];
                 for (int x = b + 1; x < n && to == null; x++) to = starts[x];
                 to ??= afterAt >= 0 ? Math.Round(afterAt / (double)Fps, 2) : null;
+                // (Where its last letter was put, and a moment: or, where the model stretched its letters over
+                // theirs, as long as a word that long is sung.)
+                if (lastAt[p] >= 0 && starts[p] is double sp)
+                {
+                    double longest = Math.Max(BracketWordMin, BracketPerLetter * Letters(line.Words[p], vocab).Length);
+                    double pEnd = Math.Max(sp + MinWord, Math.Min(lastAt[p] / (double)Fps + BracketAfter, sp + longest));
+                    (unheard[k] ??= []).Add((p, a, b, pEnd, f1 / (double)Fps));
+                }
                 we[p] = to;
                 for (int w = a; w <= b; w++) { starts[w] = starts[p]; we[w] = to; }
             }
@@ -602,6 +614,7 @@ public static class AiTiming
             if (ends[k] is not { } we || result[k] is not { } st) continue;
             double? next = null;
             for (int j = k + 1; j < lines.Count && next == null; j++) next = result[j]?.FirstOrDefault(t => t != null);
+            if (unheard[k] is { } groups) Unheard(st, we, groups, next);
             Spread(st, we, next, lines[k]);
             int lastW = Array.FindLastIndex(st, t => t != null);
             for (int w = 0; w < we.Length; w++)
@@ -614,6 +627,29 @@ public static class AiTiming
         return (result, ends, score);
     }
 
+    // Words in brackets the model didn't hear (an answer, an echo: "privacy (oh oh oh)") are sung after the
+    // word before them, whose sound it then stretches over theirs: that word ends BracketAfter after its
+    // last letter, and they go one after another in the time left before the next word or line (at most
+    // BracketMaxWord each). With no room for them they stay lit with that word.
+    static void Unheard(double?[] st, double?[] we, List<(int p, int a, int b, double pEnd, double winEnd)> groups, double? nextLine)
+    {
+        foreach (var (p, a, b, pEnd, winEnd) in groups)
+        {
+            int count = b - a + 1;
+            double? t1 = null;
+            for (int x = b + 1; x < st.Length && t1 == null; x++) t1 = st[x];
+            t1 ??= nextLine is double nx ? nx - 0.05 : winEnd;
+            if (t1 is not double end || end - pEnd < count * MinWord) continue;
+            double step = Math.Min((end - pEnd) / count, BracketMaxWord);
+            we[p] = Math.Round(pEnd, 2);
+            for (int i = 0; i < count; i++)
+            {
+                st[a + i] = Math.Round(pEnd + i * step, 2);
+                we[a + i] = i == count - 1 ? Math.Round(Math.Min(end, pEnd + count * step), 2) : null;
+            }
+        }
+    }
+
     // A word the model heard as a blip (a one- or two-letter word, sung quickly) gets at least MinWord
     // seconds: the next word starts a little later, or this one a little earlier, by at most MaxMove, and
     // only taken from a word that keeps MinWord itself. An end of its own that short is let go. (In the
@@ -624,6 +660,11 @@ public static class AiTiming
     // its words last at least FastMarked (too fast); a word held too long ends at most HeldMarked after
     // its last letter, and one that would still last over HeldAlone till the next word ends HeldMarked in.
     const double MovedAtLeast = 0.15, FastMarked = 0.3, HeldMarked = 0.8, HeldAlone = 1.2;
+    // Words in brackets not heard: the word before them ends this long after its last letter, and each of
+    // them lasts at most BracketMaxWord.
+    const double BracketAfter = 0.25, BracketMaxWord = 1.0;
+    // ...and lasts at most BracketPerLetter a letter (BracketWordMin for a short word).
+    const double BracketPerLetter = 0.12, BracketWordMin = 0.6;
     static void Spread(double?[] st, double?[] we, double? nextLine, LineIn line)
     {
         var idx = Enumerable.Range(0, st.Length).Where(i => st[i] != null).ToList();
