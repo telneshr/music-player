@@ -6941,6 +6941,10 @@ ${JSON.stringify(lines)}` }] }],
     }
     // What was asked of the AI, by song: the upload whose words it times (the answer can come after the song).
     aiAsked = /* @__PURE__ */ new Map();
+    // Lines marked as timed wrong when the AI was asked again: each one's word times as they were shown
+    // (by the AI's line); and, once it answered, how many of them it changed (see markResult).
+    aiMarks = /* @__PURE__ */ new Map();
+    markResults = /* @__PURE__ */ new Map();
     // Shown: LRCLIB's lyrics, or the AI's timing (never a source timed by people, nor a timing by hand).
     aiMayTime(key) {
       const s = this.showing, made = this.ownTimingMade(key);
@@ -7023,12 +7027,14 @@ ${JSON.stringify(lines)}` }] }],
         return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: words2, ...stop != null ? { stop } : {} };
       });
       if (fixes && fixes.length) {
-        const of = this.aiLinesOfItems();
+        const of = this.aiLinesOfItems(), marks = /* @__PURE__ */ new Map();
+        this.aiMarks.set(key, marks);
         for (const f of fixes) {
           const q4 = of[f.item], it = this.model.items[f.item], fix = f.fix.filter((x) => FIXES.includes(x));
           if (q4 == null || !it || !fix.length || !out[q4].words.length) continue;
           const was = it.words && it.words.length ? it.words[0].t : it.t;
           out[q4] = { ...out[q4], fix, was: Math.round(was * 100) / 100 };
+          marks.set(q4, it.words && it.words.length ? it.words.map((w) => w.t) : [it.t]);
         }
       }
       return { key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0, lines: out };
@@ -7074,6 +7080,7 @@ ${JSON.stringify(lines)}` }] }],
     saveAiTiming(key, starts0, ends0) {
       const asked = this.aiAsked.get(key);
       const { starts, ends } = this.foldRepeats(key, starts0, ends0);
+      this.noteMarks(key, starts);
       if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends);
       if (!asked || this.ownTimingMade(key) === "hand") return false;
       const { base } = asked, lines = textLines(base);
@@ -7107,6 +7114,24 @@ ${JSON.stringify(lines)}` }] }],
       this.applyCachedTr();
       this.onChange("lyrics");
       return true;
+    }
+    // How many of the lines marked as timed wrong the AI's new answer changed (a word moved 0.1 s or more).
+    noteMarks(key, starts) {
+      const marks = this.aiMarks.get(key);
+      if (!marks) return;
+      this.aiMarks.delete(key);
+      let changed = 0;
+      for (const [q4, old] of marks) {
+        const now = starts[q4];
+        if (now && now.some((t, i) => t != null && (old[i] == null || Math.abs(t - old[i]) >= 0.1))) changed++;
+      }
+      this.markResults.set(key, { marked: marks.size, changed });
+    }
+    /** After the AI timed a song again with lines marked as timed wrong: how many it changed (once). */
+    markResult(key) {
+      const r = this.markResults.get(key) ?? null;
+      this.markResults.delete(key);
+      return r;
     }
     // ---------- words the AI writes down, for a song with no lyrics (a test) ----------
     writtenKey(song) {

@@ -656,10 +656,11 @@ public static class AiTiming
     // user's ten songs 9% of words lasted under 0.12 s, in people's timing of the test songs 1% to 3%.
     // The test songs: as good or a little better, 50% to 52% of words within 0.1 s on one.)
     const double MinWord = 0.15, MaxMove = 0.15;
-    // A line the person marked: it starts at least MovedAtLeast from where it was (too early / too late);
-    // its words last at least FastMarked (too fast); a word held too long ends at most HeldMarked after
-    // its last letter, and one that would still last over HeldAlone till the next word ends HeldMarked in.
-    const double MovedAtLeast = 0.15, FastMarked = 0.3, HeldMarked = 0.8, HeldAlone = 1.2;
+    // A line the person marked: it starts at least MovedAtLeast from where it was (too early / too late:
+    // 0.15 s was too little to see, Kokuz 2026-11-29); its words last at least FastMarked (too fast); a
+    // word held too long ends at most HeldMarked after its last letter, and one that would still last over
+    // HeldAlone till the next word ends HeldMarked in.
+    const double MovedAtLeast = 0.3, FastMarked = 0.3, HeldMarked = 0.8, HeldAlone = 1.2;
     // Words in brackets not heard: the word before them ends this long after its last letter, and each of
     // them lasts at most BracketMaxWord.
     const double BracketAfter = 0.25, BracketMaxWord = 1.0;
@@ -693,6 +694,28 @@ public static class AiTiming
                     st[idx[a]] = to;
                 }
                 if (we[h] is double he && he > st[idx[b]]!.Value - 0.02) we[h] = null;
+            }
+        }
+        if (fast && idx.Count >= 2 && nextLine is double lineEnd)
+        {
+            // Marked as too fast: words crammed in right before the next line (after a word held long) get
+            // FastMarked each, from the end back: each starts no later than FastMarked before the next one,
+            // taking the time from the words before it. The first word stays where it is. (Moving words on
+            // alone couldn't help there: Kokuz, 2026-11-29.) A line too short for that is shared evenly.
+            double first = st[idx[0]]!.Value, step = Math.Min(FastMarked, (lineEnd - first) / idx.Count);
+            double limit = lineEnd;
+            for (int a = idx.Count - 1; a >= 1 && step > 0; a--)
+            {
+                int j = idx[a];
+                double to = Math.Round(Math.Max(limit - step, first + a * step), 2);
+                if (to < st[j]!.Value)
+                {
+                    if (we[j] is double e) we[j] = Math.Max(e, Math.Round(to + MinWord, 2));
+                    st[j] = to;
+                    int p = idx[a - 1];
+                    if (we[p] is double pe && pe > to - 0.02) we[p] = null; // (it now lasts until this word)
+                }
+                limit = st[j]!.Value;
             }
         }
         for (int a = 0; a < idx.Count; a++)

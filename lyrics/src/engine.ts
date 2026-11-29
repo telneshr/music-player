@@ -704,6 +704,10 @@ export class LyricsEngine implements LyricsHost {
   }
   // What was asked of the AI, by song: the upload whose words it times (the answer can come after the song).
   private aiAsked = new Map<string, { base: LrcRecord; song: string; artist: string; length: number; reps?: number[] }>();
+  // Lines marked as timed wrong when the AI was asked again: each one's word times as they were shown
+  // (by the AI's line); and, once it answered, how many of them it changed (see markResult).
+  private aiMarks = new Map<string, Map<number, number[]>>();
+  private markResults = new Map<string, { marked: number; changed: number }>();
   // Shown: LRCLIB's lyrics, or the AI's timing (never a source timed by people, nor a timing by hand).
   private aiMayTime(key: string): boolean {
     const s = this.showing, made = this.ownTimingMade(key);
@@ -777,12 +781,14 @@ export class LyricsEngine implements LyricsHost {
       return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words, ...(stop != null ? { stop } : {}) };
     });
     if (fixes && fixes.length) {
-      const of = this.aiLinesOfItems();
+      const of = this.aiLinesOfItems(), marks = new Map<number, number[]>();
+      this.aiMarks.set(key, marks);
       for (const f of fixes) {
         const q = of[f.item], it = this.model.items[f.item], fix = f.fix.filter((x) => FIXES.includes(x));
         if (q == null || !it || !fix.length || !out[q].words.length) continue;
         const was = it.words && it.words.length ? it.words[0].t : it.t;
         out[q] = { ...out[q], fix, was: Math.round(was * 100) / 100 };
+        marks.set(q, it.words && it.words.length ? it.words.map((w) => w.t) : [it.t]);
       }
     }
     return { key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0, lines: out };
@@ -828,6 +834,7 @@ export class LyricsEngine implements LyricsHost {
   saveAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null): boolean {
     const asked = this.aiAsked.get(key);
     const { starts, ends } = this.foldRepeats(key, starts0, ends0);
+    this.noteMarks(key, starts);
     if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends);
     if (!asked || this.ownTimingMade(key) === 'hand') return false;
     const { base } = asked, lines = textLines(base);
@@ -856,6 +863,25 @@ export class LyricsEngine implements LyricsHost {
     this.applyCachedTr();
     this.onChange('lyrics');
     return true;
+  }
+
+  // How many of the lines marked as timed wrong the AI's new answer changed (a word moved 0.1 s or more).
+  private noteMarks(key: string, starts: ((number | null)[] | null)[]) {
+    const marks = this.aiMarks.get(key);
+    if (!marks) return;
+    this.aiMarks.delete(key);
+    let changed = 0;
+    for (const [q, old] of marks) {
+      const now = starts[q];
+      if (now && now.some((t, i) => t != null && (old[i] == null || Math.abs(t - old[i]) >= 0.1))) changed++;
+    }
+    this.markResults.set(key, { marked: marks.size, changed });
+  }
+  /** After the AI timed a song again with lines marked as timed wrong: how many it changed (once). */
+  markResult(key: string): { marked: number; changed: number } | null {
+    const r = this.markResults.get(key) ?? null;
+    this.markResults.delete(key);
+    return r;
   }
 
   // ---------- words the AI writes down, for a song with no lyrics (a test) ----------

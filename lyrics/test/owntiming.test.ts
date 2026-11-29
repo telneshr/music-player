@@ -475,6 +475,22 @@ test('a line marked as timed wrong goes with where it starts in the song, for ly
   assert.equal(e.aiRequest([{ item: last, fix: ['late'] }])!.lines[2].was, 6.7);
 });
 
+test('after the AI times a song again with lines marked, it says how many of them it changed', async () => {
+  const e = engine(new MemoryStorage());
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, null, 3.2, 3.6], [], [6.2, 6.7]]), true);
+  assert.equal(e.markResult(req.key), null); // (nothing marked)
+  const first = e.model.items.findIndex((it) => !it.gap && it.text && /boats/.test(it.text));
+  const last = e.model.items.findIndex((it) => !it.gap && it.text && /drift/.test(it.text));
+  e.aiRequest([{ item: first, fix: ['early'] }, { item: last, fix: ['fast'] }]);
+  e.aiRequest(); // (asking whether it can be timed doesn't forget the marks)
+  assert.equal(e.saveAiTiming(req.key, [[2.5, 2.8, null, 3.3, 3.7], [], [6.25, 6.75]]), true);
+  assert.deepEqual(e.markResult(req.key), { marked: 2, changed: 1 });
+  assert.equal(e.markResult(req.key), null); // (said once)
+});
+
 test('the AI’s timing picked in "Choose lyrics" shows as it is now: timed again, or gone once deleted', async () => {
   const storage = new MemoryStorage();
   const store = (x: LyricsEngine) => (x as unknown as { store: { set(k: string, v: unknown): void; get(k: string): unknown } }).store;

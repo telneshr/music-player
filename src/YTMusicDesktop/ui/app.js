@@ -302,8 +302,13 @@ function onAiMessage(m) {
     const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends);
     if (kept && !m.auto) {
       const song = aiSong(m.key), when = now ? 'They show now.' : 'They show the next time it plays.';
-      api.view.toast(m.partly ? 'Part of ' + song + ' was heard and timed by AI. ' + when + ' The rest is timed the next time it plays through.'
-        : 'Words timed by AI for ' + song + '. ' + when, 6000);
+      // (Asked again with lines marked as timed wrong: how many of them changed.)
+      const mr = api.engine.markResult ? api.engine.markResult(m.key) : null;
+      const marks = !mr ? '' : mr.changed === mr.marked ? (mr.marked === 1 ? ' The line you marked is timed differently.' : ' All ' + mr.marked + ' lines you marked are timed differently.')
+        : mr.changed ? ' ' + mr.changed + ' of the ' + mr.marked + ' lines you marked are timed differently; the AI heard the rest where they were.'
+        : (mr.marked === 1 ? ' The line you marked stayed: the AI heard it where it was.' : ' The lines you marked stayed: the AI heard them where they were.');
+      api.view.toast((m.partly ? 'Part of ' + song + ' was heard and timed by AI. ' + when + ' The rest is timed the next time it plays through.'
+        : 'Words timed by AI for ' + song + '. ' + when) + marks, mr ? 9000 : 6000);
     }
     return;
   }
