@@ -22,18 +22,28 @@ static class AiPicture
     public static void SaveForSong(AiTiming.Voice voice, AiTiming.Result res, string dir, string title)
     {
         Save(voice, res, dir);
-        var safe = new string((title ?? "").Where(c => !Path.GetInvalidFileNameChars().Contains(c)).ToArray()).Trim();
-        if (safe.Length == 0) return;
-        if (safe.Length > 80) safe = safe[..80].Trim();
-        var runs = Path.Combine(dir, "runs");
+        if (RunPath(dir, title) is not string run) return;
+        var runs = Path.GetDirectoryName(run)!;
         Directory.CreateDirectory(runs);
-        foreach (var ext in new[] { ".png", ".txt" }) File.Copy(Path.Combine(dir, "last run" + ext), Path.Combine(runs, safe + ext), true);
+        foreach (var ext in new[] { ".png", ".txt" }) File.Copy(Path.Combine(dir, "last run" + ext), run + ext, true);
         foreach (var old in new DirectoryInfo(runs).GetFiles("*.png").OrderByDescending(f => f.LastWriteTimeUtc).Skip(30))
         {
             old.Delete();
-            var txt = Path.ChangeExtension(old.FullName, ".txt");
-            if (File.Exists(txt)) File.Delete(txt);
+            foreach (var ext in new[] { ".txt", ".voice.bin", ".lines.json" })
+            {
+                var other = Path.ChangeExtension(old.FullName, null) + ext;
+                if (File.Exists(other)) File.Delete(other);
+            }
         }
+    }
+
+    /// <summary>Where a song's run is kept (without the extension): runs<its title>. Null: no title.</summary>
+    public static string? RunPath(string dir, string title)
+    {
+        var safe = new string((title ?? "").Where(c => !Path.GetInvalidFileNameChars().Contains(c)).ToArray()).Trim();
+        if (safe.Length == 0) return null;
+        if (safe.Length > 80) safe = safe[..80].Trim();
+        return Path.Combine(dir, "runs", safe);
     }
 
     public static void Save(AiTiming.Voice voice, AiTiming.Result res, string dir, string name = "last run")

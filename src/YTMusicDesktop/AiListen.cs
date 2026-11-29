@@ -220,7 +220,12 @@ sealed class AiListen
             var heard = k.Heard;
             if (want.Lines == null) { await WriteWords(want, k, seconds); return; }
             var res = AiTiming.Place(k.Voice, want.Lines, heard, want.Length, seconds);
-            if (AiPicture.Wanted) try { AiPicture.SaveForSong(k.Voice, res, AiTiming.ModelsDir, want.Title); } catch (IOException) { }
+            if (AiPicture.Wanted) try
+            {
+                AiPicture.SaveForSong(k.Voice, res, AiTiming.ModelsDir, want.Title);
+                if (AiPicture.RunPath(AiTiming.ModelsDir, want.Title) is string run) AiTiming.SaveReplay(run, k.Voice, want.Lines, heard, want.Length);
+            }
+            catch (IOException) { }
             bool partly = want.Needed.Any(w => !Covers(heard, w));
             log($"ai timed on {res.Device}, vocals {(res.Separated ? "separated" : "not separated")}, " + string.Join(", ", res.Seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s")));
             log($"ai: {res.Starts.Count(s => s != null)} of {want.Lines.Count} lines timed, heard in {heard.Count} stretch(es)"); // (counts only)

@@ -105,7 +105,8 @@ public static class AiTiming
             }
             seconds["find lines"] = Math.Round(clock.Elapsed.TotalSeconds, 2); clock.Restart();
         }
-        var (starts, ends, score) = PlaceLines(voice.Letters, lines, vocab, covered, length, voice.Separated ? voice.Level : null);
+        var (starts, ends, score) = PlaceLines(voice.Letters, lines, vocab, covered, length, voice.Separated ? voice.Level : null, out int again);
+        PlacedAgain = again;
         seconds["place words"] = Math.Round(clock.Elapsed.TotalSeconds, 2);
         var report = lines.Select((l, k) => new LineReport(given[k], rough?[k], l.T, score[k])).ToArray();
         return new Result(starts, ends, voice.Separated, voice.Device, seconds, report, shift);
@@ -411,10 +412,13 @@ public static class AiTiming
         return Enumerable.Range(0, lines.Count).Select(k => Window(lines, k, length)).OfType<(double, double)>().ToList();
     }
 
+    // How many lines the last placing put again (they reached into the next line): for the check.
+    [ThreadStatic] static int PlacedAgain;
+
     static (double?[]?[] starts, double?[]?[] ends, double?[] score) PlaceLines(float[,] em, IReadOnlyList<LineIn> lines, Dictionary<char, int> vocab,
-        IReadOnlyList<(double from, double to)>? covered, double length, float[]? level)
+        IReadOnlyList<(double from, double to)>? covered, double length, float[]? level, out int again)
     {
-        int frames = em.GetLength(0);
+        int frames = em.GetLength(0); again = 0;
         var result = new double?[]?[lines.Count];
         var ends = new double?[]?[lines.Count];
         var score = new double?[lines.Count];
@@ -433,28 +437,35 @@ public static class AiTiming
             if (result[k] is not { } st || st.LastOrDefault(t => t != null) is not double lastStart) continue;
             double? next = null;
             for (int j = k + 1; j < lines.Count && next == null; j++) next = result[j]?.FirstOrDefault(t => t != null);
-            if (next is double nx && lastStart >= nx - 0.1 && (int)(nx * Fps) > win[k].f0) One(k, win[k].f0, (int)(nx * Fps));
+            if (next is double nx && lastStart >= nx - 0.1 && (int)(nx * Fps) > win[k].f0) { One(k, win[k].f0, (int)(nx * Fps)); again++; }
         }
         void One(int k, int f0, int f1)
         {
             var line = lines[k];
-            var tok = new List<int>(); var owner = new List<int>();
+            var own = new List<int>(); var ownOwner = new List<int>();
             for (int w = 0; w < line.Words.Length; w++)
-                foreach (var id in Letters(line.Words[w], vocab)) { tok.Add(id); owner.Add(w); }
-            if (tok.Count == 0 || f1 - f0 < tok.Count) return;
-            var path = Viterbi(em, f0, f1, tok);
+                foreach (var id in Letters(line.Words[w], vocab)) { own.Add(id); ownOwner.Add(w); }
+            if (own.Count == 0 || f1 - f0 < own.Count) return;
+            // The words around the line (the last two of the one before, the first two of the one after) are
+            // looked for too, where they reach into its window, so the line doesn't take their sound
+            // for its own first or last word.
+            var before = Context(lines, k, -1, vocab); var after = Context(lines, k, +1, vocab);
+            var tok = new List<int>(before); tok.AddRange(own); tok.AddRange(after);
+            var owner = new List<int>(Enumerable.Repeat(-1, before.Count)); owner.AddRange(ownOwner); owner.AddRange(Enumerable.Repeat(-1, after.Count));
+            var path = Viterbi(em, f0, f1, tok, null, 2 * before.Count + 1, 2 * (before.Count + own.Count) - 1);
             int n = line.Words.Length;
             var starts = new double?[n];
             var lastTok = new int[n]; Array.Fill(lastTok, -1);
-            for (int i = 0; i < tok.Count; i++) lastTok[owner[i]] = i;
+            for (int i = 0; i < tok.Count; i++) if (owner[i] >= 0) lastTok[owner[i]] = i;
             var firstAt = new int[n]; var lastAt = new int[n]; Array.Fill(firstAt, -1); Array.Fill(lastAt, -1);
-            int first = -1, last = -1; double sum = 0;
+            int first = -1, last = -1, afterAt = -1; double sum = 0;
             for (int f = 0; f < path.Length; f++)
             {
-                int s = path[f];
-                sum += em[f0 + f, s % 2 == 1 ? tok[s / 2] : Blank];
-                if (s % 2 == 0) continue;
-                int i = s / 2, w = owner[i];
+                int i = path[f] % 2 == 1 ? path[f] / 2 : -1;
+                sum += em[f0 + f, i >= 0 ? tok[i] : Blank];
+                if (i < 0) continue;
+                if (owner[i] < 0) { if (i >= before.Count && afterAt < 0) afterAt = f0 + f; continue; }
+                int w = owner[i];
                 if (firstAt[w] < 0) { firstAt[w] = f0 + f; starts[w] = Math.Round((f0 + f) / (double)Fps, 2); }
                 if (first < 0) first = f0 + f;
                 if (i == lastTok[w] && lastAt[w] < 0) lastAt[w] = f0 + f; // (where its last letter starts: the path may stay on it)
@@ -469,7 +480,7 @@ public static class AiTiming
                 if (firstAt[w] < 0 || lastAt[w] < 0) continue;
                 int nextW = -1;
                 for (int x = w + 1; x < n && nextW < 0; x++) nextW = firstAt[x];
-                int limit = nextW >= 0 ? nextW : Math.Min(frames, f1 + 2 * Fps);
+                int limit = nextW >= 0 ? nextW : afterAt >= 0 ? afterAt : Math.Min(frames, f1 + 2 * Fps);
                 // (A word stretched over seconds is misplaced: look from at most a second into it.)
                 int from_ = Math.Min(lastAt[w], firstAt[w] + Fps);
                 int stop = Math.Min(VoiceStops(level, em, first, Math.Max(first, last), from_, limit), limit);
@@ -566,9 +577,31 @@ public static class AiTiming
         return times;
     }
 
+    // (Checked against people's timing of two songs, with each line looked for 1.5 s early: two
+    // words a side took back most of what was lost; three changed nothing more.)
+    const int CtxWords = 2;
+
+    // The letters of the words next to line k (dir -1: the last words of the line before; +1: the first of
+    // the line after), skipping lines with nothing to sing (headings).
+    static List<int> Context(IReadOnlyList<LineIn> lines, int k, int dir, Dictionary<char, int> vocab)
+    {
+        var res = new List<int>();
+        for (int j = k + dir; j >= 0 && j < lines.Count && Math.Abs(j - k) <= 3; j += dir)
+        {
+            var words = lines[j].Words.Where(w => Letters(w, vocab).Length > 0).ToArray();
+            if (words.Length == 0) continue;
+            var pick = dir < 0 ? words[Math.Max(0, words.Length - CtxWords)..] : words[..Math.Min(words.Length, CtxWords)];
+            foreach (var w in pick) res.AddRange(Letters(w, vocab));
+            break;
+        }
+        return res;
+    }
+
     // CTC forced alignment: the letters in order with blanks between, the likeliest path through frames
-    // f0..f1. free: blank states that may also take any letter, at a cost (see RoughTimes).
-    static int[] Viterbi(float[,] em, int f0, int f1, List<int> tok, bool[]? free = null)
+    // f0..f1. free: blank states that may also take any letter, at a cost (see RoughTimes). The path starts
+    // in a state up to startMax and ends in one from endMin (by default: at the first letter or the blank
+    // before it, and at the last or the blank after it). Per frame: its state (odd: letter s / 2; even: a blank).
+    static int[] Viterbi(float[,] em, int f0, int f1, List<int> tok, bool[]? free = null, int startMax = 1, int endMin = -1)
     {
         int T = f1 - f0, S = 2 * tok.Count + 1, V = em.GetLength(1);
         var lab = new int[S];
@@ -590,7 +623,7 @@ public static class AiTiming
         double E(int t, int s) => free != null && free[s] ? Math.Max(em[f0 + t, Blank], anyLetter![t]) : em[f0 + t, lab[s]];
         var dp = new double[S]; var nd = new double[S];
         Array.Fill(dp, Neg);
-        dp[0] = E(0, 0); if (S > 1) dp[1] = E(0, 1);
+        for (int s = 0; s <= startMax && s < S; s++) dp[s] = E(0, s);
         var back = new byte[T, S];
         for (int t = 1; t < T; t++)
         {
@@ -604,7 +637,8 @@ public static class AiTiming
             }
             (dp, nd) = (nd, dp);
         }
-        int cur = S > 1 && dp[S - 2] > dp[S - 1] ? S - 2 : S - 1;
+        int cur = S - 1;
+        for (int s = Math.Max(0, endMin < 0 ? S - 2 : endMin); s < S; s++) if (dp[s] > dp[cur]) cur = s;
         var path = new int[T];
         for (int t = T - 1; t >= 0; t--) { path[t] = cur; cur -= back[t, cur]; }
         return path;
@@ -645,16 +679,35 @@ public static class AiTiming
     {
         try
         {
-            var (l, r, rate) = ReadWav(args[0]);
+            // (A run kept by SaveReplay: <song>.voice.bin and its .lines.json, placed again.)
+            bool replay = args[0].EndsWith(".voice.bin", StringComparison.OrdinalIgnoreCase);
+            var (l, r, rate) = replay ? ([], [], 16000) : ReadWav(args[0]);
             using var doc = JsonDocument.Parse(File.ReadAllText(args[1]));
             var lines = doc.RootElement.GetProperty("lines").EnumerateArray().Select(e => new LineIn(
                 e.TryGetProperty("t", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetDouble() : null,
                 e.GetProperty("words").EnumerateArray().Select(w => w.GetString() ?? "").ToArray())).ToList();
             var seconds = new Dictionary<string, double>();
-            var voice = Listen(l, r, rate, !args.Contains("--no-separate"), seconds);
-            var res = Place(voice, lines, null, l.Length / (double)rate, seconds);
+            // --cache: what was heard is kept next to the song (<song>.voice.bin), so placing the words
+            // can be tried again in a moment.
+            string cache = Path.ChangeExtension(Path.GetFullPath(args[0]), args.Contains("--no-separate") ? ".plain.voice.bin" : ".voice.bin");
+            Voice voice;
+            List<(double from, double to)>? covered = null;
+            double length = l.Length / (double)rate;
+            if (replay)
+            {
+                voice = ReadVoice(args[0]);
+                if (doc.RootElement.TryGetProperty("heard", out var h)) covered = h.EnumerateArray().Select(x => (x[0].GetDouble(), x[1].GetDouble())).ToList();
+                length = doc.RootElement.TryGetProperty("length", out var n) ? n.GetDouble() : 0;
+            }
+            else if (args.Contains("--cache") && File.Exists(cache)) voice = ReadVoice(cache);
+            else
+            {
+                voice = Listen(l, r, rate, !args.Contains("--no-separate"), seconds);
+                if (args.Contains("--cache")) WriteVoice(cache, voice);
+            }
+            var res = Place(voice, lines, covered, length, seconds);
             if (args.Contains("--picture")) AiPicture.Save(voice, res, Path.GetDirectoryName(Path.GetFullPath(args[2]))!, Path.GetFileNameWithoutExtension(args[2]));
-            File.WriteAllText(args[2], JsonSerializer.Serialize(new { res.Device, res.Separated, res.Seconds, res.Shift, res.Starts, res.Ends, res.Lines }));
+            File.WriteAllText(args[2], JsonSerializer.Serialize(new { res.Device, res.Separated, res.Seconds, PlacedAgain, res.Shift, res.Starts, res.Ends, res.Lines }));
             return 0;
         }
         catch (Exception e)
@@ -662,6 +715,40 @@ public static class AiTiming
             try { File.WriteAllText(args.Length > 2 ? args[2] : "ai-check-error.txt", JsonSerializer.Serialize(new { error = e.GetType().Name + ": " + e.Message })); } catch { }
             return 1;
         }
+    }
+
+    /// <summary>Keeps a run so it can be placed again on this PC (the check, given the .voice.bin): what
+    /// the AI heard (how likely each letter is, how loud the voice is: no sound), and the lines it was
+    /// given with the stretches heard. Only while pictures are wanted (see AiPicture).</summary>
+    public static void SaveReplay(string run, Voice v, IReadOnlyList<LineIn> lines, IReadOnlyList<(double from, double to)> heard, double length)
+    {
+        WriteVoice(run + ".voice.bin", v);
+        File.WriteAllText(run + ".lines.json", JsonSerializer.Serialize(new
+        {
+            lines = lines.Select(l => new { t = l.T, words = l.Words }),
+            heard = heard.Select(h => new[] { h.from, h.to }),
+            length,
+        }));
+    }
+
+    static void WriteVoice(string path, Voice v)
+    {
+        using var bw = new BinaryWriter(File.Create(path));
+        int T = v.Letters.GetLength(0), V = v.Letters.GetLength(1);
+        bw.Write(T); bw.Write(V); bw.Write(v.Separated); bw.Write(v.Device);
+        for (int t = 0; t < T; t++) for (int k = 0; k < V; k++) bw.Write(v.Letters[t, k]);
+        bw.Write(v.Level.Length); foreach (var x in v.Level) bw.Write(x);
+    }
+
+    static Voice ReadVoice(string path)
+    {
+        using var br = new BinaryReader(File.OpenRead(path));
+        int T = br.ReadInt32(), V = br.ReadInt32(); bool sep = br.ReadBoolean(); string dev = br.ReadString();
+        var em = new float[T, V];
+        for (int t = 0; t < T; t++) for (int k = 0; k < V; k++) em[t, k] = br.ReadSingle();
+        var level = new float[br.ReadInt32()];
+        for (int i = 0; i < level.Length; i++) level[i] = br.ReadSingle();
+        return new Voice { Samples = [], Letters = em, Level = level, Separated = sep, Device = dev };
     }
 
     internal static (float[] l, float[] r, int rate) ReadWav(string path)
