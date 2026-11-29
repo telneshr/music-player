@@ -463,3 +463,14 @@ test('lines the AI timed can be marked as timed wrong: they go with what is wron
   assert.deepEqual(e.aiRequest()!.lines.map((l) => l.fix ?? null), [null, null, null]);
   assert.deepEqual(e.aiRequest([{ item: last, fix: ['nonsense'] }])!.lines.map((l) => l.fix ?? null), [null, null, null]);
 });
+
+test('a line marked as timed wrong goes with where it starts in the song, for lyrics moved by a shift too', async () => {
+  const e = engine(new MemoryStorage(), { ...upload, shift: 0.5 });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.deepEqual(req.lines.map((l) => l.t), [2.5, 5.5, 6.5]);
+  assert.equal(e.saveAiTiming(req.key, [[2.6, 3, null, 3.7, 4.1], [], [6.7, 7.2]]), true);
+  const last = e.model.items.findIndex((it) => !it.gap && it.text && /drift/.test(it.text));
+  assert.equal(e.aiRequest([{ item: last, fix: ['late'] }])!.lines[2].was, 6.7);
+});
