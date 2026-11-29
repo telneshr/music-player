@@ -172,12 +172,26 @@ h1, h2, p { margin: 0; }
 .wordlink[hidden] { display: none; }
 .wordflag[hidden] + .wordlink { margin-left: -4px; }
 /* Lyrics timed on this PC (by hand or by the AI): a gold label, and a gold edge on the cover. */
-.tsyncflag { padding: 2px 9px; border-radius: 6px; font-size: 12px; font-weight: 800; color: var(--ink); background: linear-gradient(90deg, #ffd23f, #f5b301); transition: filter .12s cubic-bezier(.22, .8, .24, 1); }
-.tsyncflag.test { color: #ffd23f; background: transparent; box-shadow: inset 0 0 0 2px #ffd23f; }
-.tsyncflag:hover, .tsyncflag:focus-visible { filter: brightness(1.12); }
+/* Metallic gold: dark and light bands like polished metal; on hover the shine slides across. */
+:root { --gold-metal: linear-gradient(115deg, #8a6510 0%, #d9ad2f 16%, #fff1b0 30%, #e3b53a 42%, #a8790e 56%, #f3d36a 74%, #fff6cc 82%, #b8860f 100%); }
+.tsyncflag {
+  position: relative; padding: 2px 9px; border-radius: 6px; font-size: 12px; font-weight: 800; color: #2a1d00;
+  background: var(--gold-metal); background-size: 220% 100%; background-position: 0% 50%;
+  text-shadow: 0 1px 0 rgba(255, 246, 204, .55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), inset 0 -1px 0 rgba(90, 60, 0, .45), 0 1px 3px rgba(0, 0, 0, .45);
+  transition: background-position .6s cubic-bezier(.22, .8, .24, 1), filter .12s cubic-bezier(.22, .8, .24, 1);
+}
+.tsyncflag:hover, .tsyncflag:focus-visible { background-position: 100% 50%; filter: brightness(1.06); }
+/* Not checked yet: the same metal as an outline and as the letters. */
+.tsyncflag.test { color: transparent; text-shadow: none; box-shadow: none; -webkit-background-clip: text; background-clip: text; }
+.tsyncflag.test::before {
+  content: ""; position: absolute; inset: 0; padding: 2px; border-radius: inherit; pointer-events: none;
+  background: inherit; background-clip: border-box; -webkit-background-clip: border-box;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
 .tsyncflag[hidden] { display: none; }
-.npart.tsync { padding: 3px; background: linear-gradient(135deg, #ffe27a, #ffd23f 45%, #c99400); box-shadow: 0 8px 40px rgba(255, 210, 63, .22); }
-.thumb.tsync { padding: 2px; background: linear-gradient(135deg, #ffe27a, #ffd23f 45%, #c99400); }
+.npart.tsync { padding: 3px; background: var(--gold-metal); box-shadow: 0 8px 40px rgba(255, 210, 63, .2); }
+.thumb.tsync { padding: 2px; background: var(--gold-metal); }
 .npart.wordsync { padding: 3px; background: linear-gradient(90deg, #fcd34d, #f472b6, #a78bfa); box-shadow: 0 8px 40px rgba(236, 72, 153, .22); }
 .thumb.wordsync { padding: 2px; background: linear-gradient(90deg, #fcd34d, #f472b6, #a78bfa); }
 .track { display: grid; grid-template-columns: 34px 44px minmax(0, 2fr) minmax(0, 1.2fr) 52px; align-items: center; gap: 13px; width: 100%; min-height: 56px; padding: 5px 10px 5px 6px; border-radius: 10px; }
