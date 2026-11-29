@@ -378,3 +378,27 @@ test('the AI never times over words timed by hand', async () => {
   assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, null, 3.2, 3.6], null, null]), false);
   assert.equal(e.ownTimingMade(req.key), 'hand');
 });
+
+test('a timing made here is t-sync-test until the person says it is right; a new timing starts unchecked again', async () => {
+  const storage = new MemoryStorage();
+  const e = engine(storage);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  assert.equal(e.localSync(), null); // (LRCLIB's timing: not made here)
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, null, 3.2, 3.6], null, null]), true);
+  assert.deepEqual(e.localSync(), { checked: false });
+  e.checkLocalSync(true);
+  assert.deepEqual(e.localSync(), { checked: true });
+  // Kept: played again, still checked.
+  const again = engine(storage);
+  again.setTrack(song);
+  await until(() => again.model.kind === 'synced');
+  assert.deepEqual(again.localSync(), { checked: true });
+  again.checkLocalSync(false);
+  assert.deepEqual(again.localSync(), { checked: false });
+  again.checkLocalSync(true);
+  // Timed again: to be checked again.
+  assert.equal(again.saveAiTiming(again.aiRequest()!.key, [null, [], [6.2, 6.7]]), true);
+  assert.deepEqual(again.localSync(), { checked: false });
+});

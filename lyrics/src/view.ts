@@ -687,17 +687,20 @@ export class LyricsView {
   // What can be done with the timing of the lyrics shown (near: where a window that asks first opens).
   private timingEntries(near: () => DOMRect): HTMLButtonElement[] {
     const e = this.engine, mine = !!e.model.mine, yours = e.yourWordsShown(), byAi = mine && e.ownTimingMade(e.key) === 'ai';
-    const again = mine || !!(yours && yours.timed);
+    const again = mine || !!(yours && yours.timed), local = e.localSync();
     return [
+      local && !local.checked ? this.menuEntry('The timing is right', () => { e.checkLocalSync(true); this.toast('Timing checked: t-sync', 2500); }) : null,
       this.onAiTime && e.aiRequest() ? this.menuEntry(again ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
       e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again yourself' : 'Time the words yourself', () => this.startTiming()) : null,
       mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
       this.onUpload && e.uploadDraft() ? this.menuEntry('Upload to LRCLIB…', () => this.openUpload(near())) : null,
       mine ? this.menuEntry(byAi ? 'Delete the AI’s timing' : 'Delete your timing', () => e.deleteOwnTiming()) : null,
       yours && yours.timed ? this.menuEntry('Delete the AI’s timing', () => e.deleteYourTiming()) : null,
+      local && local.checked ? this.menuEntry('Mark the timing as not checked', () => e.checkLocalSync(false)) : null,
     ].filter((b): b is HTMLButtonElement => !!b);
   }
-  private openTimingMenu(near: DOMRect) {
+  /** The word timing menu, by a place on the page (also opened from the t-sync label by the cover). */
+  openTimingMenu(near: DOMRect) {
     const entries = this.timingEntries(() => near);
     if (!entries.length) return;
     this.closeMenu();

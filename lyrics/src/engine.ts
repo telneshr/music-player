@@ -69,12 +69,12 @@ export interface LyricsChoice {
 // unplayed: the store keeps the songs played most recently).
 interface OwnPick { at: number; r: LrcRecord; k: string }
 // Word timing tapped here, kept for good: the store never drops keys like "mytiming:…" (see Store.prune).
-interface OwnTimingEntry { at: number; file: string; r: LrcRecord }
+interface OwnTimingEntry { at: number; file: string; r: LrcRecord; checked?: boolean }
 /** Words the AI wrote down for a song with no lyrics: the lyrics made of them, and the hint it was given. */
-interface AiWrittenEntry { at: number; r: LrcRecord; hint: string; language: string }
+interface AiWrittenEntry { at: number; r: LrcRecord; hint: string; language: string; checked?: boolean }
 /** Lyrics the person gave for a song with none: their text as given, what the AI timed of it (per line,
  *  as a timing file has it), and the lyrics shown. Kept for good, like a timing ("yourwords:…"). */
-interface YourWordsEntry { at: number; text: string; timed: OwnTiming['lines'] | null; r: LrcRecord }
+interface YourWordsEntry { at: number; text: string; timed: OwnTiming['lines'] | null; r: LrcRecord; checked?: boolean }
 // A line starting with a time, as in an .lrc file: [01:23.45]
 const LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
 /** A line the AI wrote: when it starts and ends, its words, each word's start (null: not placed) and
@@ -952,6 +952,29 @@ export class LyricsEngine implements LyricsHost {
     };
   }
   /** The person's own lyrics are shown: whether the AI timed their words. Null: they aren't. */
+  // ---------- a timing made on this PC, checked by the person ----------
+  // Where the shown lyrics' own timing is kept, when it was made here (by hand or by the AI).
+  private localKey(): string | null {
+    const s = this.showing, key = this.key;
+    if (!key || !s || this.model.kind !== 'synced') return null;
+    if (s.yourWords) return this.yourKey(key);
+    if (s.aiWritten) return this.writtenKey(key);
+    if (s.mine) return this.timingKey(key);
+    return null;
+  }
+  /** The lyrics showing were timed on this PC (by hand or by the AI): whether the person said the timing
+   *  is right. Null: they weren't (a source's timing, or not timed). A new timing starts unchecked. */
+  localSync(): { checked: boolean } | null {
+    const k = this.localKey(), e = k ? this.store.get<{ checked?: boolean }>(k) : null;
+    return e ? { checked: !!e.checked } : null;
+  }
+  /** Says the timing made here is right (or, with false, that it isn't checked after all). */
+  checkLocalSync(yes: boolean): void {
+    const k = this.localKey(), e = k ? this.store.get<Record<string, unknown>>(k) : null;
+    if (!k || !e) return;
+    this.store.set(k, { ...e, checked: yes });
+    this.onChange('lyrics');
+  }
   yourWordsShown(): { timed: boolean } | null {
     const s = this.showing;
     return s && s.yourWords ? { timed: !!s.hasWordSync } : null;

@@ -599,7 +599,7 @@ function applyState(s) {
   $('wordLink').hidden = !source;
   $('wordLink').title = `Open these lyrics on ${source}`;
   $('wordLink').setAttribute('aria-label', $('wordLink').title + ', in your browser');
-  all('[data-art]').forEach((e) => e.classList.toggle('wordsync', wordSynced));
+  showLocalSync(api, wordSynced);
 
   // Audio levels are only read while the lyrics have several timings to choose between.
   const wantAudio = !!(api && api.engine.picker.wanted && s.playing);
@@ -1140,6 +1140,33 @@ function act(query) {
     send('act', 0, JSON.stringify({ ...query, reqId }));
   });
 }
+
+// Lyrics timed on this PC (by hand or by the AI) get a gold label by the cover, and a gold edge on it:
+// "t-sync-test" until the person says the timing is right, then "t-sync".
+function showLocalSync(api = lyricsApi(), wordSynced = false) {
+  const local = api && api.engine.localSync ? api.engine.localSync() : null;
+  const flag = $('tsyncFlag');
+  flag.hidden = !local;
+  flag.classList.toggle('test', !!local && !local.checked);
+  setText(flag, local && local.checked ? 't-sync' : 't-sync-test');
+  flag.title = local && local.checked ? 'Timed on this PC, and you said the timing is right' : 'Timed on this PC, not checked yet. Click when the timing is right';
+  all('[data-art]').forEach((e) => { e.classList.toggle('tsync', !!local); e.classList.toggle('wordsync', wordSynced && !local); });
+}
+$('tsyncFlag').addEventListener('click', () => {
+  const api = lyricsApi(), local = api && api.engine.localSync ? api.engine.localSync() : null;
+  if (!local) return;
+  const set = (yes) => () => { api.engine.checkLocalSync(yes); return { ok: true }; };
+  if (!local.checked) askConfirm({
+    title: 'Is the timing right?', yes: 'It’s right',
+    text: 'Only say so after you’ve listened along. The label then says t-sync. You can take it back here, or in the lyrics’ Word timing menu.',
+    run: set(true), done: () => showLocalSync(api),
+  });
+  else askConfirm({
+    title: 'Mark the timing as not checked?', yes: 'Not checked',
+    text: 'The label goes back to t-sync-test.',
+    run: set(false), done: () => showLocalSync(api),
+  });
+});
 
 function askConfirm({ title, text, yes, run, done }) {
   $('confirmHead').textContent = title;
