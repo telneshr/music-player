@@ -72,6 +72,15 @@ const clockText = (t: number, fine = true) => {
   return Math.floor(c / 60) + ':' + (fine ? (c % 60).toFixed(2).padStart(5, '0') : String(Math.floor(c % 60)).padStart(2, '0'));
 };
 // The small menus' icons (24 px, drawn with lines), by what an entry says.
+// What can be wrong with a line the AI timed: the mark, its button, its short name beside the line, and what it means.
+const FIX_LABELS: [string, string, string, string][] = [
+  ['early', 'Starts too early', 'early', 'It lights up before it’s sung'],
+  ['late', 'Starts too late', 'late', 'It lights up after the singing starts'],
+  ['long', 'A word stays lit too long', 'stuck on a word', 'It sticks on a word, then rushes the rest'],
+  ['fast', 'Words go too fast', 'too fast', 'They light up quicker than they’re sung'],
+];
+const CANT_MARK = 'That line can’t be matched to the lyrics the AI timed.';
+
 const MENU_ICONS: [RegExp, string][] = [
   [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
   [/^Explain/, '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'],
@@ -155,8 +164,14 @@ export class LyricsView {
   private readonly pickerGo: HTMLButtonElement;
   private readonly pickerMark: HTMLButtonElement;
   private choosing = false;
-  // Run when the small menu closes (lines lit while it's open go back).
-  private menuOnClose: (() => void) | null = null;
+  // Marking lines timed wrong (while choosing): for which song and how many lines, each shown line's line
+  // for the AI, the marks, the lines picked now, and whether the next click starts a new pick.
+  private marking: { key: string; count: number; of: (number | null)[]; marks: Map<number, Set<string>>; sel: Set<number>; fresh: boolean } | null = null;
+  private readonly marker: HTMLElement;
+  private readonly markCount: HTMLElement;
+  private readonly markChips: HTMLButtonElement[];
+  private readonly markNote: HTMLInputElement;
+  private readonly markGo: HTMLButtonElement;
   private readonly chosen = new Set<number>();
   private readonly expl: HTMLElement;
   private readonly explLines: HTMLElement;
@@ -278,6 +293,28 @@ export class LyricsView {
     this.pickerGo = this.button('lpicker-go', 'Explain', () => this.explainChosen());
     this.pickerMark = this.button('lpicker-mark', 'Timed wrong…', () => this.markChosen());
     this.picker.append(this.pickerCount, this.pickerGo, this.pickerMark, this.button('lpicker-no', 'Cancel', () => this.stopChoosing()));
+    this.marker = el('div', 'lmark');
+    this.marker.hidden = true;
+    this.markCount = el('span', 'lmark-count');
+    this.markCount.setAttribute('aria-live', 'polite');
+    this.markChips = FIX_LABELS.map(([fix, label, , detail]) => {
+      const b = this.button('lmark-chip', label, () => this.toggleMark(fix));
+      b.dataset.fix = fix;
+      b.title = detail;
+      return b;
+    });
+    this.markNote = document.createElement('input');
+    this.markNote.className = 'lmark-note';
+    this.markNote.maxLength = 400;
+    this.markNote.placeholder = 'A note, if you like';
+    this.markNote.spellcheck = false;
+    this.markNote.setAttribute('aria-label', 'A note about the timing, kept with the AI’s run');
+    this.markGo = this.button('lmark-go', 'Time again with AI', () => this.timeMarked());
+    const markTop = el('div', 'lmark-row'), markChips = el('div', 'lmark-chips'), markBottom = el('div', 'lmark-row');
+    markChips.append(...this.markChips);
+    markTop.append(this.markCount);
+    markBottom.append(this.markNote, this.button('lmark-no', 'Cancel', () => this.stopChoosing()), this.markGo);
+    this.marker.append(markTop, markChips, markBottom);
     this.expl = el('div', 'expl');
     this.expl.hidden = true;
     const head = el('div', 'expl-head');
@@ -314,7 +351,7 @@ export class LyricsView {
     // A click on a word or button doesn't keep the keyboard there, so Space stays play and pause
     // instead of pressing it again. (Tab still reaches them.)
     this.timingBox.addEventListener('mousedown', (ev) => { if ((ev.target as Element).closest('button')) ev.preventDefault(); });
-    root.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.expl, this.timingBox, this.menu);
+    root.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.marker, this.expl, this.timingBox, this.menu);
     root.addEventListener('wheel', (ev) => this.onWheel(ev), { passive: false });
     root.addEventListener('mousemove', () => { if (this.free && this.returnTimer) this.armReturn(); });
     this.track.addEventListener('contextmenu', (ev) => this.onLineMenu(ev));
@@ -323,7 +360,7 @@ export class LyricsView {
       if (!this.choosing) return;
       ev.stopPropagation();
       const i = this.lineAt(ev.target);
-      if (i >= 0) this.toggleChosen(i);
+      if (i >= 0) { if (this.marking) this.toggleMarkLine(i); else this.toggleChosen(i); }
     }, true);
     window.addEventListener('mousedown', (ev) => this.onAnyMouseDown(ev), true);
     window.addEventListener('click', (ev) => {
@@ -442,6 +479,8 @@ export class LyricsView {
     const e = this.engine, m = e.model;
     this.geoKey++; // word positions are measured again (see fillGeo)
     this.closeMenu();
+    const marking = this.marking;
+    if (marking) queueMicrotask(() => this.resumeMarking(marking));
     this.stopChoosing();
     this.stopFree();
     if (this.explSong !== e.key) this.closeExplanation();
@@ -742,69 +781,101 @@ export class LyricsView {
     this.onAiTime(req);
   }
 
-  // Marking lines the AI timed wrong: what's wrong with them (one thing or more), and a note kept with
-  // the AI's run; then it times the song again, those lines differently.
-  private openMarkWrong(lines: number[], near: DOMRect, above = false) {
+  // Marking lines the AI timed wrong: a mode like choosing lines, with its own bar at the bottom. Click
+  // lines to pick them, then say what's wrong with them; pick other lines for something else. Each line
+  // keeps its own marks (shown above it) while the lyrics scroll and other things are clicked; then the AI
+  // times the song again, the marked lines differently. The note is kept with the AI's run.
+  private startMarking(lines: number[]) {
     const e = this.engine;
     if (!this.onAiTime || !e.canMarkWrong()) return;
-    const of = e.aiLinesOfItems(), marked = lines.filter((i) => of[i] != null);
-    if (!marked.length) { this.toast('Those lines can’t be matched to the lyrics the AI timed.', 4000); return; }
+    const of = e.aiLinesOfItems();
     this.closeMenu();
-    this.startFree(false);
-    marked.forEach((i) => this.nodes[i] && this.nodes[i].classList.add('chosen'));
-    const unmark = () => marked.forEach((i) => this.nodes[i] && !this.chosen.has(i) && this.nodes[i].classList.remove('chosen'));
-    const what: [string, string, string][] = [
-      ['early', 'Starts too early', 'It lights up before it’s sung'],
-      ['late', 'Starts too late', 'It lights up after the singing starts'],
-      ['long', 'A word stays lit too long', 'It sticks on a word, then rushes the rest'],
-      ['fast', 'Words go too fast', 'They light up quicker than they’re sung'],
-    ];
-    const on = new Set<string>();
-    const ticks = what.map(([id, label, detail]) => {
-      const b = this.button('lmenu-item lmenu-choice lmenu-check', '', () => {
-        if (on.has(id)) on.delete(id); else { on.add(id); if (id === 'early') on.delete('late'); if (id === 'late') on.delete('early'); }
-        ticks.forEach((t) => t.setAttribute('aria-checked', String(on.has(t.dataset.fix!))));
-        go.disabled = !on.size;
-      });
-      b.dataset.fix = id;
-      b.setAttribute('role', 'menuitemcheckbox');
-      b.setAttribute('aria-checked', 'false');
-      b.append(el('span', 'lmenu-tick'), el('span', 'lmenu-src', label), el('span', 'lmenu-detail', detail));
-      return b;
-    });
-    const box = document.createElement('textarea');
-    box.className = 'lmenu-hint';
-    box.rows = 2;
-    box.maxLength = 400;
-    box.placeholder = 'A note, if you like (optional)';
-    box.spellcheck = false;
-    box.setAttribute('aria-label', 'A note about the timing');
-    const go = this.button('lmenu-item lmenu-go', 'Time again with AI', () => {
-      const req = e.aiRequest(marked.map((item) => ({ item, fix: [...on] })));
-      const note = box.value.trim();
-      this.closeMenu();
-      if (!req || !this.onAiTime) return;
-      this.onAiTime(note ? { ...req, note } : req);
-    });
-    go.disabled = true;
-    const n = marked.length;
-    this.menu.replaceChildren(
-      el('div', 'lmenu-note', (n === 1 ? 'What’s wrong with this line? The AI times the song again, this line differently.' : `What’s wrong with these ${n} lines? The AI times the song again, these lines differently.`)
-        + ' The note is kept with its run, to look at later.'),
-      ...ticks, box, go, this.menuEntry('Cancel', () => {}),
-    );
-    this.menu.hidden = false;
-    this.menuOnClose = unmark;
-    const r = this.menu.getBoundingClientRect();
-    const left = above ? near.left + (near.width - r.width) / 2 : near.left, top = above ? near.top - r.height - 8 : near.bottom + 6;
-    this.menu.style.left = Math.max(8, Math.min(left, innerWidth - r.width - 8)) + 'px';
-    this.menu.style.top = Math.max(8, Math.min(top, innerHeight - r.height - 8)) + 'px';
-    ticks[0].focus({ preventScroll: true });
-  }
-  private markChosen() {
-    const order = [...this.chosen].sort((a, b) => a - b), near = this.picker.getBoundingClientRect();
     this.stopChoosing();
-    this.openMarkWrong(order, near, true); // (above the bar the lines were chosen with)
+    this.choosing = true;
+    this.marking = { key: e.key, count: this.nodes.length, of, marks: new Map(), sel: new Set(), fresh: false };
+    this.markNote.value = '';
+    this.startFree(true);
+    this.root.classList.add('choosing', 'marking');
+    this.marker.hidden = false;
+    const ok = lines.filter((i) => of[i] != null);
+    if (lines.length && !ok.length) this.toast(CANT_MARK, 4000);
+    ok.forEach((i) => this.marking!.sel.add(i));
+    this.drawMarks();
+  }
+
+  // After the lyrics are drawn again (the same song, the same lines), marking goes on where it was.
+  private resumeMarking(m: NonNullable<LyricsView['marking']>) {
+    const e = this.engine;
+    if (this.choosing || e.key !== m.key || this.nodes.length !== m.count || !this.onAiTime || !e.canMarkWrong()) return;
+    this.choosing = true;
+    this.marking = m;
+    this.startFree(true);
+    this.root.classList.add('choosing', 'marking');
+    this.marker.hidden = false;
+    this.drawMarks();
+  }
+
+  private toggleMarkLine(i: number) {
+    const m = this.marking;
+    if (!m || !this.lineText(i).trim()) return;
+    if (m.of[i] == null) { this.toast(CANT_MARK, 3000); return; }
+    // After saying what's wrong, the next line clicked starts a new pick (the marks stay).
+    if (m.fresh && !m.sel.has(i)) { m.sel.clear(); m.fresh = false; }
+    if (m.sel.has(i)) m.sel.delete(i); else m.sel.add(i);
+    this.drawMarks();
+  }
+
+  private toggleMark(fix: string) {
+    const m = this.marking;
+    if (!m || !m.sel.size) return;
+    const all = [...m.sel].every((i) => m.marks.get(i)?.has(fix));
+    for (const i of m.sel) {
+      const s = m.marks.get(i) || new Set<string>();
+      if (all) s.delete(fix);
+      else { s.add(fix); if (fix === 'early') s.delete('late'); if (fix === 'late') s.delete('early'); }
+      if (s.size) m.marks.set(i, s); else m.marks.delete(i);
+    }
+    m.fresh = true;
+    this.drawMarks();
+  }
+
+  // The lines picked and marked, and the bar.
+  private drawMarks() {
+    const m = this.marking;
+    if (!m) return;
+    this.nodes.forEach((n, i) => {
+      n.classList.toggle('chosen', m.sel.has(i));
+      const s = m.marks.get(i);
+      n.classList.toggle('marked', !!s);
+      if (s) n.dataset.marks = FIX_LABELS.filter(([id]) => s.has(id)).map(([, , short]) => short).join(', ');
+      else delete n.dataset.marks;
+    });
+    const n = m.sel.size, marked = m.marks.size;
+    this.markCount.textContent = n ? (n === 1 ? '1 line picked: what’s wrong with it?' : `${n} lines picked: what’s wrong with them?`)
+      : marked ? (marked === 1 ? '1 line marked. Pick more, or time again.' : `${marked} lines marked. Pick more, or time again.`)
+      : 'Click the lines that are timed wrong.';
+    this.markChips.forEach((b) => {
+      const fix = b.dataset.fix!;
+      b.disabled = !n;
+      b.setAttribute('aria-pressed', String(!!n && [...m.sel].every((i) => m.marks.get(i)?.has(fix))));
+    });
+    this.markGo.disabled = !marked;
+  }
+
+  private timeMarked() {
+    const m = this.marking;
+    if (!m || !m.marks.size) return;
+    const fixes = [...m.marks].sort((a, b) => a[0] - b[0]).map(([item, s]) => ({ item, fix: [...s] }));
+    const note = this.markNote.value.trim();
+    this.stopChoosing();
+    const req = this.engine.aiRequest(fixes);
+    if (!req || !this.onAiTime) return;
+    this.onAiTime(note ? { ...req, note } : req);
+  }
+
+  // "Timed wrong…" on lines chosen: they become the lines picked for marking.
+  private markChosen() {
+    this.startMarking([...this.chosen].sort((a, b) => a - b));
   }
 
   private startTiming() {
@@ -1158,7 +1229,7 @@ export class LyricsView {
     const groups: (HTMLElement | null)[][] = [
       [this.menuEntry('Explain line', () => this.explainLines([i])), this.menuEntry('Choose more lines', () => this.startChoosing(i))],
       [
-        this.onAiTime && e.canMarkWrong() ? this.menuEntry('Mark as timed wrong…', () => this.openMarkWrong([i], this.nodes[i].getBoundingClientRect())) : null,
+        this.onAiTime && e.canMarkWrong() ? this.menuEntry('Mark as timed wrong…', () => this.startMarking([i])) : null,
         ...this.timingEntries(() => this.nodes[i].getBoundingClientRect()),
       ],
       [
@@ -1224,9 +1295,6 @@ export class LyricsView {
     this.menu.style.right = this.menu.style.bottom = '';
     if (this.menu.hidden) return;
     this.menu.hidden = true;
-    const after = this.menuOnClose;
-    this.menuOnClose = null;
-    if (after) after();
     if (this.nodes[this.menuLine]) this.nodes[this.menuLine].classList.remove('picked');
     this.menuLine = -1;
     if (!this.choosing) { if (this.root.classList.contains('browsing')) this.armReturn(); else this.stopFree(); }
@@ -1256,7 +1324,10 @@ export class LyricsView {
     this.choosing = false;
     this.chosen.forEach((i) => { if (this.nodes[i]) this.nodes[i].classList.remove('chosen'); });
     this.chosen.clear();
-    this.root.classList.remove('choosing');
+    if (this.marking) this.nodes.forEach((n) => { n.classList.remove('chosen', 'marked'); delete n.dataset.marks; });
+    this.marking = null;
+    this.marker.hidden = true;
+    this.root.classList.remove('choosing', 'marking');
     this.picker.hidden = true;
     this.stopFree();
   }
