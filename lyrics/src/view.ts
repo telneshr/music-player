@@ -378,7 +378,7 @@ export class LyricsView {
     window.addEventListener('blur', () => this.closeMenu());
     // Ahead of the app's own keys, so Esc closes these instead of leaving the screen.
     window.addEventListener('keydown', (ev) => this.onKey(ev), true);
-    window.addEventListener('resize', () => { this.geoKey++; if (engine.model.kind === 'synced') this.layoutTo(this.idx); if (engine.timing) this.placeTimingPop(); });
+    window.addEventListener('resize', () => { this.geoKey++; if (engine.model.kind === 'synced') this.layoutTo(this.idx); if (engine.timing) this.placeTimingPop(); if (this.menu.classList.contains('srcmenu')) this.placeSourceMenu(); });
     if (document.fonts && document.fonts.ready) void document.fonts.ready.then(() => { this.geoKey++; }); // word widths change with the font
   }
 
@@ -389,7 +389,7 @@ export class LyricsView {
       if (what === 'lyrics' && this.lastKind === 'synced' && this.engine.model.kind === 'synced') this.fadeNext = true;
       this.lastKind = this.engine.model.kind;
       // The lyrics' choice stays open over a redraw (a pick, or the search finishing), ticking anew.
-      const choicesOpen = !this.menu.hidden && !!this.menu.querySelector('.lmenu-choice');
+      const choicesOpen = !this.menu.hidden && this.menu.classList.contains('srcmenu');
       this.render();
       if (choicesOpen && this.engine.choices) this.openChoices();
     }
@@ -605,63 +605,138 @@ export class LyricsView {
     return letters;
   }
 
-  // Where the lyrics came from, always in view in the corner. Unison asks for this, with the person
-  // who submitted them; LRCLIB's uploads carry no name.
-  private showCredit() {
-    const m = this.engine.model, c = m.credit, id = Number(m.trackId);
-    const box = this.credit;
-    box.textContent = '';
-    const yours = this.engine.yourWordsShown();
-    box.hidden = !(m.kind === 'synced' || m.kind === 'plain') || (!c && !(id > 0) && !m.mine && !yours);
-    if (box.hidden) return;
-    const link = (text: string, open: () => void) => {
-      const b = this.button('credit-link', text, open);
-      b.title = 'Open in your browser';
-      return b;
+  // Where the lyrics shown come from, always in view in the corner, as the lyrics wallpaper has it: the
+  // source's own icon and name. A click opens a small menu above it, written as the credit: "Lyrics from
+  // Unison · submitted by …" (Unison asks for both; LRCLIB's uploads carry no name), the names as links,
+  // then every source's lyrics for the song to choose from (once "Search again" has them), the lyrics'
+  // page, and "Search again".
+  private sourceInfo(): { name: string; icon: string; text: (HTMLElement | string)[]; page: [string, () => void] | null } | null {
+    const e = this.engine, m = e.model, c = m.credit, id = Number(m.trackId), mine = m.mine;
+    const yours = e.yourWordsShown();
+    if (!(m.kind === 'synced' || m.kind === 'plain') || (!c && !(id > 0) && !mine && !yours)) return null;
+    const b = (t: string) => el('b', '', t);
+    const link = (text: string, title: string, open: () => void) => {
+      const x = this.button('sm-link', text, () => { this.closeMenu(); open(); });
+      x.title = title;
+      return x;
     };
     const unison = (page: string) => () => { if (this.onUnison) this.onUnison(page); };
-    // The source (and its submitter) shortens with "…" when the panel is narrow; "Search again" always shows.
-    const src = el('span', 'credit-src');
-    const red = c && c.lrcred, amll = c && c.amll, mine = m.mine;
-    const amllLink = (text: string, login: string) => link(text, () => { if (this.onAmll) this.onAmll(login); });
-    if (yours) src.append(yours.timed ? 'Your lyrics · words timed by AI' : 'Your lyrics');
-    else if (mine) src.append(this.engine.ownTimingMade(this.engine.key) === 'ai' ? 'Timed by AI' : 'Timed by you', ' · words from ', link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(mine); }));
-    else if (amll != null) {
+    const lrclib = (n: number) => () => { if (this.onLrclib) this.onLrclib(n); };
+    let out: { name: string; icon: string; text: (HTMLElement | string)[]; page: [string, () => void] | null };
+    if (yours) out = { name: 'Your lyrics', icon: '', text: [b('Your lyrics'), yours.timed ? ' · words timed by AI' : ' · kept on this PC'], page: null };
+    else if (mine) out = { name: 'LRCLIB', icon: SOURCE_ICONS.lrclib, page: ['Open on LRCLIB', lrclib(mine)],
+      text: [e.ownTimingMade(e.key) === 'ai' ? 'Timed by AI' : 'Timed by you', ' · words from ', b('LRCLIB')] };
+    else if (c && c.amll != null) {
       // AMLL asks for a link to it, or the name of whoever timed the lyrics: both are here.
-      src.append('Lyrics from ', amllLink('AMLL TTML DB', ''));
-      if (amll) src.append(' · timed by ', amllLink(amll, amll));
-    }
-    else src.append('Lyrics from ', red ? link('lrc.red', () => { if (this.onLrcRed) this.onLrcRed(red); })
-      : c && c.api ? link('Better Lyrics', () => { if (this.onBetterLyrics) this.onBetterLyrics(); })
-      : c ? link('Unison', unison(unisonPage(c))) : link('LRCLIB', () => { if (this.onLrclib) this.onLrclib(id); }));
-    if (c && c.name && c.key) src.append(' · submitted by ', link(c.name, unison(unisonCurator(c))));
-    if (this.engine.ownPick) src.append(' · your pick');
-    // Asks every source again, forgetting what was saved: for lyrics added or fixed since, or a
-    // better source that didn't answer in time. Once all have answered, their lyrics can be chosen from.
-    const e = this.engine;
-    const again = e.gathering ? el('span', 'credit-wait', 'Asking every source…')
-      : e.choices ? this.button('credit-link credit-again', 'Choose lyrics', () => this.openChoices())
-      : this.button('credit-link credit-again', 'Search again', () => e.searchAgain());
-    if (!e.gathering) (again as HTMLElement).title = e.choices ? 'Pick which source’s lyrics to show for this song'
-      : 'Look this song up again on Unison, Better Lyrics, lrc.red, AMLL and LRCLIB, and choose which lyrics to show';
-    again.classList.add('credit-again');
-    const icon = yours ? '' : mine || !c ? SOURCE_ICONS.lrclib : amll != null ? SOURCE_ICONS.amll : red ? SOURCE_ICONS.lrcred : c.api ? SOURCE_ICONS.better : SOURCE_ICONS.unison;
-    if (icon) {
-      const img = el('img', 'credit-icon');
+      const who = c.amll;
+      out = { name: 'AMLL TTML DB', icon: SOURCE_ICONS.amll, page: ['Open AMLL TTML DB', () => { if (this.onAmll) this.onAmll(''); }],
+        text: ['Lyrics from ', b('AMLL TTML DB'), ...(who ? [' · timed by ', link(who, 'Open their page on GitHub', () => { if (this.onAmll) this.onAmll(who); })] : [])] };
+    } else if (c && c.lrcred) {
+      const red = c.lrcred;
+      out = { name: 'lrc.red', icon: SOURCE_ICONS.lrcred, page: ['Open on lrc.red', () => { if (this.onLrcRed) this.onLrcRed(red); }], text: ['Lyrics from ', b('lrc.red')] };
+    } else if (c && c.api) out = { name: 'Better Lyrics', icon: SOURCE_ICONS.better, page: ['Open betterlyrics.org', () => { if (this.onBetterLyrics) this.onBetterLyrics(); }], text: ['Lyrics from ', b('Better Lyrics')] };
+    else if (c) out = { name: 'Unison', icon: SOURCE_ICONS.unison, page: ['Open on Unison', unison(unisonPage(c))],
+      text: ['Lyrics from ', b('Unison'), ...(c.name && c.key ? [' · submitted by ', link(c.name, 'Open this person’s page on Unison', unison(unisonCurator(c)))] : [])] };
+    else out = { name: 'LRCLIB', icon: SOURCE_ICONS.lrclib, page: ['Open on LRCLIB', lrclib(id)], text: ['Lyrics from ', b('LRCLIB')] };
+    if (e.ownPick) out.text.push(' · your pick');
+    return out;
+  }
+
+  private showCredit() {
+    const box = this.credit, info = this.sourceInfo();
+    const open = !this.menu.hidden && this.menu.classList.contains('srcmenu');
+    box.textContent = '';
+    box.hidden = !info;
+    if (!info) { if (open) this.closeMenu(); return; }
+    const label = info.text.map((t) => (typeof t === 'string' ? t : t.textContent)).join('');
+    const btn = this.button('srclogo', '', () => this.toggleSourceMenu());
+    btn.title = label + ' (other lyrics, search again)';
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('aria-haspopup', 'true');
+    btn.setAttribute('aria-expanded', String(open));
+    btn.classList.toggle('open', open);
+    if (info.icon) {
+      const img = el('img', 'sl-icon');
       img.alt = '';
       img.referrerPolicy = 'no-referrer';
       img.addEventListener('error', () => img.remove());
-      img.src = icon;
-      box.append(img);
+      img.src = info.icon;
+      btn.append(img);
     }
-    box.append(src);
+    btn.append(el('span', 'sl-name', info.name));
+    btn.insertAdjacentHTML('beforeend', '<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-528 296-344l-56-56 240-240 240 240-56 56-184-184Z"/></svg>');
+    box.append(btn);
+  }
+
+  private toggleSourceMenu() {
+    if (!this.menu.hidden && this.menu.classList.contains('srcmenu')) this.closeMenu();
+    else this.openSourceMenu();
+  }
+
+  // Just above the icon and name, from the side of the window they're on (again when the window's size changes).
+  private placeSourceMenu() {
+    const r = this.credit.getBoundingClientRect(), left = r.left + r.width / 2 < innerWidth / 2;
+    this.menu.style.top = 'auto';
+    this.menu.style.left = left ? Math.max(8, r.left) + 'px' : 'auto';
+    this.menu.style.right = left ? 'auto' : Math.max(8, innerWidth - r.right) + 'px';
+    this.menu.style.bottom = Math.max(8, innerHeight - r.top + 8) + 'px';
+    this.menu.classList.toggle('from-left', left);
+  }
+
+  // (Opened by itself once "Search again" has every answer, and again after each pick.)
+  private openChoices() { this.openSourceMenu(); }
+
+  // Picking lyrics shows them at once and keeps the menu open, so they can be compared; the pick stays
+  // for this song ("Automatic" goes back to the usual order).
+  private openSourceMenu() {
+    const e = this.engine, info = this.sourceInfo();
+    if (!info) return;
+    // Open again over a pick: it stays as it was, scrolled where it was, without its opening animation.
+    const again = !this.menu.hidden && this.menu.classList.contains('srcmenu');
+    const scrolled = again ? this.menu.querySelector('.sm-list')?.scrollTop ?? 0 : 0;
+    this.closeMenu();
+    const text = el('div', 'sm-text');
+    text.append(...info.text);
+    text.title = info.text.map((t) => (typeof t === 'string' ? t : t.textContent)).join('');
+    const parts: HTMLElement[] = [text];
+    const list = e.choices;
+    let listBox: HTMLElement | null = null;
+    if (list) {
+      listBox = el('div', 'sm-list');
+      for (const ch of list) {
+        const b = this.button('smItem', '', () => { this.reopenChoices = true; e.choose(ch.key); });
+        b.setAttribute('role', 'menuitemradio');
+        b.setAttribute('aria-checked', String(ch.current));
+        b.append(el('span', 'dot'), el('b', '', ch.source), el('i', '', ch.detail));
+        listBox.append(b);
+      }
+      parts.push(listBox);
+    }
+    const row = el('div', 'sm-row');
+    if (info.page) { const [label, go] = info.page; row.append(this.button('sm-btn', label, () => { this.closeMenu(); go(); })); }
+    // Asks every source again, forgetting what was saved: for lyrics added or fixed since, or a better
+    // source that didn't answer in time. Once all have answered, their lyrics can be chosen from here.
+    const search = this.button('sm-btn', e.gathering ? 'Asking every source…' : 'Search again', () => { e.searchAgain(); this.openSourceMenu(); });
+    search.disabled = e.gathering;
+    search.title = 'Look this song up again on every source';
+    row.append(search);
     // Timing the words (again), saving, uploading or deleting the timing: also in a line's right-click menu.
     if (this.timingEntries(() => new DOMRect()).length) {
-      const t = this.button('credit-link credit-again', 'Word timing', () => this.openTimingMenu(t.getBoundingClientRect()));
-      t.title = 'Time the words with AI or yourself, save or upload the timing, or delete it';
-      box.append(el('span', 'credit-dot', '·'), t);
+      const t = this.button('sm-btn', 'Word timing', () => this.openTimingMenu(t.getBoundingClientRect()));
+      t.title = 'Time the words, save or upload the timing, or delete it';
+      row.append(t);
     }
-    box.append(el('span', 'credit-dot', '·'), again);
+    parts.push(row);
+    this.menu.replaceChildren(...parts);
+    this.menu.classList.add('srcmenu');
+    this.menu.classList.toggle('again', again);
+    this.placeSourceMenu();
+    this.menu.hidden = false;
+    const logo = this.credit.querySelector('.srclogo');
+    if (logo) { logo.classList.add('open'); logo.setAttribute('aria-expanded', 'true'); }
+    if (listBox) listBox.scrollTop = scrolled;
+    const focus = (this.menu.querySelector('[aria-checked="true"]') || this.menu.querySelector('button:not(:disabled)')) as HTMLElement | null;
+    if (focus) focus.focus({ preventScroll: true });
   }
 
   /* ---------- timing the words by hand ---------- */
@@ -1081,39 +1156,6 @@ export class LyricsView {
     pop.style.top = r.bottom - box.top + this.timingLines.scrollTop + 8 + 'px';
   }
 
-  // "Search again" found these: every source's lyrics for the song, with the one shown ticked.
-  // Picking one shows it at once and keeps the menu open, so they can be compared; the pick stays
-  // for this song ("Automatic" goes back to the usual order).
-  private openChoices() {
-    const e = this.engine, list = e.choices;
-    if (!list) return;
-    // Open again over a pick: it stays as it was, scrolled where it was, without its opening fade.
-    const again = !this.menu.hidden && this.menu.classList.contains('lmenu-panel'), scrolled = again ? this.menu.querySelector('.lmenu-list')?.scrollTop ?? 0 : 0;
-    this.closeMenu();
-    const items = list.map((ch) => {
-      const b = this.button('lmenu-item lmenu-choice', '', () => { this.reopenChoices = true; e.choose(ch.key); });
-      b.setAttribute('role', 'menuitemradio');
-      b.setAttribute('aria-checked', String(ch.current));
-      b.append(el('span', 'lmenu-tick'), el('span', 'lmenu-src', ch.source), el('span', 'lmenu-detail', ch.detail));
-      return b;
-    });
-    const head = el('div', 'lmenu-head');
-    head.append(el('div', 'lmenu-title', 'Choose lyrics'), el('div', 'lmenu-note', 'Lyrics for this song from every source. The one you pick stays for this song.'));
-    const list_ = el('div', 'lmenu-list');
-    list_.append(...items);
-    this.menu.replaceChildren(head, list_, this.menuEntry('Done', () => {}));
-    // In one place: the lower right of the lyrics, just above the credit line, whatever its length.
-    this.menu.classList.add('lmenu-panel');
-    this.menu.classList.toggle('again', again);
-    this.menu.style.left = this.menu.style.top = 'auto';
-    this.menu.style.right = '16px';
-    this.menu.style.bottom = Math.max(8, innerHeight - this.credit.getBoundingClientRect().top + 8) + 'px';
-    this.menu.hidden = false;
-    list_.scrollTop = scrolled;
-    const focus = (this.menu.querySelector('[aria-checked="true"]') || this.menu.querySelector('button')) as HTMLElement;
-    focus.focus({ preventScroll: true });
-  }
-
   // Lyrics timed for a longer version: their lines run past this song's end. The first line that
   // can't come any more gets a small "Lyrics from a longer version" label, and from there on the
   // lines are quieter, so the end of the song doesn't look like the lyrics broke off.
@@ -1317,8 +1359,10 @@ export class LyricsView {
 
   private closeMenu() {
     // (The lyrics' choice is a panel in a fixed place; the other menus open where they're asked for.)
-    this.menu.classList.remove('lmenu-panel', 'again');
+    this.menu.classList.remove('lmenu-panel', 'again', 'srcmenu', 'from-left');
     this.menu.style.right = this.menu.style.bottom = '';
+    const logo = this.credit.querySelector('.srclogo');
+    if (logo) { logo.classList.remove('open'); logo.setAttribute('aria-expanded', 'false'); }
     if (this.menu.hidden) return;
     this.menu.hidden = true;
     if (this.nodes[this.menuLine]) this.nodes[this.menuLine].classList.remove('picked');

@@ -126,16 +126,76 @@ html.big .lbtns { bottom: 112px; right: 34px; }
 }
 .w.glow, .wg.glow { filter: drop-shadow(0 0 .2em color-mix(in srgb, var(--fill, #fff) calc(var(--g, 0) * 80%), transparent)); }
 /* Who the lyrics are from, under the last line. */
-.credit { position: absolute; right: 16px; bottom: 12px; z-index: 2; max-width: calc(100% - 32px); font-size: 12px; font-weight: 500; line-height: 18px; color: #fff; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.credit:not([hidden]) { display: flex; gap: 4px; }
-.credit-icon { flex: none; width: 18px; height: 18px; margin-right: 3px; border-radius: 5px; object-fit: contain; }
-.credit-src { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.credit-dot, .credit-again { flex: none; }
-.credit:hover, .credit:focus-within { opacity: 1; }
-html.big .credit { bottom: 112px; left: 34px; right: auto; max-width: calc(100% - 280px); transition: bottom .3s var(--ease), opacity .3s ease; } /* the icons have the right-hand corner there */
-html.big.hidecursor .credit { bottom: 24px; } /* the bar has gone: down into its place */
+/* Where the lyrics come from, as the lyrics wallpaper has it: the source's icon and name (Material 3:
+   hover and press lay a thin sheet of white over it, and a pressed one turns a little squarer), and a
+   click opens a small menu above it (.lmenu.srcmenu). */
+@property --sl { syntax: '<number>'; inherits: false; initial-value: 0; }
+.credit { position: absolute; right: 10px; bottom: 8px; z-index: 2; max-width: calc(100% - 20px); font-size: 14px; }
+.credit:not([hidden]) { display: flex; }
+html.big .credit { bottom: 106px; left: 28px; right: auto; max-width: calc(100% - 280px); font-size: 16px; transition: bottom .3s var(--ease); } /* the icons have the right-hand corner there */
+html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its place */
 .choosing .credit { display: none; }
-.credit-link { all: unset; cursor: pointer; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.srclogo {
+  cursor: pointer; font: 700 1em var(--font); letter-spacing: .01em; color: rgba(255, 255, 255, .72);
+  display: inline-flex; align-items: center; gap: .45em; min-width: 0; padding: .32em .4em .32em .5em; border: 0; border-radius: .8em; background: none; white-space: nowrap;
+  box-shadow: inset 0 0 0 100px rgb(255 255 255 / var(--sl));
+  transition: color .15s cubic-bezier(.31, .94, .34, 1), --sl .15s cubic-bezier(.31, .94, .34, 1), border-radius .35s cubic-bezier(.42, 1.67, .21, .9);
+}
+.srclogo:hover, .srclogo.open { --sl: .08; color: #fff; }
+.srclogo:active { --sl: .1; border-radius: .45em; }
+.srclogo:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: 2px; }
+.sl-icon { flex: none; width: 1.35em; height: 1.35em; border-radius: .32em; object-fit: contain; display: block; }
+.sl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.srclogo svg { flex: none; width: 1.25em; height: 1.25em; fill: currentColor; opacity: .65; transition: rotate .35s cubic-bezier(.42, 1.67, .21, .9); }
+.srclogo.open svg { rotate: 180deg; }
+.lmenu.srcmenu {
+  font-size: 14px; display: flex; flex-direction: column; align-items: stretch; gap: .55em;
+  padding: .85em .55em .55em; border-radius: 1.1em; width: max-content; min-width: 16em; max-width: min(calc(100vw - 32px), 32em); text-align: left;
+  background: rgba(20, 20, 24, .9); border: 1px solid rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .78);
+  box-shadow: 0 .5em 1.6em rgba(0, 0, 0, .45); transform-origin: bottom right; overflow: hidden;
+  animation: sm-in .35s cubic-bezier(.42, 1.67, .21, .9), sm-fade .15s cubic-bezier(.31, .94, .34, 1);
+}
+.lmenu.srcmenu[hidden] { display: none; }
+.lmenu.srcmenu.from-left { transform-origin: bottom left; }
+.lmenu.srcmenu.again { animation: none; }
+@keyframes sm-in { from { scale: .94; translate: 0 6px; } }
+@keyframes sm-fade { from { opacity: 0; } }
+.sm-text { padding: 0 .5em; font: 500 1em var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sm-text b { font-weight: 700; color: #fff; }
+.sm-link { all: unset; cursor: pointer; font-weight: 700; color: #fff; text-decoration: underline; text-underline-offset: 2px; }
+.sm-link:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: 2px; }
+/* Every source's lyrics for this song: the one shown has its radio filled; the pick stays for this song. */
+.sm-list { display: flex; flex-direction: column; gap: 2px; padding: .35em 0; max-height: min(50vh, 24em); overflow-y: auto; border-block: 1px solid rgba(255, 255, 255, .08); }
+.smItem {
+  all: unset; cursor: pointer; display: flex; align-items: center; gap: .65em; padding: .5em .6em; border-radius: .7em; white-space: nowrap;
+  font: 500 1em var(--font);
+  box-shadow: inset 0 0 0 100px rgb(255 255 255 / var(--sl));
+  transition: --sl .15s cubic-bezier(.31, .94, .34, 1), border-radius .35s cubic-bezier(.42, 1.67, .21, .9), background .15s cubic-bezier(.31, .94, .34, 1);
+}
+.smItem:hover { --sl: .08; }
+.smItem:active { --sl: .1; border-radius: .45em; }
+.smItem:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: -2px; }
+.smItem .dot { flex: none; width: 1em; height: 1em; border-radius: 50%; box-sizing: border-box; border: 2px solid rgba(255, 255, 255, .5); }
+.smItem[aria-checked="true"] { background: rgba(255, 255, 255, .09); }
+.smItem[aria-checked="true"] .dot { border-color: var(--accent, #ffd23f); background: radial-gradient(circle, var(--accent, #ffd23f) 0 36%, transparent 40%); }
+.smItem b { flex: none; color: #fff; font-weight: 650; }
+.smItem i { font-style: normal; color: rgba(255, 255, 255, .55); overflow: hidden; text-overflow: ellipsis; }
+.sm-row { display: flex; flex-wrap: wrap; gap: .5em; padding: 0 .15em; }
+.sm-btn {
+  cursor: pointer; font: 600 1em var(--font); color: rgba(255, 255, 255, .82);
+  display: inline-flex; align-items: center; padding: .35em .85em; border-radius: 1.2em;
+  background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .1);
+  box-shadow: inset 0 0 0 100px rgb(255 255 255 / var(--sl));
+  transition: background .25s cubic-bezier(.31, .94, .34, 1), --sl .15s cubic-bezier(.31, .94, .34, 1), border-radius .35s cubic-bezier(.42, 1.67, .21, .9);
+}
+.sm-btn:hover { --sl: .08; }
+.sm-btn:active { --sl: .1; border-radius: .6em; }
+.sm-btn:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: 2px; }
+.sm-btn:disabled { cursor: default; opacity: .5; --sl: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .srclogo, .smItem, .sm-btn, .srclogo svg { transition: none; }
+  .lmenu.srcmenu { animation: none; }
+}
 /* Background vocals (in parentheses): no word highlight, a little quieter. */
 .line .bgv { display: inline-block; opacity: .55; font-size: .86em; }
 .line .w.bgs { font-size: .86em; }
@@ -303,7 +363,6 @@ html.big.hidecursor .credit { bottom: 24px; } /* the bar has gone: down into its
 .lmenu-src { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lmenu-detail { font-weight: 500; font-size: 12px; opacity: .66; }
 @media (prefers-reduced-motion: reduce) { .lmenu { animation: none; } .lmenu-item, .lmenu-tick { transition: none; } }
-.credit-wait { flex: none; font-style: italic; }
 .lmenu-note { max-width: 250px; padding: 8px 12px 8px; font: 500 13px/1.4 var(--font); color: #fff; opacity: .78; }
 .rpbtn { padding: 6px 10px; }
 .rpbtn svg { display: block; width: 15px; height: 15px; fill: currentColor; }
