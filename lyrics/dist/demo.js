@@ -5,7 +5,7 @@
   var LRCLIB_CLIENT = "telnes-ytmusic-desktop";
   var LRC_GAP = 200;
   var abortError = () => new DOMException("Aborted", "AbortError");
-  function sleepFor(ms2, signal) {
+  function sleepFor(ms3, signal) {
     return new Promise((resolve, reject) => {
       if (signal && signal.aborted) {
         reject(abortError());
@@ -18,7 +18,7 @@
       const t = setTimeout(() => {
         if (signal) signal.removeEventListener("abort", stop);
         resolve();
-      }, Math.max(0, ms2));
+      }, Math.max(0, ms3));
       if (signal) signal.addEventListener("abort", stop, { once: true });
     });
   }
@@ -3226,8 +3226,8 @@ ${exception.mark.snippet}`;
       if (b - a < 0.3) b = a + 0.3;
       const tot = syl.reduce((x, y) => x + y, 0);
       let at = a;
-      seg.forEach((p, q3) => {
-        const d = (b - a) * syl[q3] / tot;
+      seg.forEach((p, q4) => {
+        const d = (b - a) * syl[q4] / tot;
         out.push({ t: at, end: at + d, text: p, bg: true });
         at += d;
       });
@@ -3474,9 +3474,9 @@ ${exception.mark.snippet}`;
     }
     if (paired < n * 0.6 || starts.length < 5) return null;
     starts.sort((a, b) => a - b);
-    const q3 = (f) => starts[Math.min(starts.length - 1, Math.floor(starts.length * f))];
-    if (Math.abs(q3(0.5)) > 0.6 || q3(0.9) - q3(0.1) > 1.2) return null;
-    const sh = asIs ? 0 : q3(0.5);
+    const q4 = (f) => starts[Math.min(starts.length - 1, Math.floor(starts.length * f))];
+    if (Math.abs(q4(0.5)) > 0.6 || q4(0.9) - q4(0.1) > 1.2) return null;
+    const sh = asIs ? 0 : q4(0.5);
     return out.filter(([, wi]) => asIs || wi > 0).map(([li, wi, t]) => [li, wi, Math.round((t - sh) * 100) / 100]).filter(([li, wi, t]) => (wi > 0 ? t > P[li].t + 0.1 : t >= P[li].t - 0.6) && (li + 1 >= P.length || t < P[li + 1].t - 0.05));
   }
   function applyAnchors(lines, anchors, rate = 0.26, lang = lyricsLang(lines)) {
@@ -3537,8 +3537,8 @@ ${exception.mark.snippet}`;
         const from = a != null;
         if (a == null) a = !prev ? t0 : last ? Math.min(t0 + (lastEnd2 - t0) * 0.5, lastEnd2 - 0.4) : prev.t + syllables(prev.text, lang) * rate;
         let at = Math.max(t0, a);
-        seg.forEach((p, q3) => {
-          const d = ss[q3] * rate;
+        seg.forEach((p, q4) => {
+          const d = ss[q4] * rate;
           out.push({ t: at, end: Math.min(lineEnd, at + Math.max(0.15, d)), text: p, bg: true, from });
           at += d;
         });
@@ -3573,8 +3573,8 @@ ${exception.mark.snippet}`;
     const idx = known.map(([i]) => i);
     for (let i = idx[0] - 1; i >= 0; i--) T[i] = T[i + 1] - FIT_LINE;
     for (let i = idx[idx.length - 1] + 1; i < n; i++) T[i] = T[i - 1] + FIT_LINE;
-    for (let q3 = 0; q3 + 1 < idx.length; q3++) {
-      const a = idx[q3], b = idx[q3 + 1];
+    for (let q4 = 0; q4 + 1 < idx.length; q4++) {
+      const a = idx[q4], b = idx[q4 + 1];
       for (let i = a + 1; i < b; i++) T[i] = T[a] + (T[b] - T[a]) * (i - a) / (b - a);
     }
     return T;
@@ -3695,7 +3695,7 @@ ${exception.mark.snippet}`;
           const x2 = a + s;
           const i = lowerBound(Q, x2);
           return Math.min(i < Q.length ? Math.abs(Q[i] - x2) : 99, i > 0 ? Math.abs(Q[i - 1] - x2) : 99);
-        }).sort((p, q3) => p - q3);
+        }).sort((p, q4) => p - q4);
         const med = miss[miss.length >> 1];
         if (med < best.med) best = { med, bad: miss.filter((m) => m > 1.5).length / miss.length };
       }
@@ -5131,7 +5131,7 @@ ${JSON.stringify(lines)}` }] }],
       return this.media.duration > 0 && (d || 0) > 0 && Math.abs(d - this.media.duration) > 3;
     }
     // Resolve once cond() is true, or after ms at the latest. Throws if the lookup was cancelled.
-    waitFor(cond, ms2, signal) {
+    waitFor(cond, ms3, signal) {
       return new Promise((resolve, reject) => {
         const t0 = Date.now();
         const tick = () => {
@@ -5139,7 +5139,7 @@ ${JSON.stringify(lines)}` }] }],
             reject(abortError2());
             return;
           }
-          if (cond() || Date.now() - t0 >= ms2) {
+          if (cond() || Date.now() - t0 >= ms3) {
             resolve();
             return;
           }
@@ -5872,16 +5872,16 @@ ${JSON.stringify(lines)}` }] }],
     const lang = lyricsLang(lines);
     const rate = songRate(lines.filter((l) => l.text), lang);
     const span = (text) => {
-      for (let q3 = 0; q3 + 1 < n; q3++) {
-        const a = lines[S[q3]], b = lines[S[q3 + 1]];
+      for (let q4 = 0; q4 + 1 < n; q4++) {
+        const a = lines[S[q4]], b = lines[S[q4 + 1]];
         if (lineLike(a.text, text) >= 0.8 && b.t - a.t > 0.5 && b.t - a.t < 8) return b.t - a.t;
       }
       return Math.max(1.2, sylCount(text, lang) * rate * 1.35 + 0.5);
     };
     const out = lines.map((l) => ({ ...l }));
     const adds = [];
-    for (let q3 = 0; q3 + 1 < pairs.length; q3++) {
-      const [ia, ja] = pairs[q3], [ib, jb] = pairs[q3 + 1];
+    for (let q4 = 0; q4 + 1 < pairs.length; q4++) {
+      const [ia, ja] = pairs[q4], [ib, jb] = pairs[q4 + 1];
       if (ib !== ia + 1 || jb - ja < 3) continue;
       const missing = P.slice(ja + 1, jb);
       const A = out[S[ia]], B = out[S[ib]], C = ib + 1 < n ? out[S[ib + 1]] : null;
@@ -7094,6 +7094,50 @@ ${JSON.stringify(lines)}` }] }],
       const ctl = this.ctl = new AbortController();
       void this.runLookup({ ...asked, key: this.key, ctl, attempt: 0 });
     }
+    /** What "Upload to LRCLIB" would send for the lyrics shown, or null: only the person's own (lyrics they
+     *  gave here, or words timed here, by hand or by the AI, over LRCLIB's lyrics), never a source's or the
+     *  words the AI wrote. A timing that misses some of LRCLIB's lines isn't offered: it would replace
+     *  them with fewer. The person's own lyrics then go without the timing (as they gave them). */
+    uploadDraft() {
+      const s = this.showing, key = this.key, asked = this.asked;
+      if (!key || !s || !asked || this.timing || s.aiWritten || !(s.yourWords || s.mine)) return null;
+      const timedLines2 = (r) => {
+        const f = r.lyricsfile ? parseLyricsfile(r.lyricsfile) : null;
+        const ls = f ? f.lines : r.syncedLyrics ? parseLRC(r.syncedLyrics) : [];
+        return ls.filter((l) => l.text.trim()).length ? ls.filter((l) => l.text.trim()) : null;
+      };
+      const sung = (r) => textLines(r).filter((l) => l.trim()).length;
+      const kind = (ls) => !ls ? "none" : ls.some((l) => l.words && l.words.length) ? "word" : "line";
+      if (s.yourWords) {
+        const y = this.yourWordsFor(key);
+        if (!y) return null;
+        const given = this.yourRecord(y.text);
+        let lines2 = timedLines2(s);
+        if (!lines2 || lines2.length < sung(given)) lines2 = timedLines2(given);
+        return {
+          trackName: asked.title,
+          artistName: asked.artist,
+          albumName: this.media.album || "",
+          duration: this.media.duration || 0,
+          plain: textLines(given).join("\n"),
+          lines: lines2,
+          timing: kind(lines2),
+          update: false
+        };
+      }
+      const base = this.timingBase(), lines = timedLines2(s);
+      if (!base || !lines || lines.length < sung(base)) return null;
+      return {
+        trackName: base.trackName || asked.title,
+        artistName: base.artistName || asked.artist,
+        albumName: base.albumName || this.media.album || "",
+        duration: base.duration || this.media.duration || 0,
+        plain: textLines(base).join("\n"),
+        lines,
+        timing: kind(lines),
+        update: true
+      };
+    }
     // What the AI timed of the person's lyrics: kept with them, and shown when that song is still on.
     saveAiYourWords(key, base, starts, ends) {
       const e = this.yourWordsFor(key), lines = textLines(base);
@@ -7566,6 +7610,47 @@ ${JSON.stringify(lines)}` }] }],
     return out;
   }
 
+  // src/publish.ts
+  var ms2 = (t) => Math.max(0, Math.round(t * 1e3));
+  var q = (s) => JSON.stringify(s);
+  function lrcOf2(lines) {
+    const stamp = (t) => {
+      const cs = Math.max(0, Math.round(t * 100)), m = Math.floor(cs / 6e3), s = Math.floor(cs % 6e3 / 100), c = cs % 100;
+      return "[" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0") + "." + String(c).padStart(2, "0") + "]";
+    };
+    const out = lines.map((l) => stamp(l.t) + l.text.trim());
+    const last = lines[lines.length - 1];
+    if (last && last.end != null) out.push(stamp(last.end));
+    return out.join("\n");
+  }
+  function lyricsfileOf(m, lines, plain) {
+    const out = ['version: "1.0"', "metadata:", "  title: " + q(m.title), "  artist: " + q(m.artist)];
+    if (m.album) out.push("  album: " + q(m.album));
+    if (m.duration > 0) out.push("  duration_ms: " + ms2(m.duration));
+    out.push("lines:");
+    for (const l of lines) {
+      out.push("  - text: " + q(l.text.trim()));
+      if (l.words && l.words.length) {
+        out.push("    words:");
+        for (const w of l.words) {
+          out.push("      - text: " + q(w.text), "        start_ms: " + ms2(w.t));
+          if (w.end != null) out.push("        end_ms: " + ms2(w.end));
+        }
+      }
+      out.push("    start_ms: " + ms2(l.t));
+      if (l.end != null) out.push("    end_ms: " + ms2(l.end));
+    }
+    out.push("plain: " + q(plain));
+    return out.join("\n") + "\n";
+  }
+  function uploadBody(d, names) {
+    const n = { trackName: names.trackName.trim(), artistName: names.artistName.trim(), albumName: names.albumName.trim() };
+    const lines = d.lines && d.lines.length ? d.lines : null;
+    const body = { ...n, duration: Math.round(d.duration), plainLyrics: d.plain, syncedLyrics: lines ? lrcOf2(lines) : null };
+    if (lines && d.timing === "word") body.lyricsfile = lyricsfileOf({ title: n.trackName, artist: n.artistName, album: n.albumName, duration: d.duration }, lines, d.plain);
+    return body;
+  }
+
   // src/view.ts
   var SINGER_COLOURS = ["hsla(40, 95%, 80%, 1)", "hsla(200, 95%, 80%, 1)", "hsla(155, 70%, 78%, 1)", "hsla(325, 85%, 84%, 1)"];
   var RETURN_AFTER_MS = 6e3;
@@ -7690,6 +7775,9 @@ ${JSON.stringify(lines)}` }] }],
     onAiTime = null;
     /** Set by the host: asks the AI to write a song's words down (no source has lyrics for it), with a hint. */
     onAiWrite = null;
+    /** Uploads lyrics to LRCLIB (the app does it): what LRCLIB's publish takes, as JSON. */
+    onUpload = null;
+    uploading = false;
     /** Set by the host: plays (true) or pauses (false) the song. */
     onPlaying = null;
     // Timing the words by hand (see engine.startTiming): pick a line, click a word, mark Start and End.
@@ -7878,11 +7966,11 @@ ${JSON.stringify(lines)}` }] }],
       });
       return b;
     }
-    toast(msg, ms2 = 2600) {
+    toast(msg, ms3 = 2600) {
       this.toastEl.textContent = msg;
       this.toastEl.classList.add("on");
       if (this.toastTimer) clearTimeout(this.toastTimer);
-      this.toastTimer = setTimeout(() => this.toastEl.classList.remove("on"), ms2);
+      this.toastTimer = setTimeout(() => this.toastEl.classList.remove("on"), ms3);
     }
     /* ---------- the buttons, for a host that draws them itself (see useOwnButtons) ---------- */
     /** Hides the buttons in the lyrics; the host shows its own, reads buttonState() and calls these. */
@@ -8157,6 +8245,69 @@ ${JSON.stringify(lines)}` }] }],
           this.toast(this.onAiTime && e.aiRequest() ? "Lyrics saved on this PC. Right-click a line to time the words with AI." : "Lyrics saved on this PC.", 5e3);
         }
       });
+    }
+    // Uploading to LRCLIB: the names to check, what goes, and a last word before it's public.
+    openUpload(near) {
+      const d = this.engine.uploadDraft();
+      if (!d || !this.onUpload) return;
+      if (this.uploading) {
+        this.toast("An upload to LRCLIB is still on its way.", 3e3);
+        return;
+      }
+      this.closeMenu();
+      const field = (label, value, max) => {
+        const box = document.createElement("input");
+        box.className = "lmenu-field";
+        box.value = value;
+        box.maxLength = max;
+        box.spellcheck = false;
+        box.setAttribute("aria-label", label);
+        const row = el("label", "lmenu-row");
+        row.append(el("span", "lmenu-label", label), box);
+        return { row, box };
+      };
+      const title = field("Title", d.trackName, 200), artist = field("Artist", d.artistName, 200), album = field("Album", d.albumName, 200);
+      const n = d.plain.split("\n").filter((l) => l.trim()).length;
+      const len = d.duration > 0 ? Math.floor(d.duration / 60) + ":" + String(Math.round(d.duration % 60)).padStart(2, "0") : "unknown";
+      const how = d.timing === "word" ? "every word timed" : d.timing === "line" ? "timed by line" : "not timed";
+      const go = this.button("lmenu-item lmenu-go", "Upload to LRCLIB", () => {
+        const names = { trackName: title.box.value, artistName: artist.box.value, albumName: album.box.value };
+        if (!names.trackName.trim() || !names.artistName.trim()) {
+          this.toast("The title and the artist are needed.", 3e3);
+          return;
+        }
+        this.closeMenu();
+        this.uploading = true;
+        this.onUpload(JSON.stringify(uploadBody(d, names)));
+        this.toast("Uploading to LRCLIB. It first gives a small puzzle to solve, which can take a minute.", 6e3);
+      });
+      const enter = (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          go.click();
+        }
+      };
+      [title, artist, album].forEach((f) => f.box.addEventListener("keydown", enter));
+      this.menu.replaceChildren(
+        el("div", "lmenu-note", (d.update ? "LRCLIB has lyrics for this song: these go in as a new version, and it keeps the ones before. " : "") + "Everyone who uses LRCLIB will see them, and an upload can’t be taken back. Check the names match the song as it was released."),
+        title.row,
+        artist.row,
+        album.row,
+        el("div", "lmenu-note", n + " lines, " + how + ", " + len + " long."),
+        go,
+        this.menuEntry("Cancel", () => {
+        })
+      );
+      this.menu.hidden = false;
+      const r = this.menu.getBoundingClientRect();
+      this.menu.style.left = Math.max(8, Math.min(near.left, innerWidth - r.width - 8)) + "px";
+      this.menu.style.top = Math.max(8, Math.min(near.bottom + 6, innerHeight - r.height - 8)) + "px";
+      title.box.focus({ preventScroll: true });
+    }
+    /** The app's answer about an upload. */
+    uploaded(ok, wait) {
+      this.uploading = false;
+      this.toast(ok ? "Uploaded to LRCLIB. Thanks!" : wait > 0 ? "LRCLIB is busy: try again in " + Math.ceil(wait / 60) + " min." : "The upload to LRCLIB didn’t go through. Nothing was published.", 5e3);
     }
     // A box to type in, in the small menu, with a button that takes what's in it.
     textMenu(near, o) {
@@ -8553,6 +8704,7 @@ ${JSON.stringify(lines)}` }] }],
         e.canGiveWords() ? this.menuEntry(e.yourWordsText() ? "Change your lyrics…" : "Use your own lyrics instead…", () => this.openYourWords(this.nodes[i].getBoundingClientRect())) : null,
         e.canGiveWords() && e.yourWordsText() ? this.menuEntry("Delete your lyrics", () => e.deleteYourWords()) : null,
         mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
+        this.onUpload && e.uploadDraft() ? this.menuEntry("Upload to LRCLIB…", () => this.openUpload(this.nodes[i].getBoundingClientRect())) : null,
         mine ? this.menuEntry("Delete your timing", () => e.deleteOwnTiming()) : null,
         this.menuEntry("Cancel", () => {
         })
@@ -8685,7 +8837,7 @@ ${JSON.stringify(lines)}` }] }],
           this.closeMenu();
           return;
         }
-        if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && !(ev.target instanceof HTMLTextAreaElement)) {
+        if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && !(ev.target instanceof HTMLTextAreaElement) && !(ev.target instanceof HTMLInputElement)) {
           stop();
           const items = Array.from(this.menu.querySelectorAll("button"));
           const at = items.indexOf(document.activeElement);
@@ -8910,12 +9062,12 @@ ${JSON.stringify(lines)}` }] }],
         const c = part((done - BARS_ROUND_UNTIL - BARS_TURN * (GAP_BARS - 1 - i) / (GAP_BARS - 1)) / own);
         const grown = smooth(part(c / CIRCLE_GROW_PART)), flown = part((c - CIRCLE_GROW_PART) / (1 - CIRCLE_GROW_PART));
         const p = (flown < JUMP_START ? flown * flown / (2 * JUMP_START) : flown - JUMP_START / 2) / (1 - JUMP_START / 2);
-        const q3 = part((p - top) / (1 - top));
-        const size = p > 0 ? CIRCLE_BIG + (CIRCLE_GONE - CIRCLE_BIG) * smooth(q3) : 1 + (CIRCLE_BIG - 1) * grown;
+        const q4 = part((p - top) / (1 - top));
+        const size = p > 0 ? CIRCLE_BIG + (CIRCLE_GONE - CIRCLE_BIG) * smooth(q4) : 1 + (CIRCLE_BIG - 1) * grown;
         const y = JUMP_EM * ((p - top) * (p - top) / (top * top) - 1);
         b.style.height = (tall + (CIRCLE_EM - tall) * round).toFixed(3) + "em";
         b.style.transform = "translateY(" + (p > 0 ? y : 0).toFixed(3) + "em) scale(" + size.toFixed(3) + ")";
-        b.style.opacity = (1 - q3 * q3 * q3).toFixed(2);
+        b.style.opacity = (1 - q4 * q4 * q4).toFixed(2);
       }
       return moving;
     }
@@ -9039,12 +9191,12 @@ ${JSON.stringify(lines)}` }] }],
   function toPlain(lines) {
     return lines.map(([, x]) => x).join("\n");
   }
-  var q = (s) => JSON.stringify(s);
+  var q2 = (s) => JSON.stringify(s);
   function toLyricsfile2(lines, title, artist) {
     let y = `version: "1.0"
 metadata:
-  title: ${q(title)}
-  artist: ${q(artist)}
+  title: ${q2(title)}
+  artist: ${q2(artist)}
   instrumental: false
 lines:
 `;
@@ -9052,13 +9204,13 @@ lines:
       const words2 = text.split(" ");
       const end = lines[i + 1] ? Math.min(lines[i + 1][0] - 0.2, t + 3.4) : t + 3.4;
       const per = (end - t - 0.2) / words2.length;
-      y += `  - text: ${q(text)}
+      y += `  - text: ${q2(text)}
     start_ms: ${Math.round(t * 1e3)}
     end_ms: ${Math.round(end * 1e3)}
     words:
 `;
       words2.forEach((w, j) => {
-        y += `      - text: ${q(w + (j < words2.length - 1 ? " " : ""))}
+        y += `      - text: ${q2(w + (j < words2.length - 1 ? " " : ""))}
         start_ms: ${Math.round((t + j * per) * 1e3)}
         end_ms: ${Math.round((t + (j + 1) * per) * 1e3)}
 `;
@@ -9329,8 +9481,8 @@ lines:
   }
 
   // demo/demo.ts
-  var q2 = new URLSearchParams(location.search);
-  var live = q2.get("live") === "1";
+  var q3 = new URLSearchParams(location.search);
+  var live = q3.get("live") === "1";
   var $ = (id) => document.getElementById(id);
   var records = DEMO_SONGS.flatMap((s) => s.records);
   var app = createLyricsApp($("lyrics"), {
@@ -9416,12 +9568,12 @@ lines:
     $("readout").textContent = `player ${real.toFixed(2)} s · view ${shown.toFixed(2)} s · off ${(shown - real >= 0 ? "+" : "") + (shown - real).toFixed(2)} s · reports sent ${sends} · next in ${Math.max(0, (interval() - (performance.now() - lastSent)) / 1e3).toFixed(0)} s`;
     $("playpause").textContent = player.playing ? "Pause" : "Play";
   }, 200);
-  if (live && q2.get("title")) {
-    play({ title: q2.get("title") || "", artist: q2.get("artist") || "", album: q2.get("album") || "", duration: Number(q2.get("duration")) || 0, note: "Live LRCLIB lookup." }, Number(q2.get("t")) || 0);
+  if (live && q3.get("title")) {
+    play({ title: q3.get("title") || "", artist: q3.get("artist") || "", album: q3.get("album") || "", duration: Number(q3.get("duration")) || 0, note: "Live LRCLIB lookup." }, Number(q3.get("t")) || 0);
   } else {
-    const first = DEMO_SONGS.find((s) => s.id === q2.get("song")) || DEMO_SONGS[0];
+    const first = DEMO_SONGS.find((s) => s.id === q3.get("song")) || DEMO_SONGS[0];
     pick3.value = first.id;
-    play(first, Number(q2.get("t")) || 0);
+    play(first, Number(q3.get("t")) || 0);
   }
 })();
 /*! Bundled license information:

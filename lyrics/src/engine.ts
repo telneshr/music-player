@@ -8,6 +8,8 @@ import { FIRST_AMLL, FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics
 import { asLineTimed } from './timing.ts';
 import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming } from './owntiming.ts';
 import { toLyricsfile } from './unison.ts';
+import { parseLRC, parseLyricsfile } from './parse.ts';
+import type { UploadDraft } from './publish.ts';
 import { Store, type KeyValueStorage } from './cache.ts';
 import { Gemini, trFor } from './gemini.ts';
 import { Finder, ALT_VERSION, cacheKeyOf, type CacheEntry } from './lookup.ts';
@@ -878,6 +880,38 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('lyrics');
     const ctl = this.ctl = new AbortController();
     void this.runLookup({ ...asked, key: this.key, ctl, attempt: 0 });
+  }
+  /** What "Upload to LRCLIB" would send for the lyrics shown, or null: only the person's own (lyrics they
+   *  gave here, or words timed here, by hand or by the AI, over LRCLIB's lyrics), never a source's or the
+   *  words the AI wrote. A timing that misses some of LRCLIB's lines isn't offered: it would replace
+   *  them with fewer. The person's own lyrics then go without the timing (as they gave them). */
+  uploadDraft(): UploadDraft | null {
+    const s = this.showing, key = this.key, asked = this.asked;
+    if (!key || !s || !asked || this.timing || s.aiWritten || !(s.yourWords || s.mine)) return null;
+    const timedLines = (r: LrcRecord): Line[] | null => {
+      const f = r.lyricsfile ? parseLyricsfile(r.lyricsfile) : null;
+      const ls = f ? f.lines : r.syncedLyrics ? parseLRC(r.syncedLyrics) : [];
+      return ls.filter((l) => l.text.trim()).length ? ls.filter((l) => l.text.trim()) : null;
+    };
+    const sung = (r: LrcRecord) => textLines(r).filter((l) => l.trim()).length;
+    const kind = (ls: Line[] | null): UploadDraft['timing'] => (!ls ? 'none' : ls.some((l) => l.words && l.words.length) ? 'word' : 'line');
+    if (s.yourWords) {
+      const y = this.yourWordsFor(key);
+      if (!y) return null;
+      const given = this.yourRecord(y.text);
+      let lines = timedLines(s);
+      if (!lines || lines.length < sung(given)) lines = timedLines(given); // (the AI timed only some lines)
+      return {
+        trackName: asked.title, artistName: asked.artist, albumName: this.media.album || '', duration: this.media.duration || 0,
+        plain: textLines(given).join('\n'), lines, timing: kind(lines), update: false,
+      };
+    }
+    const base = this.timingBase(), lines = timedLines(s);
+    if (!base || !lines || lines.length < sung(base)) return null;
+    return {
+      trackName: base.trackName || asked.title, artistName: base.artistName || asked.artist, albumName: base.albumName || this.media.album || '',
+      duration: base.duration || this.media.duration || 0, plain: textLines(base).join('\n'), lines, timing: kind(lines), update: true,
+    };
   }
   // What the AI timed of the person's lyrics: kept with them, and shown when that song is still on.
   private saveAiYourWords(key: string, base: LrcRecord, starts: ((number | null)[] | null)[], ends?: (number | (number | null)[] | null)[] | null): boolean {

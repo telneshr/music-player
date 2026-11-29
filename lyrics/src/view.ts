@@ -4,6 +4,7 @@ import { unisonCurator, unisonPage } from './unison.ts';
 import type { Item, Word } from './types.ts';
 import { candidates } from './match.ts';
 import { heldWords } from './held.ts';
+import { uploadBody } from './publish.ts';
 
 // Duets: soft tints so it's clear who sings (warm gold, sky blue, mint, pink).
 const SINGER_COLOURS = ['hsla(40, 95%, 80%, 1)', 'hsla(200, 95%, 80%, 1)', 'hsla(155, 70%, 78%, 1)', 'hsla(325, 85%, 84%, 1)'];
@@ -165,6 +166,9 @@ export class LyricsView {
   onAiTime: ((req: NonNullable<ReturnType<LyricsEngine['aiRequest']>>) => void) | null = null;
   /** Set by the host: asks the AI to write a song's words down (no source has lyrics for it), with a hint. */
   onAiWrite: ((req: { key: string; length: number; hint: string }) => void) | null = null;
+  /** Uploads lyrics to LRCLIB (the app does it): what LRCLIB's publish takes, as JSON. */
+  onUpload: ((body: string) => void) | null = null;
+  private uploading = false;
   /** Set by the host: plays (true) or pauses (false) the song. */
   onPlaying: ((playing: boolean) => void) | null = null;
   // Timing the words by hand (see engine.startTiming): pick a line, click a word, mark Start and End.
@@ -600,6 +604,56 @@ export class LyricsView {
     });
   }
 
+  // Uploading to LRCLIB: the names to check, what goes, and a last word before it's public.
+  private openUpload(near: DOMRect) {
+    const d = this.engine.uploadDraft();
+    if (!d || !this.onUpload) return;
+    if (this.uploading) { this.toast('An upload to LRCLIB is still on its way.', 3000); return; }
+    this.closeMenu();
+    const field = (label: string, value: string, max: number) => {
+      const box = document.createElement('input');
+      box.className = 'lmenu-field';
+      box.value = value;
+      box.maxLength = max;
+      box.spellcheck = false;
+      box.setAttribute('aria-label', label);
+      const row = el('label', 'lmenu-row');
+      row.append(el('span', 'lmenu-label', label), box);
+      return { row, box };
+    };
+    const title = field('Title', d.trackName, 200), artist = field('Artist', d.artistName, 200), album = field('Album', d.albumName, 200);
+    const n = d.plain.split('\n').filter((l) => l.trim()).length;
+    const len = d.duration > 0 ? Math.floor(d.duration / 60) + ':' + String(Math.round(d.duration % 60)).padStart(2, '0') : 'unknown';
+    const how = d.timing === 'word' ? 'every word timed' : d.timing === 'line' ? 'timed by line' : 'not timed';
+    const go = this.button('lmenu-item lmenu-go', 'Upload to LRCLIB', () => {
+      const names = { trackName: title.box.value, artistName: artist.box.value, albumName: album.box.value };
+      if (!names.trackName.trim() || !names.artistName.trim()) { this.toast('The title and the artist are needed.', 3000); return; }
+      this.closeMenu();
+      this.uploading = true;
+      this.onUpload!(JSON.stringify(uploadBody(d, names)));
+      this.toast('Uploading to LRCLIB. It first gives a small puzzle to solve, which can take a minute.', 6000);
+    });
+    const enter = (ev: KeyboardEvent) => { if (ev.key === 'Enter') { ev.preventDefault(); go.click(); } };
+    [title, artist, album].forEach((f) => f.box.addEventListener('keydown', enter));
+    this.menu.replaceChildren(
+      el('div', 'lmenu-note', (d.update ? 'LRCLIB has lyrics for this song: these go in as a new version, and it keeps the ones before. ' : '')
+        + 'Everyone who uses LRCLIB will see them, and an upload can’t be taken back. Check the names match the song as it was released.'),
+      title.row, artist.row, album.row,
+      el('div', 'lmenu-note', n + ' lines, ' + how + ', ' + len + ' long.'),
+      go, this.menuEntry('Cancel', () => {}),
+    );
+    this.menu.hidden = false;
+    const r = this.menu.getBoundingClientRect();
+    this.menu.style.left = Math.max(8, Math.min(near.left, innerWidth - r.width - 8)) + 'px';
+    this.menu.style.top = Math.max(8, Math.min(near.bottom + 6, innerHeight - r.height - 8)) + 'px';
+    title.box.focus({ preventScroll: true });
+  }
+  /** The app's answer about an upload. */
+  uploaded(ok: boolean, wait: number) {
+    this.uploading = false;
+    this.toast(ok ? 'Uploaded to LRCLIB. Thanks!' : wait > 0 ? 'LRCLIB is busy: try again in ' + Math.ceil(wait / 60) + ' min.' : 'The upload to LRCLIB didn’t go through. Nothing was published.', 5000);
+  }
+
   // A box to type in, in the small menu, with a button that takes what's in it.
   private textMenu(near: DOMRect, o: { note: string; value: string; rows: number; max: number; wide?: boolean; placeholder: string; label: string; go: string; onGo: (text: string) => void }) {
     this.closeMenu();
@@ -976,6 +1030,7 @@ export class LyricsView {
       e.canGiveWords() ? this.menuEntry(e.yourWordsText() ? 'Change your lyrics…' : 'Use your own lyrics instead…', () => this.openYourWords(this.nodes[i].getBoundingClientRect())) : null,
       e.canGiveWords() && e.yourWordsText() ? this.menuEntry('Delete your lyrics', () => e.deleteYourWords()) : null,
       mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
+      this.onUpload && e.uploadDraft() ? this.menuEntry('Upload to LRCLIB…', () => this.openUpload(this.nodes[i].getBoundingClientRect())) : null,
       mine ? this.menuEntry('Delete your timing', () => e.deleteOwnTiming()) : null,
       this.menuEntry('Cancel', () => {}),
     ].filter((b): b is HTMLButtonElement => !!b));
@@ -1099,7 +1154,7 @@ export class LyricsView {
     if (!this.menu.hidden) {
       ev.stopImmediatePropagation();
       if (ev.key === 'Escape') { stop(); this.closeMenu(); return; }
-      if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !(ev.target instanceof HTMLTextAreaElement)) {
+      if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !(ev.target instanceof HTMLTextAreaElement) && !(ev.target instanceof HTMLInputElement)) {
         stop();
         const items = Array.from(this.menu.querySelectorAll('button'));
         const at = items.indexOf(document.activeElement as HTMLButtonElement);

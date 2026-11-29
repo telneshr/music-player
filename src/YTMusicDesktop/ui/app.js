@@ -218,6 +218,8 @@ function setUpLyricsView() {
     // Timing the words by AI, on this PC: the app listens to the song as it plays, then times them.
     api.view.onAiTime = (req) => askAi(req, false);
     // A song no source has lyrics for: the AI writes its words down (a test), with words to listen for.
+    // (Only after the person checked the names and pressed "Upload to LRCLIB" in the lyrics.)
+    api.view.onUpload = (body) => send('lrclibPublish', 0, body);
     api.view.onAiWrite = (req) => { if (state.id) aiJob(req.key, 'write'); if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint })); };
     // Timing words by hand plays a few seconds at a time, and pauses to step through them. The player only
     // toggles, and says what it's doing a moment later: what was asked last counts until then.
@@ -1919,6 +1921,10 @@ window.chrome.webview.addEventListener('message', (e) => {
     if (done) done(m);
   }
   else if (m.type === 'aiTimed' || m.type === 'aiWritten' || m.type === 'aiStatus') onAiMessage(m);
+  else if (m.type === 'publishResult') {
+    const api = lyricsApi();
+    if (api) api.view.uploaded(!!m.ok, Number(m.wait) || 0);
+  }
   else if (m.type === 'timingSaved') {
     const api = lyricsApi();
     if (api) api.view.toast(m.file ? 'Timing file saved as “' + m.file + '”.' : 'The timing file couldn’t be saved.', 4000);

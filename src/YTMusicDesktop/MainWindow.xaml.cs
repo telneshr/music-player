@@ -617,6 +617,10 @@ public partial class MainWindow : Window
                 if (value >= 1 && value < 1e12 && value == Math.Floor(value) && id is { Length: > 1 and < 20 } && id[0] == 'r' && id.Skip(1).All(char.IsAsciiDigit))
                     _ = ReportLyrics((long)value, id);
                 return;
+            case "lrclibPublish":
+                // Only from the lyrics' "Upload to LRCLIB" button, after the person checked what goes.
+                _ = PublishLyrics(id ?? "");
+                return;
             case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat" or "audio" or "vis" or "act" or "jumpAuto" or "autoplay" or "eq":
                 Log("cmd " + cmd);
                 // Only these fields ever reach the page.
@@ -810,6 +814,77 @@ public partial class MainWindow : Window
         flag.Headers.Add("X-Publish-Token", prefix + ":" + nonce);
         using var sent = await lrclibHttp.SendAsync(flag, stop);
         return sent.IsSuccessStatusCode;
+    }
+
+    // ---------- uploading lyrics to LRCLIB ----------
+    // The person's own lyrics or timing, after they checked the names and pressed Upload. One at a time;
+    // only LRCLIB's publish fields go, re-written here; the lyrics are never logged.
+    static int publishing;
+
+    async Task PublishLyrics(string json)
+    {
+        bool ok = false; double wait = 0;
+        if (Interlocked.Exchange(ref publishing, 1) == 1) return; // (one already on its way: it answers)
+        try
+        {
+            var body = PublishBody(json);
+            if (body == null) Log("lrclib publish: not valid");
+            else
+            {
+                using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+                (ok, wait) = await Task.Run(() => SendPublish(body, stop.Token), stop.Token);
+            }
+        }
+        catch (Exception ex) { Log("lrclib publish failed: " + ex.GetType().Name); }
+        finally { Interlocked.Exchange(ref publishing, 0); }
+        Log("lrclib publish ok=" + ok + (wait > 0 ? ", wait " + wait + " s" : ""));
+        if (uiReady) Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "publishResult", ok, wait }));
+    }
+
+    // LRCLIB's publish body from the page's, checked: names and lyrics as text of sensible size.
+    static string? PublishBody(string json)
+    {
+        if (json.Length is 0 or > 800_000) return null;
+        using var doc = JsonDocument.Parse(json);
+        var r = doc.RootElement;
+        string? Text(string name, int max, bool needed)
+        {
+            if (!r.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null) return needed ? null : "";
+            if (v.ValueKind != JsonValueKind.String) return null;
+            var s = v.GetString() ?? "";
+            return s.Length > max || (needed && s.Trim().Length == 0) ? null : s;
+        }
+        var track = Text("trackName", 300, true); var artist = Text("artistName", 300, true); var album = Text("albumName", 300, false);
+        var plain = Text("plainLyrics", 100_000, true); var synced = Text("syncedLyrics", 200_000, false); var file = Text("lyricsfile", 600_000, false);
+        if (track == null || artist == null || album == null || plain == null || synced == null || file == null) return null;
+        if (!r.TryGetProperty("duration", out var d) || d.ValueKind != JsonValueKind.Number || d.GetDouble() is < 1 or > 3600) return null;
+        if (file.Length > 0 && !file.StartsWith("version:", StringComparison.Ordinal)) return null;
+        var o = new Dictionary<string, object> { ["trackName"] = track.Trim(), ["artistName"] = artist.Trim(), ["albumName"] = album.Trim(), ["duration"] = Math.Round(d.GetDouble()), ["plainLyrics"] = plain };
+        if (synced.Length > 0) o["syncedLyrics"] = synced;
+        if (file.Length > 0) o["lyricsfile"] = file;
+        return JsonSerializer.Serialize(o);
+    }
+
+    static async Task<(bool ok, double wait)> SendPublish(string body, CancellationToken stop)
+    {
+        static double WaitOf(HttpResponseMessage m) =>
+            m.Headers.RetryAfter?.Delta?.TotalSeconds ?? (m.Headers.RetryAfter?.Date is DateTimeOffset at ? Math.Max(1, (at - DateTimeOffset.UtcNow).TotalSeconds) : 60);
+        using var challenge = await lrclibHttp.PostAsync("https://lrclib.net/api/request-challenge", null, stop);
+        if ((int)challenge.StatusCode is 429 or 503) return (false, WaitOf(challenge));
+        if (!challenge.IsSuccessStatusCode) return (false, 0);
+        using var doc = JsonDocument.Parse(await challenge.Content.ReadAsStringAsync(stop));
+        var prefix = doc.RootElement.GetProperty("prefix").GetString() ?? "";
+        var target = Convert.FromHexString(doc.RootElement.GetProperty("target").GetString() ?? "");
+        if (prefix.Length == 0 || target.Length != 32) return (false, 0);
+        var nonce = SolveChallenge(prefix, target, stop);
+        using var publish = new HttpRequestMessage(HttpMethod.Post, "https://lrclib.net/api/publish")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+        publish.Headers.Add("X-Publish-Token", prefix + ":" + nonce);
+        using var sent = await lrclibHttp.SendAsync(publish, stop);
+        if ((int)sent.StatusCode is 429 or 503) return (false, WaitOf(sent));
+        return (sent.IsSuccessStatusCode, 0);
     }
 
     // Tries numbers on half the processor's cores until one hashes at or below the target.
