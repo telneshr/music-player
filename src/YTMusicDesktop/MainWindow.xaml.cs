@@ -508,6 +508,7 @@ public partial class MainWindow : Window
                 UpdateOwnBar();
                 SendGeminiKey();
                 SendStartup();
+                SendAiDev();
                 SendDiscord();
                 SendDrawMode();
                 return;
@@ -560,9 +561,11 @@ public partial class MainWindow : Window
                 SaveTimingFile(id ?? "");
                 return;
             case "aiTime":
+                if (!AiDev) return;
                 try { Ai.Ask(id ?? "", value == 1); } catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException) { }
                 return;
             case "aiWrite":
+                if (!AiDev) return;
                 try { Ai.AskWrite(id ?? ""); } catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException) { }
                 return;
             case "openLrcRed":
@@ -578,6 +581,10 @@ public partial class MainWindow : Window
                     OpenInBrowser(new Uri("https://github.com/amll-dev/amll-ttml-db"));
                 else if (System.Text.RegularExpressions.Regex.IsMatch(login, @"\A[A-Za-z0-9][A-Za-z0-9-]{0,38}\z"))
                     OpenInBrowser(new Uri("https://github.com/" + login));
+                return;
+            case "setAiDev":
+                SetAiDev(value != 0);
+                SendAiDev();
                 return;
             case "setStartup":
                 SetStartup(value != 0);
@@ -1209,6 +1216,23 @@ public partial class MainWindow : Window
         using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey);
         Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "startup", on = key?.GetValue(RunName) != null }));
     }
+
+    // ---------- the AI word timing: still in development, so off unless turned on in Settings ----------
+    // (A file, not the page's storage, so it can be turned on for a PC from outside the app too.)
+    string AiDevFile => Path.Combine(dataDir, "ai-dev.txt");
+    bool AiDev => File.Exists(AiDevFile);
+
+    void SetAiDev(bool on)
+    {
+        try
+        {
+            if (on) File.WriteAllText(AiDevFile, "The AI word timing is turned on in Settings.");
+            else File.Delete(AiDevFile);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("ai setting save failed " + e.GetType().Name); }
+    }
+
+    void SendAiDev() => Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "aiDev", on = AiDev }));
 
     // ---------- Gemini key: encrypted for this Windows account, and never logged ----------
     string KeyFile => Path.Combine(dataDir, "gemini.key");

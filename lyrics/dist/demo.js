@@ -7953,6 +7953,13 @@ ${JSON.stringify(lines)}` }] }],
     ["long", "A word stays lit too long", "stuck on a word", "It sticks on a word, then rushes the rest"],
     ["fast", "Words go too fast", "too fast", "They light up quicker than they’re sung"]
   ];
+  var SOURCE_ICONS = {
+    lrclib: "https://lrclib.net/favicon.ico",
+    unison: "https://unison.betterlyrics.org/logo.svg",
+    better: "https://betterlyrics.org/icons/icon-512.png",
+    amll: "https://avatars.githubusercontent.com/amll-dev?s=64",
+    lrcred: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='6' width='20' height='20' fill='%23e30613'/%3E%3C/svg%3E"
+  };
   var CANT_MARK = "That line can’t be matched to the lyrics the AI timed.";
   var MENU_ICONS = [
     [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
@@ -8291,6 +8298,13 @@ ${JSON.stringify(lines)}` }] }],
       if (this.toastTimer) clearTimeout(this.toastTimer);
       this.toastTimer = setTimeout(() => this.toastEl.classList.remove("on"), ms3);
     }
+    /** The host turned the AI word timing on or off (onAiTime, onAiWrite): its buttons and menus follow. */
+    aiChanged() {
+      if (!this.onAiTime && this.marking) this.stopChoosing();
+      this.closeMenu();
+      this.showCredit();
+      this.updateChrome();
+    }
     /* ---------- the buttons, for a host that draws them itself (see useOwnButtons) ---------- */
     /** Hides the buttons in the lyrics; the host shows its own, reads buttonState() and calls these. */
     useOwnButtons(on) {
@@ -8515,6 +8529,15 @@ ${JSON.stringify(lines)}` }] }],
       const again = e.gathering ? el("span", "credit-wait", "Asking every source…") : e.choices ? this.button("credit-link credit-again", "Choose lyrics", () => this.openChoices()) : this.button("credit-link credit-again", "Search again", () => e.searchAgain());
       if (!e.gathering) again.title = e.choices ? "Pick which source’s lyrics to show for this song" : "Look this song up again on Unison, Better Lyrics, lrc.red, AMLL and LRCLIB, and choose which lyrics to show";
       again.classList.add("credit-again");
+      const icon = yours ? "" : mine || !c ? SOURCE_ICONS.lrclib : amll2 != null ? SOURCE_ICONS.amll : red2 ? SOURCE_ICONS.lrcred : c.api ? SOURCE_ICONS.better : SOURCE_ICONS.unison;
+      if (icon) {
+        const img = el("img", "credit-icon");
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        img.addEventListener("error", () => img.remove());
+        img.src = icon;
+        box.append(img);
+      }
       box.append(src);
       if (this.timingEntries(() => new DOMRect()).length) {
         const t = this.button("credit-link credit-again", "Word timing", () => this.openTimingMenu(t.getBoundingClientRect()));

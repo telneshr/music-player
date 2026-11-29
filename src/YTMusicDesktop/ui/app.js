@@ -143,7 +143,7 @@ const stored = (key, fallback) => {
 };
 const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), aiAuto: stored('aiAuto', false) };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), aiAuto: stored('aiAuto', false), aiDev: false };
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '';
 
@@ -215,12 +215,9 @@ function setUpLyricsView() {
     api.view.onLrcRed = (isrc) => send('openLrcRed', 0, String(isrc));
     api.view.onAmll = (login) => send('openAmll', 0, String(login || ''));
     api.view.onSaveTiming = (name, text) => send('saveTiming', 0, JSON.stringify({ name, text }));
-    // Timing the words by AI, on this PC: the app listens to the song as it plays, then times them.
-    api.view.onAiTime = (req) => askAi(req, false);
-    // A song no source has lyrics for: the AI writes its words down (a test), with words to listen for.
+    wireAi(api);
     // (Only after the person checked the names and pressed "Upload to LRCLIB" in the lyrics.)
     api.view.onUpload = (body) => send('lrclibPublish', 0, body);
-    api.view.onAiWrite = (req) => { if (state.id) aiJob(req.key, 'write'); if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint, title: state.title || '' })); };
     // Timing words by hand plays a few seconds at a time, and pauses to step through them. The player only
     // toggles, and says what it's doing a moment later: what was asked last counts until then.
     let askedPlaying = false, askedAt = -Infinity;
@@ -238,6 +235,17 @@ function setUpLyricsView() {
     if (settings.latinLetters) applyQueue(queueNow);
     tellUpcomingSong();
   }
+}
+
+// The AI word timing is still in development: its menus and buttons only show with it turned on in
+// Settings (the app keeps that). Timing the words on this PC: the app listens to the song as it plays,
+// then times them. A song no source has lyrics for: the AI writes its words down (a test), with words
+// to listen for. Timings it made before stay shown either way.
+function wireAi(api) {
+  const on = settings.aiDev;
+  api.view.onAiTime = on ? (req) => askAi(req, false) : null;
+  api.view.onAiWrite = on ? (req) => { if (state.id) aiJob(req.key, 'write'); if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint, title: state.title || '' })); } : null;
+  if (api.view.aiChanged) api.view.aiChanged();
 }
 
 function openUnisonPage(page) { send('openUnison', 0, page); }
@@ -268,7 +276,7 @@ function askAi(req, auto) {
 }
 function aiAutoCheck() {
   const api = lyricsApi();
-  if (!settings.aiAuto || !api || !api.engine.key || aiAskedFor.has(api.engine.key) || !api.engine.aiWanted()) return;
+  if (!settings.aiDev || !settings.aiAuto || !api || !api.engine.key || aiAskedFor.has(api.engine.key) || !api.engine.aiWanted()) return;
   const req = api.engine.aiRequest();
   if (req) askAi(req, true);
 }
@@ -1755,6 +1763,7 @@ $('showTr').addEventListener('change', () => {
   applyLyricsOptions();
 });
 $('aiAuto').checked = settings.aiAuto;
+$('aiDev').addEventListener('change', () => send('setAiDev', $('aiDev').checked ? 1 : 0));
 $('aiAuto').addEventListener('change', () => {
   settings.aiAuto = $('aiAuto').checked;
   store('aiAuto', settings.aiAuto);
@@ -1927,6 +1936,14 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
+  else if (m.type === 'aiDev') {
+    settings.aiDev = !!m.on;
+    $('aiDev').checked = settings.aiDev;
+    $('aiAutoRow').hidden = !settings.aiDev;
+    const api = lyricsApi();
+    if (api) wireAi(api);
+    if (settings.aiDev) aiAutoCheck();
+  }
   else if (m.type === 'drawMode') {
     $('drawMode').value = m.mode;
     $('drawModeNow').textContent = m.mode === 'auto' ? (m.light ? 'On now: a game is running.' : 'Off now: no game is running.') : '';
