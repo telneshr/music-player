@@ -6334,6 +6334,7 @@ ${JSON.stringify(lines)}` }] }],
   };
 
   // src/engine.ts
+  var FIXES = ["early", "late", "long", "fast"];
   var LINE_LEAD = 0.15;
   var RETRY_AFTER = [10, 30, 60, 120];
   var TR_VERSION = 7;
@@ -6927,13 +6928,44 @@ ${JSON.stringify(lines)}` }] }],
       }
       return this.timingBase();
     }
+    /** Can lines of the lyrics shown be marked as timed wrong, to be timed again: the AI timed them. */
+    canMarkWrong() {
+      const s = this.showing, key = this.key;
+      if (!s || !key || this.model.kind !== "synced" || !this.aiRequest()) return false;
+      if (s.yourWords) {
+        const y = this.yourWordsShown();
+        return !!(y && y.timed);
+      }
+      return !!s.mine && this.ownTimingMade(key) === "ai";
+    }
+    /** For each line shown (model.items), which line of the lyrics the AI is asked to time it is (by
+     *  aiRequest's lines): null for a gap, or where it can't be told. */
+    aiLinesOfItems() {
+      const base = this.key ? this.aiBase(this.key) : null, items = this.model.items;
+      if (!base) return items.map(() => null);
+      const ls = textLines(base);
+      let p = 0;
+      return items.map((it) => {
+        if (it.gap || !it.text) return null;
+        for (let q4 = p; q4 < Math.min(ls.length, p + 4); q4++) {
+          const s = sungPart(ls[q4]);
+          if (s != null && (norm(s) === norm(it.text) || lineLike(s, it.text) >= 0.6)) {
+            p = q4 + 1;
+            return q4;
+          }
+        }
+        return null;
+      });
+    }
     /** What the AI needs to time this song's words: LRCLIB's lines, each with when it starts (as shown, so
      *  in the song's own time; null for lyrics not timed by line: then the AI finds the lines itself, from
      *  the whole song), split into words as a timing numbers them. Null when it mustn't: only over
      *  LRCLIB's lyrics (its word timing is often rough) or a timing the AI made here; never over Unison,
      *  Better Lyrics, lrc.red or AMLL, nor over words timed by hand; and only for words in Latin letters
-     *  (the model knows a to z). */
-    aiRequest() {
+     *  (the model knows a to z).
+     *  fixes: lines shown (model.items) the person marked as timed wrong, and what's wrong with each
+     *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently. */
+    aiRequest(fixes) {
       const key = this.key;
       if (!key || this.timing || !this.aiMayTime(key)) return null;
       const base = this.aiBase(key);
@@ -6951,21 +6983,26 @@ ${JSON.stringify(lines)}` }] }],
         return s == null ? void 0 : Math.round((s + sh) * 100) / 100;
       };
       this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
-      return {
-        key,
-        lrclib: Number(base.id) || 0,
-        length: this.media.duration || base.duration || 0,
-        lines: lines.map((l, i) => {
-          if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: [] };
-          let words2 = wordsOf(l).map((w) => UNSUNG.test(w.trim()) ? "" : w.trim());
-          if (reps[i] > 1) {
-            const sung = words2.slice(0, -1);
-            words2 = Array.from({ length: reps[i] }, () => sung).flat();
-          }
-          const stop = stopOf(i);
-          return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: words2, ...stop != null ? { stop } : {} };
-        })
-      };
+      const out = lines.map((l, i) => {
+        if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: [] };
+        let words2 = wordsOf(l).map((w) => UNSUNG.test(w.trim()) ? "" : w.trim());
+        if (reps[i] > 1) {
+          const sung = words2.slice(0, -1);
+          words2 = Array.from({ length: reps[i] }, () => sung).flat();
+        }
+        const stop = stopOf(i);
+        return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: words2, ...stop != null ? { stop } : {} };
+      });
+      if (fixes && fixes.length) {
+        const of = this.aiLinesOfItems();
+        for (const f of fixes) {
+          const q4 = of[f.item], it = this.model.items[f.item], fix = f.fix.filter((x) => FIXES.includes(x));
+          if (q4 == null || !it || !fix.length || !out[q4].words.length) continue;
+          const was = it.words && it.words.length ? it.words[0].t : it.t;
+          out[q4] = { ...out[q4], fix, was: Math.round(was * 100) / 100 };
+        }
+      }
+      return { key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0, lines: out };
     }
     // The AI's answer as the lyrics' lines have it: a line sent several times over (marked x4) gets its
     // words from the first time, and its mark starts with the second, lasting until the last ends: the
@@ -7857,6 +7894,7 @@ ${JSON.stringify(lines)}` }] }],
     [/^Explain/, '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'],
     [/^Choose more/, '<path d="M4 7l2 2 3-3M4 15l2 2 3-3M13 8h7M13 16h7"/>'],
     [/with AI|^Write the words/, '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 15.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>'],
+    [/timed wrong/, '<circle cx="12" cy="13" r="8"/><path d="M12 9.5v4M12 16.5h.01M9 2h6"/>'],
     [/yourself/, '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>'],
     [/^Save/, '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'],
     [/^Upload/, '<path d="M12 16V5M7 10l5-5 5 5M5 20h14"/>'],
@@ -7925,7 +7963,10 @@ ${JSON.stringify(lines)}` }] }],
     picker;
     pickerCount;
     pickerGo;
+    pickerMark;
     choosing = false;
+    // Run when the small menu closes (lines lit while it's open go back).
+    menuOnClose = null;
     chosen = /* @__PURE__ */ new Set();
     expl;
     explLines;
@@ -8047,7 +8088,8 @@ ${JSON.stringify(lines)}` }] }],
       this.picker.hidden = true;
       this.pickerCount = el("span", "lpicker-count");
       this.pickerGo = this.button("lpicker-go", "Explain", () => this.explainChosen());
-      this.picker.append(this.pickerCount, this.pickerGo, this.button("lpicker-no", "Cancel", () => this.stopChoosing()));
+      this.pickerMark = this.button("lpicker-mark", "Timed wrong…", () => this.markChosen());
+      this.picker.append(this.pickerCount, this.pickerGo, this.pickerMark, this.button("lpicker-no", "Cancel", () => this.stopChoosing()));
       this.expl = el("div", "expl");
       this.expl.hidden = true;
       const head = el("div", "expl-head");
@@ -8564,6 +8606,81 @@ ${JSON.stringify(lines)}` }] }],
       if (!req || !this.onAiTime) return;
       this.onAiTime(req);
     }
+    // Marking lines the AI timed wrong: what's wrong with them (one thing or more), and a note kept with
+    // the AI's run; then it times the song again, those lines differently.
+    openMarkWrong(lines, near, above = false) {
+      const e = this.engine;
+      if (!this.onAiTime || !e.canMarkWrong()) return;
+      const of = e.aiLinesOfItems(), marked = lines.filter((i) => of[i] != null);
+      if (!marked.length) {
+        this.toast("Those lines can’t be matched to the lyrics the AI timed.", 4e3);
+        return;
+      }
+      this.closeMenu();
+      this.startFree(false);
+      marked.forEach((i) => this.nodes[i] && this.nodes[i].classList.add("chosen"));
+      const unmark = () => marked.forEach((i) => this.nodes[i] && !this.chosen.has(i) && this.nodes[i].classList.remove("chosen"));
+      const what = [
+        ["early", "Starts too early", "It lights up before it’s sung"],
+        ["late", "Starts too late", "It lights up after the singing starts"],
+        ["long", "A word stays lit too long", "It sticks on a word, then rushes the rest"],
+        ["fast", "Words go too fast", "They light up quicker than they’re sung"]
+      ];
+      const on = /* @__PURE__ */ new Set();
+      const ticks = what.map(([id, label, detail]) => {
+        const b = this.button("lmenu-item lmenu-choice lmenu-check", "", () => {
+          if (on.has(id)) on.delete(id);
+          else {
+            on.add(id);
+            if (id === "early") on.delete("late");
+            if (id === "late") on.delete("early");
+          }
+          ticks.forEach((t) => t.setAttribute("aria-checked", String(on.has(t.dataset.fix))));
+          go.disabled = !on.size;
+        });
+        b.dataset.fix = id;
+        b.setAttribute("role", "menuitemcheckbox");
+        b.setAttribute("aria-checked", "false");
+        b.append(el("span", "lmenu-tick"), el("span", "lmenu-src", label), el("span", "lmenu-detail", detail));
+        return b;
+      });
+      const box = document.createElement("textarea");
+      box.className = "lmenu-hint";
+      box.rows = 2;
+      box.maxLength = 400;
+      box.placeholder = "A note, if you like (optional)";
+      box.spellcheck = false;
+      box.setAttribute("aria-label", "A note about the timing");
+      const go = this.button("lmenu-item lmenu-go", "Time again with AI", () => {
+        const req = e.aiRequest(marked.map((item) => ({ item, fix: [...on] })));
+        const note = box.value.trim();
+        this.closeMenu();
+        if (!req || !this.onAiTime) return;
+        this.onAiTime(note ? { ...req, note } : req);
+      });
+      go.disabled = true;
+      const n = marked.length;
+      this.menu.replaceChildren(
+        el("div", "lmenu-note", (n === 1 ? "What’s wrong with this line? The AI times the song again, this line differently." : `What’s wrong with these ${n} lines? The AI times the song again, these lines differently.`) + " The note is kept with its run, to look at later."),
+        ...ticks,
+        box,
+        go,
+        this.menuEntry("Cancel", () => {
+        })
+      );
+      this.menu.hidden = false;
+      this.menuOnClose = unmark;
+      const r = this.menu.getBoundingClientRect();
+      const left = above ? near.left + (near.width - r.width) / 2 : near.left, top = above ? near.top - r.height - 8 : near.bottom + 6;
+      this.menu.style.left = Math.max(8, Math.min(left, innerWidth - r.width - 8)) + "px";
+      this.menu.style.top = Math.max(8, Math.min(top, innerHeight - r.height - 8)) + "px";
+      ticks[0].focus({ preventScroll: true });
+    }
+    markChosen() {
+      const order = [...this.chosen].sort((a, b) => a - b), near = this.picker.getBoundingClientRect();
+      this.stopChoosing();
+      this.openMarkWrong(order, near, true);
+    }
     startTiming() {
       if (!this.engine.startTiming()) return;
       this.toast("Pick a line, then click a word to mark where it starts and ends", 5e3);
@@ -8919,7 +9036,10 @@ ${JSON.stringify(lines)}` }] }],
       const e = this.engine;
       const groups = [
         [this.menuEntry("Explain line", () => this.explainLines([i])), this.menuEntry("Choose more lines", () => this.startChoosing(i))],
-        this.timingEntries(() => this.nodes[i].getBoundingClientRect()),
+        [
+          this.onAiTime && e.canMarkWrong() ? this.menuEntry("Mark as timed wrong…", () => this.openMarkWrong([i], this.nodes[i].getBoundingClientRect())) : null,
+          ...this.timingEntries(() => this.nodes[i].getBoundingClientRect())
+        ],
         [
           this.onAiWrite && e.aiWriteRequest() ? this.menuEntry("Write the words again with AI…", () => this.openAiHint(this.nodes[i].getBoundingClientRect())) : null,
           this.onAiWrite && e.aiWriteRequest() ? this.menuEntry("Delete the AI’s words", () => e.deleteAiWritten()) : null,
@@ -8984,6 +9104,9 @@ ${JSON.stringify(lines)}` }] }],
       this.menu.style.right = this.menu.style.bottom = "";
       if (this.menu.hidden) return;
       this.menu.hidden = true;
+      const after = this.menuOnClose;
+      this.menuOnClose = null;
+      if (after) after();
       if (this.nodes[this.menuLine]) this.nodes[this.menuLine].classList.remove("picked");
       this.menuLine = -1;
       if (!this.choosing) {
@@ -8997,6 +9120,7 @@ ${JSON.stringify(lines)}` }] }],
       this.startFree(true);
       this.root.classList.add("choosing");
       this.picker.hidden = false;
+      this.pickerMark.hidden = !(this.onAiTime && this.engine.canMarkWrong());
       this.toggleChosen(first);
     }
     toggleChosen(i) {
@@ -9006,7 +9130,7 @@ ${JSON.stringify(lines)}` }] }],
       this.nodes[i].classList.toggle("chosen", this.chosen.has(i));
       const n = this.chosen.size;
       this.pickerCount.textContent = n === 1 ? "1 line chosen" : `${n} lines chosen`;
-      this.pickerGo.disabled = !n;
+      this.pickerGo.disabled = this.pickerMark.disabled = !n;
     }
     stopChoosing() {
       if (!this.choosing) return;

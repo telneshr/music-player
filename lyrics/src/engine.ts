@@ -19,9 +19,13 @@ import { VersionPicker } from './picker.ts';
 import { hasAny, hasSynced, hasWordTiming } from './record.ts';
 import { hasOtherLetters, toLatin } from './latin.ts';
 import { HEADING, UNSUNG } from './text.ts';
-import { cleanText, lineLike, norm, plainlyNotIn, sameLine } from './text.ts';
+import { cleanText, lineLike, norm, plainlyNotIn, sameLine, sungPart } from './text.ts';
 import type { LyricsHost, LyricsOptions, PlaybackInfo, TrackInfo } from './host.ts';
 import type { Line, LrcRecord, LyricsModel, Media, Word } from './types.ts';
+
+/** What can be wrong with a line the AI timed: it starts too early, too late, a word stays lit too long,
+ *  words go too fast. */
+export const FIXES = ['early', 'late', 'long', 'fast'];
 
 export const LINE_LEAD = 0.15; // lines move into place this much early; the word fill stays exact
 // LRCLIB is run by volunteers and is sometimes slow or briefly down. When it can't be reached,
@@ -685,13 +689,38 @@ export class LyricsEngine implements LyricsHost {
     if (s && s.yourWords) { const y = this.yourWordsFor(key); return y ? this.yourRecord(y.text) : null; }
     return this.timingBase();
   }
+  /** Can lines of the lyrics shown be marked as timed wrong, to be timed again: the AI timed them. */
+  canMarkWrong(): boolean {
+    const s = this.showing, key = this.key;
+    if (!s || !key || this.model.kind !== 'synced' || !this.aiRequest()) return false;
+    if (s.yourWords) { const y = this.yourWordsShown(); return !!(y && y.timed); }
+    return !!s.mine && this.ownTimingMade(key) === 'ai';
+  }
+  /** For each line shown (model.items), which line of the lyrics the AI is asked to time it is (by
+   *  aiRequest's lines): null for a gap, or where it can't be told. */
+  aiLinesOfItems(): (number | null)[] {
+    const base = this.key ? this.aiBase(this.key) : null, items = this.model.items;
+    if (!base) return items.map(() => null);
+    const ls = textLines(base);
+    let p = 0;
+    return items.map((it) => {
+      if (it.gap || !it.text) return null;
+      for (let q = p; q < Math.min(ls.length, p + 4); q++) {
+        const s = sungPart(ls[q]);
+        if (s != null && (norm(s) === norm(it.text) || lineLike(s, it.text) >= 0.6)) { p = q + 1; return q; }
+      }
+      return null;
+    });
+  }
   /** What the AI needs to time this song's words: LRCLIB's lines, each with when it starts (as shown, so
    *  in the song's own time; null for lyrics not timed by line: then the AI finds the lines itself, from
    *  the whole song), split into words as a timing numbers them. Null when it mustn't: only over
    *  LRCLIB's lyrics (its word timing is often rough) or a timing the AI made here; never over Unison,
    *  Better Lyrics, lrc.red or AMLL, nor over words timed by hand; and only for words in Latin letters
-   *  (the model knows a to z). */
-  aiRequest(): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number }[] } | null {
+   *  (the model knows a to z).
+   *  fixes: lines shown (model.items) the person marked as timed wrong, and what's wrong with each
+   *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently. */
+  aiRequest(fixes?: { item: number; fix: string[] }[] | null): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number }[] } | null {
     const key = this.key;
     if (!key || this.timing || !this.aiMayTime(key)) return null;
     const base = this.aiBase(key);
@@ -711,16 +740,23 @@ export class LyricsEngine implements LyricsHost {
       return s == null ? undefined : Math.round((s + sh) * 100) / 100;
     };
     this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
-    return {
-      key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0,
-      lines: lines.map((l, i) => {
-        if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: [] };
-        let words = wordsOf(l).map((w) => (UNSUNG.test(w.trim()) ? '' : w.trim()));
-        if (reps[i] > 1) { const sung = words.slice(0, -1); words = Array.from({ length: reps[i] }, () => sung).flat(); }
-        const stop = stopOf(i);
-        return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words, ...(stop != null ? { stop } : {}) };
-      }),
-    };
+    const out: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number }[] = lines.map((l, i) => {
+      if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: [] };
+      let words = wordsOf(l).map((w) => (UNSUNG.test(w.trim()) ? '' : w.trim()));
+      if (reps[i] > 1) { const sung = words.slice(0, -1); words = Array.from({ length: reps[i] }, () => sung).flat(); }
+      const stop = stopOf(i);
+      return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words, ...(stop != null ? { stop } : {}) };
+    });
+    if (fixes && fixes.length) {
+      const of = this.aiLinesOfItems();
+      for (const f of fixes) {
+        const q = of[f.item], it = this.model.items[f.item], fix = f.fix.filter((x) => FIXES.includes(x));
+        if (q == null || !it || !fix.length || !out[q].words.length) continue;
+        const was = it.words && it.words.length ? it.words[0].t : it.t;
+        out[q] = { ...out[q], fix, was: Math.round(was * 100) / 100 };
+      }
+    }
+    return { key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0, lines: out };
   }
   // The AI's answer as the lyrics' lines have it: a line sent several times over (marked x4) gets its
   // words from the first time, and its mark starts with the second, lasting until the last ends: the

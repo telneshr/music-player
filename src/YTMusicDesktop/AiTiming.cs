@@ -26,7 +26,24 @@ public static class AiTiming
 
     /// <summary>One line of the lyrics: when LRCLIB says it starts (null: not known), its words, and when
     /// the singing stops after it, if LRCLIB marks that (an empty timed line before an instrumental part).</summary>
-    public sealed record LineIn(double? T, string[] Words, double? Stop = null);
+    /// <remarks>Fix: what the person marked wrong with the line as the AI timed it before ("early": it starts
+    /// too early, "late": too late, "long": a word stays lit too long, "fast": words go too fast), and Was:
+    /// where that timing started it (seconds).</remarks>
+    public sealed record LineIn(double? T, string[] Words, double? Stop = null, string[]? Fix = null, double? Was = null)
+    {
+        public bool Wrong(string what) => Fix != null && Array.IndexOf(Fix, what) >= 0;
+    }
+
+    /// <summary>A line as the interface (or a kept run) gives it: {t, words, stop?, fix?, was?}.</summary>
+    public static LineIn ReadLine(JsonElement e)
+    {
+        static double? Num(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+        string[]? fix = e.TryGetProperty("fix", out var f) && f.ValueKind == JsonValueKind.Array
+            ? f.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x is "early" or "late" or "long" or "fast").Distinct().ToArray()
+            : null;
+        return new LineIn(Num(e, "t"), e.GetProperty("words").EnumerateArray().Select(w => w.GetString() ?? "").ToArray(),
+            Num(e, "stop"), fix is { Length: > 0 } ? fix : null, Num(e, "was"));
+    }
 
     /// <summary>Per line, per word: when it starts (seconds), or null (not placed). A line is null when
     /// none of it was placed (no time, too little sound captured for it, or no letters the model knows).
@@ -480,6 +497,20 @@ public static class AiTiming
             // took the end of the line before. (A line starting later than LRCLIB says isn't held back:
             // tried, it made the test songs worse.)
             (int, int, double)? early = expect[k] is double ex ? (2 * P + 1, (int)((ex - EarlyLead) * Fps), 0.5) : null;
+            (int, int, int, int, double)? late = null;
+            // The person marked the line as starting too early or too late where it was timed before: it pays
+            // for starting before (after) that, or nearer LRCLIB's time when that's on the side they say.
+            if (line.Was is double was)
+            {
+                double? exp = expect[k];
+                if (line.Wrong("early")) early = (2 * P + 1, (int)(Math.Max(was + MovedAtLeast, exp is double a && a > was ? a - 0.25 : 0) * Fps), 2.0);
+                if (line.Wrong("late"))
+                {
+                    // (And the whole line, not only its first word: it's sung by a while after that.)
+                    int by = (int)(Math.Min(was - MovedAtLeast, exp is double b && b < was ? b + 0.25 : double.MaxValue) * Fps);
+                    late = (2 * P + 1, by, 2 * (P + L) - 1, by + (int)(Math.Max(1.0, 0.4 * line.Words.Length) * Fps), 2.0);
+                }
+            }
             int[]? skip = null;
             var optional = new List<(int a, int b)>();
             // (A line all in brackets is a backing voice meant to be shown: it's timed as any line.)
@@ -506,7 +537,7 @@ public static class AiTiming
                     }
                 }
             }
-            var path = Viterbi(em, f0, f1, tok, null, 2 * P + 1, 2 * (P + L) - 1, skip, early);
+            var path = Viterbi(em, f0, f1, tok, null, 2 * P + 1, 2 * (P + L) - 1, skip, early, late);
             int n = line.Words.Length;
             var starts = new double?[n];
             var lastTok = new int[n]; Array.Fill(lastTok, -1);
@@ -529,6 +560,8 @@ public static class AiTiming
             score[k] = Math.Round(sum / path.Length, 2);
             // Each word ends where the voice stops after its last letter, or where the next sound starts.
             var we = new double?[n];
+            // (Marked as holding a word too long: a word ends sooner, at most HeldMarked after its last letter.)
+            int hold = line.Wrong("long") ? (int)(HeldMarked * Fps) : 3 * Fps;
             for (int w = 0; w < n; w++)
             {
                 if (firstAt[w] < 0 || lastAt[w] < 0) continue;
@@ -536,8 +569,8 @@ public static class AiTiming
                 for (int x = w + 1; x < n && nextW < 0; x++) nextW = firstAt[x];
                 int limit = nextW >= 0 ? nextW : afterAt >= 0 ? afterAt : Math.Min(frames, f1 + 2 * Fps);
                 // (A word stretched over seconds is misplaced: look from at most a second into it.)
-                int from_ = Math.Min(lastAt[w], firstAt[w] + Fps);
-                int stop = Math.Min(VoiceStops(level, em, first, Math.Max(first, last), from_, limit), limit);
+                int from_ = Math.Min(lastAt[w], firstAt[w] + (line.Wrong("long") ? Fps / 2 : Fps));
+                int stop = Math.Min(VoiceStops(level, em, first, Math.Max(first, last), from_, limit, hold: hold), limit);
                 if (nextW >= 0 && stop >= nextW - 1) continue; // (it lasts until the next word: no end needed)
                 // The line's last word, still sung where the next line was put: it may go on into it while the
                 // voice does and no new word is heard yet (the next line put too early), a second at most. One
@@ -569,7 +602,7 @@ public static class AiTiming
             if (ends[k] is not { } we || result[k] is not { } st) continue;
             double? next = null;
             for (int j = k + 1; j < lines.Count && next == null; j++) next = result[j]?.FirstOrDefault(t => t != null);
-            if (MinWord > 0) Spread(st, we, next);
+            Spread(st, we, next, lines[k]);
             int lastW = Array.FindLastIndex(st, t => t != null);
             for (int w = 0; w < we.Length; w++)
             {
@@ -587,10 +620,40 @@ public static class AiTiming
     // user's ten songs 9% of words lasted under 0.12 s, in people's timing of the test songs 1% to 3%.
     // The test songs: as good or a little better, 50% to 52% of words within 0.1 s on one.)
     const double MinWord = 0.15, MaxMove = 0.15;
-    static void Spread(double?[] st, double?[] we, double? nextLine)
+    // A line the person marked: it starts at least MovedAtLeast from where it was (too early / too late);
+    // its words last at least FastMarked (too fast); a word held too long ends at most HeldMarked after
+    // its last letter, and one that would still last over HeldAlone till the next word ends HeldMarked in.
+    const double MovedAtLeast = 0.15, FastMarked = 0.3, HeldMarked = 0.8, HeldAlone = 1.2;
+    static void Spread(double?[] st, double?[] we, double? nextLine, LineIn line)
     {
         var idx = Enumerable.Range(0, st.Length).Where(i => st[i] != null).ToList();
         double Span(int a) => (a + 1 < idx.Count ? st[idx[a + 1]]!.Value : nextLine ?? double.PositiveInfinity) - st[idx[a]]!.Value;
+        bool fast = line.Wrong("fast"), held = line.Wrong("long");
+        double MinWord = fast ? FastMarked : AiTiming.MinWord, MaxMove = fast ? FastMarked : AiTiming.MaxMove;
+        if (held && idx.Count >= 2)
+        {
+            // Marked as stuck on a word: the line's last words crammed in right before the next line, after
+            // a word held long, are the words the model couldn't make out: they follow the held word instead.
+            int b = idx.Count - 1;
+            while (b > 0 && st[idx[b]]!.Value - st[idx[b - 1]]!.Value <= 0.35) b--;
+            double tail = st[idx[^1]]!.Value;
+            if (b > 0 && Span(b - 1) >= HeldAlone && (nextLine is not double nl || nl - tail <= 0.6))
+            {
+                int h = idx[b - 1];
+                double from = Math.Max(st[h]!.Value + FastMarked, Math.Min(we[h] ?? double.MaxValue, st[h]!.Value + HeldMarked));
+                double pace = Math.Max(FastMarked, b >= 2 ? (st[h]!.Value - st[idx[0]]!.Value) / (b - 1) : FastMarked);
+                pace = Math.Min(pace, 0.6);
+                for (int a = b; a < idx.Count; a++)
+                {
+                    double to = Math.Round(from + (a - b) * pace, 2);
+                    if (to >= st[idx[a]]!.Value) continue;
+                    // (Moved: an end of its own goes with it, no longer than HeldMarked.)
+                    if (we[idx[a]] is double e) we[idx[a]] = Math.Round(to + Math.Min(e - st[idx[a]]!.Value, HeldMarked), 2);
+                    st[idx[a]] = to;
+                }
+                if (we[h] is double he && he > st[idx[b]]!.Value - 0.02) we[h] = null;
+            }
+        }
         for (int a = 0; a < idx.Count; a++)
         {
             int j = idx[a];
@@ -615,6 +678,8 @@ public static class AiTiming
                 double? ns = a + 1 < idx.Count ? st[idx[a + 1]] : nextLine;
                 we[j] = ns is double n && st[j]!.Value + MinWord > n - 0.05 ? null : Math.Round(st[j]!.Value + MinWord, 2);
             }
+            // (Marked as holding a word too long: none stays lit on its own over HeldAlone till the next.)
+            if (held && we[j] == null && a + 1 < idx.Count && Span(a) > HeldAlone) we[j] = Math.Round(st[j]!.Value + HeldMarked, 2);
         }
     }
 
@@ -632,10 +697,10 @@ public static class AiTiming
     const double RunOn = 1.0, EarlyLead = 0.25;
     const double RunOnMin = 0.2; // (less than this: it ends where the next line starts, as other words do)
 
-    static int VoiceStops(float[]? level, float[,] em, int lineFirst, int lineLast, int last, int limit, int grace = 6)
+    static int VoiceStops(float[]? level, float[,] em, int lineFirst, int lineLast, int last, int limit, int grace = 6, int hold = 3 * Fps)
     {
         int V = em.GetLength(1), frames = em.GetLength(0);
-        int max = Math.Min(Math.Min(limit, frames), last + (level == null ? (int)(0.3 * Fps) : 3 * Fps));
+        int max = Math.Min(Math.Min(limit, frames), last + (level == null ? Math.Min(hold, (int)(0.3 * Fps)) : hold));
         float quiet = 0;
         if (level != null)
         {
@@ -729,7 +794,7 @@ public static class AiTiming
     // in a state up to startMax and ends in one from endMin (by default: at the first letter or the blank
     // before it, and at the last or the blank after it). Per frame: its state (odd: letter s / 2; even: a blank).
     static int[] Viterbi(float[,] em, int f0, int f1, List<int> tok, bool[]? free = null, int startMax = 1, int endMin = -1,
-        int[]? skipFrom = null, (int state, int before, double perFrame)? early = null)
+        int[]? skipFrom = null, (int state, int before, double perFrame)? early = null, (int state, int after, int endState, int endAfter, double perFrame)? late = null)
     {
         int T = f1 - f0, S = 2 * tok.Count + 1, V = em.GetLength(1);
         var lab = new int[S];
@@ -752,6 +817,13 @@ public static class AiTiming
         {
             double v = free != null && free[s] ? Math.Max(em[f0 + t, Blank], anyLetter![t]) : em[f0 + t, lab[s]];
             if (early is var (es, eb, ep) && s >= es && f0 + t < eb) v -= ep * (eb - f0 - t);
+            // (Late: not started yet, still before state, after that frame costs as much per frame more; and
+            // not at the last letter yet, endState, after endAfter.)
+            if (late is var (ls, la, le, lea, lp))
+            {
+                if (s < ls && f0 + t > la) v -= lp * (f0 + t - la);
+                if (s < le && f0 + t > lea) v -= lp * (f0 + t - lea);
+            }
             return v;
         }
         var dp = new double[S]; var nd = new double[S];
@@ -817,10 +889,7 @@ public static class AiTiming
             bool replay = args[0].EndsWith(".voice.bin", StringComparison.OrdinalIgnoreCase);
             var (l, r, rate) = replay ? ([], [], 16000) : ReadWav(args[0]);
             using var doc = JsonDocument.Parse(File.ReadAllText(args[1]));
-            var lines = doc.RootElement.GetProperty("lines").EnumerateArray().Select(e => new LineIn(
-                e.TryGetProperty("t", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetDouble() : null,
-                e.GetProperty("words").EnumerateArray().Select(w => w.GetString() ?? "").ToArray(),
-                e.TryGetProperty("stop", out var sp) && sp.ValueKind == JsonValueKind.Number ? sp.GetDouble() : null)).ToList();
+            var lines = doc.RootElement.GetProperty("lines").EnumerateArray().Select(ReadLine).ToList();
             var seconds = new Dictionary<string, double>();
             // --cache: what was heard is kept next to the song (<song>.voice.bin), so placing the words
             // can be tried again in a moment.
@@ -860,7 +929,7 @@ public static class AiTiming
         WriteVoice(run + ".voice.bin", v);
         File.WriteAllText(run + ".lines.json", JsonSerializer.Serialize(new
         {
-            lines = lines.Select(l => new { t = l.T, words = l.Words, stop = l.Stop }),
+            lines = lines.Select(l => new { t = l.T, words = l.Words, stop = l.Stop, fix = l.Fix, was = l.Was }),
             heard = heard.Select(h => new[] { h.from, h.to }),
             length,
         }));

@@ -441,3 +441,25 @@ test('where LRCLIB marks the singing stopping (an empty timed line), the AI is t
   const req = e.aiRequest()!;
   assert.deepEqual(req.lines.map((l) => l.stop ?? null), [null, null, 9]);
 });
+
+test('lines the AI timed can be marked as timed wrong: they go with what is wrong and where they start now', async () => {
+  const e = engine(new MemoryStorage());
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  assert.equal(e.canMarkWrong(), false); // (LRCLIB's timing: nothing the AI timed yet)
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, null, 3.2, 3.6], [], [6.2, 6.7]]), true);
+  assert.equal(e.canMarkWrong(), true);
+  const of = e.aiLinesOfItems();
+  const first = e.model.items.findIndex((it) => !it.gap && it.text && /boats/.test(it.text));
+  const last = e.model.items.findIndex((it) => !it.gap && it.text && /drift/.test(it.text));
+  assert.equal(of[first], 0);
+  assert.equal(of[last], 2);
+  e.model.items.forEach((it, i) => { if (it.gap) assert.equal(of[i], null); });
+  const marked = e.aiRequest([{ item: last, fix: ['long', 'nonsense'] }, { item: first, fix: ['late'] }])!;
+  assert.deepEqual(marked.lines.map((l) => l.fix ?? null), [['late'], null, ['long']]);
+  assert.deepEqual(marked.lines.map((l) => l.was ?? null), [2.1, null, 6.2]);
+  // Not marked: asked as before.
+  assert.deepEqual(e.aiRequest()!.lines.map((l) => l.fix ?? null), [null, null, null]);
+  assert.deepEqual(e.aiRequest([{ item: last, fix: ['nonsense'] }])!.lines.map((l) => l.fix ?? null), [null, null, null]);
+});

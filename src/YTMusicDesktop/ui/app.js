@@ -264,7 +264,7 @@ function askAi(req, auto) {
   if (!state.id) return;
   aiAskedFor.add(req.key);
   aiJob(req.key, 'time');
-  send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines, title: state.title || '' }));
+  send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines, title: state.title || '', ...(req.note ? { note: req.note } : {}) }));
 }
 function aiAutoCheck() {
   const api = lyricsApi();

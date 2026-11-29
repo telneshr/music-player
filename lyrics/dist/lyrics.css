@@ -290,6 +290,15 @@ html.big.hidecursor .credit { bottom: 24px; } /* the bar has gone: down into its
 .lmenu-choice:hover .lmenu-tick { border-color: rgba(255, 255, 255, .75); }
 .lmenu-choice[aria-checked="true"] { background: rgba(255, 255, 255, .06); }
 .lmenu-choice[aria-checked="true"] .lmenu-tick { border-color: var(--accent, #ffd23f); box-shadow: inset 0 0 0 3px var(--raise, #222226), inset 0 0 0 9px var(--accent, #ffd23f); }
+/* Marking lines timed wrong: square ticks, more than one can be on. */
+.lmenu-check .lmenu-tick { position: relative; border-radius: 5px; }
+.lmenu-check[aria-checked="true"] .lmenu-tick { border-color: var(--accent, #ffd23f); background: var(--accent, #ffd23f); box-shadow: none; }
+.lmenu-check[aria-checked="true"] .lmenu-tick::after {
+  content: ''; position: absolute; left: 4px; top: 0; width: 5px; height: 10px;
+  border: solid #111; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.lmenu-go:disabled { opacity: .4; cursor: default; background: none; }
+.lpicker button:disabled { opacity: .4; cursor: default; }
 .lmenu-src { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lmenu-detail { font-weight: 500; font-size: 12px; opacity: .66; }
 @media (prefers-reduced-motion: reduce) { .lmenu { animation: none; } .lmenu-item, .lmenu-tick { transition: none; } }
