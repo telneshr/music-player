@@ -319,6 +319,20 @@
   }
 
   // src/text.ts
+  var HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?|\(?\s*(ref|refren|refrain|pripjev|pripev|chorus|pre-?chorus|post-?chorus|verse|strofa|kitica|bridge|intro|outro|hook|interlude|instrumental)\s*\.?\s*\d*\s*[:.]?\s*\)?\s*(\(?\s*[x×]\s*\d+\s*\)?)?)\s*$/i;
+  var UNSUNG = /^\(?\s*[x×]\s*\d+\s*\)?$|^(ref|refren|refrain|pripjev|pripev|chorus)\s*[.:]$/i;
+  var REPEAT_MARK = /^\(?\s*[x×]\s*\d+\s*\)?$/i;
+  var LEAD_LABEL = /^(ref|refren|refrain|pripjev|pripev|chorus)\s*[.:]$/i;
+  function sungPart(text) {
+    const txt = cleanText(text);
+    if (!txt || /^\[/.test(txt)) return text;
+    if (HEADING.test(txt)) return null;
+    const ws = txt.split(" ");
+    let a = 0, b = ws.length;
+    if (b - a > 1 && REPEAT_MARK.test(ws[b - 1]) && ws.slice(a, b - 1).some((w) => new RegExp("\\p{L}", "u").test(w))) b--;
+    if (b - a > 1 && LEAD_LABEL.test(ws[a])) a++;
+    return a === 0 && b === ws.length ? text : ws.slice(a, b).join(" ");
+  }
   function cleanText(s) {
     return String(s ?? "").replace(/\s+/g, " ").trim();
   }
@@ -5683,6 +5697,30 @@ ${JSON.stringify(lines)}` }] }],
   // src/lyrics.ts
   var GAP_MIN = 5;
   var LABEL_JOIN = /* @__PURE__ */ new Set(["i", "and", "und", "y", "e", "et", "x", "feat", "ft", "featuring", "with", "sa", "all", "both", "svi", "oba", "oboje", "zajedno"]);
+  function dropMarks(lines) {
+    const out = [];
+    for (const l of lines) {
+      const text = sungPart(l.text || "");
+      if (text == null) continue;
+      if (text === l.text) {
+        out.push(l);
+        continue;
+      }
+      let words = l.words;
+      if (words && words.length > 1) {
+        words = words.slice();
+        const last = words[words.length - 1];
+        if (REPEAT_MARK.test(last.text.trim()) && words.slice(0, -1).some((w) => new RegExp("\\p{L}", "u").test(w.text))) {
+          words.pop();
+          const prev = words[words.length - 1], to = last.end ?? null;
+          if (to != null && to > prev.t) words[words.length - 1] = { ...prev, end: Math.max(prev.end ?? 0, to) };
+        }
+        if (words.length > 1 && LEAD_LABEL.test(words[0].text.trim())) words.shift();
+      }
+      out.push({ ...l, text, words });
+    }
+    return out;
+  }
   function singerLabels(lines, r, media) {
     const names = /* @__PURE__ */ new Set();
     const feat = String(media.title || "").match(/\b(?:feat\.?|ft\.?|featuring|with)\s+([^\)\]]+)/i);
@@ -5864,7 +5902,7 @@ ${JSON.stringify(lines)}` }] }],
   var HOLE_MIN = 12;
   function fillHoles(lines, full) {
     if (!full) return lines;
-    const P = String(full).split(/\r?\n/).map(cleanText).filter((x) => x && !SECTION.test(x) && !/^[\[\(].*[\]\)]$/.test(x));
+    const P = String(full).split(/\r?\n/).map((x) => sungPart(cleanText(x)) || "").filter((x) => x && !SECTION.test(x) && !/^[\[\(].*[\]\)]$/.test(x));
     const S = lines.map((_, i) => i).filter((i) => lines[i].text);
     const n = S.length, m = P.length;
     if (!n || m < n + 3 || n * m > 9e4) return lines;
@@ -5951,7 +5989,7 @@ ${JSON.stringify(lines)}` }] }],
       return lyr;
     }
     const dur = media.duration || r.duration || 0;
-    const prep = (lines) => buildItems(fillHoles(borrowedTr(splitTranslations(singerLabels(shiftLines(lines, r.shift || 0), r, media), true), r), r.full), dur);
+    const prep = (lines) => buildItems(fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full), dur);
     let lfPlain = null;
     if (r.lyricsfile) {
       try {
@@ -5984,7 +6022,10 @@ ${JSON.stringify(lines)}` }] }],
     }
     const plain = r.plainLyrics || lfPlain;
     if (plain) {
-      lyr.plain = splitTranslations(String(plain).split(/\r?\n/).map((t) => ({ text: cleanText(t) })), false);
+      lyr.plain = splitTranslations(String(plain).split(/\r?\n/).flatMap((t) => {
+        const s = sungPart(cleanText(t));
+        return s == null ? [] : [{ text: s }];
+      }), false);
       lyr.kind = "plain";
       return lyr;
     }
@@ -6309,8 +6350,6 @@ ${JSON.stringify(lines)}` }] }],
     return h.toString(36);
   };
   var LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
-  var HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?|\(?\s*(ref|refren|refrain|pripjev|pripev|chorus|pre-?chorus|post-?chorus|verse|strofa|kitica|bridge|intro|outro|hook|interlude|instrumental)\s*\.?\s*\d*\s*[:.]?\s*\)?\s*(\(?\s*[x×]\s*\d+\s*\)?)?)\s*$/i;
-  var UNSUNG = /^\(?\s*[x×]\s*\d+\s*\)?$|^(ref|refren|refrain|pripjev|pripev|chorus)\s*[.:]$/i;
   function repeatsOf(words) {
     if (words.length < 2) return 1;
     const m = /^\(?\s*[x×]\s*(\d+)\s*\)?$/i.exec(words[words.length - 1].trim());
@@ -6903,6 +6942,14 @@ ${JSON.stringify(lines)}` }] }],
       const all = lines.join(" ").normalize("NFKD").toLowerCase().replace(/\s+/g, "");
       if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
       const reps = lines.map((l) => HEADING.test(l) ? 1 : repeatsOf(wordsOf(l)));
+      const empty = base.syncedLyrics ? parseLRC(base.syncedLyrics).filter((l) => !(l.text || "").trim()).map((l) => l.t) : [];
+      const stopOf = (i) => {
+        const t = times[i];
+        if (t == null) return void 0;
+        const next = times.slice(i + 1).find((x) => x != null && x > t) ?? Infinity;
+        const s = empty.find((e) => e > t + 0.5 && e < next);
+        return s == null ? void 0 : Math.round((s + sh) * 100) / 100;
+      };
       this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
       return {
         key,
@@ -6915,7 +6962,8 @@ ${JSON.stringify(lines)}` }] }],
             const sung = words.slice(0, -1);
             words = Array.from({ length: reps[i] }, () => sung).flat();
           }
-          return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words };
+          const stop = stopOf(i);
+          return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words, ...stop != null ? { stop } : {} };
         })
       };
     }

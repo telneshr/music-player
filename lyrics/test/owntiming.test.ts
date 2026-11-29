@@ -246,7 +246,7 @@ test('lyrics not timed by line: the AI is asked for them all, to find the lines 
   // Lines it couldn't time still show, placed between the lines around them, in order (a section's
   // heading never shows).
   const shown = e.model.items.filter((l) => (l.text || '').trim());
-  assert.deepEqual(shown.map((l) => (l.text || '').trim().slice(0, 5)), ['Paper', 'drift', '(smoo', 'x2']);
+  assert.deepEqual(shown.map((l) => (l.text || '').trim().slice(0, 5)), ['Paper', 'drift', '(smoo'] );
   // Only part heard: the lines between stay, a guess, and aren't offered for upload as timed.
   const part = engine(new MemoryStorage(), plain);
   part.setTrack(song);
@@ -254,7 +254,7 @@ test('lyrics not timed by line: the AI is asked for them all, to find the lines 
   const req2 = part.aiRequest()!;
   assert.equal(part.saveAiTiming(req2.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], null, [8, 8.5, 9.1, 9.6], []]), true);
   const lines = part.model.items.filter((l) => (l.text || '').trim());
-  assert.equal(lines.length, 4); // (before, the line not heard was left out)
+  assert.equal(lines.length, 3); // (before, the line not heard was left out; the lone "x2" never shows)
   const drift = lines.find((l) => (l.text || '').startsWith('drift'))!;
   assert.ok(drift.t > 3.6 && drift.t < 8);
   assert.equal(part.uploadDraft(), null);
@@ -401,4 +401,12 @@ test('a timing made here is t-sync-test until the person says it is right; a new
   // Timed again: to be checked again.
   assert.equal(again.saveAiTiming(again.aiRequest()!.key, [null, [], [6.2, 6.7]]), true);
   assert.deepEqual(again.localSync(), { checked: false });
+});
+
+test('where LRCLIB marks the singing stopping (an empty timed line), the AI is told, by the line before it', async () => {
+  const e = engine(new MemoryStorage());
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.deepEqual(req.lines.map((l) => l.stop ?? null), [null, null, 9]);
 });

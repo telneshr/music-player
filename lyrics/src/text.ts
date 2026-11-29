@@ -1,6 +1,28 @@
 /* Text helpers shared by parsing, matching and timing (ported from the lyrics wallpaper). */
 import { fixLookalikes } from './latin.ts';
 
+// A line of only a heading, like [Chorus] or [Verse 2: Ray Dalton], or a repeat mark (x2): not sung, so
+// not timed. (A line in round brackets is sung: a backing vocal.)
+// Also a heading written out, as in "Ref.", "Refren:", "Chorus 2", "Strofa", "Pripjev x2".
+export const HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?|\(?\s*(ref|refren|refrain|pripjev|pripev|chorus|pre-?chorus|post-?chorus|verse|strofa|kitica|bridge|intro|outro|hook|interlude|instrumental)\s*\.?\s*\d*\s*[:.]?\s*\)?\s*(\(?\s*[x×]\s*\d+\s*\)?)?)\s*$/i;
+// A word that isn't sung: a repeat mark (x4) or a heading's name at a line's start ("Ref:"). Not timed.
+export const UNSUNG = /^\(?\s*[x×]\s*\d+\s*\)?$|^(ref|refren|refrain|pripjev|pripev|chorus)\s*[.:]$/i;
+export const REPEAT_MARK = /^\(?\s*[x×]\s*\d+\s*\)?$/i;
+export const LEAD_LABEL = /^(ref|refren|refrain|pripjev|pripev|chorus)\s*[.:]$/i;
+/** What a line shows, without what isn't sung: a repeat mark at its end ("x4") or a heading's name at
+ *  its start ("Ref:"). Null: nothing in it is sung (a heading written out, a mark alone). Headings in
+ *  square brackets stay: they can name the singer (see singerLabels). */
+export function sungPart(text: string): string | null {
+  const txt = cleanText(text);
+  if (!txt || /^\[/.test(txt)) return text;
+  if (HEADING.test(txt)) return null;
+  const ws = txt.split(' ');
+  let a = 0, b = ws.length;
+  if (b - a > 1 && REPEAT_MARK.test(ws[b - 1]) && ws.slice(a, b - 1).some((w) => /\p{L}/u.test(w))) b--;
+  if (b - a > 1 && LEAD_LABEL.test(ws[a])) a++;
+  return a === 0 && b === ws.length ? text : ws.slice(a, b).join(' ');
+}
+
 export function cleanText(s: unknown): string {
   return String(s ?? '').replace(/\s+/g, ' ').trim();
 }

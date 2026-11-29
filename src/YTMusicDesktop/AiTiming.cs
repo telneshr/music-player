@@ -24,8 +24,9 @@ public static class AiTiming
     public static string ModelsDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YTMusicDesktop", "ai");
     const string AlignerFile = "mms_300m_fa_fp16.onnx", VocabFile = "mms-vocab.json", SeparatorFile = "mel-roformer.half.onnx";
 
-    /// <summary>One line of the lyrics: when LRCLIB says it starts (null: not known) and its words.</summary>
-    public sealed record LineIn(double? T, string[] Words);
+    /// <summary>One line of the lyrics: when LRCLIB says it starts (null: not known), its words, and when
+    /// the singing stops after it, if LRCLIB marks that (an empty timed line before an instrumental part).</summary>
+    public sealed record LineIn(double? T, string[] Words, double? Stop = null);
 
     /// <summary>Per line, per word: when it starts (seconds), or null (not placed). A line is null when
     /// none of it was placed (no time, too little sound captured for it, or no letters the model knows).
@@ -95,7 +96,7 @@ public static class AiTiming
                 {
                     double mid = d[d.Count / 2];
                     int agree = d.Count(x => Math.Abs(x - mid) <= 0.6);
-                    if (Math.Abs(mid) >= 0.4 && agree >= d.Count * 0.6) { shift = Math.Round(mid, 2); lines = lines.Select(l => l.T is double t ? l with { T = t + shift } : l).ToList(); }
+                    if (Math.Abs(mid) >= 0.4 && agree >= d.Count * 0.6) { shift = Math.Round(mid, 2); lines = lines.Select(l => l.T is double t ? l with { T = t + shift, Stop = l.Stop + shift } : l).ToList(); }
                 }
                 // And line by line: where the whole-song pass found a line near its time (within 1.5 s),
                 // it's looked for from there (LRCLIB's times can be a second off here and there); farther
@@ -105,7 +106,8 @@ public static class AiTiming
             }
             seconds["find lines"] = Math.Round(clock.Elapsed.TotalSeconds, 2); clock.Restart();
         }
-        var (starts, ends, score) = PlaceLines(voice.Letters, lines, vocab, covered, length, voice.Separated ? voice.Level : null, out int again);
+        var expect = given.Select(g => g is double x ? x + shift : (double?)null).ToArray();
+        var (starts, ends, score) = PlaceLines(voice.Letters, lines, vocab, covered, length, voice.Separated ? voice.Level : null, expect, out int again);
         PlacedAgain = again;
         seconds["place words"] = Math.Round(clock.Elapsed.TotalSeconds, 2);
         var report = lines.Select((l, k) => new LineReport(given[k], rough?[k], l.T, score[k])).ToArray();
@@ -399,6 +401,9 @@ public static class AiTiming
         // second a word.)
         double most = Math.Max(15, 0.9 * lines[k].Words.Length);
         double to = Math.Min(next is double nx ? nx + 0.5 : from + 12, from + most);
+        // (Where LRCLIB marks the singing stopping after the line, it isn't looked for in what follows: an
+        // instrumental part can carry sounds the model takes for words, a sax in the vocals.)
+        if (lines[k].Stop is double stop && stop > t0 + 0.5) to = Math.Min(to, stop + 0.5);
         if (length > 0) to = Math.Min(to, Math.Max(from + 1, length - 1.5));
         return to > from ? (from, to) : null;
     }
@@ -416,9 +421,11 @@ public static class AiTiming
     [ThreadStatic] static int PlacedAgain;
 
     static (double?[]?[] starts, double?[]?[] ends, double?[] score) PlaceLines(float[,] em, IReadOnlyList<LineIn> lines, Dictionary<char, int> vocab,
-        IReadOnlyList<(double from, double to)>? covered, double length, float[]? level, out int again)
+        IReadOnlyList<(double from, double to)>? covered, double length, float[]? level, double?[] expect, out int again)
     {
         int frames = em.GetLength(0); again = 0;
+        float songQuiet = 0;
+        if (level != null) { var loud = level.Where(x => x > 0).Order().ToArray(); if (loud.Length > 0) songQuiet = loud[(int)(loud.Length * 0.75)] * 0.1f; }
         var result = new double?[]?[lines.Count];
         var ends = new double?[]?[lines.Count];
         var score = new double?[lines.Count];
@@ -428,6 +435,19 @@ public static class AiTiming
             if (Window(lines, k, length) is not var (from, to)) continue;
             if (covered != null && !covered.Any(c => c.from <= from + 0.05 && c.to >= Math.Min(to, frames / (double)Fps) - 0.05)) continue;
             win[k] = ((int)(from * Fps), Math.Min(frames, (int)(to * Fps)));
+            if (level != null && lines[k].Stop == null && to - from > 8)
+            {
+                // A long way to the next line and no stop marked: the singing is taken to stop at the first
+                // real silence in the vocals (a moment 20 dB under the song's singing), from a little in.
+                int need = (int)(Silence * Fps), run = 0;
+                int f = win[k].f0 + (int)(Math.Max(2, 0.4 * lines[k].Words.Length) * Fps);
+                for (; f < win[k].f1 && f < level.Length; f++)
+                {
+                    if (level[f] < songQuiet) { if (++run >= need) break; }
+                    else run = 0;
+                }
+                if (run >= need) win[k].f1 = Math.Min(win[k].f1, f - need + Fps / 2);
+            }
             One(k, win[k].f0, win[k].f1);
         }
         // A line's window reaches half a second into the next line's, so its last words can be put on
@@ -452,7 +472,40 @@ public static class AiTiming
             var before = Context(lines, k, -1, vocab); var after = Context(lines, k, +1, vocab);
             var tok = new List<int>(before); tok.AddRange(own); tok.AddRange(after);
             var owner = new List<int>(Enumerable.Repeat(-1, before.Count)); owner.AddRange(ownOwner); owner.AddRange(Enumerable.Repeat(-1, after.Count));
-            var path = Viterbi(em, f0, f1, tok, null, 2 * before.Count + 1, 2 * (before.Count + own.Count) - 1);
+            int P = before.Count, L = own.Count, S = 2 * tok.Count + 1;
+            // A line rarely starts much before its time on LRCLIB (moved as the whole song is): from 0.4 s
+            // before it, each frame earlier costs its first letter 0.5. Where one sustained sound runs from
+            // one line into the next ("my li-i-ife", "Oh"), the model can't tell where the next begins, and
+            // took the end of the line before. (A line starting later than LRCLIB says isn't held back:
+            // tried, it made the test songs worse.)
+            (int, int, double)? early = expect[k] is double ex ? (2 * P + 1, (int)((ex - 0.4) * Fps), 0.5) : null;
+            int[]? skip = null;
+            var optional = new List<(int a, int b)>();
+            // (A line all in brackets is a backing voice meant to be shown: it's timed as any line.)
+            bool someUnbracketed = false; int depth = 0;
+            foreach (var w in line.Words) { if (w.Contains('(')) depth++; if (depth == 0 && Letters(w, vocab).Length > 0) someUnbracketed = true; if (w.Contains(')')) depth = Math.Max(0, depth - 1); }
+            if (someUnbracketed)
+            {
+                // Words in brackets (a backing voice, an echo) may not be heard at all: then they're skipped.
+                int w0 = -1;
+                for (int w = 0; w < line.Words.Length; w++)
+                {
+                    if (w0 < 0 && line.Words[w].Contains('(')) w0 = w;
+                    if (w0 >= 0 && line.Words[w].Contains(')'))
+                    {
+                        int a = ownOwner.IndexOf(w0), b = ownOwner.LastIndexOf(w);
+                        if (a >= 0 && b >= a && 2 * (b - a + 1) <= 250)
+                        {
+                            skip ??= Enumerable.Repeat(-1, S).ToArray();
+                            int from_ = 2 * (P + a), to_ = 2 * (P + b + 1);
+                            skip[to_] = from_; if (to_ + 1 < S) skip[to_ + 1] = from_;
+                            optional.Add((w0, w));
+                        }
+                        w0 = -1;
+                    }
+                }
+            }
+            var path = Viterbi(em, f0, f1, tok, null, 2 * P + 1, 2 * (P + L) - 1, skip, early);
             int n = line.Words.Length;
             var starts = new double?[n];
             var lastTok = new int[n]; Array.Fill(lastTok, -1);
@@ -486,6 +539,18 @@ public static class AiTiming
                 int stop = Math.Min(VoiceStops(level, em, first, Math.Max(first, last), from_, limit), limit);
                 if (nextW >= 0 && stop >= nextW - 1) continue; // (it lasts until the next word: no end needed)
                 we[w] = Math.Round(Math.Max(stop, firstAt[w] + 5) / (double)Fps, 2);
+            }
+            // Words in brackets not heard light up with the word before them, and go out with it.
+            foreach (var (a, b) in optional)
+            {
+                int p = a - 1;
+                while (p >= 0 && starts[p] == null) p--;
+                if (p < 0 || Enumerable.Range(a, b - a + 1).Any(w => starts[w] != null)) continue;
+                double? to = we[p];
+                for (int x = b + 1; x < n && to == null; x++) to = starts[x];
+                to ??= afterAt >= 0 ? Math.Round(afterAt / (double)Fps, 2) : null;
+                we[p] = to;
+                for (int w = a; w <= b; w++) { starts[w] = starts[p]; we[w] = to; }
             }
             ends[k] = we;
         }
@@ -580,16 +645,22 @@ public static class AiTiming
     // (Checked against people's timing of two songs, with each line looked for 1.5 s early: two
     // words a side took back most of what was lost; three changed nothing more.)
     const int CtxWords = 2;
+    // (Half a second of silence: checked on Run Away (a sax after a line, with no stop marked) and the two
+    // test songs, which it made a little better; a shorter one changed nothing more, 0.8 s missed it.)
+    const double Silence = 0.5;
 
     // The letters of the words next to line k (dir -1: the last words of the line before; +1: the first of
     // the line after), skipping lines with nothing to sing (headings).
     static List<int> Context(IReadOnlyList<LineIn> lines, int k, int dir, Dictionary<char, int> vocab)
     {
         var res = new List<int>();
+        // (Not across a stop: nothing is sung between.)
+        if (dir > 0 && lines[k].Stop != null) return res;
         for (int j = k + dir; j >= 0 && j < lines.Count && Math.Abs(j - k) <= 3; j += dir)
         {
             var words = lines[j].Words.Where(w => Letters(w, vocab).Length > 0).ToArray();
             if (words.Length == 0) continue;
+            if (dir < 0 && lines[j].Stop != null) break;
             var pick = dir < 0 ? words[Math.Max(0, words.Length - CtxWords)..] : words[..Math.Min(words.Length, CtxWords)];
             foreach (var w in pick) res.AddRange(Letters(w, vocab));
             break;
@@ -601,7 +672,8 @@ public static class AiTiming
     // f0..f1. free: blank states that may also take any letter, at a cost (see RoughTimes). The path starts
     // in a state up to startMax and ends in one from endMin (by default: at the first letter or the blank
     // before it, and at the last or the blank after it). Per frame: its state (odd: letter s / 2; even: a blank).
-    static int[] Viterbi(float[,] em, int f0, int f1, List<int> tok, bool[]? free = null, int startMax = 1, int endMin = -1)
+    static int[] Viterbi(float[,] em, int f0, int f1, List<int> tok, bool[]? free = null, int startMax = 1, int endMin = -1,
+        int[]? skipFrom = null, (int state, int before, double perFrame)? early = null)
     {
         int T = f1 - f0, S = 2 * tok.Count + 1, V = em.GetLength(1);
         var lab = new int[S];
@@ -620,7 +692,12 @@ public static class AiTiming
                 anyLetter[t] = m - FreeCost;
             }
         }
-        double E(int t, int s) => free != null && free[s] ? Math.Max(em[f0 + t, Blank], anyLetter![t]) : em[f0 + t, lab[s]];
+        double E(int t, int s)
+        {
+            double v = free != null && free[s] ? Math.Max(em[f0 + t, Blank], anyLetter![t]) : em[f0 + t, lab[s]];
+            if (early is var (es, eb, ep) && s == es && f0 + t < eb) v -= ep * (eb - f0 - t);
+            return v;
+        }
         var dp = new double[S]; var nd = new double[S];
         Array.Fill(dp, Neg);
         for (int s = 0; s <= startMax && s < S; s++) dp[s] = E(0, s);
@@ -632,6 +709,7 @@ public static class AiTiming
                 double best = dp[s]; byte b = 0;
                 if (s >= 1 && dp[s - 1] > best) { best = dp[s - 1]; b = 1; }
                 if (s >= 2 && skip[s] && dp[s - 2] > best) { best = dp[s - 2]; b = 2; }
+                if (skipFrom != null && skipFrom[s] >= 0 && dp[skipFrom[s]] > best) { best = dp[skipFrom[s]]; b = (byte)(s - skipFrom[s]); }
                 back[t, s] = b;
                 nd[s] = best + E(t, s);
             }
@@ -685,7 +763,8 @@ public static class AiTiming
             using var doc = JsonDocument.Parse(File.ReadAllText(args[1]));
             var lines = doc.RootElement.GetProperty("lines").EnumerateArray().Select(e => new LineIn(
                 e.TryGetProperty("t", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetDouble() : null,
-                e.GetProperty("words").EnumerateArray().Select(w => w.GetString() ?? "").ToArray())).ToList();
+                e.GetProperty("words").EnumerateArray().Select(w => w.GetString() ?? "").ToArray(),
+                e.TryGetProperty("stop", out var sp) && sp.ValueKind == JsonValueKind.Number ? sp.GetDouble() : null)).ToList();
             var seconds = new Dictionary<string, double>();
             // --cache: what was heard is kept next to the song (<song>.voice.bin), so placing the words
             // can be tried again in a moment.
@@ -725,7 +804,7 @@ public static class AiTiming
         WriteVoice(run + ".voice.bin", v);
         File.WriteAllText(run + ".lines.json", JsonSerializer.Serialize(new
         {
-            lines = lines.Select(l => new { t = l.T, words = l.Words }),
+            lines = lines.Select(l => new { t = l.T, words = l.Words, stop = l.Stop }),
             heard = heard.Select(h => new[] { h.from, h.to }),
             length,
         }));

@@ -74,7 +74,8 @@ sealed class AiListen
         if (!AiTiming.ModelsPresent().aligner) { Say(key, "missing", auto); return; }
         var lines = root.GetProperty("lines").EnumerateArray().Select(e => new AiTiming.LineIn(
             e.TryGetProperty("t", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetDouble() : null,
-            e.GetProperty("words").EnumerateArray().Select(w => w.GetString() ?? "").ToArray())).ToList();
+            e.GetProperty("words").EnumerateArray().Select(w => w.GetString() ?? "").ToArray(),
+            e.TryGetProperty("stop", out var sp) && sp.ValueKind == JsonValueKind.Number ? sp.GetDouble() : null)).ToList();
         var length = root.TryGetProperty("length", out var l) && l.ValueKind == JsonValueKind.Number ? l.GetDouble() : 0;
         var needed = AiTiming.Windows(lines, length);
         if (needed.Count == 0) { if (!auto) Say(key, "failed", false); return; }

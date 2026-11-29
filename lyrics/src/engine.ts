@@ -18,6 +18,7 @@ import { PlaybackClock } from './clock.ts';
 import { VersionPicker } from './picker.ts';
 import { hasAny, hasSynced, hasWordTiming } from './record.ts';
 import { hasOtherLetters, toLatin } from './latin.ts';
+import { HEADING, UNSUNG } from './text.ts';
 import { cleanText, lineLike, norm, plainlyNotIn, sameLine } from './text.ts';
 import type { LyricsHost, LyricsOptions, PlaybackInfo, TrackInfo } from './host.ts';
 import type { Line, LrcRecord, LyricsModel, Media, Word } from './types.ts';
@@ -80,12 +81,6 @@ const LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
 /** A line the AI wrote: when it starts and ends, its words, each word's start (null: not placed) and
  *  when its last word ends. */
 export interface AiWrittenLine { t: number; end: number; text: string; starts: (number | null)[] | null; ends?: (number | null)[] | null }
-// A line of only a heading, like [Chorus] or [Verse 2: Ray Dalton], or a repeat mark (x2): not sung, so
-// not timed. (A line in round brackets is sung: a backing vocal.)
-// Also a heading written out, as in "Ref.", "Refren:", "Chorus 2", "Strofa", "Pripjev x2".
-const HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?|\(?\s*(ref|refren|refrain|pripjev|pripev|chorus|pre-?chorus|post-?chorus|verse|strofa|kitica|bridge|intro|outro|hook|interlude|instrumental)\s*\.?\s*\d*\s*[:.]?\s*\)?\s*(\(?\s*[x×]\s*\d+\s*\)?)?)\s*$/i;
-// A word that isn't sung: a repeat mark (x4) or a heading's name at a line's start ("Ref:"). Not timed.
-const UNSUNG = /^\(?\s*[x×]\s*\d+\s*\)?$|^(ref|refren|refrain|pripjev|pripev|chorus)\s*[.:]$/i;
 // How many times a line is sung: its last word a repeat mark ("x4", "(x4)"), 2 to 8 times, after words.
 function repeatsOf(words: string[]): number {
   if (words.length < 2) return 1;
@@ -696,7 +691,7 @@ export class LyricsEngine implements LyricsHost {
    *  LRCLIB's lyrics (its word timing is often rough) or a timing the AI made here; never over Unison,
    *  Better Lyrics, lrc.red or AMLL, nor over words timed by hand; and only for words in Latin letters
    *  (the model knows a to z). */
-  aiRequest(): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[] }[] } | null {
+  aiRequest(): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number }[] } | null {
     const key = this.key;
     if (!key || this.timing || !this.aiMayTime(key)) return null;
     const base = this.aiBase(key);
@@ -706,6 +701,15 @@ export class LyricsEngine implements LyricsHost {
     if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
     // A line marked to be sung more than once ("Doso ovdje x4"): its words go that many times over.
     const reps = lines.map((l) => (HEADING.test(l) ? 1 : repeatsOf(wordsOf(l))));
+    // Where the singing stops after a line, as LRCLIB marks it (an empty timed line before the next one).
+    const empty = base.syncedLyrics ? parseLRC(base.syncedLyrics).filter((l) => !(l.text || '').trim()).map((l) => l.t) : [];
+    const stopOf = (i: number): number | undefined => {
+      const t = times[i];
+      if (t == null) return undefined;
+      const next = times.slice(i + 1).find((x): x is number => x != null && x > t) ?? Infinity;
+      const s = empty.find((e) => e > t + 0.5 && e < next);
+      return s == null ? undefined : Math.round((s + sh) * 100) / 100;
+    };
     this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
     return {
       key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0,
@@ -713,7 +717,8 @@ export class LyricsEngine implements LyricsHost {
         if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: [] };
         let words = wordsOf(l).map((w) => (UNSUNG.test(w.trim()) ? '' : w.trim()));
         if (reps[i] > 1) { const sung = words.slice(0, -1); words = Array.from({ length: reps[i] }, () => sung).flat(); }
-        return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words };
+        const stop = stopOf(i);
+        return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words, ...(stop != null ? { stop } : {}) };
       }),
     };
   }

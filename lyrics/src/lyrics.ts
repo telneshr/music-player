@@ -3,7 +3,7 @@ import { parseLRC, parseLyricsfile, splitTranslations, borrowedTr } from './pars
 import { backgroundFlags, estimateWords, EST, leadingParens, lyricsLang, songRate, syllables } from './estimate.ts';
 import { applyAnchors, applyMoves, timingEnd } from './timing.ts';
 import { hasSynced } from './record.ts';
-import { cleanText, lineLike, norm, SECTION } from './text.ts';
+import { cleanText, LEAD_LABEL, lineLike, norm, REPEAT_MARK, SECTION, sungPart } from './text.ts';
 import type { Item, Line, LrcRecord, LyricsModel, Media, Word } from './types.ts';
 
 export const GAP_MIN = 5; // seconds of silence before showing the "•••" indicator
@@ -11,6 +11,31 @@ export const GAP_MIN = 5; // seconds of silence before showing the "•••" i
 // Lines that only say who sings next ("Ana i Marko", "[Ana]", "Marko:") aren't sung:
 // they become a small label on the following line. Section headers ("[Chorus]") are dropped.
 const LABEL_JOIN = new Set(['i', 'and', 'und', 'y', 'e', 'et', 'x', 'feat', 'ft', 'featuring', 'with', 'sa', 'all', 'both', 'svi', 'oba', 'oboje', 'zajedno']);
+// What the lyrics say but no one sings is left out: a heading written out ("Ref.", "Pripjev x2"), a repeat
+// mark alone or at a line's end ("x4"), a heading's name at its start ("Ref: ..."). A line marked to be
+// sung again keeps its last word lit through the repeats, as long as the mark was timed (the AI does).
+export function dropMarks(lines: Line[]): Line[] {
+  const out: Line[] = [];
+  for (const l of lines) {
+    const text = sungPart(l.text || '');
+    if (text == null) continue;
+    if (text === l.text) { out.push(l); continue; }
+    let words = l.words;
+    if (words && words.length > 1) {
+      words = words.slice();
+      const last = words[words.length - 1];
+      if (REPEAT_MARK.test(last.text.trim()) && words.slice(0, -1).some((w) => /\p{L}/u.test(w.text))) {
+        words.pop();
+        const prev = words[words.length - 1], to = last.end ?? null;
+        if (to != null && to > prev.t) words[words.length - 1] = { ...prev, end: Math.max(prev.end ?? 0, to) };
+      }
+      if (words.length > 1 && LEAD_LABEL.test(words[0].text.trim())) words.shift();
+    }
+    out.push({ ...l, text, words });
+  }
+  return out;
+}
+
 export function singerLabels(lines: Line[], r: LrcRecord | null, media: Pick<Media, 'title' | 'artist'>): Line[] {
   const names = new Set<string>();
   const feat = String(media.title || '').match(/\b(?:feat\.?|ft\.?|featuring|with)\s+([^\)\]]+)/i);
@@ -201,7 +226,7 @@ export function buildItems(lines: Line[], duration: number): Item[] {
 const HOLE_MIN = 12;
 export function fillHoles(lines: Line[], full: string | undefined): Line[] {
   if (!full) return lines;
-  const P = String(full).split(/\r?\n/).map(cleanText).filter((x) => x && !SECTION.test(x) && !/^[\[\(].*[\]\)]$/.test(x));
+  const P = String(full).split(/\r?\n/).map((x) => sungPart(cleanText(x)) || '').filter((x) => x && !SECTION.test(x) && !/^[\[\(].*[\]\)]$/.test(x));
   const S = lines.map((_, i) => i).filter((i) => lines[i].text);
   const n = S.length, m = P.length;
   if (!n || m < n + 3 || n * m > 90000) return lines;
@@ -287,7 +312,7 @@ export function buildLyrics(r: LrcRecord | null, media: Media): LyricsModel {
   if (!r) return lyr;
   if (r.instrumental) { lyr.kind = 'instrumental'; return lyr; }
   const dur = media.duration || r.duration || 0;
-  const prep = (lines: Line[]) => buildItems(fillHoles(borrowedTr(splitTranslations(singerLabels(shiftLines(lines, r.shift || 0), r, media), true), r), r.full), dur);
+  const prep = (lines: Line[]) => buildItems(fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full), dur);
   let lfPlain: string | null = null;
   if (r.lyricsfile) {
     try {
@@ -313,7 +338,7 @@ export function buildLyrics(r: LrcRecord | null, media: Media): LyricsModel {
   }
   const plain = r.plainLyrics || lfPlain;
   if (plain) {
-    lyr.plain = splitTranslations(String(plain).split(/\r?\n/).map((t) => ({ text: cleanText(t) })), false);
+    lyr.plain = splitTranslations(String(plain).split(/\r?\n/).flatMap((t) => { const s = sungPart(cleanText(t)); return s == null ? [] : [{ text: s }]; }), false);
     lyr.kind = 'plain';
     return lyr;
   }
