@@ -145,6 +145,10 @@ public partial class MainWindow
         switching = true;
         var number = ++switches;
         Log("lighter drawing " + (light ? "on" : "off"));
+        // Made while you're in another app (the game that started it, say): the new view takes the
+        // focus as it's made, so it's handed back (see GiveFocusBack).
+        quietFront = IsActive ? IntPtr.Zero : GetForegroundWindow();
+        quietMinimized = WindowState == WindowState.Minimized;
         var old = Ui;
         var grid = (Grid)old.Parent;
         // Where you are, to go back there. This also saves the listening stats so far.
@@ -222,7 +226,36 @@ public partial class MainWindow
         if (!pageOpen && IsActive) Ui.Focus();
         // Something may have changed in the meantime.
         UpdateDrawing();
+        _ = EndQuietSoon();
     }
+
+    // ---------- a switch doesn't take the focus ----------
+    IntPtr quietFront; // the window in front when a switch started without telnes in front (else none)
+    bool quietMinimized;
+
+    async Task EndQuietSoon()
+    {
+        await Task.Delay(1500);
+        if (!switching) quietFront = IntPtr.Zero;
+    }
+
+    // telnes became the active window during a switch it wasn't in front for: back to the window that
+    // was, and minimized again if it was.
+    void GiveFocusBack()
+    {
+        var back = quietFront;
+        if (back == IntPtr.Zero) return;
+        Log("switch took the focus: handed back");
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (quietMinimized) ShowWindow(Hwnd, SW_SHOWMINNOACTIVE);
+            SetForegroundWindow(back);
+        });
+    }
+
+    const int SW_SHOWMINNOACTIVE = 7;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
 
     // ---------- noticing a game ----------
     PerformanceCounterCategory? gpuEngines;
@@ -238,6 +271,7 @@ public partial class MainWindow
         timer.Start();
         // A switch that waited for you to leave the app.
         Deactivated += (_, _) => UpdateDrawing();
+        Activated += (_, _) => GiveFocusBack();
     }
 
     async Task WatchForGames()
