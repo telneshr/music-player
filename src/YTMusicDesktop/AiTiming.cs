@@ -569,6 +569,7 @@ public static class AiTiming
             if (ends[k] is not { } we || result[k] is not { } st) continue;
             double? next = null;
             for (int j = k + 1; j < lines.Count && next == null; j++) next = result[j]?.FirstOrDefault(t => t != null);
+            if (MinWord > 0) Spread(st, we, next);
             int lastW = Array.FindLastIndex(st, t => t != null);
             for (int w = 0; w < we.Length; w++)
             {
@@ -578,6 +579,43 @@ public static class AiTiming
             }
         }
         return (result, ends, score);
+    }
+
+    // A word the model heard as a blip (a one- or two-letter word, sung quickly) gets at least MinWord
+    // seconds: the next word starts a little later, or this one a little earlier, by at most MaxMove, and
+    // only taken from a word that keeps MinWord itself. An end of its own that short is let go. (In the
+    // user's ten songs 9% of words lasted under 0.12 s, in people's timing of the test songs 1% to 3%.
+    // The test songs: as good or a little better, 50% to 52% of words within 0.1 s on one.)
+    const double MinWord = 0.15, MaxMove = 0.15;
+    static void Spread(double?[] st, double?[] we, double? nextLine)
+    {
+        var idx = Enumerable.Range(0, st.Length).Where(i => st[i] != null).ToList();
+        double Span(int a) => (a + 1 < idx.Count ? st[idx[a + 1]]!.Value : nextLine ?? double.PositiveInfinity) - st[idx[a]]!.Value;
+        for (int a = 0; a < idx.Count; a++)
+        {
+            int j = idx[a];
+            if (a + 1 < idx.Count && Span(a) < MinWord)
+            {
+                double need = MinWord - Span(a);
+                double move = Math.Min(Math.Min(need, MaxMove), Math.Max(0, Span(a + 1) - MinWord));
+                if (move > 0) { st[idx[a + 1]] = Math.Round(st[idx[a + 1]]!.Value + move, 2); need -= move; }
+                if (need > 0.005 && a > 0)
+                {
+                    double back = Math.Min(Math.Min(need, MaxMove - move), Math.Max(0, Span(a - 1) - MinWord));
+                    if (back > 0)
+                    {
+                        st[j] = Math.Round(st[j]!.Value - back, 2);
+                        int p = idx[a - 1];
+                        if (we[p] is double pe && pe > st[j]!.Value - 0.02) we[p] = null; // (it now lasts until this word)
+                    }
+                }
+            }
+            if (we[j] is double e && e < st[j]!.Value + MinWord)
+            {
+                double? ns = a + 1 < idx.Count ? st[idx[a + 1]] : nextLine;
+                we[j] = ns is double n && st[j]!.Value + MinWord > n - 0.05 ? null : Math.Round(st[j]!.Value + MinWord, 2);
+            }
+        }
     }
 
     // Where the voice stops after a word's last letter (frames): the model marks a letter where it starts,
