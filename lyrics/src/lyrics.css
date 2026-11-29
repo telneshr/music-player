@@ -210,16 +210,56 @@ html.big.hidecursor .credit { bottom: 24px; } /* the bar has gone: down into its
 .line.picked { opacity: 1 !important; filter: none !important; }
 .choosing .line:not(.gap) { cursor: pointer; }
 .line.chosen { opacity: 1 !important; border-radius: .28em; background: rgba(255, 255, 255, .1); }
+/* The small menus: a lifted panel that floats, entries with an icon, lines between groups. */
 .lmenu {
-  position: fixed; z-index: 6; min-width: 190px; padding: 6px; border-radius: 12px;
-  background: var(--raise, #222226); box-shadow: 0 16px 48px rgba(0, 0, 0, .55);
+  position: fixed; z-index: 6; min-width: 220px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px;
+  border-radius: 16px; background: var(--raise, #222226); border: 1px solid rgba(255, 255, 255, .07);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3);
+  animation: lmenu-in .16s cubic-bezier(.22, .8, .24, 1);
 }
+@keyframes lmenu-in { from { opacity: 0; transform: translateY(4px) scale(.98); } }
+.lmenu.again { animation: none; }
 .lmenu-item {
-  display: block; width: 100%; padding: 9px 12px; border: 0; border-radius: 8px; background: none;
-  color: #fff; font: 600 14px var(--font); text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 8px 12px;
+  border: 0; border-radius: 10px; background: none;
+  color: #fff; font: 600 14px/1.3 var(--font); text-align: left; cursor: pointer;
+  transition: background-color .12s ease;
 }
-.lmenu-item:hover, .lmenu-item:focus-visible { background: rgba(255, 255, 255, .1); outline: 0; }
-.lmenu { max-height: calc(100vh - 16px); overflow-y: auto; }
+.lmenu-item:hover { background: rgba(255, 255, 255, .07); }
+.lmenu-item:active { background: rgba(255, 255, 255, .11); }
+.lmenu-item:focus-visible { background: rgba(255, 255, 255, .07); outline: 2px solid rgba(255, 255, 255, .7); outline-offset: -2px; }
+.lmenu-ic { flex: none; display: grid; place-items: center; width: 20px; height: 20px; opacity: .72; }
+.lmenu-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lmenu-item:hover .lmenu-ic, .lmenu-item:focus-visible .lmenu-ic { opacity: 1; }
+.lmenu-text { flex: 1; min-width: 0; }
+.lmenu-danger { color: #ff9a9a; }
+.lmenu-danger:hover, .lmenu-danger:focus-visible { background: rgba(255, 92, 92, .12); }
+.lmenu-danger .lmenu-ic { opacity: 1; }
+.lmenu-sep { height: 1px; margin: 6px 10px; background: rgba(255, 255, 255, .08); }
+
+/* "Choose lyrics": a panel in one place (the lower right), its title on top, the list scrolling under it. */
+.lmenu.lmenu-panel {
+  display: flex; flex-direction: column; width: 340px; max-width: calc(100vw - 32px); overflow: hidden;
+  max-height: min(520px, calc(100vh - 140px)); padding: 6px;
+}
+.lmenu.lmenu-panel[hidden] { display: none; }
+.lmenu-head { flex: none; padding: 10px 12px 4px; }
+.lmenu-title { font: 700 16px/1.3 var(--font); color: #fff; }
+.lmenu-head .lmenu-note { max-width: none; padding: 4px 0 6px; }
+.lmenu-list {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 2px;
+  margin: 4px 0; padding: 4px 2px; border-top: 1px solid rgba(255, 255, 255, .07); border-bottom: 1px solid rgba(255, 255, 255, .07);
+}
+.lmenu-panel > .lmenu-item { flex: none; margin-top: 2px; justify-content: center; }
+.lmenu-panel > .lmenu-item .lmenu-ic { display: none; }
+.lmenu-panel > .lmenu-item .lmenu-text { text-align: center; }
+
+/* Scrollbars, as in the rest of telnes: thin, rounded, only a light thumb. */
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { border: 4px solid transparent; border-radius: 6px; background: rgba(255, 255, 255, .16); background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, .28); }
+::-webkit-scrollbar-corner { background: transparent; }
 /* Writing the words again: the hint box. */
 .lmenu-hint {
   display: block; box-sizing: border-box; width: 300px; max-width: calc(100vw - 40px); margin: 8px 6px; padding: 9px 11px;
@@ -242,10 +282,17 @@ html.big.hidecursor .credit { bottom: 24px; } /* the bar has gone: down into its
 .lmenu-hint.wide { width: 420px; }
 .lmenu-hint.wide ~ .lmenu-go, .lmenu-note:has(+ .wide) { max-width: 400px; }
 /* The "Search again" choice: a tick, the source, and under it how it's timed. */
-.lmenu-choice { display: grid; grid-template-columns: 20px 1fr; column-gap: 6px; max-width: 300px; }
-.lmenu-tick { grid-row: span 2; align-self: center; width: 8px; height: 8px; margin-left: 4px; border: 2px solid rgba(255, 255, 255, .5); border-radius: 50%; }
-.lmenu-choice[aria-checked="true"] .lmenu-tick { border-color: var(--accent, #ffd23f); background: var(--accent, #ffd23f); }
-.lmenu-detail { font-weight: 500; font-size: 12px; opacity: .7; }
+.lmenu-choice { display: grid; grid-template-columns: 20px 1fr; column-gap: 12px; row-gap: 2px; max-width: none; padding: 10px 12px; }
+.lmenu-tick {
+  grid-row: span 2; align-self: center; box-sizing: border-box; width: 18px; height: 18px;
+  border: 2px solid rgba(255, 255, 255, .45); border-radius: 50%; transition: border-color .12s ease, box-shadow .12s ease;
+}
+.lmenu-choice:hover .lmenu-tick { border-color: rgba(255, 255, 255, .75); }
+.lmenu-choice[aria-checked="true"] { background: rgba(255, 255, 255, .06); }
+.lmenu-choice[aria-checked="true"] .lmenu-tick { border-color: var(--accent, #ffd23f); box-shadow: inset 0 0 0 3px var(--raise, #222226), inset 0 0 0 9px var(--accent, #ffd23f); }
+.lmenu-src { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lmenu-detail { font-weight: 500; font-size: 12px; opacity: .66; }
+@media (prefers-reduced-motion: reduce) { .lmenu { animation: none; } .lmenu-item, .lmenu-tick { transition: none; } }
 .credit-wait { flex: none; font-style: italic; }
 .lmenu-note { max-width: 250px; padding: 8px 12px 8px; font: 500 13px/1.4 var(--font); color: #fff; opacity: .78; }
 .rpbtn { padding: 6px 10px; }

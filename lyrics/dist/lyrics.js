@@ -7827,6 +7827,22 @@ ${JSON.stringify(lines)}` }] }],
     const c = Math.max(0, Math.round(t * (fine ? 100 : 1)) / (fine ? 100 : 1));
     return Math.floor(c / 60) + ":" + (fine ? (c % 60).toFixed(2).padStart(5, "0") : String(Math.floor(c % 60)).padStart(2, "0"));
   };
+  var MENU_ICONS = [
+    [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
+    [/^Explain/, '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'],
+    [/^Choose more/, '<path d="M4 7l2 2 3-3M4 15l2 2 3-3M13 8h7M13 16h7"/>'],
+    [/with AI|^Write the words/, '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 15.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>'],
+    [/yourself/, '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>'],
+    [/^Save/, '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'],
+    [/^Upload/, '<path d="M12 16V5M7 10l5-5 5 5M5 20h14"/>'],
+    [/timing is right|^Done/, '<path d="M5 12.5l4.5 4.5L19 7.5"/>'],
+    [/not checked/, '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>'],
+    [/lyrics/, '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'],
+    [/^Open on/, '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>'],
+    [/^Report/, '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>'],
+    [/without timing/, '<path d="M4 6h16M4 12h16M4 18h10"/>'],
+    [/^Cancel/, '<path d="M6 6l12 12M18 6L6 18"/>']
+  ];
   var el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -8510,7 +8526,7 @@ ${JSON.stringify(lines)}` }] }],
       const entries = this.timingEntries(() => near);
       if (!entries.length) return;
       this.closeMenu();
-      this.menu.replaceChildren(...entries, this.menuEntry("Cancel", () => {
+      this.menu.replaceChildren(...entries, this.sep(), this.menuEntry("Cancel", () => {
       }));
       this.menu.hidden = false;
       const r = this.menu.getBoundingClientRect();
@@ -8711,29 +8727,31 @@ ${JSON.stringify(lines)}` }] }],
     openChoices() {
       const e = this.engine, list = e.choices;
       if (!list) return;
+      const again = !this.menu.hidden && this.menu.classList.contains("lmenu-panel"), scrolled = again ? this.menu.querySelector(".lmenu-list")?.scrollTop ?? 0 : 0;
       this.closeMenu();
-      const near = this.credit.querySelector(".credit-again");
       const items = list.map((ch) => {
-        const b2 = this.button("lmenu-item lmenu-choice", "", () => {
+        const b = this.button("lmenu-item lmenu-choice", "", () => {
           this.reopenChoices = true;
           e.choose(ch.key);
         });
-        b2.setAttribute("role", "menuitemradio");
-        b2.setAttribute("aria-checked", String(ch.current));
-        b2.append(el("span", "lmenu-tick"), el("span", "lmenu-src", ch.source), el("span", "lmenu-detail", ch.detail));
-        return b2;
+        b.setAttribute("role", "menuitemradio");
+        b.setAttribute("aria-checked", String(ch.current));
+        b.append(el("span", "lmenu-tick"), el("span", "lmenu-src", ch.source), el("span", "lmenu-detail", ch.detail));
+        return b;
       });
-      this.menu.replaceChildren(
-        el("div", "lmenu-note", "Lyrics for this song from every source. The one you pick stays for this song."),
-        ...items,
-        this.menuEntry("Done", () => {
-        })
-      );
+      const head = el("div", "lmenu-head");
+      head.append(el("div", "lmenu-title", "Choose lyrics"), el("div", "lmenu-note", "Lyrics for this song from every source. The one you pick stays for this song."));
+      const list_ = el("div", "lmenu-list");
+      list_.append(...items);
+      this.menu.replaceChildren(head, list_, this.menuEntry("Done", () => {
+      }));
+      this.menu.classList.add("lmenu-panel");
+      this.menu.classList.toggle("again", again);
+      this.menu.style.left = this.menu.style.top = "auto";
+      this.menu.style.right = "16px";
+      this.menu.style.bottom = Math.max(8, innerHeight - this.credit.getBoundingClientRect().top + 8) + "px";
       this.menu.hidden = false;
-      const r = this.menu.getBoundingClientRect(), b = near ? near.getBoundingClientRect() : this.credit.getBoundingClientRect();
-      this.menu.style.left = Math.max(8, Math.min(b.right - r.width, innerWidth - r.width - 8)) + "px";
-      const above = b.top - r.height - 8;
-      this.menu.style.top = (above >= 8 ? above : Math.max(8, Math.min(b.bottom + 8, innerHeight - r.height - 8))) + "px";
+      list_.scrollTop = scrolled;
       const focus = this.menu.querySelector('[aria-checked="true"]') || this.menu.querySelector("button");
       focus.focus({ preventScroll: true });
     }
@@ -8839,6 +8857,7 @@ ${JSON.stringify(lines)}` }] }],
     }
     onWheel(ev) {
       if (!this.nodes.length || this.expl.contains(ev.target) || this.engine.timing) return;
+      if (!this.menu.hidden && this.menu.contains(ev.target)) return;
       ev.preventDefault();
       this.closeMenu();
       this.startFree(true);
@@ -8873,17 +8892,20 @@ ${JSON.stringify(lines)}` }] }],
       this.startFree(false);
       this.nodes[i].classList.add("picked");
       const e = this.engine;
-      this.menu.replaceChildren(...[
-        this.menuEntry("Explain line", () => this.explainLines([i])),
-        this.menuEntry("Choose more lines", () => this.startChoosing(i)),
-        ...this.timingEntries(() => this.nodes[i].getBoundingClientRect()),
-        this.onAiWrite && e.aiWriteRequest() ? this.menuEntry("Write the words again with AI…", () => this.openAiHint(this.nodes[i].getBoundingClientRect())) : null,
-        this.onAiWrite && e.aiWriteRequest() ? this.menuEntry("Delete the AI’s words", () => e.deleteAiWritten()) : null,
-        e.canGiveWords() ? this.menuEntry(e.yourWordsText() ? "Change your lyrics…" : "Use your own lyrics instead…", () => this.openYourWords(this.nodes[i].getBoundingClientRect())) : null,
-        e.canGiveWords() && e.yourWordsText() ? this.menuEntry("Delete your lyrics", () => e.deleteYourWords()) : null,
-        this.menuEntry("Cancel", () => {
-        })
-      ].filter((b) => !!b));
+      const groups = [
+        [this.menuEntry("Explain line", () => this.explainLines([i])), this.menuEntry("Choose more lines", () => this.startChoosing(i))],
+        this.timingEntries(() => this.nodes[i].getBoundingClientRect()),
+        [
+          this.onAiWrite && e.aiWriteRequest() ? this.menuEntry("Write the words again with AI…", () => this.openAiHint(this.nodes[i].getBoundingClientRect())) : null,
+          this.onAiWrite && e.aiWriteRequest() ? this.menuEntry("Delete the AI’s words", () => e.deleteAiWritten()) : null,
+          e.canGiveWords() ? this.menuEntry(e.yourWordsText() ? "Change your lyrics…" : "Use your own lyrics instead…", () => this.openYourWords(this.nodes[i].getBoundingClientRect())) : null,
+          e.canGiveWords() && e.yourWordsText() ? this.menuEntry("Delete your lyrics", () => e.deleteYourWords()) : null
+        ],
+        [this.menuEntry("Cancel", () => {
+        })]
+      ];
+      const kept = groups.map((g) => g.filter((b) => !!b)).filter((g) => g.length);
+      this.menu.replaceChildren(...kept.flatMap((g, n) => n ? [this.sep(), ...g] : g));
       this.menu.hidden = false;
       const r = this.menu.getBoundingClientRect();
       this.menu.style.left = Math.max(8, Math.min(ev.clientX, innerWidth - r.width - 8)) + "px";
@@ -8912,14 +8934,29 @@ ${JSON.stringify(lines)}` }] }],
       this.menu.querySelector("button").focus({ preventScroll: true });
     }
     menuEntry(label, run) {
-      const b = this.button("lmenu-item", label, () => {
+      const b = this.button("lmenu-item", "", () => {
         this.closeMenu();
         run();
       });
       b.setAttribute("role", "menuitem");
+      const icon = MENU_ICONS.find(([re]) => re.test(label));
+      if (icon) {
+        const ic = el("span", "lmenu-ic");
+        ic.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon[1]}</svg>`;
+        b.append(ic);
+      }
+      b.append(el("span", "lmenu-text", label));
+      if (/^Delete\b/.test(label)) b.classList.add("lmenu-danger");
       return b;
     }
+    sep() {
+      const s = el("div", "lmenu-sep");
+      s.setAttribute("role", "separator");
+      return s;
+    }
     closeMenu() {
+      this.menu.classList.remove("lmenu-panel", "again");
+      this.menu.style.right = this.menu.style.bottom = "";
       if (this.menu.hidden) return;
       this.menu.hidden = true;
       if (this.nodes[this.menuLine]) this.nodes[this.menuLine].classList.remove("picked");
