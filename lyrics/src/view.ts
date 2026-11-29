@@ -618,10 +618,11 @@ export class LyricsView {
   private openYourWords(near: DOMRect) {
     const e = this.engine;
     if (!e.canGiveWords()) return;
-    const before = e.yourWordsText();
+    const before = e.yourWordsText(), draft = e.yourWordsDraft();
     this.textMenu(near, {
-      note: 'Paste the song’s lyrics, a line of the song per line. Lines that start with a time, like [01:23.45], show timed. They stay on this PC.',
-      value: before, rows: 12, max: 20000, wide: true, placeholder: 'The song’s lyrics',
+      note: (draft && !before ? 'These are the lyrics shown: put right what’s wrong, or paste others. ' : 'Paste the song’s lyrics, a line of the song per line. ')
+        + 'Lines that start with a time, like [01:23.45], show timed. They stay on this PC and show for this song from then on.',
+      value: draft, rows: 12, max: 20000, wide: true, placeholder: 'The song’s lyrics',
       label: 'The song’s lyrics', go: before ? 'Save the lyrics' : 'Add the lyrics',
       onGo: (text) => {
         if (!text.trim()) { if (before) { e.deleteYourWords(); this.toast('Your lyrics for this song are deleted.', 4000); } return; }
@@ -1090,7 +1091,7 @@ export class LyricsView {
       [
         this.onAiWrite && e.aiWriteRequest() ? this.menuEntry('Write the words again with AI…', () => this.openAiHint(this.nodes[i].getBoundingClientRect())) : null,
         this.onAiWrite && e.aiWriteRequest() ? this.menuEntry('Delete the AI’s words', () => e.deleteAiWritten()) : null,
-        e.canGiveWords() ? this.menuEntry(e.yourWordsText() ? 'Change your lyrics…' : 'Use your own lyrics instead…', () => this.openYourWords(this.nodes[i].getBoundingClientRect())) : null,
+        e.canGiveWords() ? this.menuEntry(e.yourWordsText() ? 'Change your lyrics…' : e.showsSourceLyrics() ? 'Correct the lyrics…' : 'Use your own lyrics instead…', () => this.openYourWords(this.nodes[i].getBoundingClientRect())) : null,
         e.canGiveWords() && e.yourWordsText() ? this.menuEntry('Delete your lyrics', () => e.deleteYourWords()) : null,
       ],
       [this.menuEntry('Cancel', () => {})],

@@ -347,20 +347,51 @@ test('a song with no lyrics: the person can give them, and the AI can time them'
   assert.equal(again.saveYourWords('[00:02.00]Paper boats on the river\n[00:06.00]drift away'), true);
   assert.equal(again.model.kind, 'synced');
   assert.deepEqual(again.aiRequest()!.lines.map((l) => l.t), [2, 6]);
-  // A source has lyrics: those are shown. (Only the person's lyrics go along: the store also remembers
-  // that no source had any.)
+  // A source has lyrics now: the person's still show, over them. (Only the person's lyrics go along: the
+  // store also remembers that no source had any.)
   const fresh = new MemoryStorage();
   for (let i = 0; i < storage.length; i++) { const k = storage.key(i)!; if (k.includes('yourwords:')) fresh.setItem(k, storage.getItem(k)!); }
   assert.equal(fresh.length, 1);
   const found = engine(fresh);
   found.setTrack(song);
   await until(() => found.model.kind === 'synced');
-  assert.equal(found.model.trackId, 123456);
-  assert.equal(found.canGiveWords(), false);
+  assert.notEqual(found.model.trackId, 123456);
+  assert.deepEqual(found.yourWordsShown(), { timed: false });
+  assert.equal(found.canGiveWords(), true);
   // And they can be deleted.
   again.deleteYourWords();
   await until(() => again.model.kind === 'none');
   assert.equal(again.yourWordsText(), '');
+});
+
+test('a source’s lyrics can be put right: the box starts with them, timed, and the person’s then show', async () => {
+  const storage = new MemoryStorage();
+  const e = engine(storage);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  assert.equal(e.model.trackId, 123456);
+  assert.equal(e.showsSourceLyrics(), true);
+  assert.equal(e.canGiveWords(), true);
+  const draft = e.yourWordsDraft(), rows = draft.split('\n');
+  assert.ok(rows.length > 1 && rows.every((r) => /^\[\d\d:\d\d\.\d\d\]/.test(r))); // (every line with its time)
+  const sourceTimes = e.aiRequest()!.lines.map((l) => l.t);
+  // One word put right: the lines keep their times, and the AI is asked to time the person's words.
+  const fixed = rows.map((r, i) => (i === 0 ? r.replace(/\s*$/, ' again') : r)).join('\n');
+  assert.equal(e.saveYourWords(fixed), true);
+  assert.equal(e.showsSourceLyrics(), false);
+  assert.deepEqual(e.yourWordsShown(), { timed: false });
+  assert.equal(e.yourWordsDraft(), fixed);
+  assert.deepEqual(e.aiRequest()!.lines.map((l) => l.t), sourceTimes);
+  // Played again: the person's lyrics, not the source's.
+  const again = engine(storage);
+  again.setTrack(song);
+  await until(() => again.model.kind === 'synced');
+  assert.notEqual(again.model.trackId, 123456);
+  assert.deepEqual(again.yourWordsShown(), { timed: false });
+  // Deleted: the source's again.
+  again.deleteYourWords();
+  await until(() => again.model.kind === 'synced' && again.model.trackId === 123456);
+  assert.equal(again.showsSourceLyrics(), true);
 });
 
 test('the AI never times over words timed by hand', async () => {

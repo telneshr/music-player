@@ -878,15 +878,31 @@ export class LyricsEngine implements LyricsHost {
       instrumental: false, syncedLyrics: synced ? text : null, plainLyrics: synced ? null : text, yourWords: true,
     };
   }
-  /** Can the person give this song's lyrics: no source has any (or the AI's or their own are shown). */
+  /** Can the person give this song's lyrics: none shown, or any shown (a source's they'd rather put right,
+   *  the AI's, or their own), once looked up and while not timing by hand. */
   canGiveWords(): boolean {
-    const s = this.showing;
-    return !!this.key && !!this.asked && !this.timing && (this.model.kind === 'none' || !!(s && (s.aiWritten || s.yourWords)));
+    const k = this.model.kind;
+    return !!this.key && !!this.asked && !this.timing && (k === 'none' || k === 'synced' || k === 'plain');
   }
+  /** A source's lyrics are shown (not the person's, nor the AI's words). */
+  showsSourceLyrics(): boolean { const s = this.showing; return !!s && !s.yourWords && !s.aiWritten && (this.model.kind === 'synced' || this.model.kind === 'plain'); }
   /** The lyrics the person gave for this song, to change them ('' if none). */
   yourWordsText(): string { const e = this.yourWordsFor(this.key); return e ? e.text : ''; }
-  /** Keeps the lyrics the person gave for this song, and shows them (only while no source has any:
-   *  then theirs show instead). Empty: forgets them. False when there's nothing to keep. */
+  /** What the box to give lyrics starts with: theirs, given before; else the lyrics shown (a source's), to
+   *  put right, with each line's time as in an .lrc file when they have them (so they stay timed). */
+  yourWordsDraft(): string {
+    const given = this.yourWordsText(), s = this.showing;
+    if (given || !s || s.aiWritten) return given;
+    const f = s.lyricsfile ? parseLyricsfile(s.lyricsfile) : null;
+    const ls = f ? f.lines : s.syncedLyrics ? parseLRC(s.syncedLyrics) : null, sh = s.shift || 0;
+    if (ls && ls.length) {
+      const at = (t: number) => { const c = Math.max(0, Math.round(t * 100)); return `[${String(Math.floor(c / 6000)).padStart(2, '0')}:${String(Math.floor(c / 100) % 60).padStart(2, '0')}.${String(c % 100).padStart(2, '0')}]`; };
+      return ls.filter((l) => l.t + sh >= 0).map((l) => (at(l.t + sh) + l.text.replace(/\s+/g, ' ')).trimEnd()).join('\n');
+    }
+    return textLines(s).join('\n');
+  }
+  /** Keeps the lyrics the person gave for this song, and shows them: from then on over any source's (a
+   *  source can still be chosen in "Choose lyrics"). Empty: forgets them. False when there's nothing to keep. */
   saveYourWords(text: string): boolean {
     const key = this.key;
     if (!this.canGiveWords()) return false;
@@ -895,6 +911,8 @@ export class LyricsEngine implements LyricsHost {
     const r = this.yourRecord(clean);
     if (!textLines(r).length) return false;
     this.store.set(this.yourKey(key), { at: this.now(), text: clean, timed: null, r } satisfies YourWordsEntry);
+    this.store.remove(this.pickKey(key)); // (a source picked before would hide them)
+    this.ownPick = false;
     this.picker.stop();
     this.dropChoices();
     this.showing = r;
@@ -1163,18 +1181,18 @@ export class LyricsEngine implements LyricsHost {
       // again, when they stay shown while the others are gathered).
       const own = job.recheck ? null : this.ownPickFor(key);
       if (own) { own.at = this.now(); this.store.set(this.pickKey(key), own); }
-      // Then words timed here: shown before any source's.
-      const mine = job.recheck ? null : this.ownTimingFor(key);
+      // Then lyrics the person gave, then words timed here: shown before any source's.
+      const yours = job.recheck || own ? null : this.yourWordsFor(key);
+      const mine = job.recheck || yours ? null : this.ownTimingFor(key);
       // (By hand or by the AI: "Search again" still offers every source's.)
-      const fixed = own ? own.r : mine;
+      const fixed = own ? own.r : yours ? yours.r : mine;
       const r = fixed && !job.offer ? fixed : await this.allSources({ title, artist, key, ctl, offer: job.offer });
       if (ctl.signal.aborted || this.key !== key) return;
       // Looked again with the song's length known: only switch if that found a different upload.
       if (job.recheck && (!r || !hasSynced(r) || (r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0)))) return;
       // No source has lyrics for it: words the AI wrote for it, if it did.
-      // (Lyrics the person gave come before those.)
-      const none = !own && !job.offer && (!r || (!textLines(r).length && !hasSynced(r)));
-      const written = none ? this.yourWordsFor(key) || this.aiWrittenFor(key) : null;
+      const none = !own && !yours && !job.offer && (!r || (!textLines(r).length && !hasSynced(r)));
+      const written = none ? this.aiWrittenFor(key) : null;
       const shown = fixed || (written ? written.r : null) || r;
       this.ownPick = !!own;
       this.showing = shown;
@@ -1222,8 +1240,8 @@ export class LyricsEngine implements LyricsHost {
       void Promise.all([fromUnison, fromApi, fromRed, fromAmll, fromLrclib]).then(() => {
         if (signal.aborted || this.key !== key) return;
         this.gathering = false;
-        const mine = this.ownTimingFor(key);
-        this.offerChoices(mine || best(), [['Your timing', mine], ['Unison', u], ['Better Lyrics', a], ['lrc.red', d], ['AMLL TTML DB', h], ['LRCLIB', l]]);
+        const y = this.yourWordsFor(key), mine = y ? null : this.ownTimingFor(key);
+        this.offerChoices((y && y.r) || mine || best(), [['Your lyrics', y ? y.r : null], ['Your timing', mine], ['Unison', u], ['Better Lyrics', a], ['lrc.red', d], ['AMLL TTML DB', h], ['LRCLIB', l]]);
         this.onChange('choices');
       });
     }
