@@ -5054,6 +5054,36 @@ The lines to translate:
       }
       return { t: map.t, language: map.language };
     }
+    /** Reads notes on an AI's word timing: lines to time again and what's wrong with each, who sings
+     *  which lines, and what it understood. rows: the lines as shown, numbered from 1 ("(music)" between
+     *  parts); notes: each with the lines it's about. The answer is as Gemini gives it (checked by the caller). */
+    async readNotes(rows, notes, song) {
+      const out = await this.call({
+        contents: [{ role: "user", parts: [{ text: `Someone is fixing the word-by-word timing of the song "${song.title}" by ${song.artist || "unknown artist"}. An AI lined the words up with the recording; they marked lines it timed wrong and wrote notes. Read the notes and decide two things.
+
+1. fixes: which lines to time again, and what's wrong with each, as any of "early" (it lights up before it's sung), "late" (it lights up after the singing starts), "long" (it sticks on a word, then rushes the rest), "fast" (the words light up quicker than they're sung). Start from the marks they gave and keep them unless a note says otherwise; add what the notes ask for. Only lines the AI timed can be timed again. Notes only about who sings need no fixes.
+Names in front of a line ("Ana: ...") aren't sung and are already left out of the timing, so a line that started early because of its name is already right: don't mark it "early" for that.
+2. speakers: who sings which lines, only where the notes say so. The first singer goes on the left, the others on the right, lines with no confirmed singer in the middle. A singer's part usually goes on until the next (music) break or the next singer. Give each part as its first and last line numbers and the name; an empty name for lines no one in particular sings. Leave out lines the notes say nothing about: they stay as they are.
+Then summary: one short plain sentence, in the language of the notes, on what you understood and will do.
+
+The lines as shown (number, start, [who sings it, where known], words):
+${rows.join("\n")}
+
+Their notes:
+${notes.join("\n")}` }] }],
+        generationConfig: {
+          temperature: 0.2,
+          maxOutputTokens: 8192,
+          responseMimeType: "application/json",
+          responseSchema: { type: "OBJECT", properties: {
+            fixes: { type: "ARRAY", items: { type: "OBJECT", properties: { line: { type: "INTEGER" }, fix: { type: "ARRAY", items: { type: "STRING", enum: ["early", "late", "long", "fast"] } } }, required: ["line", "fix"], propertyOrdering: ["line", "fix"] } },
+            speakers: { type: "ARRAY", items: { type: "OBJECT", properties: { from: { type: "INTEGER" }, to: { type: "INTEGER" }, name: { type: "STRING" } }, required: ["from", "to", "name"], propertyOrdering: ["from", "to", "name"] } },
+            summary: { type: "STRING" }
+          }, required: ["fixes", "speakers", "summary"], propertyOrdering: ["fixes", "speakers", "summary"] }
+        }
+      }, EXPLAIN_MODELS, EXPLAIN_LIMIT_MS);
+      return out.data && typeof out.data === "object" ? { data: out.data } : { problem: out.problem || "Gemini answer unreadable" };
+    }
     /** What these lines mean, for someone following along, with the whole song for context. */
     async explain(lines, whole, lang, song) {
       const out = await this.call({
@@ -6404,6 +6434,7 @@ ${JSON.stringify(lines)}` }] }],
   var PREPARE_AFTER_S = 15;
   var TRANSLATE_AHEAD_S = 60;
   var EXPLAIN_LIMIT_MS2 = 9e4;
+  var NOTES_LIMIT_MS = 6e4;
   var useful = (text, tr) => text && tr && !sameLine(text, tr) ? tr : "";
   var textItemsOf = (m) => m.kind === "plain" ? m.plain : m.items.filter((it) => !it.gap);
   var trackKey = (artist, title) => (artist + "|" + title).toLowerCase();
@@ -7531,18 +7562,24 @@ ${JSON.stringify(lines)}` }] }],
     }
     /** Sets who sings these lines (model.items): a name, '' for no one in particular, or null for as the lyrics say. */
     setSpeaker(items, name) {
+      return this.setSpeakers([{ items, name }]);
+    }
+    /** The same for several parts at once (later parts win). */
+    setSpeakers(parts) {
       const key = this.key, m = this.model;
       if (!key || m.kind !== "synced" || !this.showing) return false;
       const keys = speakerKeys(m.items.map((it) => ({ text: it.gap ? "" : it.text || "" })));
       const set = { ...this.speakersFor(key) || {} };
-      const who = name == null ? null : name.replace(/\s+/g, " ").trim().slice(0, 40);
       let any = false;
-      for (const i of items) {
-        const k = keys[i];
-        if (!k) continue;
-        if (who == null) delete set[k];
-        else set[k] = who;
-        any = true;
+      for (const p of parts) {
+        const who = p.name == null ? null : p.name.replace(/\s+/g, " ").trim().slice(0, 40);
+        for (const i of p.items) {
+          const k = keys[i];
+          if (!k) continue;
+          if (who == null) delete set[k];
+          else set[k] = who;
+          any = true;
+        }
       }
       if (!any) return false;
       if (Object.keys(set).length) this.store.set(this.speakersKey(key), { at: this.now(), set });
@@ -7953,6 +7990,61 @@ ${JSON.stringify(lines)}` }] }],
       this.trFollow = true;
       this.onChange("translation");
     }
+    /* ---------- notes on the AI's timing, read by Gemini ---------- */
+    /** Gemini reads the person's notes on the AI's timing (each about some lines shown, by model.items, or
+     *  the whole song when none), with the marks they gave: which lines to time again and for what (the
+     *  marks it keeps and adds), who sings which lines, and what it understood. Nothing changes here. */
+    async readTimingNotes(marks, notes) {
+      const key = this.key, items = this.model.items;
+      if (!key || this.model.kind !== "synced") return { problem: "No lyrics shown" };
+      if (!this.gemini.enabled) return { problem: "No Gemini key" };
+      const of = this.aiLinesOfItems(), markOf = new Map(marks.map((m) => [m.item, m.fix.filter((f) => FIXES.includes(f))]));
+      const nums = [], numOf = /* @__PURE__ */ new Map(), rows = [];
+      const clock = (t) => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+      items.forEach((it, i) => {
+        if (it.gap || !it.text) {
+          if (rows.length && rows[rows.length - 1] !== "(music)") rows.push("(music)");
+          return;
+        }
+        nums.push(i);
+        numOf.set(i, nums.length);
+        const fx = markOf.get(i);
+        rows.push(`${nums.length}. ${clock(it.t)} ${it.speaker ? "[" + it.speaker + "] " : ""}${it.text}${of[i] == null ? " (not timed by the AI)" : ""}${fx && fx.length ? " (marked: " + fx.join(", ") + ")" : ""}`);
+      });
+      const about = notes.filter((n) => n.text.trim()).map((n) => {
+        const ls = n.items.map((i) => numOf.get(i)).filter((x) => x != null);
+        return (ls.length ? "About line" + (ls.length > 1 ? "s " : " ") + ls.join(", ") : "About the whole song") + ": " + JSON.stringify(n.text.trim().slice(0, 400));
+      });
+      if (!about.length) return { problem: "No notes" };
+      let timer = 0;
+      const late = new Promise((resolve) => {
+        timer = setTimeout(() => resolve({ problem: "Gemini didn’t answer" }), NOTES_LIMIT_MS);
+      });
+      const out = await Promise.race([this.gemini.readNotes(rows, about, this.media), late]);
+      if (timer) clearTimeout(timer);
+      if ("problem" in out) return out;
+      if (this.key !== key || this.model.items !== items) return { problem: "The lyrics changed meanwhile" };
+      const d = out.data, item = (n) => {
+        const k = Math.round(Number(n));
+        return k >= 1 && k <= nums.length ? nums[k - 1] : -1;
+      };
+      const fixes = /* @__PURE__ */ new Map();
+      for (const f of Array.isArray(d.fixes) ? d.fixes : []) {
+        const i = item(f && f.line);
+        if (i < 0 || of[i] == null) continue;
+        const fx = [...new Set((Array.isArray(f.fix) ? f.fix : []).map(String).filter((x) => FIXES.includes(x)))];
+        if (fx.includes("early") && fx.includes("late")) fx.splice(fx.indexOf("late"), 1);
+        if (fx.length) fixes.set(i, [.../* @__PURE__ */ new Set([...fixes.get(i) || [], ...fx])]);
+      }
+      const speakers = [];
+      for (const s of (Array.isArray(d.speakers) ? d.speakers : []).slice(0, 60)) {
+        const a = item(s && s.from), b = item(s && (s.to ?? s.from));
+        if (a < 0 || b < 0 || a > b) continue;
+        speakers.push({ items: nums.filter((i) => i >= a && i <= b), name: String((s && s.name) ?? "").replace(/\s+/g, " ").trim().slice(0, 40) });
+      }
+      const summary = String(d.summary || "").replace(/\s+/g, " ").trim().slice(0, 300);
+      return { fixes: [...fixes].sort((x, y) => x[0] - y[0]).map(([i, fix]) => ({ item: i, fix })), speakers, summary };
+    }
     /* ---------- explanations ---------- */
     /** Gemini on what these lines mean, in the language translations go into. Saved, so asking again is free. */
     async explain(lines) {
@@ -8178,6 +8270,7 @@ ${JSON.stringify(lines)}` }] }],
     choosing = false;
     // Marking lines timed wrong (while choosing): for which song and how many lines, each shown line's line
     // for the AI, the marks, the lines picked now, and whether the next click starts a new pick.
+    // (notes: by line, for the pick they were written for; song: the note with nothing picked.)
     marking = null;
     marker;
     markCount;
@@ -8322,9 +8415,16 @@ ${JSON.stringify(lines)}` }] }],
       this.markNote = document.createElement("input");
       this.markNote.className = "lmark-note";
       this.markNote.maxLength = 400;
-      this.markNote.placeholder = "A note, if you like";
+      this.markNote.placeholder = "A note about the whole song";
       this.markNote.spellcheck = false;
-      this.markNote.setAttribute("aria-label", "A note about the timing, kept with the AI’s run");
+      this.markNote.setAttribute("aria-label", "A note about the lines picked, or with none picked, the whole song");
+      this.markNote.addEventListener("input", () => this.noteTyped());
+      this.markNote.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" && !this.markGo.disabled) {
+          ev.preventDefault();
+          this.timeMarked();
+        }
+      });
       this.markGo = this.button("lmark-go", "Time again with AI", () => this.timeMarked());
       const markTop = el("div", "lmark-row"), markChips = el("div", "lmark-chips"), markBottom = el("div", "lmark-row");
       markChips.append(...this.markChips);
@@ -9036,7 +9136,8 @@ ${JSON.stringify(lines)}` }] }],
     // Marking lines the AI timed wrong: a mode like choosing lines, with its own bar at the bottom. Click
     // lines to pick them, then say what's wrong with them; pick other lines for something else. Each line
     // keeps its own marks (shown above it) while the lyrics scroll and other things are clicked; then the AI
-    // times the song again, the marked lines differently. The note is kept with the AI's run.
+    // times the song again, the marked lines differently. A note goes with the lines picked (with none, the
+    // whole song): Gemini reads the notes first, for what to time again and who sings which lines.
     startMarking(lines) {
       const e = this.engine;
       if (!this.onAiTime || !e.canMarkWrong()) return;
@@ -9044,8 +9145,7 @@ ${JSON.stringify(lines)}` }] }],
       this.closeMenu();
       this.stopChoosing();
       this.choosing = true;
-      this.marking = { key: e.key, count: this.nodes.length, of, marks: /* @__PURE__ */ new Map(), sel: /* @__PURE__ */ new Set(), fresh: false };
-      this.markNote.value = "";
+      this.marking = { key: e.key, count: this.nodes.length, of, marks: /* @__PURE__ */ new Map(), notes: /* @__PURE__ */ new Map(), song: "", sel: /* @__PURE__ */ new Set(), fresh: false };
       this.startFree(true);
       this.root.classList.add("choosing", "marking");
       this.marker.hidden = false;
@@ -9098,35 +9198,90 @@ ${JSON.stringify(lines)}` }] }],
       m.fresh = true;
       this.drawMarks();
     }
+    // A note typed: it goes with the lines picked (and the next line clicked starts a new pick), or with
+    // none picked, the whole song.
+    noteTyped() {
+      const m = this.marking;
+      if (!m) return;
+      const v = this.markNote.value;
+      if (m.sel.size) {
+        for (const i of m.sel) {
+          if (v.trim()) m.notes.set(i, v);
+          else m.notes.delete(i);
+        }
+        m.fresh = true;
+      } else m.song = v;
+      this.drawMarks();
+    }
     // The lines picked and marked, and the bar.
     drawMarks() {
       const m = this.marking;
       if (!m) return;
       this.nodes.forEach((n2, i) => {
         n2.classList.toggle("chosen", m.sel.has(i));
-        const s = m.marks.get(i);
-        n2.classList.toggle("marked", !!s);
-        if (s) n2.dataset.marks = FIX_LABELS.filter(([id]) => s.has(id)).map(([, , short]) => short).join(", ");
+        const s = m.marks.get(i), note = m.notes.has(i);
+        n2.classList.toggle("marked", !!s || note);
+        if (s || note) n2.dataset.marks = [...FIX_LABELS.filter(([id]) => s && s.has(id)).map(([, , short]) => short), ...note ? ["note"] : []].join(", ");
         else delete n2.dataset.marks;
       });
-      const n = m.sel.size, marked = m.marks.size;
+      const n = m.sel.size, marked = (/* @__PURE__ */ new Set([...m.marks.keys(), ...m.notes.keys()])).size;
+      const notes = [...m.sel].map((i) => m.notes.get(i) || "");
+      const shown = n ? notes.every((x) => x === notes[0]) ? notes[0] : "" : m.song;
+      if (this.markNote.value !== shown) this.markNote.value = shown;
+      this.markNote.placeholder = n ? n === 1 ? "A note about this line" : "A note about these lines" : "A note about the whole song";
       this.markCount.textContent = n ? n === 1 ? "1 line picked: what’s wrong with it?" : `${n} lines picked: what’s wrong with them?` : marked ? marked === 1 ? "1 line marked. Pick more, or time again." : `${marked} lines marked. Pick more, or time again.` : "Click the lines that are timed wrong.";
       this.markChips.forEach((b) => {
         const fix = b.dataset.fix;
         b.disabled = !n;
         b.setAttribute("aria-pressed", String(!!n && [...m.sel].every((i) => m.marks.get(i)?.has(fix))));
       });
-      this.markGo.disabled = !marked;
+      this.markGo.disabled = !marked && !m.song.trim();
     }
-    timeMarked() {
-      const m = this.marking;
-      if (!m || !m.marks.size) return;
-      const fixes = [...m.marks].sort((a, b) => a[0] - b[0]).map(([item, s]) => ({ item, fix: [...s] }));
-      const note = this.markNote.value.trim();
+    async timeMarked() {
+      const m = this.marking, e = this.engine;
+      if (!m || !this.onAiTime) return;
+      const marks = [...m.marks].sort((a, b) => a[0] - b[0]).map(([item, s]) => ({ item, fix: [...s] }));
+      const byText = /* @__PURE__ */ new Map();
+      for (const [i, t] of [...m.notes].sort((a, b) => a[0] - b[0])) {
+        const k = t.trim();
+        if (k) byText.set(k, [...byText.get(k) || [], i]);
+      }
+      const notes = [...byText].map(([text, items]) => ({ items, text }));
+      if (m.song.trim()) notes.push({ items: [], text: m.song.trim() });
+      if (!marks.length && !notes.length) return;
+      const noteText = notes.map((x) => x.text).join(" | ").slice(0, 1e3);
       this.stopChoosing();
-      const req = this.engine.aiRequest(fixes);
-      if (!req || !this.onAiTime) return;
-      this.onAiTime(note ? { ...req, note } : req);
+      const time = (fixes) => {
+        const req = e.aiRequest(fixes);
+        if (req && this.onAiTime) this.onAiTime(noteText ? { ...req, note: noteText } : req);
+        return !!req;
+      };
+      if (!notes.length) {
+        time(marks);
+        return;
+      }
+      if (!e.gemini.enabled) {
+        if (marks.length) {
+          time(marks);
+          this.toast("Timing again with your marks. Your notes weren’t read: that needs a Gemini key (in Settings).", 6e3);
+        } else this.toast("Your notes need a Gemini key to be read (in Settings).", 5e3);
+        return;
+      }
+      const key = e.key;
+      this.toast("Reading your notes…", 6e4);
+      const out = await e.readTimingNotes(marks, notes);
+      if (e.key !== key) return;
+      if ("problem" in out) {
+        if (marks.length) {
+          time(marks);
+          this.toast(`Your notes couldn’t be read (${out.problem}). Timing again with your marks only.`, 6e3);
+        } else this.toast(`Your notes couldn’t be read: ${out.problem}.`, 5e3);
+        return;
+      }
+      const timed2 = out.fixes.length ? time(out.fixes) : false;
+      if (out.speakers.length) e.setSpeakers(out.speakers);
+      const said = out.summary ? "Understood: " + out.summary : "Understood.";
+      this.toast(said + (timed2 ? " Timing again…" : out.speakers.length ? "" : " Nothing to change."), 7e3);
     }
     // "Timed wrong…" on lines chosen: they become the lines picked for marking.
     markChosen() {

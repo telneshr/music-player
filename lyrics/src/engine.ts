@@ -50,6 +50,8 @@ const OLDEST_TR = 6;
 const PREPARE_AFTER_S = 15;
 const TRANSLATE_AHEAD_S = 60;
 const EXPLAIN_LIMIT_MS = 90000;
+// Reading notes on the AI's timing: Gemini may try a few models.
+const NOTES_LIMIT_MS = 60000;
 
 type TextItem = { text?: string; tr?: string; aiTr?: string };
 // A translation worth showing: one that only repeats the line (or spells it the British or American way) isn't.
@@ -1172,18 +1174,23 @@ export class LyricsEngine implements LyricsHost {
   }
 
   /** Sets who sings these lines (model.items): a name, '' for no one in particular, or null for as the lyrics say. */
-  setSpeaker(items: number[], name: string | null): boolean {
+  setSpeaker(items: number[], name: string | null): boolean { return this.setSpeakers([{ items, name }]); }
+
+  /** The same for several parts at once (later parts win). */
+  setSpeakers(parts: { items: number[]; name: string | null }[]): boolean {
     const key = this.key, m = this.model;
     if (!key || m.kind !== 'synced' || !this.showing) return false;
     const keys = speakerKeys(m.items.map((it) => ({ text: it.gap ? '' : it.text || '' })));
     const set = { ...(this.speakersFor(key) || {}) };
-    const who = name == null ? null : name.replace(/\s+/g, ' ').trim().slice(0, 40);
     let any = false;
-    for (const i of items) {
-      const k = keys[i];
-      if (!k) continue;
-      if (who == null) delete set[k]; else set[k] = who;
-      any = true;
+    for (const p of parts) {
+      const who = p.name == null ? null : p.name.replace(/\s+/g, ' ').trim().slice(0, 40);
+      for (const i of p.items) {
+        const k = keys[i];
+        if (!k) continue;
+        if (who == null) delete set[k]; else set[k] = who;
+        any = true;
+      }
     }
     if (!any) return false;
     if (Object.keys(set).length) this.store.set(this.speakersKey(key), { at: this.now(), set });
@@ -1558,6 +1565,58 @@ export class LyricsEngine implements LyricsHost {
     this.tr.on = true;
     this.trFollow = true;
     this.onChange('translation');
+  }
+
+  /* ---------- notes on the AI's timing, read by Gemini ---------- */
+
+  /** Gemini reads the person's notes on the AI's timing (each about some lines shown, by model.items, or
+   *  the whole song when none), with the marks they gave: which lines to time again and for what (the
+   *  marks it keeps and adds), who sings which lines, and what it understood. Nothing changes here. */
+  async readTimingNotes(marks: { item: number; fix: string[] }[], notes: { items: number[]; text: string }[]): Promise<
+    { fixes: { item: number; fix: string[] }[]; speakers: { items: number[]; name: string }[]; summary: string } | { problem: string }> {
+    const key = this.key, items = this.model.items;
+    if (!key || this.model.kind !== 'synced') return { problem: 'No lyrics shown' };
+    if (!this.gemini.enabled) return { problem: 'No Gemini key' };
+    const of = this.aiLinesOfItems(), markOf = new Map(marks.map((m) => [m.item, m.fix.filter((f) => FIXES.includes(f))]));
+    // The lines as shown, numbered from 1, a music break between parts.
+    const nums: number[] = [], numOf = new Map<number, number>(), rows: string[] = [];
+    const clock = (t: number) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+    items.forEach((it, i) => {
+      if (it.gap || !it.text) { if (rows.length && rows[rows.length - 1] !== '(music)') rows.push('(music)'); return; }
+      nums.push(i);
+      numOf.set(i, nums.length);
+      const fx = markOf.get(i);
+      rows.push(`${nums.length}. ${clock(it.t)} ${it.speaker ? '[' + it.speaker + '] ' : ''}${it.text}${of[i] == null ? ' (not timed by the AI)' : ''}${fx && fx.length ? ' (marked: ' + fx.join(', ') + ')' : ''}`);
+    });
+    const about = notes.filter((n) => n.text.trim()).map((n) => {
+      const ls = n.items.map((i) => numOf.get(i)).filter((x): x is number => x != null);
+      return (ls.length ? 'About line' + (ls.length > 1 ? 's ' : ' ') + ls.join(', ') : 'About the whole song') + ': ' + JSON.stringify(n.text.trim().slice(0, 400));
+    });
+    if (!about.length) return { problem: 'No notes' };
+    let timer: ReturnType<typeof setTimeout> | 0 = 0;
+    const late = new Promise<{ problem: string }>((resolve) => { timer = setTimeout(() => resolve({ problem: 'Gemini didn’t answer' }), NOTES_LIMIT_MS); });
+    const out = await Promise.race([this.gemini.readNotes(rows, about, this.media), late]);
+    if (timer) clearTimeout(timer);
+    if ('problem' in out) return out;
+    if (this.key !== key || this.model.items !== items) return { problem: 'The lyrics changed meanwhile' };
+    // Only line numbers shown, fixes the AI knows for lines it timed, parts that run forwards.
+    const d = out.data, item = (n: unknown) => { const k = Math.round(Number(n)); return k >= 1 && k <= nums.length ? nums[k - 1] : -1; };
+    const fixes = new Map<number, string[]>();
+    for (const f of Array.isArray(d.fixes) ? d.fixes : []) {
+      const i = item(f && f.line);
+      if (i < 0 || of[i] == null) continue;
+      const fx = [...new Set((Array.isArray(f.fix) ? f.fix : []).map(String).filter((x: string) => FIXES.includes(x)))] as string[];
+      if (fx.includes('early') && fx.includes('late')) fx.splice(fx.indexOf('late'), 1);
+      if (fx.length) fixes.set(i, [...new Set([...(fixes.get(i) || []), ...fx])]);
+    }
+    const speakers: { items: number[]; name: string }[] = [];
+    for (const s of (Array.isArray(d.speakers) ? d.speakers : []).slice(0, 60)) {
+      const a = item(s && s.from), b = item(s && (s.to ?? s.from));
+      if (a < 0 || b < 0 || a > b) continue;
+      speakers.push({ items: nums.filter((i) => i >= a && i <= b), name: String((s && s.name) ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) });
+    }
+    const summary = String(d.summary || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    return { fixes: [...fixes].sort((x, y) => x[0] - y[0]).map(([i, fix]) => ({ item: i, fix })), speakers, summary };
   }
 
   /* ---------- explanations ---------- */

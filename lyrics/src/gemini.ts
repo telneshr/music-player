@@ -244,6 +244,36 @@ export class Gemini {
     return { t: map.t, language: map.language };
   }
 
+  /** Reads notes on an AI's word timing: lines to time again and what's wrong with each, who sings
+   *  which lines, and what it understood. rows: the lines as shown, numbered from 1 ("(music)" between
+   *  parts); notes: each with the lines it's about. The answer is as Gemini gives it (checked by the caller). */
+  async readNotes(rows: string[], notes: string[], song: { title: string; artist: string }): Promise<{ data: any } | { problem: string }> {
+    const out = await this.call({
+      contents: [{ role: 'user', parts: [{ text:
+        `Someone is fixing the word-by-word timing of the song "${song.title}" by ${song.artist || 'unknown artist'}. An AI lined the words up ` +
+        `with the recording; they marked lines it timed wrong and wrote notes. Read the notes and decide two things.\n\n` +
+        `1. fixes: which lines to time again, and what's wrong with each, as any of "early" (it lights up before it's sung), "late" ` +
+        `(it lights up after the singing starts), "long" (it sticks on a word, then rushes the rest), "fast" (the words light up quicker ` +
+        `than they're sung). Start from the marks they gave and keep them unless a note says otherwise; add what the notes ask for. ` +
+        `Only lines the AI timed can be timed again. Notes only about who sings need no fixes.\n` +
+        `Names in front of a line ("Ana: ...") aren't sung and are already left out of the timing, so a line that started early because ` +
+        `of its name is already right: don't mark it "early" for that.\n` +
+        `2. speakers: who sings which lines, only where the notes say so. The first singer goes on the left, the others on the right, ` +
+        `lines with no confirmed singer in the middle. A singer's part usually goes on until the next (music) break or the next singer. ` +
+        `Give each part as its first and last line numbers and the name; an empty name for lines no one in particular sings. Leave out ` +
+        `lines the notes say nothing about: they stay as they are.\n` +
+        `Then summary: one short plain sentence, in the language of the notes, on what you understood and will do.\n\n` +
+        `The lines as shown (number, start, [who sings it, where known], words):\n${rows.join('\n')}\n\nTheir notes:\n${notes.join('\n')}` }] }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: 'application/json',
+        responseSchema: { type: 'OBJECT', properties: {
+          fixes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, fix: { type: 'ARRAY', items: { type: 'STRING', enum: ['early', 'late', 'long', 'fast'] } } }, required: ['line', 'fix'], propertyOrdering: ['line', 'fix'] } },
+          speakers: { type: 'ARRAY', items: { type: 'OBJECT', properties: { from: { type: 'INTEGER' }, to: { type: 'INTEGER' }, name: { type: 'STRING' } }, required: ['from', 'to', 'name'], propertyOrdering: ['from', 'to', 'name'] } },
+          summary: { type: 'STRING' },
+        }, required: ['fixes', 'speakers', 'summary'], propertyOrdering: ['fixes', 'speakers', 'summary'] } },
+    }, EXPLAIN_MODELS, EXPLAIN_LIMIT_MS);
+    return out.data && typeof out.data === 'object' ? { data: out.data } : { problem: out.problem || 'Gemini answer unreadable' };
+  }
+
   /** What these lines mean, for someone following along, with the whole song for context. */
   async explain(lines: string[], whole: string[], lang: string, song: { title: string; artist: string }): Promise<{ text: string } | { problem: string }> {
     const out = await this.call({

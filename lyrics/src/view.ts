@@ -177,7 +177,8 @@ export class LyricsView {
   private choosing = false;
   // Marking lines timed wrong (while choosing): for which song and how many lines, each shown line's line
   // for the AI, the marks, the lines picked now, and whether the next click starts a new pick.
-  private marking: { key: string; count: number; of: (number | null)[]; marks: Map<number, Set<string>>; sel: Set<number>; fresh: boolean } | null = null;
+  // (notes: by line, for the pick they were written for; song: the note with nothing picked.)
+  private marking: { key: string; count: number; of: (number | null)[]; marks: Map<number, Set<string>>; notes: Map<number, string>; song: string; sel: Set<number>; fresh: boolean } | null = null;
   private readonly marker: HTMLElement;
   private readonly markCount: HTMLElement;
   private readonly markChips: HTMLButtonElement[];
@@ -320,9 +321,11 @@ export class LyricsView {
     this.markNote = document.createElement('input');
     this.markNote.className = 'lmark-note';
     this.markNote.maxLength = 400;
-    this.markNote.placeholder = 'A note, if you like';
+    this.markNote.placeholder = 'A note about the whole song';
     this.markNote.spellcheck = false;
-    this.markNote.setAttribute('aria-label', 'A note about the timing, kept with the AI’s run');
+    this.markNote.setAttribute('aria-label', 'A note about the lines picked, or with none picked, the whole song');
+    this.markNote.addEventListener('input', () => this.noteTyped());
+    this.markNote.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !this.markGo.disabled) { ev.preventDefault(); this.timeMarked(); } });
     this.markGo = this.button('lmark-go', 'Time again with AI', () => this.timeMarked());
     const markTop = el('div', 'lmark-row'), markChips = el('div', 'lmark-chips'), markBottom = el('div', 'lmark-row');
     markChips.append(...this.markChips);
@@ -932,7 +935,8 @@ export class LyricsView {
   // Marking lines the AI timed wrong: a mode like choosing lines, with its own bar at the bottom. Click
   // lines to pick them, then say what's wrong with them; pick other lines for something else. Each line
   // keeps its own marks (shown above it) while the lyrics scroll and other things are clicked; then the AI
-  // times the song again, the marked lines differently. The note is kept with the AI's run.
+  // times the song again, the marked lines differently. A note goes with the lines picked (with none, the
+  // whole song): Gemini reads the notes first, for what to time again and who sings which lines.
   private startMarking(lines: number[]) {
     const e = this.engine;
     if (!this.onAiTime || !e.canMarkWrong()) return;
@@ -940,8 +944,7 @@ export class LyricsView {
     this.closeMenu();
     this.stopChoosing();
     this.choosing = true;
-    this.marking = { key: e.key, count: this.nodes.length, of, marks: new Map(), sel: new Set(), fresh: false };
-    this.markNote.value = '';
+    this.marking = { key: e.key, count: this.nodes.length, of, marks: new Map(), notes: new Map(), song: '', sel: new Set(), fresh: false };
     this.startFree(true);
     this.root.classList.add('choosing', 'marking');
     this.marker.hidden = false;
@@ -987,18 +990,34 @@ export class LyricsView {
     this.drawMarks();
   }
 
+  // A note typed: it goes with the lines picked (and the next line clicked starts a new pick), or with
+  // none picked, the whole song.
+  private noteTyped() {
+    const m = this.marking;
+    if (!m) return;
+    const v = this.markNote.value;
+    if (m.sel.size) { for (const i of m.sel) { if (v.trim()) m.notes.set(i, v); else m.notes.delete(i); } m.fresh = true; }
+    else m.song = v;
+    this.drawMarks();
+  }
+
   // The lines picked and marked, and the bar.
   private drawMarks() {
     const m = this.marking;
     if (!m) return;
     this.nodes.forEach((n, i) => {
       n.classList.toggle('chosen', m.sel.has(i));
-      const s = m.marks.get(i);
-      n.classList.toggle('marked', !!s);
-      if (s) n.dataset.marks = FIX_LABELS.filter(([id]) => s.has(id)).map(([, , short]) => short).join(', ');
+      const s = m.marks.get(i), note = m.notes.has(i);
+      n.classList.toggle('marked', !!s || note);
+      if (s || note) n.dataset.marks = [...FIX_LABELS.filter(([id]) => s && s.has(id)).map(([, , short]) => short), ...(note ? ['note'] : [])].join(', ');
       else delete n.dataset.marks;
     });
-    const n = m.sel.size, marked = m.marks.size;
+    const n = m.sel.size, marked = new Set([...m.marks.keys(), ...m.notes.keys()]).size;
+    // The note box shows the note of the lines picked (one they share), or the whole song's.
+    const notes = [...m.sel].map((i) => m.notes.get(i) || '');
+    const shown = n ? (notes.every((x) => x === notes[0]) ? notes[0] : '') : m.song;
+    if (this.markNote.value !== shown) this.markNote.value = shown;
+    this.markNote.placeholder = n ? (n === 1 ? 'A note about this line' : 'A note about these lines') : 'A note about the whole song';
     this.markCount.textContent = n ? (n === 1 ? '1 line picked: what’s wrong with it?' : `${n} lines picked: what’s wrong with them?`)
       : marked ? (marked === 1 ? '1 line marked. Pick more, or time again.' : `${marked} lines marked. Pick more, or time again.`)
       : 'Click the lines that are timed wrong.';
@@ -1007,18 +1026,46 @@ export class LyricsView {
       b.disabled = !n;
       b.setAttribute('aria-pressed', String(!!n && [...m.sel].every((i) => m.marks.get(i)?.has(fix))));
     });
-    this.markGo.disabled = !marked;
+    this.markGo.disabled = !marked && !m.song.trim();
   }
 
-  private timeMarked() {
-    const m = this.marking;
-    if (!m || !m.marks.size) return;
-    const fixes = [...m.marks].sort((a, b) => a[0] - b[0]).map(([item, s]) => ({ item, fix: [...s] }));
-    const note = this.markNote.value.trim();
+  private async timeMarked() {
+    const m = this.marking, e = this.engine;
+    if (!m || !this.onAiTime) return;
+    const marks = [...m.marks].sort((a, b) => a[0] - b[0]).map(([item, s]) => ({ item, fix: [...s] }));
+    // Lines with the same note go together.
+    const byText = new Map<string, number[]>();
+    for (const [i, t] of [...m.notes].sort((a, b) => a[0] - b[0])) { const k = t.trim(); if (k) byText.set(k, [...(byText.get(k) || []), i]); }
+    const notes = [...byText].map(([text, items]) => ({ items, text }));
+    if (m.song.trim()) notes.push({ items: [], text: m.song.trim() });
+    if (!marks.length && !notes.length) return;
+    const noteText = notes.map((x) => x.text).join(' | ').slice(0, 1000);
     this.stopChoosing();
-    const req = this.engine.aiRequest(fixes);
-    if (!req || !this.onAiTime) return;
-    this.onAiTime(note ? { ...req, note } : req);
+    const time = (fixes: { item: number; fix: string[] }[]) => {
+      const req = e.aiRequest(fixes);
+      if (req && this.onAiTime) this.onAiTime(noteText ? { ...req, note: noteText } : req);
+      return !!req;
+    };
+    if (!notes.length) { time(marks); return; }
+    if (!e.gemini.enabled) {
+      if (marks.length) { time(marks); this.toast('Timing again with your marks. Your notes weren’t read: that needs a Gemini key (in Settings).', 6000); }
+      else this.toast('Your notes need a Gemini key to be read (in Settings).', 5000);
+      return;
+    }
+    const key = e.key;
+    this.toast('Reading your notes…', 60000);
+    const out = await e.readTimingNotes(marks, notes);
+    if (e.key !== key) return;
+    if ('problem' in out) {
+      if (marks.length) { time(marks); this.toast(`Your notes couldn’t be read (${out.problem}). Timing again with your marks only.`, 6000); }
+      else this.toast(`Your notes couldn’t be read: ${out.problem}.`, 5000);
+      return;
+    }
+    // The request goes with the lines as they are now; then the speakers are set (which draws them again).
+    const timed = out.fixes.length ? time(out.fixes) : false;
+    if (out.speakers.length) e.setSpeakers(out.speakers);
+    const said = out.summary ? 'Understood: ' + out.summary : 'Understood.';
+    this.toast(said + (timed ? ' Timing again…' : out.speakers.length ? '' : ' Nothing to change.'), 7000);
   }
 
   // "Timed wrong…" on lines chosen: they become the lines picked for marking.

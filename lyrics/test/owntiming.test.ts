@@ -475,6 +475,53 @@ test('a line marked as timed wrong goes with where it starts in the song, for ly
   assert.equal(e.aiRequest([{ item: last, fix: ['late'] }])!.lines[2].was, 6.7);
 });
 
+test('notes on the AI timing are read by Gemini: only lines shown, fixes it knows, parts that run forwards', async () => {
+  const prompts: string[] = [];
+  let reply: unknown = {};
+  const fetch = (async (url: string, init?: { body?: string }) => {
+    if (url.includes('lrclib')) return fakeResponse({ status: 200, body: url.includes('/search') ? [upload] : upload });
+    if (url.includes('generativelanguage')) {
+      prompts.push(JSON.parse(init?.body || '{}').contents[0].parts[0].text);
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }] }), text: async () => '' };
+    }
+    return fakeResponse({ status: 404, body: {} });
+  }) as unknown as FetchLike;
+  const e = new LyricsEngine({ fetch, storage: new MemoryStorage(), debounceMs: 0, durationWaitMs: 0 });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, null, 3.2, 3.6], [], [6.2, 6.7]]), true);
+  const first = e.model.items.findIndex((it) => !it.gap && it.text && /boats/.test(it.text));
+  const last = e.model.items.findIndex((it) => !it.gap && it.text && /drift/.test(it.text));
+  // No key: not read.
+  assert.deepEqual(await e.readTimingNotes([], [{ items: [first], text: 'a note' }]), { problem: 'No Gemini key' });
+  e.setGeminiKey('test-key');
+  reply = {
+    fixes: [{ line: 1, fix: ['late', 'nonsense'] }, { line: 7, fix: ['early'] }],
+    speakers: [{ from: 1, to: 1, name: '  Lina ' }, { from: 2, to: 2, name: 'Toma' }, { from: 2, to: 1, name: 'Backwards' }, { from: 0, to: 1, name: 'Nowhere' }],
+    summary: ' Lina, then Toma. ',
+  };
+  const out = await e.readTimingNotes([{ item: last, fix: ['fast'] }], [{ items: [first], text: 'Lina sings this' }, { items: [], text: 'two singers' }]);
+  assert.ok(!('problem' in out));
+  if ('problem' in out) return;
+  assert.deepEqual(out.fixes, [{ item: first, fix: ['late'] }]);
+  assert.deepEqual(out.speakers, [{ items: [first], name: 'Lina' }, { items: [last], name: 'Toma' }]);
+  assert.equal(out.summary, 'Lina, then Toma.');
+  assert.match(prompts[0], /About line 1: "Lina sings this"/);
+  assert.match(prompts[0], /About the whole song: "two singers"/);
+  assert.ok(prompts[0].split(String.fromCharCode(10)).some((l) => l.startsWith('2. 0:06 ') && l.endsWith('(marked: fast)')));
+  // Set as hand-set speakers: the first on the left, the other on the right.
+  assert.equal(e.setSpeakers(out.speakers), true);
+  assert.deepEqual([e.model.items[first].side, e.model.items[last].side], ['left', 'right']);
+  // Notes only about who sings: no fixes, so nothing is timed again.
+  reply = { fixes: [], speakers: [{ from: 1, to: 2, name: '' }], summary: 'No one in particular.' };
+  const only = await e.readTimingNotes([], [{ items: [], text: 'nobody in particular' }]);
+  assert.ok(!('problem' in only) && only.fixes.length === 0 && only.speakers.length === 1);
+  // An unreadable answer is a problem, not a guess.
+  reply = 'not json at all';
+  assert.ok('problem' in await e.readTimingNotes([{ item: last, fix: ['fast'] }], [{ items: [], text: 'a note' }]));
+});
+
 test('after the AI times a song again with lines marked, it says how many of them it changed', async () => {
   const e = engine(new MemoryStorage());
   e.setTrack(song);
