@@ -428,6 +428,7 @@ public static class AiTiming
         if (level != null) { var loud = level.Where(x => x > 0).Order().ToArray(); if (loud.Length > 0) songQuiet = loud[(int)(loud.Length * 0.75)] * 0.1f; }
         var result = new double?[]?[lines.Count];
         var ends = new double?[]?[lines.Count];
+        var runOn = new HashSet<int>(); // (lines whose last word goes on into the next line)
         var score = new double?[lines.Count];
         var win = new (int f0, int f1)[lines.Count];
         for (int k = 0; k < lines.Count; k++)
@@ -538,10 +539,14 @@ public static class AiTiming
                 int from_ = Math.Min(lastAt[w], firstAt[w] + Fps);
                 int stop = Math.Min(VoiceStops(level, em, first, Math.Max(first, last), from_, limit), limit);
                 if (nextW >= 0 && stop >= nextW - 1) continue; // (it lasts until the next word: no end needed)
-                // The line's last word, still sung when the next line starts: it may go on into it, while the
-                // voice does (a second at most).
-                if (nextW < 0 && afterAt >= 0 && stop >= afterAt - 1 && level != null && RunOn > 0)
-                    stop = VoiceStops(level, em, first, Math.Max(first, last), afterAt, Math.Min(frames, afterAt + (int)(RunOn * Fps)), letters: false);
+                // The line's last word, still sung where the next line was put: it may go on into it while the
+                // voice does and no new word is heard yet (the next line put too early), a second at most. One
+                // voice can't sing two lines at once, so where the next line's letters are heard it ends there.
+                if (nextW < 0 && afterAt >= 0 && stop >= afterAt - 1 && level != null)
+                {
+                    int on = VoiceStops(level, em, first, Math.Max(first, last), afterAt, Math.Min(frames, afterAt + (int)(RunOn * Fps)), grace: 0);
+                    if (on - afterAt >= RunOnMin * Fps) { stop = on; runOn.Add(k); }
+                }
                 we[w] = Math.Round(Math.Max(stop, firstAt[w] + 5) / (double)Fps, 2);
             }
             // Words in brackets not heard light up with the word before them, and go out with it.
@@ -568,7 +573,7 @@ public static class AiTiming
             for (int w = 0; w < we.Length; w++)
             {
                 if (we[w] is not double e || st[w] is not double s0) continue;
-                if (next is double nx) e = Math.Min(e, w == lastW && RunOn > 0 ? nx + RunOn : nx - 0.05);
+                if (next is double nx) e = Math.Min(e, w == lastW && runOn.Contains(k) ? nx + RunOn : nx - 0.05);
                 we[w] = e > s0 + 0.08 ? Math.Round(e, 2) : null;
             }
         }
@@ -587,8 +592,9 @@ public static class AiTiming
     // them; 0.25 s over the whole line holds them. The test songs: one a little better, 94% to 95% of words
     // within a quarter second; with line times made wrong on purpose by up to a second, one 99% to 97%.)
     const double RunOn = 1.0, EarlyLead = 0.25;
+    const double RunOnMin = 0.2; // (less than this: it ends where the next line starts, as other words do)
 
-    static int VoiceStops(float[]? level, float[,] em, int lineFirst, int lineLast, int last, int limit, bool letters = true)
+    static int VoiceStops(float[]? level, float[,] em, int lineFirst, int lineLast, int last, int limit, int grace = 6)
     {
         int V = em.GetLength(1), frames = em.GetLength(0);
         int max = Math.Min(Math.Min(limit, frames), last + (level == null ? (int)(0.3 * Fps) : 3 * Fps));
@@ -603,7 +609,7 @@ public static class AiTiming
         int f = last + 1, below = 0;
         for (; f < max; f++)
         {
-            if (letters && f >= last + 6)
+            if (f >= last + grace)
             {
                 float m = float.NegativeInfinity;
                 for (int v = 4; v < V; v++) m = Math.Max(m, em[f, v]);
