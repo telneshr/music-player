@@ -7190,6 +7190,29 @@ ${JSON.stringify(lines)}` }] }],
       };
     }
     /** The person's own lyrics are shown: whether the AI timed their words. Null: they aren't. */
+    // ---------- a timing made on this PC, checked by the person ----------
+    // Where the shown lyrics' own timing is kept, when it was made here (by hand or by the AI).
+    localKey() {
+      const s = this.showing, key = this.key;
+      if (!key || !s || this.model.kind !== "synced") return null;
+      if (s.yourWords) return this.yourKey(key);
+      if (s.aiWritten) return this.writtenKey(key);
+      if (s.mine) return this.timingKey(key);
+      return null;
+    }
+    /** The lyrics showing were timed on this PC (by hand or by the AI): whether the person said the timing
+     *  is right. Null: they weren't (a source's timing, or not timed). A new timing starts unchecked. */
+    localSync() {
+      const k = this.localKey(), e = k ? this.store.get(k) : null;
+      return e ? { checked: !!e.checked } : null;
+    }
+    /** Says the timing made here is right (or, with false, that it isn't checked after all). */
+    checkLocalSync(yes) {
+      const k = this.localKey(), e = k ? this.store.get(k) : null;
+      if (!k || !e) return;
+      this.store.set(k, { ...e, checked: yes });
+      this.onChange("lyrics");
+    }
     yourWordsShown() {
       const s = this.showing;
       return s && s.yourWords ? { timed: !!s.hasWordSync } : null;
@@ -8419,16 +8442,22 @@ ${JSON.stringify(lines)}` }] }],
     // What can be done with the timing of the lyrics shown (near: where a window that asks first opens).
     timingEntries(near) {
       const e = this.engine, mine = !!e.model.mine, yours = e.yourWordsShown(), byAi = mine && e.ownTimingMade(e.key) === "ai";
-      const again = mine || !!(yours && yours.timed);
+      const again = mine || !!(yours && yours.timed), local = e.localSync();
       return [
+        local && !local.checked ? this.menuEntry("The timing is right", () => {
+          e.checkLocalSync(true);
+          this.toast("Timing checked: t-sync", 2500);
+        }) : null,
         this.onAiTime && e.aiRequest() ? this.menuEntry(again ? "Time the words with AI again" : "Time the words with AI", () => this.aiTime()) : null,
         e.canTimeWords() ? this.menuEntry(mine ? "Time the words again yourself" : "Time the words yourself", () => this.startTiming()) : null,
         mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
         this.onUpload && e.uploadDraft() ? this.menuEntry("Upload to LRCLIB…", () => this.openUpload(near())) : null,
         mine ? this.menuEntry(byAi ? "Delete the AI’s timing" : "Delete your timing", () => e.deleteOwnTiming()) : null,
-        yours && yours.timed ? this.menuEntry("Delete the AI’s timing", () => e.deleteYourTiming()) : null
+        yours && yours.timed ? this.menuEntry("Delete the AI’s timing", () => e.deleteYourTiming()) : null,
+        local && local.checked ? this.menuEntry("Mark the timing as not checked", () => e.checkLocalSync(false)) : null
       ].filter((b) => !!b);
     }
+    /** The word timing menu, by a place on the page (also opened from the t-sync label by the cover). */
     openTimingMenu(near) {
       const entries = this.timingEntries(() => near);
       if (!entries.length) return;
