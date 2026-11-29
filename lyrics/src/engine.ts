@@ -86,6 +86,13 @@ export interface AiWrittenLine { t: number; end: number; text: string; starts: (
 const HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?|\(?\s*(ref|refren|refrain|pripjev|pripev|chorus|pre-?chorus|post-?chorus|verse|strofa|kitica|bridge|intro|outro|hook|interlude|instrumental)\s*\.?\s*\d*\s*[:.]?\s*\)?\s*(\(?\s*[x×]\s*\d+\s*\)?)?)\s*$/i;
 // A word that isn't sung: a repeat mark (x4) or a heading's name at a line's start ("Ref:"). Not timed.
 const UNSUNG = /^\(?\s*[x×]\s*\d+\s*\)?$|^(ref|refren|refrain|pripjev|pripev|chorus)\s*[.:]$/i;
+// How many times a line is sung: its last word a repeat mark ("x4", "(x4)"), 2 to 8 times, after words.
+function repeatsOf(words: string[]): number {
+  if (words.length < 2) return 1;
+  const m = /^\(?\s*[x×]\s*(\d+)\s*\)?$/i.exec(words[words.length - 1].trim());
+  const n = m ? Number(m[1]) : 1;
+  return n >= 2 && n <= 8 && words.slice(0, -1).some((w) => /\p{L}/u.test(w)) ? n : 1;
+}
 // The AI's word ends for a line: each word's (a list), or before, only the last word's (a number).
 const wordEnds = (e: unknown, n: number): (number | null)[] =>
   Array.isArray(e) ? Array.from({ length: n }, (_, j) => (typeof e[j] === 'number' && Number.isFinite(e[j]) ? e[j] : null))
@@ -668,7 +675,7 @@ export class LyricsEngine implements LyricsHost {
     return f ? (f.made === 'ai' ? 'ai' : 'hand') : null;
   }
   // What was asked of the AI, by song: the upload whose words it times (the answer can come after the song).
-  private aiAsked = new Map<string, { base: LrcRecord; song: string; artist: string; length: number }>();
+  private aiAsked = new Map<string, { base: LrcRecord; song: string; artist: string; length: number; reps?: number[] }>();
   // Shown: LRCLIB's lyrics, or the AI's timing (never a source timed by people, nor a timing by hand).
   private aiMayTime(key: string): boolean {
     const s = this.showing, made = this.ownTimingMade(key);
@@ -697,11 +704,35 @@ export class LyricsEngine implements LyricsHost {
     const lines = textLines(base), times = textLineTimes(base), sh = base.shift || 0;
     const all = lines.join(' ').normalize('NFKD').toLowerCase().replace(/\s+/g, '');
     if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
-    this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0 });
+    // A line marked to be sung more than once ("Doso ovdje x4"): its words go that many times over.
+    const reps = lines.map((l) => (HEADING.test(l) ? 1 : repeatsOf(wordsOf(l))));
+    this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
     return {
       key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0,
-      lines: lines.map((l, i) => ({ t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: HEADING.test(l) ? [] : wordsOf(l).map((w) => (UNSUNG.test(w.trim()) ? '' : w.trim())) })),
+      lines: lines.map((l, i) => {
+        if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: [] };
+        let words = wordsOf(l).map((w) => (UNSUNG.test(w.trim()) ? '' : w.trim()));
+        if (reps[i] > 1) { const sung = words.slice(0, -1); words = Array.from({ length: reps[i] }, () => sung).flat(); }
+        return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words };
+      }),
     };
+  }
+  // The AI's answer as the lyrics' lines have it: a line sent several times over (marked x4) gets its
+  // words from the first time, and its mark starts with the second, lasting until the last ends: the
+  // line stays lit while it's sung again.
+  private foldRepeats(key: string, starts: ((number | null)[] | null)[], ends?: (number | (number | null)[] | null)[] | null) {
+    const reps = this.aiAsked.get(key)?.reps;
+    if (!reps || !reps.some((r) => r > 1)) return { starts, ends };
+    const st = starts.slice(), en = ends ? ends.slice() : null;
+    reps.forEach((n, i) => {
+      const s = starts[i];
+      if (n <= 1 || !s || s.length % n) return;
+      const k = s.length / n, e = en && Array.isArray(en[i]) && (en[i] as (number | null)[]).length === s.length ? (en[i] as (number | null)[]) : null;
+      const later = s.slice(k).find((t) => t != null) ?? null;
+      st[i] = [...s.slice(0, k), later];
+      if (en) en[i] = e ? [...e.slice(0, k), later != null ? [...e].reverse().find((t) => t != null) ?? null : null] : null;
+    });
+    return { starts: st, ends: en };
   }
   /** Should the automatic AI timing do this song: it may, and hasn't timed every line it can yet. */
   aiWanted(): boolean {
@@ -724,8 +755,9 @@ export class LyricsEngine implements LyricsHost {
    *  heard too little of it) and, per line, when its last word ends (where the voice stops), with what
    *  it timed before for lines it didn't hear this time. Shows it at once when that song is still on.
    *  False when nothing was kept. */
-  saveAiTiming(key: string, starts: ((number | null)[] | null)[], ends?: (number | (number | null)[] | null)[] | null): boolean {
+  saveAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null): boolean {
     const asked = this.aiAsked.get(key);
+    const { starts, ends } = this.foldRepeats(key, starts0, ends0);
     if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends);
     if (!asked || this.ownTimingMade(key) === 'hand') return false;
     const { base } = asked, lines = textLines(base);

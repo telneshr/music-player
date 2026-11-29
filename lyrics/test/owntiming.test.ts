@@ -261,6 +261,24 @@ test('lyrics not timed by line: the AI is asked for them all, to find the lines 
   assert.ok(e.uploadDraft()); // (every sung line timed)
 });
 
+test('a line sung several times over (x3): the AI hears it that many times, and it stays lit through them', async () => {
+  const rep: LrcRecord = { ...upload, syncedLyrics: '[00:02.00]Paper boats on the river\n[00:06.00]drift away x3\n[00:15.00]Ref.\n[00:16.00]Ref: home again\n[00:20.00]' };
+  const e = engine(new MemoryStorage(), rep);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.deepEqual(req.lines.map((l) => l.words.length), [5, 6, 0, 3]);
+  assert.deepEqual(req.lines[1].words.map((w) => w.length), [5, 4, 5, 4, 5, 4]); // (the words three times, no mark)
+  assert.equal(req.lines[3].words[0], ''); // ("Ref:" isn't sung)
+  assert.equal(e.saveAiTiming(req.key,
+    [[2.1, 2.5, 2.9, 3.2, 3.6], [6.1, 6.6, 9.1, 9.5, 12.0, 12.4], [], [null, 16.2, 16.8]],
+    [[null, null, null, null, 4.4], [null, 7.3, null, 10.2, null, 13.5], null, [null, null, 17.9]]), true);
+  const f = parseTiming(e.ownTimingFile()!.text)!;
+  assert.deepEqual(f.lines[1]!.map((x) => x.t), [6.1, 6.6, 9.1]); // (the mark starts with the second time)
+  assert.equal(f.lines[1]![1].end, 7.3);
+  assert.equal(f.lines[1]![2].end, 13.5); // (and lasts until the last one ends)
+});
+
 test('a song with no lyrics: the AI can write its words down, kept until a source has some', async () => {
   const storage = new MemoryStorage();
   const e = engine(storage, null);

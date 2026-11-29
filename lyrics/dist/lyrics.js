@@ -6311,6 +6311,12 @@ ${JSON.stringify(lines)}` }] }],
   var LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
   var HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?|\(?\s*(ref|refren|refrain|pripjev|pripev|chorus|pre-?chorus|post-?chorus|verse|strofa|kitica|bridge|intro|outro|hook|interlude|instrumental)\s*\.?\s*\d*\s*[:.]?\s*\)?\s*(\(?\s*[x×]\s*\d+\s*\)?)?)\s*$/i;
   var UNSUNG = /^\(?\s*[x×]\s*\d+\s*\)?$|^(ref|refren|refrain|pripjev|pripev|chorus)\s*[.:]$/i;
+  function repeatsOf(words) {
+    if (words.length < 2) return 1;
+    const m = /^\(?\s*[x×]\s*(\d+)\s*\)?$/i.exec(words[words.length - 1].trim());
+    const n = m ? Number(m[1]) : 1;
+    return n >= 2 && n <= 8 && words.slice(0, -1).some((w) => new RegExp("\\p{L}", "u").test(w)) ? n : 1;
+  }
   var wordEnds = (e, n) => Array.isArray(e) ? Array.from({ length: n }, (_, j) => typeof e[j] === "number" && Number.isFinite(e[j]) ? e[j] : null) : Array.from({ length: n }, (_, j) => j === n - 1 && typeof e === "number" && Number.isFinite(e) ? e : null);
   var withEnds = (st, en) => st.map((t, j) => {
     const e = en[j], next = st.slice(j + 1).find((x) => x != null);
@@ -6896,13 +6902,39 @@ ${JSON.stringify(lines)}` }] }],
       const lines = textLines(base), times = textLineTimes(base), sh = base.shift || 0;
       const all = lines.join(" ").normalize("NFKD").toLowerCase().replace(/\s+/g, "");
       if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
-      this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0 });
+      const reps = lines.map((l) => HEADING.test(l) ? 1 : repeatsOf(wordsOf(l)));
+      this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
       return {
         key,
         lrclib: Number(base.id) || 0,
         length: this.media.duration || base.duration || 0,
-        lines: lines.map((l, i) => ({ t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: HEADING.test(l) ? [] : wordsOf(l).map((w) => UNSUNG.test(w.trim()) ? "" : w.trim()) }))
+        lines: lines.map((l, i) => {
+          if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: [] };
+          let words = wordsOf(l).map((w) => UNSUNG.test(w.trim()) ? "" : w.trim());
+          if (reps[i] > 1) {
+            const sung = words.slice(0, -1);
+            words = Array.from({ length: reps[i] }, () => sung).flat();
+          }
+          return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words };
+        })
       };
+    }
+    // The AI's answer as the lyrics' lines have it: a line sent several times over (marked x4) gets its
+    // words from the first time, and its mark starts with the second, lasting until the last ends: the
+    // line stays lit while it's sung again.
+    foldRepeats(key, starts, ends) {
+      const reps = this.aiAsked.get(key)?.reps;
+      if (!reps || !reps.some((r) => r > 1)) return { starts, ends };
+      const st = starts.slice(), en = ends ? ends.slice() : null;
+      reps.forEach((n, i) => {
+        const s = starts[i];
+        if (n <= 1 || !s || s.length % n) return;
+        const k = s.length / n, e = en && Array.isArray(en[i]) && en[i].length === s.length ? en[i] : null;
+        const later = s.slice(k).find((t) => t != null) ?? null;
+        st[i] = [...s.slice(0, k), later];
+        if (en) en[i] = e ? [...e.slice(0, k), later != null ? [...e].reverse().find((t) => t != null) ?? null : null] : null;
+      });
+      return { starts: st, ends: en };
     }
     /** Should the automatic AI timing do this song: it may, and hasn't timed every line it can yet. */
     aiWanted() {
@@ -6925,8 +6957,9 @@ ${JSON.stringify(lines)}` }] }],
      *  heard too little of it) and, per line, when its last word ends (where the voice stops), with what
      *  it timed before for lines it didn't hear this time. Shows it at once when that song is still on.
      *  False when nothing was kept. */
-    saveAiTiming(key, starts, ends) {
+    saveAiTiming(key, starts0, ends0) {
       const asked = this.aiAsked.get(key);
+      const { starts, ends } = this.foldRepeats(key, starts0, ends0);
       if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends);
       if (!asked || this.ownTimingMade(key) === "hand") return false;
       const { base } = asked, lines = textLines(base);

@@ -32,6 +32,8 @@ sealed class AiListen
         public required bool Auto;
         public List<AiTiming.LineIn>? Lines;
         public string? Hint;
+        /// <summary>The song's title, only for naming its picture (see AiPicture).</summary>
+        public string Title = "";
         public required List<(double from, double to)> Needed;
         public double Length;
         public bool Whole => Lines == null || Lines.All(l => l.T == null);
@@ -58,6 +60,9 @@ sealed class AiListen
 
     static bool Covers(List<(double from, double to)> heard, (double from, double to) w) => heard.Any(h => h.from <= w.from + 0.05 && h.to >= w.to - 0.05);
 
+    static string TitleOf(JsonElement root) =>
+        root.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : "";
+
     /// <summary>The interface asks for a song's words to be timed: {video, key, length, lines:[{t, words}]}.</summary>
     public void Ask(string json, bool auto)
     {
@@ -73,7 +78,7 @@ sealed class AiListen
         var length = root.TryGetProperty("length", out var l) && l.ValueKind == JsonValueKind.Number ? l.GetDouble() : 0;
         var needed = AiTiming.Windows(lines, length);
         if (needed.Count == 0) { if (!auto) Say(key, "failed", false); return; }
-        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length });
+        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root) });
     }
 
     /// <summary>The interface asks for a song's words to be written down (it has no lyrics):
@@ -90,7 +95,7 @@ sealed class AiListen
         var hint = root.TryGetProperty("hint", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() : null;
         var needed = AiTiming.Windows([new AiTiming.LineIn(null, [])], length);
         if (needed.Count == 0) { Say(key, "failed", false); return; }
-        Start(new Ask_ { Video = video, Key = key, Auto = false, Hint = hint, Needed = needed, Length = length });
+        Start(new Ask_ { Video = video, Key = key, Auto = false, Hint = hint, Needed = needed, Length = length, Title = TitleOf(root) });
     }
 
     void Start(Ask_ want)
@@ -215,7 +220,7 @@ sealed class AiListen
             var heard = k.Heard;
             if (want.Lines == null) { await WriteWords(want, k, seconds); return; }
             var res = AiTiming.Place(k.Voice, want.Lines, heard, want.Length, seconds);
-            if (AiPicture.Wanted) try { AiPicture.Save(k.Voice, res, AiTiming.ModelsDir); } catch (IOException) { }
+            if (AiPicture.Wanted) try { AiPicture.SaveForSong(k.Voice, res, AiTiming.ModelsDir, want.Title); } catch (IOException) { }
             bool partly = want.Needed.Any(w => !Covers(heard, w));
             log($"ai timed on {res.Device}, vocals {(res.Separated ? "separated" : "not separated")}, " + string.Join(", ", res.Seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s")));
             log($"ai: {res.Starts.Count(s => s != null)} of {want.Lines.Count} lines timed, heard in {heard.Count} stretch(es)"); // (counts only)
@@ -244,7 +249,7 @@ sealed class AiListen
         var res = latin
             ? AiWords.Time(k.Voice, lines, k.Heard, want.Length, seconds)
             : null;
-        if (res != null && AiPicture.Wanted) try { AiPicture.Save(k.Voice, res, AiTiming.ModelsDir); } catch (IOException) { }
+        if (res != null && AiPicture.Wanted) try { AiPicture.SaveForSong(k.Voice, res, AiTiming.ModelsDir, want.Title); } catch (IOException) { }
         log($"ai wrote {lines.Count} lines ({language}, {(latin ? "timed" : "not Latin letters: by line only")}), " + string.Join(", ", seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s"))); // (no words)
         toUi(JsonSerializer.Serialize(new
         {

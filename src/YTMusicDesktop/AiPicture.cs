@@ -17,6 +17,25 @@ static class AiPicture
 
     const int PxPerSecond = 100, RowSeconds = 20, RowHeight = 150, Width = PxPerSecond * RowSeconds;
 
+    /// <summary>Saves the picture as "last run", and a copy named after the song (its title), so a
+    /// song's can be found later; the 30 newest copies are kept.</summary>
+    public static void SaveForSong(AiTiming.Voice voice, AiTiming.Result res, string dir, string title)
+    {
+        Save(voice, res, dir);
+        var safe = new string((title ?? "").Where(c => !Path.GetInvalidFileNameChars().Contains(c)).ToArray()).Trim();
+        if (safe.Length == 0) return;
+        if (safe.Length > 80) safe = safe[..80].Trim();
+        var runs = Path.Combine(dir, "runs");
+        Directory.CreateDirectory(runs);
+        foreach (var ext in new[] { ".png", ".txt" }) File.Copy(Path.Combine(dir, "last run" + ext), Path.Combine(runs, safe + ext), true);
+        foreach (var old in new DirectoryInfo(runs).GetFiles("*.png").OrderByDescending(f => f.LastWriteTimeUtc).Skip(30))
+        {
+            old.Delete();
+            var txt = Path.ChangeExtension(old.FullName, ".txt");
+            if (File.Exists(txt)) File.Delete(txt);
+        }
+    }
+
     public static void Save(AiTiming.Voice voice, AiTiming.Result res, string dir, string name = "last run")
     {
         int frames = voice.Level.Length;

@@ -394,7 +394,10 @@ public static class AiTiming
         double? next = null;
         for (int j = k + 1; j < lines.Count; j++) if (lines[j].T is double tj && tj > t0) { next = tj; break; }
         double from = Math.Max(0, t0 - 0.5);
-        double to = Math.Min(next is double nx ? nx + 0.5 : from + 12, from + 15);
+        // (A line sung several times over, sent with its words that many times, gets longer: about a
+        // second a word.)
+        double most = Math.Max(15, 0.9 * lines[k].Words.Length);
+        double to = Math.Min(next is double nx ? nx + 0.5 : from + 12, from + most);
         if (length > 0) to = Math.Min(to, Math.Max(from + 1, length - 1.5));
         return to > from ? (from, to) : null;
     }
