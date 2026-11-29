@@ -474,3 +474,25 @@ test('a line marked as timed wrong goes with where it starts in the song, for ly
   const last = e.model.items.findIndex((it) => !it.gap && it.text && /drift/.test(it.text));
   assert.equal(e.aiRequest([{ item: last, fix: ['late'] }])!.lines[2].was, 6.7);
 });
+
+test('the AI’s timing picked in "Choose lyrics" shows as it is now: timed again, or gone once deleted', async () => {
+  const storage = new MemoryStorage();
+  const store = (x: LyricsEngine) => (x as unknown as { store: { set(k: string, v: unknown): void; get(k: string): unknown } }).store;
+  const e = engine(storage);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]]);
+  const copy = { at: Date.now(), r: e.model.mine ? (e as unknown as { showing: LrcRecord }).showing : null, k: 'x' };
+  store(e).set('pick|' + req.key, copy); // (as picking it in "Choose lyrics" keeps it)
+  e.aiRequest();
+  e.saveAiTiming(req.key, [[2.3, 2.6, 2.9, 3.2, 3.6], [], [6.2, 6.7]]);
+  store(e).set('pick|' + req.key, copy); // (a copy from before)
+  const again = engine(storage);
+  again.setTrack(song);
+  await until(() => again.model.kind === 'synced' && !!again.model.mine);
+  assert.equal(again.model.items.find((it) => it.words)!.words![0].t, 2.3);
+  again.deleteOwnTiming();
+  await until(() => again.model.kind === 'synced' && !again.model.mine);
+  assert.equal(store(again).get('pick|' + req.key), null);
+});

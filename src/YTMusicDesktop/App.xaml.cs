@@ -46,6 +46,7 @@ public partial class App : Application
         }
 
         var window = new MainWindow(e.Args.Contains("--test-log"));
+        if (e.Args.Contains(YTMusicDesktop.MainWindow.StartMinimizedArg)) window.StartMinimized();
         window.Show();
         if (e.Args.Contains(YTMusicDesktop.MainWindow.StartHiddenArg)) window.Hide(); // started with Windows: tray only
 

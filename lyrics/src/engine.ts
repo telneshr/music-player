@@ -817,6 +817,7 @@ export class LyricsEngine implements LyricsHost {
     if (!r) return false;
     this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(f), r } satisfies OwnTimingEntry);
     if (key !== this.key || this.timing || !this.aiMayTime(key)) return true; // (people's timing came in meanwhile)
+    this.store.remove(this.pickKey(key)); // (a pick made before would hide it)
     this.ownPick = false;
     this.dropChoices();
     this.picker.stop();
@@ -1215,7 +1216,14 @@ export class LyricsEngine implements LyricsHost {
     try {
       // Lyrics the person picked for this song are shown without asking anyone (unless searching
       // again, when they stay shown while the others are gathered).
-      const own = job.recheck ? null : this.ownPickFor(key);
+      let own = job.recheck ? null : this.ownPickFor(key);
+      // A pick of words timed here, or of the person's lyrics, shows them as they are now: timed again,
+      // or (deleted) not picked any more.
+      if (own && (own.r.mine || own.r.yourWords)) {
+        const now = own.r.mine ? this.ownTimingFor(key) : this.yourWordsFor(key)?.r ?? null;
+        own = now ? { ...own, r: now } : null;
+        if (!own) this.store.remove(this.pickKey(key));
+      }
       if (own) { own.at = this.now(); this.store.set(this.pickKey(key), own); }
       // Then lyrics the person gave, then words timed here: shown before any source's.
       const yours = job.recheck || own ? null : this.yourWordsFor(key);

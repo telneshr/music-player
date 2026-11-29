@@ -1175,6 +1175,26 @@ public partial class MainWindow : Window
 
     // ---------- Start with Windows (off unless turned on in Settings) ----------
     public const string StartHiddenArg = "--tray";
+    /// <summary>Started minimized (after an update, say): on the taskbar, without taking the focus from
+    /// whatever is in front. (WPF doesn't follow Windows' "start minimized", so it's asked this way.)</summary>
+    public const string StartMinimizedArg = "--minimized";
+
+    /// <summary>Opens minimized and inactive; a window kept maximized comes back maximized.</summary>
+    public void StartMinimized()
+    {
+        ShowActivated = false;
+        bool max = WindowState == WindowState.Maximized;
+        WindowState = WindowState.Minimized;
+        if (!max) return;
+        EventHandler? back = null;
+        back = (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized) return;
+            StateChanged -= back;
+            if (WindowState == WindowState.Normal) WindowState = WindowState.Maximized;
+        };
+        StateChanged += back;
+    }
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "telnes";
 
     static void SetStartup(bool on)

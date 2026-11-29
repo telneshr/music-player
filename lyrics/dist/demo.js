@@ -7068,6 +7068,7 @@ ${JSON.stringify(lines)}` }] }],
       if (!r) return false;
       this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(f), r });
       if (key !== this.key || this.timing || !this.aiMayTime(key)) return true;
+      this.store.remove(this.pickKey(key));
       this.ownPick = false;
       this.dropChoices();
       this.picker.stop();
@@ -7498,7 +7499,12 @@ ${JSON.stringify(lines)}` }] }],
       const { title, artist, key, ctl } = job;
       let failed = false;
       try {
-        const own = job.recheck ? null : this.ownPickFor(key);
+        let own = job.recheck ? null : this.ownPickFor(key);
+        if (own && (own.r.mine || own.r.yourWords)) {
+          const now = own.r.mine ? this.ownTimingFor(key) : this.yourWordsFor(key)?.r ?? null;
+          own = now ? { ...own, r: now } : null;
+          if (!own) this.store.remove(this.pickKey(key));
+        }
         if (own) {
           own.at = this.now();
           this.store.set(this.pickKey(key), own);
