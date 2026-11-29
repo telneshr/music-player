@@ -13,7 +13,7 @@ import type { UploadDraft } from './publish.ts';
 import { Store, type KeyValueStorage } from './cache.ts';
 import { Gemini, trFor } from './gemini.ts';
 import { Finder, ALT_VERSION, cacheKeyOf, type CacheEntry } from './lookup.ts';
-import { buildLyrics } from './lyrics.ts';
+import { buildLyrics, speakerKeys } from './lyrics.ts';
 import { PlaybackClock } from './clock.ts';
 import { VersionPicker } from './picker.ts';
 import { hasAny, hasSynced, hasWordTiming } from './record.ts';
@@ -258,7 +258,7 @@ export class LyricsEngine implements LyricsHost {
     this.upcomingFinder = new Finder({ lrclib: this.lrclib, store: this.store, gemini: this.gemini, media: this.upcomingMedia, now: this.now, durationWaitMs: o.durationWaitMs });
     this.picker = new VersionPicker({
       store: this.store, media: this.media, perfNow: this.perfNow, now: this.now,
-      apply: (r) => { this.showing = r; this.model = buildLyrics(r, this.media); this.applyCachedTr(); this.onChange('lyrics'); },
+      apply: (r) => { this.showing = r; this.model = this.build(r); this.applyCachedTr(); this.onChange('lyrics'); },
     });
     this.clock.snapOK = (c) => this.snapOK(c);
     const prune = setTimeout(() => { try { this.store.prune(0); } catch { /* storage unavailable */ } }, 20000);
@@ -682,7 +682,7 @@ export class LyricsEngine implements LyricsHost {
     this.dropChoices();
     this.picker.stop();
     this.showing = r;
-    this.model = buildLyrics(r, this.media);
+    this.model = this.build(r);
     this.applyCachedTr();
     this.onChange('timing');
     this.onChange('lyrics');
@@ -858,7 +858,7 @@ export class LyricsEngine implements LyricsHost {
     this.dropChoices();
     this.picker.stop();
     this.showing = r;
-    this.model = buildLyrics(r, this.media);
+    this.model = this.build(r);
     this.markCurrent();
     this.applyCachedTr();
     this.onChange('lyrics');
@@ -934,7 +934,7 @@ export class LyricsEngine implements LyricsHost {
     this.picker.stop();
     this.dropChoices();
     this.showing = r;
-    this.model = buildLyrics(r, this.media);
+    this.model = this.build(r);
     this.markCurrent();
     this.applyCachedTr();
     this.onChange('lyrics');
@@ -1029,7 +1029,7 @@ export class LyricsEngine implements LyricsHost {
     this.picker.stop();
     this.dropChoices();
     this.showing = r;
-    this.model = buildLyrics(r, this.media);
+    this.model = this.build(r);
     this.markCurrent();
     this.applyCachedTr();
     this.onChange('lyrics');
@@ -1123,7 +1123,7 @@ export class LyricsEngine implements LyricsHost {
     this.store.set(this.yourKey(key), { at: this.now(), text: y.text, timed: null, r } satisfies YourWordsEntry);
     if (!(this.showing && this.showing.yourWords) || this.timing) return;
     this.showing = r;
-    this.model = buildLyrics(r, this.media);
+    this.model = this.build(r);
     this.markCurrent();
     this.applyCachedTr();
     this.onChange('lyrics');
@@ -1145,7 +1145,50 @@ export class LyricsEngine implements LyricsHost {
     this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed, r } satisfies YourWordsEntry);
     if (key !== this.key || this.timing || !(this.showing && this.showing.yourWords)) return true;
     this.showing = r;
-    this.model = buildLyrics(r, this.media);
+    this.model = this.build(r);
+    this.markCurrent();
+    this.applyCachedTr();
+    this.onChange('lyrics');
+    return true;
+  }
+
+  // ---------- who sings which lines, set by hand ----------
+  // Kept for good per song, by line (see speakerKeys): a name, or '' for no one in particular. They
+  // go over what the lyrics say, for any lyrics of the song shown.
+  private speakersKey(song: string) { return 'speakers:' + song; }
+  private speakersFor(song: string): Record<string, string> | null {
+    const e = song ? this.store.get<{ at: number; set: Record<string, string> }>(this.speakersKey(song)) : null;
+    return e && e.set && typeof e.set === 'object' ? e.set : null;
+  }
+  private build(r: LrcRecord | null): LyricsModel { return buildLyrics(r, this.media, this.speakersFor(this.key)); }
+
+  /** The speakers named in this song's lyrics now, in order, and any set by hand before. */
+  speakerNames(): string[] {
+    const out: string[] = [], seen = new Set<string>();
+    const add = (n: string) => { const k = norm(n); if (k && !seen.has(k)) { seen.add(k); out.push(n.trim()); } };
+    for (const it of this.model.items) if (it.speaker) add(it.speaker);
+    for (const v of Object.values(this.speakersFor(this.key) || {})) if (v) add(v);
+    return out;
+  }
+
+  /** Sets who sings these lines (model.items): a name, '' for no one in particular, or null for as the lyrics say. */
+  setSpeaker(items: number[], name: string | null): boolean {
+    const key = this.key, m = this.model;
+    if (!key || m.kind !== 'synced' || !this.showing) return false;
+    const keys = speakerKeys(m.items.map((it) => ({ text: it.gap ? '' : it.text || '' })));
+    const set = { ...(this.speakersFor(key) || {}) };
+    const who = name == null ? null : name.replace(/\s+/g, ' ').trim().slice(0, 40);
+    let any = false;
+    for (const i of items) {
+      const k = keys[i];
+      if (!k) continue;
+      if (who == null) delete set[k]; else set[k] = who;
+      any = true;
+    }
+    if (!any) return false;
+    if (Object.keys(set).length) this.store.set(this.speakersKey(key), { at: this.now(), set });
+    else this.store.remove(this.speakersKey(key));
+    this.model = this.build(this.showing);
     this.markCurrent();
     this.applyCachedTr();
     this.onChange('lyrics');
@@ -1228,7 +1271,7 @@ export class LyricsEngine implements LyricsHost {
       this.ownPick = true;
     }
     this.showing = r || null;
-    this.model = buildLyrics(r || null, this.media);
+    this.model = this.build(r || null);
     if (!this.ownPick && this.model.kind === 'synced' && r) this.picker.start(r, cacheKeyOf(asked.artist, asked.title));
     this.markCurrent();
     this.applyCachedTr();
@@ -1316,7 +1359,7 @@ export class LyricsEngine implements LyricsHost {
       const shown = fixed || (written ? written.r : null) || r;
       this.ownPick = !!own;
       this.showing = shown;
-      this.model = buildLyrics(shown, this.media);
+      this.model = this.build(shown);
       this.markCurrent();
       if (this.model.kind === 'synced' && !fixed && !shown!.mine && !shown!.aiWritten && !shown!.yourWords) this.picker.start(shown, cacheKeyOf(artist, title));
       else this.picker.stop();
@@ -1380,7 +1423,7 @@ export class LyricsEngine implements LyricsHost {
       if (signal.aborted || this.key !== key || this.ownPick || (this.showing && this.showing.mine) || !late || chooseLyrics(late, this.showing, dur()) !== late) return;
       this.showing = late;
       this.picker.stop();
-      this.model = buildLyrics(late, this.media);
+      this.model = this.build(late);
       this.applyCachedTr();
       this.onChange('lyrics');
     };

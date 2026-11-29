@@ -231,7 +231,7 @@ export function buildItems(lines: Line[], duration: number): Item[] {
     // Parentheses that open the line (and aren't all of it) keep the highlight, a little smaller.
     const ws = words || est, lp = ws ? leadingParens(ws.map((w) => w.text)) : 0;
     if (ws && lp && lp < ws.length) for (let j = 0; j < lp; j++) if (!ws[j].bg) ws[j].bgTimed = true;
-    items.push({ t: l.t, end, until, side: sideOf(l), text: l.text, tr: l.tr || '', who: l.who || '', sc: l.sc ?? null, fill: !!l.fill, words, est });
+    items.push({ t: l.t, end, until, side: sideOf(l), speaker: l.speaker || '', text: l.text, tr: l.tr || '', who: l.who || '', sc: l.sc ?? null, fill: !!l.fill, words, est });
     if (l.end != null && next && next.t - l.end >= GAP_MIN && next.text !== '') {
       items.push({ t: l.end, end: next.t, gap: true });
     } else if (openGap) {
@@ -322,8 +322,40 @@ function emptyModel(): LyricsModel {
   return { kind: 'none', items: [], plain: [], hasWords: false, source: '', matchDuration: 0, trackId: 0, shift: 0, timingEnd: 0, fit: false };
 }
 
+/** Each line's key for speakers set by hand: its words, and which time they come (a chorus comes back). '' for no words. */
+export function speakerKeys(lines: { text?: string }[]): string[] {
+  const seen = new Map<string, number>();
+  return lines.map((l) => {
+    const k = norm(l.text || '');
+    if (!k) return '';
+    const n = (seen.get(k) || 0) + 1;
+    seen.set(k, n);
+    return k + '#' + n;
+  });
+}
+
+// Speakers set by hand (by line key; '' for no one in particular) over what the lyrics say. Then each
+// part's first line carries the speaker's name as its label, and with two or more speakers each gets
+// a colour. (A line for several singers named by the lyrics, and "Not timed on LRCLIB", keep their label.)
+export function setSpeakers(lines: Line[], set?: Record<string, string> | null): Line[] {
+  if (!set || !Object.keys(set).length) return lines;
+  const keys = speakerKeys(lines), own = (i: number) => !!keys[i] && Object.prototype.hasOwnProperty.call(set, keys[i]);
+  const out = lines.map((l, i) => (own(i) ? { ...l, speaker: set[keys[i]] } : l));
+  const order = [...new Set(out.filter((l) => l.text && l.speaker).map((l) => norm(l.speaker)))];
+  let prev = '';
+  return out.map((l, i) => {
+    if (!l.text) { prev = ''; return l; }
+    const s = l.speaker ? norm(l.speaker) : '';
+    const first = !!s && s !== prev;
+    prev = s;
+    if (l.fill) return l;
+    if (!s) return l.sc === -1 && !own(i) ? l : { ...l, who: '', sc: null };
+    return { ...l, who: first ? l.speaker! : '', sc: order.length >= 2 ? order.indexOf(s) % 4 : null };
+  });
+}
+
 /** Everything the view needs to show this record's lyrics. */
-export function buildLyrics(r: LrcRecord | null, media: Media): LyricsModel {
+export function buildLyrics(r: LrcRecord | null, media: Media, speakers?: Record<string, string> | null): LyricsModel {
   const lyr = emptyModel();
   lyr.matchDuration = r && r.duration ? r.duration : 0;
   lyr.trackId = r && r.id ? r.id : 0;
@@ -335,7 +367,7 @@ export function buildLyrics(r: LrcRecord | null, media: Media): LyricsModel {
   if (!r) return lyr;
   if (r.instrumental) { lyr.kind = 'instrumental'; return lyr; }
   const dur = media.duration || r.duration || 0;
-  const prep = (lines: Line[]) => buildItems(fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full), dur);
+  const prep = (lines: Line[]) => buildItems(setSpeakers(fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full), speakers), dur);
   let lfPlain: string | null = null;
   if (r.lyricsfile) {
     try {

@@ -5922,7 +5922,7 @@ ${JSON.stringify(lines)}` }] }],
       if (ws && lp && lp < ws.length) {
         for (let j = 0; j < lp; j++) if (!ws[j].bg) ws[j].bgTimed = true;
       }
-      items.push({ t: l.t, end, until, side: sideOf(l), text: l.text, tr: l.tr || "", who: l.who || "", sc: l.sc ?? null, fill: !!l.fill, words: words2, est });
+      items.push({ t: l.t, end, until, side: sideOf(l), speaker: l.speaker || "", text: l.text, tr: l.tr || "", who: l.who || "", sc: l.sc ?? null, fill: !!l.fill, words: words2, est });
       if (l.end != null && next && next.t - l.end >= GAP_MIN && next.text !== "") {
         items.push({ t: l.end, end: next.t, gap: true });
       } else if (openGap) {
@@ -6007,7 +6007,36 @@ ${JSON.stringify(lines)}` }] }],
   function emptyModel() {
     return { kind: "none", items: [], plain: [], hasWords: false, source: "", matchDuration: 0, trackId: 0, shift: 0, timingEnd: 0, fit: false };
   }
-  function buildLyrics(r, media) {
+  function speakerKeys(lines) {
+    const seen = /* @__PURE__ */ new Map();
+    return lines.map((l) => {
+      const k = norm(l.text || "");
+      if (!k) return "";
+      const n = (seen.get(k) || 0) + 1;
+      seen.set(k, n);
+      return k + "#" + n;
+    });
+  }
+  function setSpeakers(lines, set) {
+    if (!set || !Object.keys(set).length) return lines;
+    const keys = speakerKeys(lines), own = (i) => !!keys[i] && Object.prototype.hasOwnProperty.call(set, keys[i]);
+    const out = lines.map((l, i) => own(i) ? { ...l, speaker: set[keys[i]] } : l);
+    const order = [...new Set(out.filter((l) => l.text && l.speaker).map((l) => norm(l.speaker)))];
+    let prev = "";
+    return out.map((l, i) => {
+      if (!l.text) {
+        prev = "";
+        return l;
+      }
+      const s = l.speaker ? norm(l.speaker) : "";
+      const first = !!s && s !== prev;
+      prev = s;
+      if (l.fill) return l;
+      if (!s) return l.sc === -1 && !own(i) ? l : { ...l, who: "", sc: null };
+      return { ...l, who: first ? l.speaker : "", sc: order.length >= 2 ? order.indexOf(s) % 4 : null };
+    });
+  }
+  function buildLyrics(r, media, speakers) {
     const lyr = emptyModel();
     lyr.matchDuration = r && r.duration ? r.duration : 0;
     lyr.trackId = r && r.id ? r.id : 0;
@@ -6022,7 +6051,7 @@ ${JSON.stringify(lines)}` }] }],
       return lyr;
     }
     const dur = media.duration || r.duration || 0;
-    const prep = (lines) => buildItems(fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full), dur);
+    const prep = (lines) => buildItems(setSpeakers(fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full), speakers), dur);
     let lfPlain = null;
     if (r.lyricsfile) {
       try {
@@ -6516,7 +6545,7 @@ ${JSON.stringify(lines)}` }] }],
         now: this.now,
         apply: (r) => {
           this.showing = r;
-          this.model = buildLyrics(r, this.media);
+          this.model = this.build(r);
           this.applyCachedTr();
           this.onChange("lyrics");
         }
@@ -6953,7 +6982,7 @@ ${JSON.stringify(lines)}` }] }],
       this.dropChoices();
       this.picker.stop();
       this.showing = r;
-      this.model = buildLyrics(r, this.media);
+      this.model = this.build(r);
       this.applyCachedTr();
       this.onChange("timing");
       this.onChange("lyrics");
@@ -7142,7 +7171,7 @@ ${JSON.stringify(lines)}` }] }],
       this.dropChoices();
       this.picker.stop();
       this.showing = r;
-      this.model = buildLyrics(r, this.media);
+      this.model = this.build(r);
       this.markCurrent();
       this.applyCachedTr();
       this.onChange("lyrics");
@@ -7226,7 +7255,7 @@ ${JSON.stringify(lines)}` }] }],
       this.picker.stop();
       this.dropChoices();
       this.showing = r;
-      this.model = buildLyrics(r, this.media);
+      this.model = this.build(r);
       this.markCurrent();
       this.applyCachedTr();
       this.onChange("lyrics");
@@ -7342,7 +7371,7 @@ ${JSON.stringify(lines)}` }] }],
       this.picker.stop();
       this.dropChoices();
       this.showing = r;
-      this.model = buildLyrics(r, this.media);
+      this.model = this.build(r);
       this.markCurrent();
       this.applyCachedTr();
       this.onChange("lyrics");
@@ -7445,7 +7474,7 @@ ${JSON.stringify(lines)}` }] }],
       this.store.set(this.yourKey(key), { at: this.now(), text: y.text, timed: null, r });
       if (!(this.showing && this.showing.yourWords) || this.timing) return;
       this.showing = r;
-      this.model = buildLyrics(r, this.media);
+      this.model = this.build(r);
       this.markCurrent();
       this.applyCachedTr();
       this.onChange("lyrics");
@@ -7467,7 +7496,58 @@ ${JSON.stringify(lines)}` }] }],
       this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed: timed2, r });
       if (key !== this.key || this.timing || !(this.showing && this.showing.yourWords)) return true;
       this.showing = r;
-      this.model = buildLyrics(r, this.media);
+      this.model = this.build(r);
+      this.markCurrent();
+      this.applyCachedTr();
+      this.onChange("lyrics");
+      return true;
+    }
+    // ---------- who sings which lines, set by hand ----------
+    // Kept for good per song, by line (see speakerKeys): a name, or '' for no one in particular. They
+    // go over what the lyrics say, for any lyrics of the song shown.
+    speakersKey(song) {
+      return "speakers:" + song;
+    }
+    speakersFor(song) {
+      const e = song ? this.store.get(this.speakersKey(song)) : null;
+      return e && e.set && typeof e.set === "object" ? e.set : null;
+    }
+    build(r) {
+      return buildLyrics(r, this.media, this.speakersFor(this.key));
+    }
+    /** The speakers named in this song's lyrics now, in order, and any set by hand before. */
+    speakerNames() {
+      const out = [], seen = /* @__PURE__ */ new Set();
+      const add = (n) => {
+        const k = norm(n);
+        if (k && !seen.has(k)) {
+          seen.add(k);
+          out.push(n.trim());
+        }
+      };
+      for (const it of this.model.items) if (it.speaker) add(it.speaker);
+      for (const v of Object.values(this.speakersFor(this.key) || {})) if (v) add(v);
+      return out;
+    }
+    /** Sets who sings these lines (model.items): a name, '' for no one in particular, or null for as the lyrics say. */
+    setSpeaker(items, name) {
+      const key = this.key, m = this.model;
+      if (!key || m.kind !== "synced" || !this.showing) return false;
+      const keys = speakerKeys(m.items.map((it) => ({ text: it.gap ? "" : it.text || "" })));
+      const set = { ...this.speakersFor(key) || {} };
+      const who = name == null ? null : name.replace(/\s+/g, " ").trim().slice(0, 40);
+      let any = false;
+      for (const i of items) {
+        const k = keys[i];
+        if (!k) continue;
+        if (who == null) delete set[k];
+        else set[k] = who;
+        any = true;
+      }
+      if (!any) return false;
+      if (Object.keys(set).length) this.store.set(this.speakersKey(key), { at: this.now(), set });
+      else this.store.remove(this.speakersKey(key));
+      this.model = this.build(this.showing);
       this.markCurrent();
       this.applyCachedTr();
       this.onChange("lyrics");
@@ -7553,7 +7633,7 @@ ${JSON.stringify(lines)}` }] }],
         this.ownPick = true;
       }
       this.showing = r || null;
-      this.model = buildLyrics(r || null, this.media);
+      this.model = this.build(r || null);
       if (!this.ownPick && this.model.kind === "synced" && r) this.picker.start(r, cacheKeyOf(asked.artist, asked.title));
       this.markCurrent();
       this.applyCachedTr();
@@ -7630,7 +7710,7 @@ ${JSON.stringify(lines)}` }] }],
         const shown = fixed || (written ? written.r : null) || r;
         this.ownPick = !!own;
         this.showing = shown;
-        this.model = buildLyrics(shown, this.media);
+        this.model = this.build(shown);
         this.markCurrent();
         if (this.model.kind === "synced" && !fixed && !shown.mine && !shown.aiWritten && !shown.yourWords) this.picker.start(shown, cacheKeyOf(artist, title));
         else this.picker.stop();
@@ -7705,7 +7785,7 @@ ${JSON.stringify(lines)}` }] }],
         if (signal.aborted || this.key !== key || this.ownPick || this.showing && this.showing.mine || !late || chooseLyrics(late, this.showing, dur()) !== late) return;
         this.showing = late;
         this.picker.stop();
-        this.model = buildLyrics(late, this.media);
+        this.model = this.build(late);
         this.applyCachedTr();
         this.onChange("lyrics");
       };
@@ -8094,6 +8174,7 @@ ${JSON.stringify(lines)}` }] }],
     pickerCount;
     pickerGo;
     pickerMark;
+    pickerSpeaker;
     choosing = false;
     // Marking lines timed wrong (while choosing): for which song and how many lines, each shown line's line
     // for the AI, the marks, the lines picked now, and whether the next click starts a new pick.
@@ -8218,6 +8299,7 @@ ${JSON.stringify(lines)}` }] }],
       this.credit.hidden = true;
       this.toastEl = el("div", "toast");
       this.menu = el("div", "lmenu");
+      this.menu.addEventListener("keydown", (ev) => ev.stopPropagation());
       this.menu.setAttribute("role", "menu");
       this.menu.hidden = true;
       this.picker = el("div", "lpicker");
@@ -8225,7 +8307,8 @@ ${JSON.stringify(lines)}` }] }],
       this.pickerCount = el("span", "lpicker-count");
       this.pickerGo = this.button("lpicker-go", "Explain", () => this.explainChosen());
       this.pickerMark = this.button("lpicker-mark", "Timed wrong…", () => this.markChosen());
-      this.picker.append(this.pickerCount, this.pickerGo, this.pickerMark, this.button("lpicker-no", "Cancel", () => this.stopChoosing()));
+      this.pickerSpeaker = this.button("lpicker-speaker", "Speaker…", () => this.openSpeakerMenu([...this.chosen].sort((a, b) => a - b), this.picker.getBoundingClientRect()));
+      this.picker.append(this.pickerCount, this.pickerGo, this.pickerSpeaker, this.pickerMark, this.button("lpicker-no", "Cancel", () => this.stopChoosing()));
       this.marker = el("div", "lmark");
       this.marker.hidden = true;
       this.markCount = el("span", "lmark-count");
@@ -8833,6 +8916,7 @@ ${JSON.stringify(lines)}` }] }],
     }
     // A box to type in, in the small menu, with a button that takes what's in it.
     textMenu(near, o) {
+      const single = o.rows === 1;
       this.closeMenu();
       const box = document.createElement("textarea");
       box.className = "lmenu-hint" + (o.wide ? " wide" : "");
@@ -8848,7 +8932,7 @@ ${JSON.stringify(lines)}` }] }],
         o.onGo(t);
       });
       box.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
+        if (ev.key === "Enter" && (single || ev.ctrlKey || ev.metaKey)) {
           ev.preventDefault();
           go.click();
         }
@@ -8878,6 +8962,58 @@ ${JSON.stringify(lines)}` }] }],
         yours && yours.timed ? this.menuEntry("Delete the AI’s timing", () => e.deleteYourTiming()) : null,
         local && local.checked ? this.menuEntry("Mark the timing as not checked", () => e.checkLocalSync(false)) : null
       ].filter((b) => !!b);
+    }
+    // Who sings these lines: a speaker the lyrics name (or set before), someone else, no one in particular
+    // (the middle), or as the lyrics say. Kept for this song; the first speaker goes on the left, the others
+    // on the right.
+    openSpeakerMenu(lines, near) {
+      const e = this.engine, its = lines.map((i) => e.model.items[i]).filter((it) => it && !it.gap && it.text);
+      if (!its.length) return;
+      this.closeMenu();
+      const names = e.speakerNames(), all = (name) => !!names.length && its.every((it) => norm(it.speaker || "") === norm(name));
+      const set = (name) => {
+        this.stopChoosing();
+        if (!e.setSpeaker(lines, name)) return;
+        this.toast(name == null ? "Speakers as the lyrics say." : name ? name + " sings " + (its.length === 1 ? "that line." : "those lines.") : "No one in particular sings " + (its.length === 1 ? "that line." : "those lines."), 3e3);
+      };
+      const pick4 = (label, on, run) => {
+        const b = this.button("lmenu-item lmenu-choice", "", () => {
+          this.closeMenu();
+          run();
+        });
+        b.setAttribute("role", "menuitemradio");
+        b.setAttribute("aria-checked", String(on));
+        b.append(el("span", "lmenu-tick"), el("span", "lmenu-src", label));
+        return b;
+      };
+      this.menu.replaceChildren(
+        el("div", "lmenu-note", its.length === 1 ? "Who sings this line?" : "Who sings these " + its.length + " lines?"),
+        ...names.map((n) => pick4(n, all(n), () => set(n))),
+        pick4("No one in particular", all(""), () => set("")),
+        this.sep(),
+        this.menuEntry("Someone else…", () => this.textMenu(near, {
+          note: "Their name, as it shows above their lines.",
+          value: "",
+          rows: 1,
+          max: 40,
+          placeholder: "A name",
+          label: "Who sings these lines",
+          go: "Set",
+          onGo: (n) => {
+            if (n.trim()) set(n);
+          }
+        })),
+        this.menuEntry("As the lyrics say", () => set(null)),
+        this.sep(),
+        this.menuEntry("Cancel", () => {
+        })
+      );
+      this.menu.hidden = false;
+      const r = this.menu.getBoundingClientRect();
+      this.menu.style.left = Math.max(8, Math.min(near.left, innerWidth - r.width - 8)) + "px";
+      this.menu.style.top = Math.max(8, Math.min(near.top - r.height - 6, innerHeight - r.height - 8)) + "px";
+      const focus = this.menu.querySelector('[aria-checked="true"]') || this.menu.querySelector("button");
+      focus.focus({ preventScroll: true });
     }
     /** The word timing menu, by a place on the page (also opened from the t-sync label by the cover). */
     openTimingMenu(near) {
@@ -9316,7 +9452,11 @@ ${JSON.stringify(lines)}` }] }],
       this.nodes[i].classList.add("picked");
       const e = this.engine;
       const groups = [
-        [this.menuEntry("Explain line", () => this.explainLines([i])), this.menuEntry("Choose more lines", () => this.startChoosing(i))],
+        [
+          this.menuEntry("Explain line", () => this.explainLines([i])),
+          this.menuEntry("Choose more lines", () => this.startChoosing(i)),
+          e.model.kind === "synced" ? this.menuEntry("Speaker…", () => this.openSpeakerMenu([i], this.nodes[i].getBoundingClientRect())) : null
+        ],
         [
           this.onAiTime && e.canMarkWrong() ? this.menuEntry("Mark as timed wrong…", () => this.startMarking([i])) : null,
           ...this.timingEntries(() => this.nodes[i].getBoundingClientRect())
@@ -9404,6 +9544,7 @@ ${JSON.stringify(lines)}` }] }],
       this.root.classList.add("choosing");
       this.picker.hidden = false;
       this.pickerMark.hidden = !(this.onAiTime && this.engine.canMarkWrong());
+      this.pickerSpeaker.hidden = this.engine.model.kind !== "synced";
       this.toggleChosen(first);
     }
     toggleChosen(i) {
@@ -9413,7 +9554,7 @@ ${JSON.stringify(lines)}` }] }],
       this.nodes[i].classList.toggle("chosen", this.chosen.has(i));
       const n = this.chosen.size;
       this.pickerCount.textContent = n === 1 ? "1 line chosen" : `${n} lines chosen`;
-      this.pickerGo.disabled = this.pickerMark.disabled = !n;
+      this.pickerGo.disabled = this.pickerMark.disabled = this.pickerSpeaker.disabled = !n;
     }
     stopChoosing() {
       if (!this.choosing) return;
@@ -9481,7 +9622,7 @@ ${JSON.stringify(lines)}` }] }],
         return;
       }
       if (!this.menu.hidden) {
-        ev.stopImmediatePropagation();
+        if (!(ev.target instanceof Node && this.menu.contains(ev.target))) ev.stopImmediatePropagation();
         if (ev.key === "Escape") {
           stop();
           this.closeMenu();

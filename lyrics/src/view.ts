@@ -5,6 +5,7 @@ import type { Item, Word } from './types.ts';
 import { candidates } from './match.ts';
 import { heldWords } from './held.ts';
 import { uploadBody } from './publish.ts';
+import { norm } from './text.ts';
 
 // Duets: soft tints so it's clear who sings (warm gold, sky blue, mint, pink).
 const SINGER_COLOURS = ['hsla(40, 95%, 80%, 1)', 'hsla(200, 95%, 80%, 1)', 'hsla(155, 70%, 78%, 1)', 'hsla(325, 85%, 84%, 1)'];
@@ -172,6 +173,7 @@ export class LyricsView {
   private readonly pickerCount: HTMLElement;
   private readonly pickerGo: HTMLButtonElement;
   private readonly pickerMark: HTMLButtonElement;
+  private readonly pickerSpeaker: HTMLButtonElement;
   private choosing = false;
   // Marking lines timed wrong (while choosing): for which song and how many lines, each shown line's line
   // for the AI, the marks, the lines picked now, and whether the next click starts a new pick.
@@ -294,6 +296,8 @@ export class LyricsView {
     this.credit.hidden = true;
     this.toastEl = el('div', 'toast');
     this.menu = el('div', 'lmenu');
+    // Keys typed in a menu (a name, a note) go no further than it.
+    this.menu.addEventListener('keydown', (ev) => ev.stopPropagation());
     this.menu.setAttribute('role', 'menu');
     this.menu.hidden = true;
     this.picker = el('div', 'lpicker');
@@ -301,7 +305,8 @@ export class LyricsView {
     this.pickerCount = el('span', 'lpicker-count');
     this.pickerGo = this.button('lpicker-go', 'Explain', () => this.explainChosen());
     this.pickerMark = this.button('lpicker-mark', 'Timed wrong…', () => this.markChosen());
-    this.picker.append(this.pickerCount, this.pickerGo, this.pickerMark, this.button('lpicker-no', 'Cancel', () => this.stopChoosing()));
+    this.pickerSpeaker = this.button('lpicker-speaker', 'Speaker…', () => this.openSpeakerMenu([...this.chosen].sort((a, b) => a - b), this.picker.getBoundingClientRect()));
+    this.picker.append(this.pickerCount, this.pickerGo, this.pickerSpeaker, this.pickerMark, this.button('lpicker-no', 'Cancel', () => this.stopChoosing()));
     this.marker = el('div', 'lmark');
     this.marker.hidden = true;
     this.markCount = el('span', 'lmark-count');
@@ -829,6 +834,7 @@ export class LyricsView {
 
   // A box to type in, in the small menu, with a button that takes what's in it.
   private textMenu(near: DOMRect, o: { note: string; value: string; rows: number; max: number; wide?: boolean; placeholder: string; label: string; go: string; onGo: (text: string) => void }) {
+    const single = o.rows === 1;
     this.closeMenu();
     const box = document.createElement('textarea');
     box.className = 'lmenu-hint' + (o.wide ? ' wide' : '');
@@ -839,7 +845,7 @@ export class LyricsView {
     box.spellcheck = false;
     box.setAttribute('aria-label', o.label);
     const go = this.button('lmenu-item lmenu-go', o.go, () => { const t = box.value; this.closeMenu(); o.onGo(t); });
-    box.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); go.click(); } });
+    box.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (single || ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); go.click(); } });
     this.menu.replaceChildren(el('div', 'lmenu-note', o.note), box, go, this.menuEntry('Cancel', () => {}));
     this.menu.hidden = false;
     const r = this.menu.getBoundingClientRect();
@@ -863,6 +869,47 @@ export class LyricsView {
       local && local.checked ? this.menuEntry('Mark the timing as not checked', () => e.checkLocalSync(false)) : null,
     ].filter((b): b is HTMLButtonElement => !!b);
   }
+  // Who sings these lines: a speaker the lyrics name (or set before), someone else, no one in particular
+  // (the middle), or as the lyrics say. Kept for this song; the first speaker goes on the left, the others
+  // on the right.
+  private openSpeakerMenu(lines: number[], near: DOMRect) {
+    const e = this.engine, its = lines.map((i) => e.model.items[i]).filter((it) => it && !it.gap && it.text);
+    if (!its.length) return;
+    this.closeMenu();
+    const names = e.speakerNames(), all = (name: string) => !!names.length && its.every((it) => norm(it.speaker || '') === norm(name));
+    const set = (name: string | null) => {
+      this.stopChoosing();
+      if (!e.setSpeaker(lines, name)) return;
+      this.toast(name == null ? 'Speakers as the lyrics say.' : name ? name + ' sings ' + (its.length === 1 ? 'that line.' : 'those lines.') : 'No one in particular sings ' + (its.length === 1 ? 'that line.' : 'those lines.'), 3000);
+    };
+    const pick = (label: string, on: boolean, run: () => void) => {
+      const b = this.button('lmenu-item lmenu-choice', '', () => { this.closeMenu(); run(); });
+      b.setAttribute('role', 'menuitemradio');
+      b.setAttribute('aria-checked', String(on));
+      b.append(el('span', 'lmenu-tick'), el('span', 'lmenu-src', label));
+      return b;
+    };
+    this.menu.replaceChildren(
+      el('div', 'lmenu-note', its.length === 1 ? 'Who sings this line?' : 'Who sings these ' + its.length + ' lines?'),
+      ...names.map((n) => pick(n, all(n), () => set(n))),
+      pick('No one in particular', all(''), () => set('')),
+      this.sep(),
+      this.menuEntry('Someone else…', () => this.textMenu(near, {
+        note: 'Their name, as it shows above their lines.', value: '', rows: 1, max: 40, placeholder: 'A name',
+        label: 'Who sings these lines', go: 'Set', onGo: (n) => { if (n.trim()) set(n); },
+      })),
+      this.menuEntry('As the lyrics say', () => set(null)),
+      this.sep(),
+      this.menuEntry('Cancel', () => {}),
+    );
+    this.menu.hidden = false;
+    const r = this.menu.getBoundingClientRect();
+    this.menu.style.left = Math.max(8, Math.min(near.left, innerWidth - r.width - 8)) + 'px';
+    this.menu.style.top = Math.max(8, Math.min(near.top - r.height - 6, innerHeight - r.height - 8)) + 'px';
+    const focus = (this.menu.querySelector('[aria-checked="true"]') || this.menu.querySelector('button')) as HTMLElement;
+    focus.focus({ preventScroll: true });
+  }
+
   /** The word timing menu, by a place on the page (also opened from the t-sync label by the cover). */
   openTimingMenu(near: DOMRect) {
     const entries = this.timingEntries(() => near);
@@ -1295,7 +1342,10 @@ export class LyricsView {
     const e = this.engine;
     // In groups, a line between: the line itself, its timing, its words, and Cancel.
     const groups: (HTMLElement | null)[][] = [
-      [this.menuEntry('Explain line', () => this.explainLines([i])), this.menuEntry('Choose more lines', () => this.startChoosing(i))],
+      [
+        this.menuEntry('Explain line', () => this.explainLines([i])), this.menuEntry('Choose more lines', () => this.startChoosing(i)),
+        e.model.kind === 'synced' ? this.menuEntry('Speaker…', () => this.openSpeakerMenu([i], this.nodes[i].getBoundingClientRect())) : null,
+      ],
       [
         this.onAiTime && e.canMarkWrong() ? this.menuEntry('Mark as timed wrong…', () => this.startMarking([i])) : null,
         ...this.timingEntries(() => this.nodes[i].getBoundingClientRect()),
@@ -1377,6 +1427,7 @@ export class LyricsView {
     this.root.classList.add('choosing');
     this.picker.hidden = false;
     this.pickerMark.hidden = !(this.onAiTime && this.engine.canMarkWrong());
+    this.pickerSpeaker.hidden = this.engine.model.kind !== 'synced';
     this.toggleChosen(first);
   }
 
@@ -1386,7 +1437,7 @@ export class LyricsView {
     this.nodes[i].classList.toggle('chosen', this.chosen.has(i));
     const n = this.chosen.size;
     this.pickerCount.textContent = n === 1 ? '1 line chosen' : `${n} lines chosen`;
-    this.pickerGo.disabled = this.pickerMark.disabled = !n;
+    this.pickerGo.disabled = this.pickerMark.disabled = this.pickerSpeaker.disabled = !n;
   }
 
   private stopChoosing() {
@@ -1446,7 +1497,8 @@ export class LyricsView {
     const stop = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
     if (this.timingKey(ev)) { stop(); return; }
     if (!this.menu.hidden) {
-      ev.stopImmediatePropagation();
+      // (Keys for the menu's own boxes reach them; it keeps them to itself.)
+      if (!(ev.target instanceof Node && this.menu.contains(ev.target))) ev.stopImmediatePropagation();
       if (ev.key === 'Escape') { stop(); this.closeMenu(); return; }
       if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !(ev.target instanceof HTMLTextAreaElement) && !(ev.target instanceof HTMLInputElement)) {
         stop();

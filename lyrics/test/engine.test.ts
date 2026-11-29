@@ -182,6 +182,31 @@ test('speakers the lyrics name themselves (not credited): names not lit, the fir
   assert.deepEqual(one.filter((x) => !x.gap).map((x) => [x.text, x.side ?? '']), [['Mama: come home', ''], ['a line', '']]);
 });
 
+test('speakers set by hand: kept for the song, the first on the left, others on the right, cleared again', async () => {
+  const storage = new MemoryStorage();
+  let { e } = engine(fakeFetch(records), storage);
+  play(e, 'lanterns'); await until(() => e.model.kind === 'synced');
+  const sung = () => e.model.items.map((it, i) => [it, i] as const).filter(([it]) => !it.gap && it.text);
+  const [a, b, c] = sung().map(([, i]) => i);
+  assert.equal(e.setSpeaker([a, b], 'Lina'), true);
+  assert.equal(e.setSpeaker([c], 'Toma'), true);
+  const side = (i: number) => e.model.items[i].side ?? '';
+  assert.deepEqual([side(a), side(b), side(c)], ['left', 'left', 'right']);
+  assert.deepEqual([e.model.items[a].who, e.model.items[b].who, e.model.items[c].who], ['Lina', '', 'Toma']);
+  assert.deepEqual(e.speakerNames(), ['Lina', 'Toma']);
+  // Lines no one in particular sings stay in the middle.
+  e.setSpeaker([b], '');
+  assert.equal(side(b), '');
+  // Played again later, they are kept.
+  ({ e } = engine(fakeFetch(records), storage));
+  play(e, 'lanterns'); await until(() => e.model.kind === 'synced');
+  assert.deepEqual([side(a), side(c)], ['left', 'right']);
+  // As the lyrics say: none left, nothing kept.
+  e.setSpeaker([a, b, c], null);
+  assert.deepEqual(sung().map(([it]) => it.side ?? ''), sung().map(() => ''));
+  assert.deepEqual(e.speakerNames(), []);
+});
+
 test('sections an upload left out are filled in from the complete text, marked as not timed', () => {
   const all = placeholderLines(12);
   const T = times(12, 10, 4);

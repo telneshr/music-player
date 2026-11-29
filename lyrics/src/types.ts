@@ -66,6 +66,8 @@ export interface Item {
   until?: number;
   /** In a duet, the side its singer is on. Otherwise centred. */
   side?: 'left' | 'right';
+  /** Who sings it (see Line.speaker). */
+  speaker?: string;
   /** Set by the view. */
   show?: Word[] | null;
   geo?: unknown;
