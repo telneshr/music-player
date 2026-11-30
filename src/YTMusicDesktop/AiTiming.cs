@@ -93,6 +93,7 @@ public static class AiTiming
         seconds ??= [];
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var vocab = LoadVocab();
+        FillSeams(voice.Letters);
         var given = lines.Select(l => l.T).ToArray();
         double?[]? rough = null;
         double shift = 0;
@@ -392,6 +393,19 @@ public static class AiTiming
         return em;
     }
 
+    // The song is heard in 30 s pieces: where two meet, a moment (20 ms) could be left out, with no letter
+    // likely at all (-1e4); a line's search then started its first word there (Das Sägewerk Bad
+    // Segeberg, 2026-11-30). Such a moment, between two heard ones, is heard as the one before it.
+    // (Kept runs and voices heard before have them too: they're filled when the words are placed.)
+    static void FillSeams(float[,] em)
+    {
+        int T = em.GetLength(0), V = em.GetLength(1);
+        bool Missing(int t) { for (int v = 0; v < V; v++) if (em[t, v] > -1e3f) return false; return true; }
+        for (int t = 1; t < T - 1; t++)
+            if (Missing(t) && !Missing(t - 1) && !Missing(t + 1))
+                for (int v = 0; v < V; v++) em[t, v] = em[t - 1, v];
+    }
+
     // ---------- 3. the words, a line at a time ----------
     // A word's letters as the model knows them: accents dropped (č is c), and the letters of Latin
     // alphabets that don't come apart that way spelled out (đ is d, ß is ss, æ is ae).
@@ -514,6 +528,18 @@ public static class AiTiming
                 {
                     int by = (int)((wwas - MovedAtLeast) * Fps);
                     late = (ws, by, wl, by + (int)(Math.Max(0.6, 0.12 * (wb - wa + 1)) * Fps), 2.0);
+                }
+                // That word held too long: the words after it follow soon (by HeldMarked after it started),
+                // heard where they are near it, not wherever their letters fit before the next line.
+                if (line.Wrong("long") && late == null && line.Word is int hw)
+                {
+                    int na = -1;
+                    for (int x = hw + 1; x < line.Words.Length && na < 0; x++) na = ownOwner.IndexOf(x);
+                    if (na >= 0)
+                    {
+                        int by = (int)((wwas + HeldMarked) * Fps), rest = line.Words.Length - hw - 1;
+                        late = (2 * (P + na) + 1, by, 2 * (P + L) - 1, by + (int)(Math.Max(1.0, 0.4 * rest) * Fps), 2.0);
+                    }
                 }
             }
             // The person marked the line as starting too early or too late where it was timed before: it pays

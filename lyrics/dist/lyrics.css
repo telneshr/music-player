@@ -448,6 +448,21 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .marking .lpicker, .marking .lbtns { display: none !important; }
 .timing .lmark { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .lmark button { transition: none; } }
+/* Adjusting a line's timing by hand: its words (each with when it starts), Earlier / Later. */
+.ladj-words { gap: 6px; }
+.lmark .ladj-word { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 12px; border-radius: 10px; }
+.ladj-t { font: 600 11px var(--font); opacity: .6; font-variant-numeric: tabular-nums; }
+.lmark .ladj-word[aria-pressed="true"] .ladj-t { opacity: .75; }
+.lmark .ladj-word.ladj-with { background: rgba(255, 255, 255, .26); }
+.lmark .ladj-word:disabled { opacity: .35; }
+.lmark .ladj-move { min-width: 88px; }
+.ladj-after { display: flex; align-items: center; gap: 8px; margin-left: 8px; cursor: pointer; opacity: .85; }
+.ladj-after input { width: 16px; height: 16px; margin: 0; accent-color: var(--fill, #fff); cursor: pointer; }
+.ladj-after input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.ladj .sm-gap { flex: 1; }
+.adjusting .line.adjusted { opacity: 1 !important; }
+.adjusting .lpicker, .adjusting .lbtns { display: none !important; }
+.timing .ladj { display: none !important; }
 /* Timing the words by hand: the song's lines to pick from, Start and End under the picked word, and a bar of keys. */
 .timing .stage, .timing .credit, .timing .lbtns, .timing .lpicker { display: none !important; }
 .ltiming { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; }

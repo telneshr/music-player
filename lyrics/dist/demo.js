@@ -7694,6 +7694,70 @@ ${JSON.stringify(lines)}` }] }],
       this.onChange("lyrics");
       return true;
     }
+    /* ---------- adjusting a line's word timing by hand ---------- */
+    // The timing made here that the lyrics shown have: over LRCLIB's lyrics (by the AI or by hand), or the
+    // AI's of the person's own lyrics; with the lyrics it times.
+    adjustSource() {
+      const key = this.key, s = this.showing;
+      if (!key || !s || this.timing || this.model.kind !== "synced") return null;
+      if (s.yourWords) {
+        const y = this.yourWordsFor(key);
+        return y && y.timed ? { base: this.yourRecord(y.text), lines: y.timed, y } : null;
+      }
+      if (!s.mine) return null;
+      const e = this.store.get(this.timingKey(key)), f = e ? parseTiming(e.file) : null, base = this.timingBase();
+      if (!f || !base || f.lrclib !== Number(base.id) || f.lines.length !== textLines(base).length) return null;
+      return { base, lines: f.lines, f };
+    }
+    /** A line shown (model.items) whose words were timed here: its words (as the lyrics have them) with
+     *  when each starts and ends (null: not timed; an end null: it lasts until the next word), to adjust
+     *  by hand. Null when it can't be. */
+    lineTiming(item) {
+      const src = this.adjustSource(), q4 = src ? this.aiLinesOfItems()[item] : null;
+      if (!src || q4 == null) return null;
+      const l = src.lines[q4], words2 = wordsOf(textLines(src.base)[q4] || "");
+      if (!l || l.length !== words2.length || !l.some((w) => w.t != null)) return null;
+      return { words: words2, t: l.map((w) => w.t), end: l.map((w) => w.end) };
+    }
+    /** Keeps new times for a line's words (as lineTiming gives them: starts in order, each end after its
+     *  start) and shows them. The timing stays the AI's, if it was: timing again with AI redoes the line. */
+    setLineTiming(item, t, end) {
+      const key = this.key, src = this.adjustSource(), q4 = src ? this.aiLinesOfItems()[item] : null;
+      if (!src || q4 == null) return false;
+      const old = src.lines[q4];
+      if (!old || t.length !== old.length || end.length !== old.length) return false;
+      const r2 = (x) => x == null ? null : Math.round(x * 100) / 100;
+      let last = -Infinity;
+      for (let j = 0; j < t.length; j++) {
+        const a = r2(t[j]), b = r2(end[j]);
+        if (a == null) continue;
+        if (!Number.isFinite(a) || a < 0 || a < last || b != null && !(b > a)) return false;
+        last = a;
+      }
+      const lines = src.lines.slice();
+      lines[q4] = t.map((a, j) => ({ t: r2(a), end: a == null ? null : r2(end[j]) }));
+      let r;
+      if (src.y) {
+        const f = { song: this.media.title, artist: this.media.artist, length: src.base.duration || 0, lrclib: 0, check: textCheck(textLines(src.base)), made: "ai", lines };
+        const applied = applyTiming(src.base, f);
+        r = applied ? { ...applied, id: "your-words", mine: void 0, yourWords: true } : null;
+        if (r) this.store.set(this.yourKey(key), { at: this.now(), text: src.y.text, timed: lines, r });
+      } else {
+        const f = { ...src.f, lines };
+        r = applyTiming(src.base, f);
+        if (r) this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(f), r });
+      }
+      if (!r) return false;
+      if (this.ownPick) this.store.remove(this.pickKey(key));
+      this.ownPick = false;
+      this.reoffer();
+      this.showing = r;
+      this.model = this.build(r);
+      this.markCurrent();
+      this.applyCachedTr();
+      this.onChange("lyrics");
+      return true;
+    }
     /** Forgets the words timed here for this song, and looks it up as usual. */
     deleteOwnTiming() {
       const asked = this.asked;
@@ -8327,6 +8391,8 @@ ${JSON.stringify(lines)}` }] }],
     "The AI’s words": '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>'
   };
   var CANT_MARK = "That line can’t be matched to the lyrics the AI timed.";
+  var ADJUST_STEP = 0.1;
+  var MIN_ADJUSTED = 0.05;
   var MENU_ICONS = [
     [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
     [/^Explain/, '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'],
@@ -8410,6 +8476,17 @@ ${JSON.stringify(lines)}` }] }],
     // (notes: by line, for the pick they were written for; song: the note with nothing picked.)
     marking = null;
     marker;
+    // Adjusting a line's word timing by hand: its words to pick from, Earlier / Later, and whether the
+    // words after the one picked move with it. Each change is kept and shown at once; Undo puts the line
+    // back as it was.
+    adjuster;
+    adjText;
+    adjWords;
+    adjAfter;
+    adjEarlier;
+    adjLater;
+    adjUndo;
+    adjusting = null;
     markCount;
     markChips;
     markNote;
@@ -8570,6 +8647,34 @@ ${JSON.stringify(lines)}` }] }],
       markTop.append(this.markCount);
       markBottom.append(this.markNote, this.button("lmark-no", "Cancel", () => this.stopChoosing()), this.markGo);
       this.marker.append(markTop, markChips, markBottom);
+      this.adjuster = el("div", "lmark ladj");
+      this.adjuster.hidden = true;
+      this.adjuster.setAttribute("role", "group");
+      this.adjuster.setAttribute("aria-label", "Adjust the timing of a line");
+      this.adjText = el("span", "lmark-count");
+      this.adjText.setAttribute("aria-live", "polite");
+      this.adjWords = el("div", "lmark-chips ladj-words");
+      this.adjAfter = document.createElement("input");
+      this.adjAfter.type = "checkbox";
+      this.adjAfter.checked = true;
+      this.adjAfter.addEventListener("change", () => {
+        if (this.adjusting) {
+          this.adjusting.after = this.adjAfter.checked;
+          this.drawAdjust();
+        }
+      });
+      const after = el("label", "ladj-after");
+      after.append(this.adjAfter, el("span", "", "The words after it too"));
+      this.adjEarlier = this.button("ladj-move", "Earlier", () => this.nudge(-ADJUST_STEP));
+      this.adjLater = this.button("ladj-move", "Later", () => this.nudge(ADJUST_STEP));
+      this.adjEarlier.title = "Starts " + ADJUST_STEP + " s sooner (←)";
+      this.adjLater.title = "Starts " + ADJUST_STEP + " s later (→)";
+      this.adjUndo = this.button("lmark-no", "Undo", () => this.undoAdjust());
+      const adjTop = el("div", "lmark-row"), adjMove = el("div", "lmark-row"), adjBottom = el("div", "lmark-row");
+      adjTop.append(this.adjText);
+      adjMove.append(this.adjEarlier, this.adjLater, after);
+      adjBottom.append(this.button("lmark-no", "Play the line", () => this.playAdjusted()), el("span", "sm-gap"), this.adjUndo, this.button("lmark-go", "Done", () => this.stopAdjust(true)));
+      this.adjuster.append(adjTop, this.adjWords, adjMove, adjBottom);
       this.expl = el("div", "expl");
       this.expl.hidden = true;
       const head = el("div", "expl-head");
@@ -8606,7 +8711,7 @@ ${JSON.stringify(lines)}` }] }],
       this.timingBox.addEventListener("mousedown", (ev) => {
         if (ev.target.closest("button")) ev.preventDefault();
       });
-      root.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.marker, this.expl, this.timingBox, this.menu);
+      root.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.marker, this.adjuster, this.expl, this.timingBox, this.menu);
       root.addEventListener("wheel", (ev) => this.onWheel(ev), { passive: false });
       root.addEventListener("mousemove", () => {
         if (this.free && this.returnTimer) this.armReturn();
@@ -8644,12 +8749,13 @@ ${JSON.stringify(lines)}` }] }],
     /** Something in the engine changed. */
     update(what) {
       if (what === "lyrics" || what === "translation") {
-        if (what === "lyrics" && this.lastKind === "synced" && this.engine.model.kind === "synced") this.fadeNext = true;
+        if (what === "lyrics" && this.lastKind === "synced" && this.engine.model.kind === "synced" && !this.adjusting) this.fadeNext = true;
         this.lastKind = this.engine.model.kind;
         const choicesOpen = !this.menu.hidden && this.menu.classList.contains("srcmenu");
         this.render();
         if (choicesOpen) this.openChoices();
         else this.reopenWhenDone();
+        if (this.adjusting) this.drawAdjust();
       }
       if (what === "track") {
         this.markLonger();
@@ -9507,6 +9613,107 @@ ${JSON.stringify(lines)}` }] }],
       const said = out.summary ? "Understood: " + out.summary : "Understood.";
       this.toast(said + (timed2 ? " Timing again…" : out.speakers.length ? "" : " Nothing to change."), 7e3);
     }
+    /* ---------- adjusting a line's word timing by hand ---------- */
+    startAdjust(item) {
+      const e = this.engine, lt = e.lineTiming(item);
+      if (!lt) return;
+      this.closeMenu();
+      this.stopChoosing();
+      const first = lt.t.findIndex((x) => x != null);
+      this.adjusting = { key: e.key, item, sel: first, after: this.adjAfter.checked, t0: lt.t.slice(), end0: lt.end.slice() };
+      this.adjuster.hidden = false;
+      this.root.classList.add("adjusting");
+      this.drawAdjust();
+      this.adjWords.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    }
+    stopAdjust(said) {
+      const a = this.adjusting;
+      if (!a) return;
+      this.adjusting = null;
+      this.adjuster.hidden = true;
+      this.root.classList.remove("adjusting");
+      this.nodes.forEach((n) => n.classList.remove("adjusted"));
+      const lt = this.engine.key === a.key ? this.engine.lineTiming(a.item) : null;
+      if (said && lt && lt.t.some((t, j) => t !== a.t0[j] || lt.end[j] !== a.end0[j])) this.toast("The new timing is kept.", 2500);
+    }
+    // The words of the line, the one picked pressed, each with when it starts.
+    drawAdjust() {
+      const a = this.adjusting, e = this.engine;
+      const lt = a && e.key === a.key ? e.lineTiming(a.item) : null;
+      if (!a || !lt) {
+        this.stopAdjust(false);
+        return;
+      }
+      this.nodes.forEach((n, i) => n.classList.toggle("adjusted", i === a.item));
+      const btns = lt.words.map((w2, j) => {
+        const t = lt.t[j], on = j === a.sel || a.after && a.sel >= 0 && j > a.sel && t != null;
+        const b = this.button("lmark-chip ladj-word", "", () => {
+          a.sel = j;
+          this.drawAdjust();
+        });
+        b.append(el("span", "ladj-w", e.shown(w2.trim())), el("span", "ladj-t", t == null ? "–" : t.toFixed(2)));
+        b.disabled = t == null;
+        b.setAttribute("aria-pressed", String(j === a.sel));
+        if (on && j !== a.sel) b.classList.add("ladj-with");
+        return b;
+      });
+      const had = this.adjuster.contains(document.activeElement) && document.activeElement.classList.contains("ladj-word");
+      this.adjWords.replaceChildren(...btns);
+      if (had) this.adjWords.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+      const w = a.sel >= 0 ? lt.words[a.sel].trim() : "";
+      this.adjText.textContent = w ? "“" + e.shown(w) + "”" + (a.after ? " and the words after it: " : ": ") + "move it earlier or later." : "Click a word, then move it earlier or later.";
+      this.adjEarlier.disabled = this.adjLater.disabled = a.sel < 0;
+      this.adjUndo.disabled = lt.t.every((t, j) => t === a.t0[j] && lt.end[j] === a.end0[j]);
+    }
+    // Moves the word picked (and the words after it, if so) by d seconds: never before the word before
+    // it, and alone, never past the next one. The word before ends by then.
+    nudge(d) {
+      const a = this.adjusting, e = this.engine;
+      const lt = a && e.key === a.key ? e.lineTiming(a.item) : null;
+      if (!a || !lt || a.sel < 0 || lt.t[a.sel] == null) return;
+      const t = lt.t.slice(), end = lt.end.slice(), j = a.sel, n = t.length;
+      let p = j - 1;
+      while (p >= 0 && t[p] == null) p--;
+      let q4 = j + 1;
+      while (q4 < n && t[q4] == null) q4++;
+      const to = a.after ? n - 1 : j;
+      let by = d;
+      if (p >= 0 && t[j] + by < t[p] + MIN_ADJUSTED) by = t[p] + MIN_ADJUSTED - t[j];
+      if (t[j] + by < 0) by = -t[j];
+      if (!a.after && q4 < n && t[j] + by > t[q4] - MIN_ADJUSTED) by = t[q4] - MIN_ADJUSTED - t[j];
+      by = Math.round(by * 100) / 100;
+      if (Math.abs(by) < 0.01) {
+        this.toast(d < 0 ? "It can’t start before the word before it." : "It can’t start after the next word.", 2500);
+        return;
+      }
+      for (let k = j; k <= to; k++) {
+        if (t[k] != null) t[k] = Math.round((t[k] + by) * 100) / 100;
+        if (end[k] != null) end[k] = Math.round((end[k] + by) * 100) / 100;
+      }
+      if (p >= 0 && end[p] != null && end[p] > t[j]) end[p] = end[p] - t[p] > 0.05 && t[j] > t[p] ? t[j] : null;
+      if (!a.after && q4 < n && end[j] != null && end[j] > t[q4]) end[j] = t[q4];
+      if (!e.setLineTiming(a.item, t, end)) {
+        this.toast("That timing couldn’t be kept.", 2500);
+        return;
+      }
+      this.drawAdjust();
+    }
+    undoAdjust() {
+      const a = this.adjusting;
+      if (!a || this.engine.key !== a.key) return;
+      if (this.engine.setLineTiming(a.item, a.t0, a.end0)) {
+        this.toast("The line is back as it was.", 2500);
+        this.drawAdjust();
+      }
+    }
+    // Plays the line from a moment before it.
+    playAdjusted() {
+      const a = this.adjusting, lt = a ? this.engine.lineTiming(a.item) : null;
+      const first = lt ? lt.t.find((x) => x != null) : null;
+      if (first == null) return;
+      this.seekTo(Math.max(0, first - 1.5));
+      if (this.onPlaying) this.onPlaying(true);
+    }
     // "Timed wrong…" on lines chosen: they become the lines picked for marking.
     markChosen() {
       this.startMarking([...this.chosen].sort((a, b) => a - b));
@@ -9838,6 +10045,7 @@ ${JSON.stringify(lines)}` }] }],
         ],
         [
           this.onAiTime && e.canMarkWrong() ? this.menuEntry("Mark as timed wrong…", () => this.startMarking([i])) : null,
+          e.lineTiming(i) ? this.menuEntry("Adjust the timing…", () => this.startAdjust(i)) : null,
           ...this.timingEntries(() => this.nodes[i].getBoundingClientRect())
         ],
         [
@@ -10015,8 +10223,22 @@ ${JSON.stringify(lines)}` }] }],
         }
         return;
       }
+      if (this.adjusting && ev.target instanceof Node && this.adjuster.contains(ev.target)) {
+        if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
+          stop();
+          this.nudge(ev.key === "ArrowLeft" ? -ADJUST_STEP : ADJUST_STEP);
+          return;
+        }
+        if (ev.key === " " || ev.key === "Enter") {
+          ev.stopImmediatePropagation();
+          return;
+        }
+      }
       if (ev.key !== "Escape") return;
-      if (this.choosing) {
+      if (this.adjusting) {
+        stop();
+        this.stopAdjust(true);
+      } else if (this.choosing) {
         stop();
         this.stopChoosing();
       } else if (!this.expl.hidden) {

@@ -1299,6 +1299,71 @@ export class LyricsEngine implements LyricsHost {
     return true;
   }
 
+  /* ---------- adjusting a line's word timing by hand ---------- */
+  // The timing made here that the lyrics shown have: over LRCLIB's lyrics (by the AI or by hand), or the
+  // AI's of the person's own lyrics; with the lyrics it times.
+  private adjustSource(): { base: LrcRecord; lines: OwnTiming['lines']; f?: OwnTiming; y?: YourWordsEntry } | null {
+    const key = this.key, s = this.showing;
+    if (!key || !s || this.timing || this.model.kind !== 'synced') return null;
+    if (s.yourWords) {
+      const y = this.yourWordsFor(key);
+      return y && y.timed ? { base: this.yourRecord(y.text), lines: y.timed, y } : null;
+    }
+    if (!s.mine) return null;
+    const e = this.store.get<OwnTimingEntry>(this.timingKey(key)), f = e ? parseTiming(e.file) : null, base = this.timingBase();
+    if (!f || !base || f.lrclib !== Number(base.id) || f.lines.length !== textLines(base).length) return null;
+    return { base, lines: f.lines, f };
+  }
+  /** A line shown (model.items) whose words were timed here: its words (as the lyrics have them) with
+   *  when each starts and ends (null: not timed; an end null: it lasts until the next word), to adjust
+   *  by hand. Null when it can't be. */
+  lineTiming(item: number): { words: string[]; t: (number | null)[]; end: (number | null)[] } | null {
+    const src = this.adjustSource(), q = src ? this.aiLinesOfItems()[item] : null;
+    if (!src || q == null) return null;
+    const l = src.lines[q], words = wordsOf(textLines(src.base)[q] || '');
+    if (!l || l.length !== words.length || !l.some((w) => w.t != null)) return null;
+    return { words, t: l.map((w) => w.t), end: l.map((w) => w.end) };
+  }
+  /** Keeps new times for a line's words (as lineTiming gives them: starts in order, each end after its
+   *  start) and shows them. The timing stays the AI's, if it was: timing again with AI redoes the line. */
+  setLineTiming(item: number, t: (number | null)[], end: (number | null)[]): boolean {
+    const key = this.key, src = this.adjustSource(), q = src ? this.aiLinesOfItems()[item] : null;
+    if (!src || q == null) return false;
+    const old = src.lines[q];
+    if (!old || t.length !== old.length || end.length !== old.length) return false;
+    const r2 = (x: number | null | undefined) => (x == null ? null : Math.round(x * 100) / 100);
+    let last = -Infinity;
+    for (let j = 0; j < t.length; j++) {
+      const a = r2(t[j]), b = r2(end[j]);
+      if (a == null) continue;
+      if (!Number.isFinite(a) || a < 0 || a < last || (b != null && !(b > a))) return false;
+      last = a;
+    }
+    const lines = src.lines.slice();
+    lines[q] = t.map((a, j) => ({ t: r2(a), end: a == null ? null : r2(end[j]) }));
+    let r: LrcRecord | null;
+    if (src.y) {
+      const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: src.base.duration || 0, lrclib: 0, check: textCheck(textLines(src.base)), made: 'ai', lines };
+      const applied = applyTiming(src.base, f);
+      r = applied ? { ...applied, id: 'your-words', mine: undefined, yourWords: true } : null;
+      if (r) this.store.set(this.yourKey(key), { at: this.now(), text: src.y.text, timed: lines, r } satisfies YourWordsEntry);
+    } else {
+      const f: OwnTiming = { ...src.f!, lines };
+      r = applyTiming(src.base, f);
+      if (r) this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(f), r } satisfies OwnTimingEntry);
+    }
+    if (!r) return false;
+    if (this.ownPick) this.store.remove(this.pickKey(key)); // (a pick of it from before would hide it)
+    this.ownPick = false;
+    this.reoffer();
+    this.showing = r;
+    this.model = this.build(r);
+    this.markCurrent();
+    this.applyCachedTr();
+    this.onChange('lyrics');
+    return true;
+  }
+
   /** Forgets the words timed here for this song, and looks it up as usual. */
   deleteOwnTiming(): void {
     const asked = this.asked;

@@ -98,6 +98,9 @@ const OWN_ICONS: Record<string, string> = {
 };
 const CANT_MARK = 'That line can’t be matched to the lyrics the AI timed.';
 
+// Adjusting a line's timing by hand: how far a word moves a press, and how close words may start.
+const ADJUST_STEP = 0.1, MIN_ADJUSTED = 0.05;
+
 const MENU_ICONS: [RegExp, string][] = [
   [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
   [/^Explain/, '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'],
@@ -188,6 +191,17 @@ export class LyricsView {
   // (notes: by line, for the pick they were written for; song: the note with nothing picked.)
   private marking: { key: string; count: number; of: (number | null)[]; marks: Map<number, Set<string>>; notes: Map<number, string>; song: string; sel: Set<number>; fresh: boolean } | null = null;
   private readonly marker: HTMLElement;
+  // Adjusting a line's word timing by hand: its words to pick from, Earlier / Later, and whether the
+  // words after the one picked move with it. Each change is kept and shown at once; Undo puts the line
+  // back as it was.
+  private readonly adjuster: HTMLElement;
+  private readonly adjText: HTMLElement;
+  private readonly adjWords: HTMLElement;
+  private readonly adjAfter: HTMLInputElement;
+  private readonly adjEarlier: HTMLButtonElement;
+  private readonly adjLater: HTMLButtonElement;
+  private readonly adjUndo: HTMLButtonElement;
+  private adjusting: { key: string; item: number; sel: number; after: boolean; t0: (number | null)[]; end0: (number | null)[] } | null = null;
   private readonly markCount: HTMLElement;
   private readonly markChips: HTMLButtonElement[];
   private readonly markNote: HTMLInputElement;
@@ -342,6 +356,29 @@ export class LyricsView {
     markTop.append(this.markCount);
     markBottom.append(this.markNote, this.button('lmark-no', 'Cancel', () => this.stopChoosing()), this.markGo);
     this.marker.append(markTop, markChips, markBottom);
+    this.adjuster = el('div', 'lmark ladj');
+    this.adjuster.hidden = true;
+    this.adjuster.setAttribute('role', 'group');
+    this.adjuster.setAttribute('aria-label', 'Adjust the timing of a line');
+    this.adjText = el('span', 'lmark-count');
+    this.adjText.setAttribute('aria-live', 'polite');
+    this.adjWords = el('div', 'lmark-chips ladj-words');
+    this.adjAfter = document.createElement('input');
+    this.adjAfter.type = 'checkbox';
+    this.adjAfter.checked = true;
+    this.adjAfter.addEventListener('change', () => { if (this.adjusting) { this.adjusting.after = this.adjAfter.checked; this.drawAdjust(); } });
+    const after = el('label', 'ladj-after');
+    after.append(this.adjAfter, el('span', '', 'The words after it too'));
+    this.adjEarlier = this.button('ladj-move', 'Earlier', () => this.nudge(-ADJUST_STEP));
+    this.adjLater = this.button('ladj-move', 'Later', () => this.nudge(ADJUST_STEP));
+    this.adjEarlier.title = 'Starts ' + ADJUST_STEP + ' s sooner (←)';
+    this.adjLater.title = 'Starts ' + ADJUST_STEP + ' s later (→)';
+    this.adjUndo = this.button('lmark-no', 'Undo', () => this.undoAdjust());
+    const adjTop = el('div', 'lmark-row'), adjMove = el('div', 'lmark-row'), adjBottom = el('div', 'lmark-row');
+    adjTop.append(this.adjText);
+    adjMove.append(this.adjEarlier, this.adjLater, after);
+    adjBottom.append(this.button('lmark-no', 'Play the line', () => this.playAdjusted()), el('span', 'sm-gap'), this.adjUndo, this.button('lmark-go', 'Done', () => this.stopAdjust(true)));
+    this.adjuster.append(adjTop, this.adjWords, adjMove, adjBottom);
     this.expl = el('div', 'expl');
     this.expl.hidden = true;
     const head = el('div', 'expl-head');
@@ -378,7 +415,7 @@ export class LyricsView {
     // A click on a word or button doesn't keep the keyboard there, so Space stays play and pause
     // instead of pressing it again. (Tab still reaches them.)
     this.timingBox.addEventListener('mousedown', (ev) => { if ((ev.target as Element).closest('button')) ev.preventDefault(); });
-    root.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.marker, this.expl, this.timingBox, this.menu);
+    root.append(this.stage, this.np, this.credit, buttons, this.toastEl, this.picker, this.marker, this.adjuster, this.expl, this.timingBox, this.menu);
     root.addEventListener('wheel', (ev) => this.onWheel(ev), { passive: false });
     root.addEventListener('mousemove', () => { if (this.free && this.returnTimer) this.armReturn(); });
     this.track.addEventListener('contextmenu', (ev) => this.onLineMenu(ev));
@@ -404,13 +441,14 @@ export class LyricsView {
   update(what: string): void {
     if (what === 'lyrics' || what === 'translation') {
       // Another upload or timing for the same song: fade over instead of a visible jump.
-      if (what === 'lyrics' && this.lastKind === 'synced' && this.engine.model.kind === 'synced') this.fadeNext = true;
+      if (what === 'lyrics' && this.lastKind === 'synced' && this.engine.model.kind === 'synced' && !this.adjusting) this.fadeNext = true;
       this.lastKind = this.engine.model.kind;
       // The lyrics' choice stays open over a redraw (a pick, or the search finishing), ticking anew.
       const choicesOpen = !this.menu.hidden && this.menu.classList.contains('srcmenu');
       this.render();
       if (choicesOpen) this.openChoices();
       else this.reopenWhenDone();
+      if (this.adjusting) this.drawAdjust();
     }
     if (what === 'track') { this.markLonger(); if (this.nodes.length && !this.jumping) this.layoutTo(this.idx); }
     if (what === 'timing') this.showTiming();
@@ -1159,6 +1197,98 @@ export class LyricsView {
     this.toast(said + (timed ? ' Timing again…' : out.speakers.length ? '' : ' Nothing to change.'), 7000);
   }
 
+  /* ---------- adjusting a line's word timing by hand ---------- */
+
+  private startAdjust(item: number) {
+    const e = this.engine, lt = e.lineTiming(item);
+    if (!lt) return;
+    this.closeMenu();
+    this.stopChoosing();
+    const first = lt.t.findIndex((x) => x != null);
+    this.adjusting = { key: e.key, item, sel: first, after: this.adjAfter.checked, t0: lt.t.slice(), end0: lt.end.slice() };
+    this.adjuster.hidden = false;
+    this.root.classList.add('adjusting');
+    this.drawAdjust();
+    (this.adjWords.querySelector('[aria-pressed="true"]') as HTMLElement | null)?.focus({ preventScroll: true });
+  }
+
+  private stopAdjust(said: boolean) {
+    const a = this.adjusting;
+    if (!a) return;
+    this.adjusting = null;
+    this.adjuster.hidden = true;
+    this.root.classList.remove('adjusting');
+    this.nodes.forEach((n) => n.classList.remove('adjusted'));
+    const lt = this.engine.key === a.key ? this.engine.lineTiming(a.item) : null;
+    if (said && lt && lt.t.some((t, j) => t !== a.t0[j] || lt.end[j] !== a.end0[j])) this.toast('The new timing is kept.', 2500);
+  }
+
+  // The words of the line, the one picked pressed, each with when it starts.
+  private drawAdjust() {
+    const a = this.adjusting, e = this.engine;
+    const lt = a && e.key === a.key ? e.lineTiming(a.item) : null;
+    if (!a || !lt) { this.stopAdjust(false); return; }
+    this.nodes.forEach((n, i) => n.classList.toggle('adjusted', i === a.item));
+    const btns = lt.words.map((w, j) => {
+      const t = lt.t[j], on = j === a.sel || (a.after && a.sel >= 0 && j > a.sel && t != null);
+      const b = this.button('lmark-chip ladj-word', '', () => { a.sel = j; this.drawAdjust(); });
+      b.append(el('span', 'ladj-w', e.shown(w.trim())), el('span', 'ladj-t', t == null ? '–' : t.toFixed(2)));
+      b.disabled = t == null;
+      b.setAttribute('aria-pressed', String(j === a.sel));
+      if (on && j !== a.sel) b.classList.add('ladj-with');
+      return b;
+    });
+    const had = this.adjuster.contains(document.activeElement) && (document.activeElement as HTMLElement).classList.contains('ladj-word');
+    this.adjWords.replaceChildren(...btns);
+    if (had) (this.adjWords.querySelector('[aria-pressed="true"]') as HTMLElement | null)?.focus({ preventScroll: true });
+    const w = a.sel >= 0 ? lt.words[a.sel].trim() : '';
+    this.adjText.textContent = w ? '“' + e.shown(w) + '”' + (a.after ? ' and the words after it: ' : ': ') + 'move it earlier or later.' : 'Click a word, then move it earlier or later.';
+    this.adjEarlier.disabled = this.adjLater.disabled = a.sel < 0;
+    this.adjUndo.disabled = lt.t.every((t, j) => t === a.t0[j] && lt.end[j] === a.end0[j]);
+  }
+
+  // Moves the word picked (and the words after it, if so) by d seconds: never before the word before
+  // it, and alone, never past the next one. The word before ends by then.
+  private nudge(d: number) {
+    const a = this.adjusting, e = this.engine;
+    const lt = a && e.key === a.key ? e.lineTiming(a.item) : null;
+    if (!a || !lt || a.sel < 0 || lt.t[a.sel] == null) return;
+    const t = lt.t.slice(), end = lt.end.slice(), j = a.sel, n = t.length;
+    let p = j - 1; while (p >= 0 && t[p] == null) p--;
+    let q = j + 1; while (q < n && t[q] == null) q++;
+    const to = a.after ? n - 1 : j;
+    let by = d;
+    if (p >= 0 && t[j]! + by < t[p]! + MIN_ADJUSTED) by = t[p]! + MIN_ADJUSTED - t[j]!;
+    if (t[j]! + by < 0) by = -t[j]!;
+    if (!a.after && q < n && t[j]! + by > t[q]! - MIN_ADJUSTED) by = t[q]! - MIN_ADJUSTED - t[j]!;
+    by = Math.round(by * 100) / 100;
+    if (Math.abs(by) < 0.01) { this.toast(d < 0 ? 'It can’t start before the word before it.' : 'It can’t start after the next word.', 2500); return; }
+    for (let k = j; k <= to; k++) {
+      if (t[k] != null) t[k] = Math.round((t[k]! + by) * 100) / 100;
+      if (end[k] != null) end[k] = Math.round((end[k]! + by) * 100) / 100;
+    }
+    // (The word before goes out when this one starts; moved alone, this one by the next one's start.)
+    if (p >= 0 && end[p] != null && end[p]! > t[j]!) end[p] = end[p]! - t[p]! > 0.05 && t[j]! > t[p]! ? t[j] : null;
+    if (!a.after && q < n && end[j] != null && end[j]! > t[q]!) end[j] = t[q];
+    if (!e.setLineTiming(a.item, t, end)) { this.toast('That timing couldn’t be kept.', 2500); return; }
+    this.drawAdjust();
+  }
+
+  private undoAdjust() {
+    const a = this.adjusting;
+    if (!a || this.engine.key !== a.key) return;
+    if (this.engine.setLineTiming(a.item, a.t0, a.end0)) { this.toast('The line is back as it was.', 2500); this.drawAdjust(); }
+  }
+
+  // Plays the line from a moment before it.
+  private playAdjusted() {
+    const a = this.adjusting, lt = a ? this.engine.lineTiming(a.item) : null;
+    const first = lt ? lt.t.find((x) => x != null) : null;
+    if (first == null) return;
+    this.seekTo(Math.max(0, first - 1.5));
+    if (this.onPlaying) this.onPlaying(true);
+  }
+
   // "Timed wrong…" on lines chosen: they become the lines picked for marking.
   private markChosen() {
     this.startMarking([...this.chosen].sort((a, b) => a - b));
@@ -1487,6 +1617,7 @@ export class LyricsView {
       ],
       [
         this.onAiTime && e.canMarkWrong() ? this.menuEntry('Mark as timed wrong…', () => this.startMarking([i])) : null,
+        e.lineTiming(i) ? this.menuEntry('Adjust the timing…', () => this.startAdjust(i)) : null,
         ...this.timingEntries(() => this.nodes[i].getBoundingClientRect()),
       ],
       [
@@ -1647,8 +1778,13 @@ export class LyricsView {
       }
       return;
     }
+    if (this.adjusting && ev.target instanceof Node && this.adjuster.contains(ev.target)) {
+      if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { stop(); this.nudge(ev.key === 'ArrowLeft' ? -ADJUST_STEP : ADJUST_STEP); return; }
+      if (ev.key === ' ' || ev.key === 'Enter') { ev.stopImmediatePropagation(); return; } // (the button or box focused)
+    }
     if (ev.key !== 'Escape') return;
-    if (this.choosing) { stop(); this.stopChoosing(); }
+    if (this.adjusting) { stop(); this.stopAdjust(true); }
+    else if (this.choosing) { stop(); this.stopChoosing(); }
     else if (!this.expl.hidden) { stop(); this.closeExplanation(); }
   }
 

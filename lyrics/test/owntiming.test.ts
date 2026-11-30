@@ -554,6 +554,55 @@ test('a note about one word of a line: that word is what the AI times again, fro
   assert.deepEqual(e.markResult(req.key), { marked: 1, changed: 1 });
 });
 
+test('a line’s word timing made here can be adjusted by hand: kept, shown, and checked', async () => {
+  const storage = new MemoryStorage();
+  const e = engine(storage);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const first = e.model.items.findIndex((it) => !it.gap && it.text && /boats/.test(it.text));
+  assert.equal(e.lineTiming(first), null); // (LRCLIB's own timing: nothing made here yet)
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]], [4.2, null, 7.1]), true);
+  const lt = e.lineTiming(first)!;
+  assert.equal(lt.words.length, 5);
+  assert.deepEqual(lt.t, [2.1, 2.5, 2.9, 3.2, 3.6]);
+  // The last three words a little earlier.
+  const t = lt.t.map((x, j) => (j >= 2 && x != null ? Math.round((x - 0.2) * 100) / 100 : x));
+  const end = lt.end.map((x) => (x != null ? Math.round((x - 0.2) * 100) / 100 : x));
+  assert.equal(e.setLineTiming(first, t, end), true);
+  assert.deepEqual(e.model.items[first].words!.map((w) => w.t), [2.1, 2.5, 2.7, 3, 3.4]);
+  assert.ok(e.model.mine);
+  assert.equal(e.ownTimingMade(req.key), 'ai'); // (still the AI's: timing again with AI redoes it)
+  // Starts out of order, or an end before its start: refused, nothing changes.
+  assert.equal(e.setLineTiming(first, [2.1, 2.0, 2.7, 3, 3.4], end), false);
+  assert.equal(e.setLineTiming(first, t, [null, null, null, null, 3.0]), false);
+  assert.equal(e.setLineTiming(first, t.slice(1), end.slice(1)), false);
+  assert.deepEqual(e.lineTiming(first)!.t, [2.1, 2.5, 2.7, 3, 3.4]);
+  // Kept: the song played again shows it.
+  const again = engine(storage);
+  again.setTrack(song);
+  await until(() => again.model.kind === 'synced' && !!again.model.mine);
+  assert.deepEqual(again.model.items[first].words!.map((w) => w.t), [2.1, 2.5, 2.7, 3, 3.4]);
+});
+
+test('the AI’s timing of the person’s own lyrics can be adjusted by hand too', async () => {
+  const e = engine(new MemoryStorage());
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req0 = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req0.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]]), true);
+  assert.equal(e.saveYourWords(e.yourWordsDraft().replace('drift away', 'drift far away')), true);
+  assert.deepEqual(e.yourWordsShown(), { timed: true });
+  const first = e.model.items.findIndex((it) => !it.gap && it.text && /boats/.test(it.text));
+  const lt = e.lineTiming(first)!;
+  assert.ok(lt && lt.t[0] != null);
+  const t = lt.t.map((x) => (x != null ? Math.round((x + 0.1) * 100) / 100 : x));
+  const end = lt.end.map((x) => (x != null ? Math.round((x + 0.1) * 100) / 100 : x));
+  assert.equal(e.setLineTiming(first, t, end), true);
+  assert.equal(e.model.items[first].words![0].t, Math.round((lt.t[0]! + 0.1) * 100) / 100);
+  assert.deepEqual(e.yourWordsShown(), { timed: true });
+});
+
 test('the word a note names is found by its letters, and the same one among the AI’s words', () => {
   const shown = [{ text: 'Go ' }, { text: 'g-g-go, ' }, { text: 'go ' }, { text: 'now' }];
   assert.equal(wordNamed(shown, 'G-G-GO', 2), 1);
