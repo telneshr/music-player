@@ -1312,7 +1312,7 @@ export class LyricsView {
   }
   private markTiming(which: 'start' | 'end') {
     const p = which === 'start' ? this.engine.markStart() : this.engine.markEnd();
-    if (p) this.toast(p);
+    if (p) this.toast(p, 7000);
   }
   private saveTiming() {
     if (this.engine.saveTiming()) this.toast('Timing saved. It shows for this song from now on.');

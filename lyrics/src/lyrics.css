@@ -280,7 +280,8 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .trbtn.active { background: rgba(255, 255, 255, .22); }
 .trbtn.busy { opacity: .5; }
 .toast {
-  position: absolute; left: 50%; top: 18px; transform: translate(-50%, -8px); z-index: 3;
+  position: absolute; left: 50%; top: 18px; transform: translate(-50%, -8px); z-index: 7; /* (over the hand timer and menus) */
+  width: max-content; max-width: min(560px, calc(100% - 32px)); box-sizing: border-box; text-align: center;
   font: 500 13px var(--font); padding: 8px 14px; border-radius: 10px;
   background: rgba(30, 30, 36, .92); opacity: 0; pointer-events: none;
   transition: opacity .3s ease, transform .3s ease;

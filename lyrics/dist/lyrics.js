@@ -9756,7 +9756,7 @@ ${JSON.stringify(lines)}` }] }],
     }
     markTiming(which) {
       const p = which === "start" ? this.engine.markStart() : this.engine.markEnd();
-      if (p) this.toast(p);
+      if (p) this.toast(p, 7e3);
     }
     saveTiming() {
       if (this.engine.saveTiming()) this.toast("Timing saved. It shows for this song from now on.");
