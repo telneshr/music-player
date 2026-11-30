@@ -784,7 +784,7 @@ export class LyricsEngine implements LyricsHost {
    *  (the model knows a to z).
    *  fixes: lines shown (model.items) the person marked as timed wrong, and what's wrong with each
    *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently. */
-  aiRequest(fixes?: { item: number; fix: string[]; word?: number }[] | null): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; word?: number }[] } | null {
+  aiRequest(fixes?: { item: number; fix: string[]; word?: number }[] | null): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; word?: number; at?: number }[] } | null {
     const key = this.key;
     if (!key || this.timing || !this.aiMayTime(key)) return null;
     const base = this.aiBase(key);
@@ -804,7 +804,7 @@ export class LyricsEngine implements LyricsHost {
       return s == null ? undefined : Math.round((s + sh) * 100) / 100;
     };
     this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
-    const out: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; word?: number }[] = lines.map((l, i) => {
+    const out: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; word?: number; at?: number }[] = lines.map((l, i) => {
       if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: [] };
       let words = wordsOf(l).map((w) => (UNSUNG.test(w.trim()) ? '' : w.trim()));
       if (reps[i] > 1) { const sung = words.slice(0, -1); words = Array.from({ length: reps[i] }, () => sung).flat(); }
@@ -814,6 +814,14 @@ export class LyricsEngine implements LyricsHost {
     if (fixes && fixes.length) {
       const of = this.aiLinesOfItems(), marks = new Map<number, { old: number[]; word?: { at: number; was: number } }>();
       this.aiMarks.set(key, marks);
+      // Where the timing shown starts each line: when only the lines marked are heard again, the others
+      // tell the AI how far the song is from LRCLIB's times.
+      of.forEach((q, i) => {
+        const it = this.model.items[i];
+        if (q == null || !it || !out[q] || out[q].at != null || !out[q].words.length) return;
+        const at = it.words && it.words.length ? it.words[0].t : it.t;
+        if (Number.isFinite(at)) out[q] = { ...out[q], at: Math.round(at * 100) / 100 };
+      });
       for (const f of fixes) {
         const q = of[f.item], it = this.model.items[f.item], fix = f.fix.filter((x) => FIXES.includes(x));
         if (q == null || !it || !fix.length || !out[q].words.length) continue;

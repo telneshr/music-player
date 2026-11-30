@@ -908,6 +908,8 @@
     next: () => player().nextVideo(),
     prev: () => player().previousVideo(),
     seek: (c) => player().seekTo(c.value, true),
+    // (Plays on if paused: the AI listening again to the lines marked, which it moves the song to.)
+    resume: () => { const v = video(); if (v && v.paused) player().playVideo(); },
     volume: (c) => player().setVolume(c.value),
     jump: (c) => jump(c.value, c.id),
     jumpAuto: (c) => { if (Number.isInteger(c.value) && typeof c.id === 'string') jumpAuto(c.value, c.id); },

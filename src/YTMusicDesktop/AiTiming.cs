@@ -29,8 +29,10 @@ public static class AiTiming
     /// <remarks>Fix: what the person marked wrong with the line as the AI timed it before ("early": it starts
     /// too early, "late": too late, "long": a word stays lit too long, "fast": words go too fast), and Was:
     /// where that timing started it (seconds). Word: the fix is about that word of the line only (by
-    /// Words), "early" / "late" then being where it starts, and Was where it started.</remarks>
-    public sealed record LineIn(double? T, string[] Words, double? Stop = null, string[]? Fix = null, double? Was = null, int? Word = null)
+    /// Words), "early" / "late" then being where it starts, and Was where it started. At: where the AI's
+    /// timing shown starts the line (asked again with lines marked): what the song's other lines say
+    /// of LRCLIB's times when only the lines marked are heard.</remarks>
+    public sealed record LineIn(double? T, string[] Words, double? Stop = null, string[]? Fix = null, double? Was = null, int? Word = null, double? At = null)
     {
         public bool Wrong(string what) => Fix != null && Array.IndexOf(Fix, what) >= 0;
     }
@@ -44,7 +46,7 @@ public static class AiTiming
             : null;
         var words = e.GetProperty("words").EnumerateArray().Select(w => w.GetString() ?? "").ToArray();
         int? word = Num(e, "word") is double wd && wd >= 0 && wd < words.Length && wd == Math.Floor(wd) ? (int)wd : null;
-        return new LineIn(Num(e, "t"), words, Num(e, "stop"), fix is { Length: > 0 } ? fix : null, Num(e, "was"), fix is { Length: > 0 } ? word : null);
+        return new LineIn(Num(e, "t"), words, Num(e, "stop"), fix is { Length: > 0 } ? fix : null, Num(e, "was"), fix is { Length: > 0 } ? word : null, Num(e, "at"));
     }
 
     /// <summary>Per line, per word: when it starts (seconds), or null (not placed). A line is null when
@@ -109,15 +111,17 @@ public static class AiTiming
             // carelessly), more than a line's window allows. The whole-song pass says by how much: when
             // most lines agree on it, every time is moved by it.
             rough = RoughTimes(voice.Letters, lines, vocab, covered);
+            // (Only the lines marked heard: where the AI's timing shown starts the song's lines says it.)
+            var d = rough == null ? [] : lines.Select((l, k) => l.T is double t && rough[k] is double r ? r - t : double.NaN).Where(x => !double.IsNaN(x)).Order().ToList();
+            if (d.Count < 6) d = lines.Where(l => l.T != null && l.At != null).Select(l => l.At!.Value - l.T!.Value).Order().ToList();
+            if (d.Count >= 6)
+            {
+                double mid = d[d.Count / 2];
+                int agree = d.Count(x => Math.Abs(x - mid) <= 0.6);
+                if (Math.Abs(mid) >= 0.4 && agree >= d.Count * 0.6) { shift = Math.Round(mid, 2); lines = lines.Select(l => l.T is double t ? l with { T = t + shift, Stop = l.Stop + shift } : l).ToList(); }
+            }
             if (rough != null)
             {
-                var d = lines.Select((l, k) => l.T is double t && rough[k] is double r ? r - t : double.NaN).Where(x => !double.IsNaN(x)).Order().ToList();
-                if (d.Count >= 6)
-                {
-                    double mid = d[d.Count / 2];
-                    int agree = d.Count(x => Math.Abs(x - mid) <= 0.6);
-                    if (Math.Abs(mid) >= 0.4 && agree >= d.Count * 0.6) { shift = Math.Round(mid, 2); lines = lines.Select(l => l.T is double t ? l with { T = t + shift, Stop = l.Stop + shift } : l).ToList(); }
-                }
                 // And line by line: where the whole-song pass found a line near its time (within 1.5 s),
                 // it's looked for from there (LRCLIB's times can be a second off here and there); farther
                 // off, the pass went astray (an echo of the line elsewhere), and LRCLIB's time is kept.
@@ -1037,13 +1041,13 @@ public static class AiTiming
         WriteVoice(run + ".voice.bin", v);
         File.WriteAllText(run + ".lines.json", JsonSerializer.Serialize(new
         {
-            lines = lines.Select(l => new { t = l.T, words = l.Words, stop = l.Stop, fix = l.Fix, was = l.Was, word = l.Word }),
+            lines = lines.Select(l => new { t = l.T, words = l.Words, stop = l.Stop, fix = l.Fix, was = l.Was, word = l.Word, at = l.At }),
             heard = heard.Select(h => new[] { h.from, h.to }),
             length,
         }));
     }
 
-    static void WriteVoice(string path, Voice v)
+    internal static void WriteVoice(string path, Voice v)
     {
         using var bw = new BinaryWriter(File.Create(path));
         int T = v.Letters.GetLength(0), V = v.Letters.GetLength(1);
@@ -1052,7 +1056,7 @@ public static class AiTiming
         bw.Write(v.Level.Length); foreach (var x in v.Level) bw.Write(x);
     }
 
-    static Voice ReadVoice(string path)
+    internal static Voice ReadVoice(string path)
     {
         using var br = new BinaryReader(File.OpenRead(path));
         int T = br.ReadInt32(), V = br.ReadInt32(); bool sep = br.ReadBoolean(); string dev = br.ReadString();

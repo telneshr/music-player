@@ -264,7 +264,7 @@ function aiJob(key, kind) { aiTitles.set(key, state.title || ''); aiJobs.delete(
 // What the app says the AI does for a song: listening or working keeps the sign; anything else ends it.
 function aiJobState(key, st) {
   const j = aiJobs.get(key);
-  if (st === 'listening' || st === 'listeningWhole' || st === 'working') {
+  if (st === 'listening' || st === 'listeningWhole' || st === 'listeningLines' || st === 'working') {
     aiJobs.delete(key);
     aiJobs.set(key, { kind: j ? j.kind : 'time', state: st });
   } else aiJobs.delete(key);
@@ -286,6 +286,7 @@ setInterval(aiAutoCheck, 4000);
 const AI_SAYS = {
   listening: 'Listening to the song: its words are timed once it has played through.',
   listeningWhole: 'Listening to the song: play it from start to end, and its words follow once it ends.',
+  listeningLines: 'Listening again to just the lines you marked: the song moves to them. Their words follow once they’ve played.',
   working: 'The AI is on it: its words follow in a minute.',
   partly: 'Only part of the song was heard. Its words are timed there, and the rest next time it plays.',
   partlyWhole: 'Not all of the song was heard. Play it from its start to its end, and ask again.',
@@ -1887,7 +1888,7 @@ function showAiChip() {
     const [key, j] = last, song = aiSong(key), listening = j.state !== 'working', write = j.kind === 'write';
     c.querySelector('.aitext').textContent = listening ? 'AI is listening' : write ? 'AI is writing the words' : 'AI is timing the words';
     c.title = listening
-      ? 'The AI is listening to ' + song + ' to ' + (write ? 'write down its words' : 'time its words') + (j.state === 'listeningWhole' ? '. Play it from its start to its end.' : '. Let it play through.')
+      ? 'The AI is listening to ' + song + ' to ' + (write ? 'write down its words' : 'time its words') + (j.state === 'listeningWhole' ? '. Play it from its start to its end.' : j.state === 'listeningLines' ? ', just the lines you marked: the song moves to them.' : '. Let it play through.')
       : 'The AI is ' + (write ? 'writing down the words of ' : 'timing the words of ') + song + '. They follow in a minute.';
     c.title += ' Click to stop it.';
     c.classList.toggle('working', !listening);

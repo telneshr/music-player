@@ -12,7 +12,11 @@ namespace YTMusicDesktop;
 /// and the interface gets when each word starts.
 /// The sound is held in memory only, never saved or sent anywhere. What the AI heard of the last song
 /// it worked on (the vocals, and the letters it heard in them) is kept a while, so asking again (with
-/// extra words, say) needn't play the song again: until another song is heard, or 15 minutes.
+/// extra words, say) needn't play the song again: until another song is heard, or 15 minutes. The
+/// letters it heard (how likely each letter is, every 20 ms, and how loud the voice is: no sound) are
+/// also kept on this PC for the last songs it heard (see Heard), so timing a song again needs no
+/// listening after the app was closed either. Asked again with lines marked and nothing of the song
+/// kept, only the lines marked are listened to: the song moves to them and plays.
 /// The automatic timing waits while a game runs (or anything full screen); asked from the menu, it doesn't.
 /// </summary>
 sealed class AiListen
@@ -44,6 +48,8 @@ sealed class AiListen
         /// <summary>Stopped by the person: nothing more is done for it, and its answer is dropped.</summary>
         public volatile bool Stopped;
         public bool Whole => Lines == null || Lines.All(l => l.T == null);
+        /// <summary>Only some lines are wanted (lines marked): the song is moved to each in turn.</summary>
+        public bool Jump;
     }
 
     sealed class Job
@@ -53,6 +59,7 @@ sealed class AiListen
         public float[] L = [], R = [];
         public bool Ending; // (the song is over: its last pieces are awaited)
         public readonly List<(double from, double to)> Heard = [];
+        public double JumpedTo = -1; // (where the song was last moved to)
     }
 
     sealed record Kept(string Video, AiTiming.Voice Voice, List<(double from, double to)> Heard, DateTime At);
@@ -86,7 +93,18 @@ sealed class AiListen
         var length = root.TryGetProperty("length", out var l) && l.ValueKind == JsonValueKind.Number ? l.GetDouble() : 0;
         var needed = AiTiming.Windows(lines, length);
         if (needed.Count == 0) { if (!auto) Say(key, "failed", false); return; }
-        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root), Note = NoteOf(root) });
+        // Asked again with lines marked: only theirs need hearing (with a little around each, as the AI
+        // may find a line a second or so off LRCLIB's time); the other lines keep their timing.
+        var marked = auto ? [] : Enumerable.Range(0, lines.Count).Where(k => lines[k].Fix != null)
+            .Select(k => AiTiming.Window(lines, k, length)).OfType<(double from, double to)>().ToList();
+        bool some = marked.Count > 0;
+        if (some)
+        {
+            var near = new List<(double from, double to)>();
+            foreach (var (from, to) in marked) AddRange(near, (Math.Max(0, from - Around), length > 0 ? Math.Min(length, to + Around) : to + Around));
+            needed = near;
+        }
+        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root), Note = NoteOf(root), Jump = some });
     }
 
     /// <summary>The interface asks for a song's words to be written down (it has no lyrics):
@@ -112,7 +130,14 @@ sealed class AiListen
         // Heard already (asked again): no need to play it again.
         var k = kept;
         if (k != null && (DateTime.Now - k.At > KeptFor)) kept = k = null;
-        if (k != null && k.Video == want.Video && want.Needed.All(w => Covers(k.Heard, w)))
+        // (Heard before the app was closed: what it heard is on this PC. Writing words needs the sound.)
+        if ((k == null || k.Video != want.Video) && want.Lines != null && Heard.Load(want.Video) is var (voice, heardThen))
+        {
+            kept = k = new Kept(want.Video, voice, heardThen, DateTime.Now);
+            var mine = k;
+            _ = Task.Delay(KeptFor).ContinueWith(_ => { if (kept == mine) kept = null; });
+        }
+        if (k != null && k.Video == want.Video && want.Needed.All(w => Covers(k.Heard, w)) && (want.Lines != null || k.Voice.Samples.Length > 0))
         {
             log($"ai: {(want.Lines == null ? "writing" : "timing")} again from what was heard");
             Say(want.Key, "working", want.Auto);
@@ -127,9 +152,10 @@ sealed class AiListen
         }
         if (job != null) Finish(job); // (the one before, with what was heard of it)
         job = new Job { Want = want };
-        log($"ai listening ({(want.Auto ? "auto" : "asked")}, {(want.Lines == null ? "to write the words" : want.Lines.Count + " lines")})"); // (no lyrics, no title)
+        log($"ai listening ({(want.Auto ? "auto" : "asked")}, {(want.Lines == null ? "to write the words" : want.Lines.Count + " lines")}{(want.Jump ? ", " + want.Needed.Count + " stretch(es) only" : "")})"); // (no lyrics, no title)
         Listen(want.Video);
-        Say(want.Key, want.Whole ? "listeningWhole" : "listening", want.Auto); // (the page shows it while it lasts; a toast only when asked)
+        Say(want.Key, want.Jump ? "listeningLines" : want.Whole ? "listeningWhole" : "listening", want.Auto); // (the page shows it while it lasts; a toast only when asked)
+        if (want.Jump) JumpTo(job, -1);
     }
 
     /// <summary>A few seconds of the song: {id, at, rate, data} (16-bit stereo, base64).</summary>
@@ -157,7 +183,25 @@ sealed class AiListen
         if (n <= 0) return;
         for (int i = 0; i < n; i++) { j.L[start + i] = pcm[2 * i] / 32768f; j.R[start + i] = pcm[2 * i + 1] / 32768f; }
         AddRange(j.Heard, (at, at + n / (double)rate));
-        if (j.Want.Needed.All(w => Covers(j.Heard, w))) Finish(j);
+        if (j.Want.Needed.All(w => Covers(j.Heard, w))) { Finish(j); return; }
+        if (j.Want.Jump) JumpTo(j, at + n / (double)rate);
+    }
+
+    // Around each line marked, this much more is heard (seconds).
+    const double Around = 2.0;
+
+    // Listening to some lines only: the song goes to the next stretch not heard yet, when it plays
+    // elsewhere (now: where it is, -1 not known), and plays.
+    void JumpTo(Job j, double now)
+    {
+        var next = j.Want.Needed.Where(w => !Covers(j.Heard, w)).Select(w => ((double from, double to)?)w).FirstOrDefault();
+        if (next is not var (from, to)) return;
+        if (now >= from - 0.5 && now < to) return; // (playing it now)
+        double go = Math.Max(0, from - 0.5);
+        if (Math.Abs(j.JumpedTo - go) < 0.01 && now >= 0 && now < go + 2) return; // (just moved there)
+        j.JumpedTo = go;
+        toPlayer(JsonSerializer.Serialize(new { cmd = "seek", value = go }));
+        toPlayer(JsonSerializer.Serialize(new { cmd = "resume", value = 0 }));
     }
 
     /// <summary>The page's state: another song means the one listened to is over. Its last seconds are
@@ -248,6 +292,7 @@ sealed class AiListen
                 var voice = AiTiming.Listen(j.L, j.R, j.Rate, true, seconds);
                 j.L = []; j.R = []; // (the sound goes now: only what the AI heard in it is kept)
                 k = kept = new Kept(want.Video, voice, j.Heard.ToList(), DateTime.Now);
+                try { Heard.Save(want.Video, voice, k.Heard); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                 var mine = k;
                 _ = Task.Delay(KeptFor).ContinueWith(_ => { if (kept == mine) kept = null; });
             }

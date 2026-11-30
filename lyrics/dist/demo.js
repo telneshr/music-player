@@ -7145,6 +7145,12 @@ ${JSON.stringify(lines)}` }] }],
       if (fixes && fixes.length) {
         const of = this.aiLinesOfItems(), marks = /* @__PURE__ */ new Map();
         this.aiMarks.set(key, marks);
+        of.forEach((q4, i) => {
+          const it = this.model.items[i];
+          if (q4 == null || !it || !out[q4] || out[q4].at != null || !out[q4].words.length) return;
+          const at = it.words && it.words.length ? it.words[0].t : it.t;
+          if (Number.isFinite(at)) out[q4] = { ...out[q4], at: Math.round(at * 100) / 100 };
+        });
         for (const f of fixes) {
           const q4 = of[f.item], it = this.model.items[f.item], fix = f.fix.filter((x) => FIXES.includes(x));
           if (q4 == null || !it || !fix.length || !out[q4].words.length) continue;
