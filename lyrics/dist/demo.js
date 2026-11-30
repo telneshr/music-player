@@ -6984,7 +6984,9 @@ ${JSON.stringify(lines)}` }] }],
       this.onChange("timing");
       return "";
     }
-    /** The picked word ends here; then the next word is picked, to go on from here. Returns a problem to show, or ''. */
+    /** The picked word ends here; then the next word is picked, to go on from here. Returns a problem to show, or ''.
+        A line's last word may go on after the next line starts (a held note under the next line); a word
+        within a line can't end after the next word of that line starts. */
     markEnd(at = this.position()) {
       const s = this.timing;
       if (!s || s.word < 0) return "Click a word first.";
@@ -6992,7 +6994,7 @@ ${JSON.stringify(lines)}` }] }],
       if (start == null) return "Mark where the word starts first.";
       if (at <= start) return `That’s before this word starts (${clockOf(start)}${this.whoseStart(i, j)}). If it starts earlier, find where and press Start first.`;
       const [, next] = this.aroundWord(i, j);
-      if (next != null && at > next.t) return `That’s after “${s.words[next.i][next.j].trim()}” starts (${clockOf(next.t)}${this.whoseStart(next.i, next.j)}). Click that word and move its start first.`;
+      if (next != null && next.i === i && at > next.t) return `That’s after “${s.words[next.i][next.j].trim()}” starts (${clockOf(next.t)}${this.whoseStart(next.i, next.j)}). Click that word and move its start first.`;
       s.ends[i][j] = at;
       s.changed = true;
       if (j + 1 < s.words[i].length) s.word = j + 1;

@@ -117,6 +117,16 @@ test('pick a line, click a word, mark where it starts and ends, save', async () 
   assert.equal(e.markEnd(6.5), '');
   assert.deepEqual([e.timing!.line, e.timing!.word], [2, 1]); // on to the next word
   assert.equal(e.markStart(6.6), '');
+  // A line's last word may go on after the next line starts; a word inside a line can't.
+  assert.equal(e.pickWord(0, 4), 1.5);
+  assert.equal(e.markStart(5.5), '');
+  assert.equal(e.markEnd(6.3), '');
+  assert.equal(e.timing!.ends[0][4], 6.3);
+  assert.equal(e.pickWord(2, 0), 5.5);
+  assert.match(e.markEnd(6.7), /^That’s after “\w+” starts \(0:06\.60\)/);
+  e.pickWord(0, 4);
+  e.clearWord();
+  e.pickWord(2, 1); // (back where it was)
   // A word on an earlier line can't start after one that comes later.
   assert.equal(e.pickWord(0, 4), 1.5);
   assert.match(e.markStart(7), /^That’s after “\w+” starts \(0:06\.00\)\. Click that word/);
