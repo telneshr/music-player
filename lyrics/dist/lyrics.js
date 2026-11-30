@@ -7042,6 +7042,8 @@ ${JSON.stringify(lines)}` }] }],
     // (by the AI's line); and, once it answered, how many of them it changed (see markResult).
     aiMarks = /* @__PURE__ */ new Map();
     markResults = /* @__PURE__ */ new Map();
+    // Songs whose last answer from the AI was the same timing as before (see aiSameAsBefore).
+    aiSame = /* @__PURE__ */ new Set();
     // Shown: LRCLIB's lyrics, or the AI's timing (never a source timed by people, nor a timing by hand).
     aiMayTime(key) {
       const s = this.showing, made = this.ownTimingMade(key);
@@ -7199,7 +7201,9 @@ ${JSON.stringify(lines)}` }] }],
       };
       const r = applyTiming(base, f);
       if (!r) return false;
-      this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(f), r });
+      const file = formatTiming(f);
+      this.noteSame(key, !!e && e.file === file);
+      this.store.set(this.timingKey(key), { at: this.now(), file, r });
       if (key !== this.key || this.timing || !this.aiMayTime(key)) return true;
       this.store.remove(this.pickKey(key));
       this.ownPick = false;
@@ -7223,6 +7227,23 @@ ${JSON.stringify(lines)}` }] }],
         if (now && now.some((t, i) => t != null && (old[i] == null || Math.abs(t - old[i]) >= 0.1))) changed++;
       }
       this.markResults.set(key, { marked: marks.size, changed });
+    }
+    noteSame(key, same) {
+      if (same) this.aiSame.add(key);
+      else this.aiSame.delete(key);
+    }
+    /** Whether the AI's last answer for this song was the timing it had already (once): asked again with
+     *  nothing marked, it hears the song the same way. */
+    aiSameAsBefore(key) {
+      const s = this.aiSame.has(key);
+      this.aiSame.delete(key);
+      return s;
+    }
+    // Its timing deleted: an answer the AI was still working on is dropped when it comes.
+    forgetAiAsk(key) {
+      this.aiAsked.delete(key);
+      this.aiMarks.delete(key);
+      this.aiSame.delete(key);
     }
     /** After the AI timed a song again with lines marked as timed wrong: how many it changed (once). */
     markResult(key) {
@@ -7551,6 +7572,7 @@ ${JSON.stringify(lines)}` }] }],
     deleteYourTiming() {
       const key = this.key, y = this.yourWordsFor(key);
       if (!y || !y.timed) return;
+      this.forgetAiAsk(key);
       const r = this.yourRecord(y.text);
       this.store.set(this.yourKey(key), { at: this.now(), text: y.text, timed: null, r });
       if (!(this.showing && this.showing.yourWords) || this.timing) return;
@@ -7565,6 +7587,7 @@ ${JSON.stringify(lines)}` }] }],
       const e = this.yourWordsFor(key), lines = textLines(base);
       if (!e || starts.length !== lines.length || textCheck(textLines(this.yourRecord(e.text))) !== textCheck(lines)) return false;
       const old = e.timed && e.timed.length === lines.length ? e.timed : null;
+      const before = e.timed ? JSON.stringify(e.timed) : "";
       const timed2 = lines.map((l, i) => {
         const st = starts[i], n = wordsOf(l).length;
         if (st && st.length === n && st.some((t) => t != null)) return withEnds(st, wordEnds(ends ? ends[i] : null, n));
@@ -7573,6 +7596,7 @@ ${JSON.stringify(lines)}` }] }],
       const f = { song: this.media.title, artist: this.media.artist, length: base.duration || 0, lrclib: 0, check: textCheck(lines), made: "ai", lines: timed2 };
       const applied = applyTiming(base, f);
       if (!applied) return false;
+      this.noteSame(key, before === JSON.stringify(timed2));
       const r = { ...applied, id: "your-words", mine: void 0, yourWords: true };
       this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed: timed2, r });
       if (key !== this.key || this.timing || !(this.showing && this.showing.yourWords)) return true;
@@ -7645,6 +7669,7 @@ ${JSON.stringify(lines)}` }] }],
       const asked = this.asked;
       if (!this.key || !asked) return;
       this.store.remove(this.timingKey(this.key));
+      this.forgetAiAsk(this.key);
       this.abort();
       this.picker.stop();
       this.dropChoices();
@@ -8385,6 +8410,8 @@ ${JSON.stringify(lines)}` }] }],
     /** Set by the host when it can time words by AI: given what engine.aiRequest() says, it listens to the
      *  song and hands back the starts (engine.saveAiTiming). */
     onAiTime = null;
+    /** Set by the host: the AI's timing of this song was deleted (it stops timing it, if it still is). */
+    onAiForget = null;
     /** Set by the host: asks the AI to write a song's words down (no source has lyrics for it), with a hint. */
     onAiWrite = null;
     /** Uploads lyrics to LRCLIB (the app does it): what LRCLIB's publish takes, as JSON. */
@@ -9197,8 +9224,8 @@ ${JSON.stringify(lines)}` }] }],
         e.canTimeWords() ? this.menuEntry(mine ? "Time the words again yourself" : "Time the words yourself", () => this.startTiming()) : null,
         mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
         this.onUpload && e.uploadDraft() ? this.menuEntry("Upload to LRCLIB…", () => this.openUpload(near())) : null,
-        mine ? this.menuEntry(byAi ? "Delete the AI’s timing" : "Delete your timing", () => e.deleteOwnTiming()) : null,
-        yours && yours.timed ? this.menuEntry("Delete the AI’s timing", () => e.deleteYourTiming()) : null,
+        mine ? this.menuEntry(byAi ? "Delete the AI’s timing" : "Delete your timing", () => this.deleteTiming(byAi, () => e.deleteOwnTiming())) : null,
+        yours && yours.timed ? this.menuEntry("Delete the AI’s timing", () => this.deleteTiming(true, () => e.deleteYourTiming())) : null,
         local && local.checked ? this.menuEntry("Mark the timing as not checked", () => e.checkLocalSync(false)) : null
       ].filter((b) => !!b);
     }
@@ -9284,6 +9311,14 @@ ${JSON.stringify(lines)}` }] }],
       this.menu.style.left = Math.max(8, Math.min(near.right - r.width, innerWidth - r.width - 8)) + "px";
       this.menu.style.top = Math.max(8, Math.min(near.top - r.height - 6, innerHeight - r.height - 8)) + "px";
       this.menu.firstElementChild.focus({ preventScroll: true });
+    }
+    // Deletes the timing made here; the AI's: it stops timing the song if it still is (its answer would
+    // bring the timing back), and doesn't time it again by itself.
+    deleteTiming(byAi, run) {
+      const key = this.engine.key;
+      run();
+      if (byAi && this.onAiForget) this.onAiForget(key);
+      this.toast(byAi ? "The AI’s timing is deleted." : "Your timing is deleted.", 3e3);
     }
     aiTime() {
       const req = this.engine.aiRequest();

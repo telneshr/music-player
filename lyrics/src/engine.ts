@@ -716,6 +716,8 @@ export class LyricsEngine implements LyricsHost {
   // (by the AI's line); and, once it answered, how many of them it changed (see markResult).
   private aiMarks = new Map<string, Map<number, number[]>>();
   private markResults = new Map<string, { marked: number; changed: number }>();
+  // Songs whose last answer from the AI was the same timing as before (see aiSameAsBefore).
+  private aiSame = new Set<string>();
   // Shown: LRCLIB's lyrics, or the AI's timing (never a source timed by people, nor a timing by hand).
   private aiMayTime(key: string): boolean {
     const s = this.showing, made = this.ownTimingMade(key);
@@ -859,7 +861,9 @@ export class LyricsEngine implements LyricsHost {
     };
     const r = applyTiming(base, f);
     if (!r) return false;
-    this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(f), r } satisfies OwnTimingEntry);
+    const file = formatTiming(f);
+    this.noteSame(key, !!e && e.file === file);
+    this.store.set(this.timingKey(key), { at: this.now(), file, r } satisfies OwnTimingEntry);
     if (key !== this.key || this.timing || !this.aiMayTime(key)) return true; // (people's timing came in meanwhile)
     this.store.remove(this.pickKey(key)); // (a pick made before would hide it)
     this.ownPick = false;
@@ -885,6 +889,13 @@ export class LyricsEngine implements LyricsHost {
     }
     this.markResults.set(key, { marked: marks.size, changed });
   }
+  private noteSame(key: string, same: boolean) { if (same) this.aiSame.add(key); else this.aiSame.delete(key); }
+  /** Whether the AI's last answer for this song was the timing it had already (once): asked again with
+   *  nothing marked, it hears the song the same way. */
+  aiSameAsBefore(key: string): boolean { const s = this.aiSame.has(key); this.aiSame.delete(key); return s; }
+  // Its timing deleted: an answer the AI was still working on is dropped when it comes.
+  private forgetAiAsk(key: string) { this.aiAsked.delete(key); this.aiMarks.delete(key); this.aiSame.delete(key); }
+
   /** After the AI timed a song again with lines marked as timed wrong: how many it changed (once). */
   markResult(key: string): { marked: number; changed: number } | null {
     const r = this.markResults.get(key) ?? null;
@@ -1172,6 +1183,7 @@ export class LyricsEngine implements LyricsHost {
   deleteYourTiming(): void {
     const key = this.key, y = this.yourWordsFor(key);
     if (!y || !y.timed) return;
+    this.forgetAiAsk(key);
     const r = this.yourRecord(y.text);
     this.store.set(this.yourKey(key), { at: this.now(), text: y.text, timed: null, r } satisfies YourWordsEntry);
     if (!(this.showing && this.showing.yourWords) || this.timing) return;
@@ -1186,6 +1198,7 @@ export class LyricsEngine implements LyricsHost {
     const e = this.yourWordsFor(key), lines = textLines(base);
     if (!e || starts.length !== lines.length || textCheck(textLines(this.yourRecord(e.text))) !== textCheck(lines)) return false;
     const old = e.timed && e.timed.length === lines.length ? e.timed : null;
+    const before = e.timed ? JSON.stringify(e.timed) : '';
     const timed: OwnTiming['lines'] = lines.map((l, i) => {
       const st = starts[i], n = wordsOf(l).length;
       if (st && st.length === n && st.some((t) => t != null)) return withEnds(st, wordEnds(ends ? ends[i] : null, n));
@@ -1194,6 +1207,7 @@ export class LyricsEngine implements LyricsHost {
     const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: base.duration || 0, lrclib: 0, check: textCheck(lines), made: 'ai', lines: timed };
     const applied = applyTiming(base, f);
     if (!applied) return false;
+    this.noteSame(key, before === JSON.stringify(timed));
     const r: LrcRecord = { ...applied, id: 'your-words', mine: undefined, yourWords: true };
     this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed, r } satisfies YourWordsEntry);
     if (key !== this.key || this.timing || !(this.showing && this.showing.yourWords)) return true;
@@ -1258,6 +1272,7 @@ export class LyricsEngine implements LyricsHost {
     const asked = this.asked;
     if (!this.key || !asked) return;
     this.store.remove(this.timingKey(this.key));
+    this.forgetAiAsk(this.key);
     this.abort();
     this.picker.stop();
     this.dropChoices();

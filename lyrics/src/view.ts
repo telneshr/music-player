@@ -221,6 +221,8 @@ export class LyricsView {
   /** Set by the host when it can time words by AI: given what engine.aiRequest() says, it listens to the
    *  song and hands back the starts (engine.saveAiTiming). */
   onAiTime: ((req: NonNullable<ReturnType<LyricsEngine['aiRequest']>> & { note?: string }) => void) | null = null;
+  /** Set by the host: the AI's timing of this song was deleted (it stops timing it, if it still is). */
+  onAiForget: ((key: string) => void) | null = null;
   /** Set by the host: asks the AI to write a song's words down (no source has lyrics for it), with a hint. */
   onAiWrite: ((req: { key: string; length: number; hint: string }) => void) | null = null;
   /** Uploads lyrics to LRCLIB (the app does it): what LRCLIB's publish takes, as JSON. */
@@ -932,8 +934,8 @@ export class LyricsView {
       e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again yourself' : 'Time the words yourself', () => this.startTiming()) : null,
       mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
       this.onUpload && e.uploadDraft() ? this.menuEntry('Upload to LRCLIB…', () => this.openUpload(near())) : null,
-      mine ? this.menuEntry(byAi ? 'Delete the AI’s timing' : 'Delete your timing', () => e.deleteOwnTiming()) : null,
-      yours && yours.timed ? this.menuEntry('Delete the AI’s timing', () => e.deleteYourTiming()) : null,
+      mine ? this.menuEntry(byAi ? 'Delete the AI’s timing' : 'Delete your timing', () => this.deleteTiming(byAi, () => e.deleteOwnTiming())) : null,
+      yours && yours.timed ? this.menuEntry('Delete the AI’s timing', () => this.deleteTiming(true, () => e.deleteYourTiming())) : null,
       local && local.checked ? this.menuEntry('Mark the timing as not checked', () => e.checkLocalSync(false)) : null,
     ].filter((b): b is HTMLButtonElement => !!b);
   }
@@ -1004,6 +1006,15 @@ export class LyricsView {
     this.menu.style.left = Math.max(8, Math.min(near.right - r.width, innerWidth - r.width - 8)) + 'px';
     this.menu.style.top = Math.max(8, Math.min(near.top - r.height - 6, innerHeight - r.height - 8)) + 'px';
     (this.menu.firstElementChild as HTMLElement).focus({ preventScroll: true });
+  }
+
+  // Deletes the timing made here; the AI's: it stops timing the song if it still is (its answer would
+  // bring the timing back), and doesn't time it again by itself.
+  private deleteTiming(byAi: boolean, run: () => void) {
+    const key = this.engine.key;
+    run();
+    if (byAi && this.onAiForget) this.onAiForget(key);
+    this.toast(byAi ? 'The AI’s timing is deleted.' : 'Your timing is deleted.', 3000);
   }
 
   private aiTime() {

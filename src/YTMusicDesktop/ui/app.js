@@ -244,6 +244,8 @@ function setUpLyricsView() {
 function wireAi(api) {
   const on = settings.aiDev;
   api.view.onAiTime = on ? (req) => askAi(req, false) : null;
+  // (Its timing deleted: a run still going for the song stops, and the automatic timing leaves it.)
+  api.view.onAiForget = (key) => { aiAskedFor.add(key); if (aiJobs.has(key)) send('aiStop', 0, key); };
   api.view.onAiWrite = on ? (req) => { if (state.id) aiJob(req.key, 'write'); if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint, known: req.known || '', title: state.title || '' })); } : null;
   if (api.view.aiChanged) api.view.aiChanged();
 }
@@ -301,6 +303,7 @@ function onAiMessage(m) {
   aiJobState(m.key, m.type === 'aiStatus' ? m.state : 'done');
   if (m.type === 'aiTimed') {
     const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends);
+    const same = kept && api.engine.aiSameAsBefore ? api.engine.aiSameAsBefore(m.key) : false;
     if (kept && !m.auto) {
       const song = aiSong(m.key), when = now ? 'They show now.' : 'They show the next time it plays.';
       // (Asked again with lines marked as timed wrong: how many of them changed.)
@@ -308,6 +311,8 @@ function onAiMessage(m) {
       const marks = !mr ? '' : mr.changed === mr.marked ? (mr.marked === 1 ? ' The line you marked is timed differently.' : ' All ' + mr.marked + ' lines you marked are timed differently.')
         : mr.changed ? ' ' + mr.changed + ' of the ' + mr.marked + ' lines you marked are timed differently; the AI heard the rest where they were.'
         : (mr.marked === 1 ? ' The line you marked stayed: the AI heard it where it was.' : ' The lines you marked stayed: the AI heard them where they were.');
+      // (Asked again with nothing marked: it hears the song as it did, so nothing changes.)
+      if (same && !mr && !m.partly) { api.view.toast('The AI timed ' + song + ' again and heard it the same way, so nothing changed. To have lines timed differently, right-click them and choose “Mark as timed wrong…”.', 9000); return; }
       api.view.toast((m.partly ? 'Part of ' + song + ' was heard and timed by AI. ' + when + ' The rest is timed the next time it plays through.'
         : 'Words timed by AI for ' + song + '. ' + when) + marks, mr ? 9000 : 6000);
     }

@@ -560,6 +560,33 @@ test('the AI’s timing picked in "Choose lyrics" shows as it is now: timed agai
   assert.equal(store(again).get('pick|' + req.key), null);
 });
 
+test('an answer the AI was still working on is dropped once its timing is deleted; the same answer again is told apart', async () => {
+  const plain: LrcRecord = { ...upload, syncedLyrics: null };
+  const e = engine(new MemoryStorage(), plain);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'plain');
+  const req = e.aiRequest()!;
+  const starts = [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]];
+  assert.equal(e.saveAiTiming(req.key, starts), true);
+  assert.equal(e.aiSameAsBefore(req.key), false);
+  // Asked again, nothing marked: the same answer.
+  e.aiRequest();
+  assert.equal(e.saveAiTiming(req.key, starts), true);
+  assert.equal(e.aiSameAsBefore(req.key), true);
+  assert.equal(e.aiSameAsBefore(req.key), false); // (said once)
+  // Asked again, then deleted before the answer came: the answer is dropped.
+  e.aiRequest();
+  e.deleteOwnTiming();
+  await until(() => e.model.kind === 'plain');
+  assert.equal(e.saveAiTiming(req.key, starts), false);
+  assert.equal(e.model.kind, 'plain');
+  assert.equal(e.model.mine, undefined);
+  // Asked again after that: kept as usual.
+  e.aiRequest();
+  assert.equal(e.saveAiTiming(req.key, starts), true);
+  assert.equal(e.model.kind, 'synced');
+});
+
 test('lyrics put right keep the AI’s word timing for the words that stay', async () => {
   const e = engine(new MemoryStorage());
   e.setTrack(song);
