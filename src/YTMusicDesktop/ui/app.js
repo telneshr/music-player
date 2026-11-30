@@ -244,7 +244,7 @@ function setUpLyricsView() {
 function wireAi(api) {
   const on = settings.aiDev;
   api.view.onAiTime = on ? (req) => askAi(req, false) : null;
-  api.view.onAiWrite = on ? (req) => { if (state.id) aiJob(req.key, 'write'); if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint, title: state.title || '' })); } : null;
+  api.view.onAiWrite = on ? (req) => { if (state.id) aiJob(req.key, 'write'); if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint, known: req.known || '', title: state.title || '' })); } : null;
   if (api.view.aiChanged) api.view.aiChanged();
 }
 

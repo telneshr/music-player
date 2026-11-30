@@ -285,7 +285,7 @@ test('a song with no lyrics: the AI can write its words down, kept until a sourc
   e.setTrack(song);
   await until(() => e.model.kind === 'none');
   const req = e.aiWriteRequest()!;
-  assert.deepEqual(req, { key: req.key, length: 30, hint: '' });
+  assert.deepEqual(req, { key: req.key, length: 30, hint: '', known: '' });
   assert.equal(e.saveAiWritten(req.key, [
     { t: 2, end: 4.5, text: 'Paper boats on the river', starts: [2.1, 2.5, null, 3.2, 3.6], ends: [null, null, null, null, 4.4] },
     { t: 6, end: 7.5, text: 'drift away', starts: null },

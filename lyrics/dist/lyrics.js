@@ -7240,6 +7240,35 @@ ${JSON.stringify(lines)}` }] }],
     }
     /** What the AI needs to write this song's words down: only for a song no source has lyrics for (or
      *  whose words it wrote before: to write them again, with a hint). Null otherwise. */
+    // Some of the song's lyrics (a source's, or the person's; never the AI's own), for the AI writing its
+    // words to see: lines spread over the song, each once, about this many letters (the AI reads ~200 words).
+    knownWords(max = 420) {
+      const s = this.showing, o = this.lastOffer;
+      const r = s && !s.aiWritten ? s : o && o.key === this.key && o.best && !o.best.aiWritten ? o.best : null;
+      if (!r) return "";
+      const seen = /* @__PURE__ */ new Set(), lines = [];
+      for (const l of textLines(r)) {
+        const t = sungPart(l);
+        if (t == null || HEADING.test(t)) continue;
+        const c = cleanText(t).trim(), k = norm(c);
+        if (k && !seen.has(k)) {
+          seen.add(k);
+          lines.push(c);
+        }
+      }
+      if (!lines.length) return "";
+      const avg = lines.reduce((n, l) => n + l.length + 1, 0) / lines.length;
+      const m = Math.max(1, Math.min(lines.length, Math.floor(max / avg)));
+      const out = [];
+      let len = 0;
+      for (let j = 0; j < m; j++) {
+        const l = lines[Math.floor(j * lines.length / m)];
+        if (len + l.length + 1 > max) break;
+        out.push(l);
+        len += l.length + 1;
+      }
+      return out.join("\n");
+    }
     aiWriteRequest(over = false) {
       const key = this.key, m = this.model;
       if (!key || this.timing) return null;
@@ -7249,7 +7278,7 @@ ${JSON.stringify(lines)}` }] }],
       const length = this.media.duration || 0;
       if (!(length > 20)) return null;
       const e = this.aiWrittenFor(key);
-      return { key, length, hint: e ? e.hint : "" };
+      return { key, length, hint: e ? e.hint : "", known: this.knownWords() };
     }
     /** The AI is asked to write the words over the lyrics shown: once written, they show as the person's pick. */
     writeOverShown() {
@@ -9701,7 +9730,7 @@ ${JSON.stringify(lines)}` }] }],
       if (!this.nodes.length || this.expl.contains(ev.target) || this.engine.timing) return;
       if (!this.menu.hidden && this.menu.contains(ev.target)) return;
       ev.preventDefault();
-      this.closeMenu();
+      if (!this.menu.querySelector("textarea, input")) this.closeMenu();
       this.startFree(true);
       this.track.classList.add("scrolling");
       const middle = this.stage.clientHeight * 0.47;

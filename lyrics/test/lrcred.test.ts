@@ -218,3 +218,18 @@ test('words the AI writes over a source\'s lyrics show as a pick, and the others
   assert.equal(e.ownPick, false);
   assert.ok(e.model.items.filter((it) => !it.gap && it.text).length > 2 || e.model.hasWords);
 });
+
+test('the AI writing the words over lyrics shown sees some of them: each line once, spread over the song, never its own words', async () => {
+  const e = engine();
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced' && !e.gathering);
+  const known = e.aiWriteRequest(true)!.known.split('\n');
+  assert.ok(known.length >= 1);
+  assert.equal(new Set(known).size, known.length);
+  assert.ok(e.knownWords(20).length <= 20);
+  e.writeOverShown();
+  e.saveAiWritten(e.key, [{ t: 2, end: 4, text: 'zzz qqq', starts: null }], '', 'English');
+  assert.equal(e.ownPick, true);
+  assert.ok(!e.knownWords().includes('zzz'));
+  assert.ok(e.knownWords().length > 0);
+});

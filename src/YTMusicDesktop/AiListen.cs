@@ -33,6 +33,8 @@ sealed class AiListen
         public required bool Auto;
         public List<AiTiming.LineIn>? Lines;
         public string? Hint;
+        /// <summary>Some of the song's lyrics shown (for a song that has some), for Whisper to see; never logged.</summary>
+        public string? Known;
         /// <summary>A note the person wrote about the timing (marking lines timed wrong): kept with the run, never logged.</summary>
         public string? Note;
         /// <summary>The song's title, only for naming its picture (see AiPicture).</summary>
@@ -99,9 +101,10 @@ sealed class AiListen
         if (!AiTiming.ModelsPresent().aligner || !AiWords.Present()) { Say(key, "missing", false); return; }
         var length = root.TryGetProperty("length", out var l) && l.ValueKind == JsonValueKind.Number ? l.GetDouble() : 0;
         var hint = root.TryGetProperty("hint", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() : null;
+        var known = root.TryGetProperty("known", out var kn) && kn.ValueKind == JsonValueKind.String ? kn.GetString() : null;
         var needed = AiTiming.Windows([new AiTiming.LineIn(null, [])], length);
         if (needed.Count == 0) { Say(key, "failed", false); return; }
-        Start(new Ask_ { Video = video, Key = key, Auto = false, Hint = hint, Needed = needed, Length = length, Title = TitleOf(root) });
+        Start(new Ask_ { Video = video, Key = key, Auto = false, Hint = hint, Known = known, Needed = needed, Length = length, Title = TitleOf(root) });
     }
 
     void Start(Ask_ want)
@@ -118,7 +121,7 @@ sealed class AiListen
         }
         if (job != null && job.Want.Video == want.Video && job.Want.Key == want.Key && (job.Want.Lines == null) == (want.Lines == null))
         {
-            if (want.Lines == null) job.Want.Hint = want.Hint;
+            if (want.Lines == null) { job.Want.Hint = want.Hint; job.Want.Known = want.Known; }
             Say(want.Key, want.Whole ? "listeningWhole" : "listening", want.Auto);
             return;
         }
@@ -279,11 +282,26 @@ sealed class AiListen
         }
     }
 
+    // What Whisper is given to read first: some of the lyrics shown (so it knows the song's words and how
+    // they're written), then the person's words for it to listen for, last, as it reads those most. Within
+    // what it reads (AiWords.MaxHintChars): the lyrics are cut, never the person's words.
+    static string Prompt(string? hint, string? known)
+    {
+        hint = (hint ?? "").Trim(); known = (known ?? "").Trim();
+        int room = AiWords.MaxHintChars - hint.Length - 1;
+        if (known.Length > room)
+        {
+            int cut = room > 40 ? known.LastIndexOfAny(['\n', ' '], room - 1) : 0; // (at a line's or word's end)
+            known = cut > 0 ? known[..cut] : "";
+        }
+        return (known + "\n" + hint).Trim();
+    }
+
     // A song with no lyrics: Whisper writes its words down, then they're timed like LRCLIB's.
     async Task WriteWords(Ask_ want, Kept k, Dictionary<string, double> seconds)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var (lines, language) = await AiWords.Write(k.Voice.Samples, k.Voice.Level, want.Hint);
+        var (lines, language) = await AiWords.Write(k.Voice.Samples, k.Voice.Level, Prompt(want.Hint, want.Known));
         seconds["write words"] = Math.Round(clock.Elapsed.TotalSeconds, 2);
         if (want.Stopped) { log("ai: stopped, its words dropped"); return; }
         if (lines.Count == 0) { log("ai: no words heard"); Say(want.Key, "noWords", false); return; }

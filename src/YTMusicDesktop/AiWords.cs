@@ -22,7 +22,7 @@ public static class AiWords
     public sealed record Line(double Start, double End, string Text);
 
     const int MaxLineWords = 9; // longer pieces are split (at a comma, or in two), as lyrics' lines are
-    const int MaxHintChars = 600; // (Whisper reads about 200 tokens of hint)
+    public const int MaxHintChars = 600; // (Whisper reads about 200 tokens of hint)
 
     static readonly Regex Noise = new(@"\[[^\]]*\]|\([^)]*\)|[♪♫*]", RegexOptions.Compiled);
 

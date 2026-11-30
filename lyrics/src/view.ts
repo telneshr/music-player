@@ -1430,7 +1430,8 @@ export class LyricsView {
     if (!this.nodes.length || this.expl.contains(ev.target as Node) || this.engine.timing) return; // (the timing list scrolls itself)
     if (!this.menu.hidden && this.menu.contains(ev.target as Node)) return; // (a long menu scrolls itself)
     ev.preventDefault();
-    this.closeMenu();
+    // (A menu being typed in stays open: the lyrics scroll behind it.)
+    if (!this.menu.querySelector('textarea, input')) this.closeMenu();
     this.startFree(true);
     this.track.classList.add('scrolling');
     const middle = this.stage.clientHeight * 0.47;
