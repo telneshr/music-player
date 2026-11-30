@@ -168,6 +168,10 @@ export interface TimingSession {
   words: string[][];
   starts: (number | null)[][];
   ends: (number | null)[][];
+  /** Starts marked since it was opened; the others are from before (the AI's, or marked earlier). */
+  marked: boolean[][];
+  /** Who made the timing it opened with. */
+  from: 'hand' | 'ai' | null;
   /** The line and word picked (-1: none yet). */
   line: number;
   word: number;
@@ -175,6 +179,7 @@ export interface TimingSession {
   changed: boolean;
 }
 const PICK_BEFORE_S = 0.5; // picking a line or word goes this far before it, to hear it come in
+const clockOf = (t: number) => { const c = Math.max(0, Math.round(t * 100) / 100); return Math.floor(c / 60) + ':' + (c % 60).toFixed(2).padStart(5, '0'); };
 const OFFER_MAX = 10;
 const lengthText = (s: number | undefined) => (s && s > 0 ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : '');
 // Tells apart the same upload timed by word and by line.
@@ -592,11 +597,13 @@ export class LyricsEngine implements LyricsHost {
     const starts = words.map((w) => w.map((): number | null => null)), ends = words.map((w) => w.map((): number | null => null));
     const e = this.store.get<OwnTimingEntry>(this.timingKey(this.key));
     const f = e ? parseTiming(e.file) : null;
+    let from: 'hand' | 'ai' | null = null;
     if (f && f.lrclib === Number(base.id) && f.lines.length === lines.length) {
+      from = f.made === 'ai' ? 'ai' : 'hand';
       f.lines.forEach((l, i) => { if (l && l.length === words[i].length) l.forEach((w, j) => { starts[i][j] = w.t; ends[i][j] = w.end; }); });
     }
     this.picker.stop();
-    this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words, starts, ends, line: -1, word: -1, changed: false };
+    this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words, starts, ends, marked: words.map((w) => w.map(() => false)), from, line: -1, word: -1, changed: false };
     this.onChange('timing');
     return true;
   }
@@ -634,13 +641,19 @@ export class LyricsEngine implements LyricsHost {
     if (own != null) return Math.max(0, own - PICK_BEFORE_S);
     return otherLine ? this.lineSeek(i) : null;
   }
-  // The timed starts just before and after a word, in reading order.
-  private aroundWord(i: number, j: number): [number | null, number | null] {
+  // The timed words just before and after a word, in reading order: their start, and where they are.
+  private aroundWord(i: number, j: number): [{ t: number; i: number; j: number } | null, { t: number; i: number; j: number } | null] {
     const s = this.timing!;
-    let prev: number | null = null, next: number | null = null;
-    for (let a = i; a >= 0 && prev == null; a--) for (let b = a === i ? j - 1 : s.words[a].length - 1; b >= 0; b--) if (s.starts[a][b] != null) { prev = s.starts[a][b]; break; }
-    for (let a = i; a < s.lines.length && next == null; a++) for (let b = a === i ? j + 1 : 0; b < s.words[a].length; b++) if (s.starts[a][b] != null) { next = s.starts[a][b]; break; }
+    let prev: { t: number; i: number; j: number } | null = null, next: { t: number; i: number; j: number } | null = null;
+    for (let a = i; a >= 0 && prev == null; a--) for (let b = a === i ? j - 1 : s.words[a].length - 1; b >= 0; b--) if (s.starts[a][b] != null) { prev = { t: s.starts[a][b]!, i: a, j: b }; break; }
+    for (let a = i; a < s.lines.length && next == null; a++) for (let b = a === i ? j + 1 : 0; b < s.words[a].length; b++) if (s.starts[a][b] != null) { next = { t: s.starts[a][b]!, i: a, j: b }; break; }
     return [prev, next];
+  }
+  // Where a time marked before came from, for the problems shown.
+  private whoseStart(i: number, j: number): string {
+    const s = this.timing!;
+    if (s.marked[i][j]) return '';
+    return s.from === 'ai' ? ', the AI’s time' : s.from === 'hand' ? ', marked before' : '';
   }
   /** The picked word starts here. Returns a problem to show, or ''. */
   markStart(at = this.position()): string {
@@ -648,9 +661,10 @@ export class LyricsEngine implements LyricsHost {
     if (!s || s.word < 0) return 'Click a word first.';
     const i = s.line, j = s.word;
     const [prev, next] = this.aroundWord(i, j);
-    if (prev != null && at < prev) return 'That’s before the word before it starts.';
-    if (next != null && at > next) return 'That’s after the next word starts.';
+    if (prev != null && at < prev.t) return `That’s before “${s.words[prev.i][prev.j].trim()}” starts (${clockOf(prev.t)}${this.whoseStart(prev.i, prev.j)}). Click that word and move its start first.`;
+    if (next != null && at > next.t) return `That’s after “${s.words[next.i][next.j].trim()}” starts (${clockOf(next.t)}${this.whoseStart(next.i, next.j)}). Click that word and move its start first.`;
     s.starts[i][j] = at;
+    s.marked[i][j] = true;
     if (s.ends[i][j] != null && s.ends[i][j]! <= at) s.ends[i][j] = null;
     // The word before can't end after this one starts.
     if (j > 0 && s.ends[i][j - 1] != null && s.ends[i][j - 1]! > at) s.ends[i][j - 1] = at;
@@ -664,9 +678,9 @@ export class LyricsEngine implements LyricsHost {
     if (!s || s.word < 0) return 'Click a word first.';
     const i = s.line, j = s.word, start = s.starts[i][j];
     if (start == null) return 'Mark where the word starts first.';
-    if (at <= start) return 'That’s before the word starts.';
+    if (at <= start) return `That’s before this word starts (${clockOf(start)}${this.whoseStart(i, j)}). If it starts earlier, find where and press Start first.`;
     const [, next] = this.aroundWord(i, j);
-    if (next != null && at > next) return 'That’s after the next word starts.';
+    if (next != null && at > next.t) return `That’s after “${s.words[next.i][next.j].trim()}” starts (${clockOf(next.t)}${this.whoseStart(next.i, next.j)}). Click that word and move its start first.`;
     s.ends[i][j] = at;
     s.changed = true;
     if (j + 1 < s.words[i].length) s.word = j + 1;
@@ -680,6 +694,7 @@ export class LyricsEngine implements LyricsHost {
     if (!s || s.word < 0) return;
     s.starts[s.line][s.word] = null;
     s.ends[s.line][s.word] = null;
+    s.marked[s.line][s.word] = false;
     s.changed = true;
     this.onChange('timing');
   }

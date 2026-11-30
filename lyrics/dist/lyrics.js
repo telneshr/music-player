@@ -6502,6 +6502,10 @@ ${JSON.stringify(lines)}` }] }],
     });
   }
   var PICK_BEFORE_S = 0.5;
+  var clockOf = (t) => {
+    const c = Math.max(0, Math.round(t * 100) / 100);
+    return Math.floor(c / 60) + ":" + (c % 60).toFixed(2).padStart(5, "0");
+  };
   var OFFER_MAX = 10;
   var lengthText = (s) => s && s > 0 ? Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0") : "";
   var choiceKeyOf = (r) => String(r.id) + (hasWordTiming(r) ? ":w" : hasSynced(r) ? ":l" : ":p");
@@ -6895,7 +6899,9 @@ ${JSON.stringify(lines)}` }] }],
       const starts = words.map((w) => w.map(() => null)), ends = words.map((w) => w.map(() => null));
       const e = this.store.get(this.timingKey(this.key));
       const f = e ? parseTiming(e.file) : null;
+      let from = null;
       if (f && f.lrclib === Number(base.id) && f.lines.length === lines.length) {
+        from = f.made === "ai" ? "ai" : "hand";
         f.lines.forEach((l, i) => {
           if (l && l.length === words[i].length) l.forEach((w, j) => {
             starts[i][j] = w.t;
@@ -6904,7 +6910,7 @@ ${JSON.stringify(lines)}` }] }],
         });
       }
       this.picker.stop();
-      this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words, starts, ends, line: -1, word: -1, changed: false };
+      this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words, starts, ends, marked: words.map((w) => w.map(() => false)), from, line: -1, word: -1, changed: false };
       this.onChange("timing");
       return true;
     }
@@ -6942,19 +6948,25 @@ ${JSON.stringify(lines)}` }] }],
       if (own != null) return Math.max(0, own - PICK_BEFORE_S);
       return otherLine ? this.lineSeek(i) : null;
     }
-    // The timed starts just before and after a word, in reading order.
+    // The timed words just before and after a word, in reading order: their start, and where they are.
     aroundWord(i, j) {
       const s = this.timing;
       let prev = null, next = null;
       for (let a = i; a >= 0 && prev == null; a--) for (let b = a === i ? j - 1 : s.words[a].length - 1; b >= 0; b--) if (s.starts[a][b] != null) {
-        prev = s.starts[a][b];
+        prev = { t: s.starts[a][b], i: a, j: b };
         break;
       }
       for (let a = i; a < s.lines.length && next == null; a++) for (let b = a === i ? j + 1 : 0; b < s.words[a].length; b++) if (s.starts[a][b] != null) {
-        next = s.starts[a][b];
+        next = { t: s.starts[a][b], i: a, j: b };
         break;
       }
       return [prev, next];
+    }
+    // Where a time marked before came from, for the problems shown.
+    whoseStart(i, j) {
+      const s = this.timing;
+      if (s.marked[i][j]) return "";
+      return s.from === "ai" ? ", the AI’s time" : s.from === "hand" ? ", marked before" : "";
     }
     /** The picked word starts here. Returns a problem to show, or ''. */
     markStart(at = this.position()) {
@@ -6962,9 +6974,10 @@ ${JSON.stringify(lines)}` }] }],
       if (!s || s.word < 0) return "Click a word first.";
       const i = s.line, j = s.word;
       const [prev, next] = this.aroundWord(i, j);
-      if (prev != null && at < prev) return "That’s before the word before it starts.";
-      if (next != null && at > next) return "That’s after the next word starts.";
+      if (prev != null && at < prev.t) return `That’s before “${s.words[prev.i][prev.j].trim()}” starts (${clockOf(prev.t)}${this.whoseStart(prev.i, prev.j)}). Click that word and move its start first.`;
+      if (next != null && at > next.t) return `That’s after “${s.words[next.i][next.j].trim()}” starts (${clockOf(next.t)}${this.whoseStart(next.i, next.j)}). Click that word and move its start first.`;
       s.starts[i][j] = at;
+      s.marked[i][j] = true;
       if (s.ends[i][j] != null && s.ends[i][j] <= at) s.ends[i][j] = null;
       if (j > 0 && s.ends[i][j - 1] != null && s.ends[i][j - 1] > at) s.ends[i][j - 1] = at;
       s.changed = true;
@@ -6977,9 +6990,9 @@ ${JSON.stringify(lines)}` }] }],
       if (!s || s.word < 0) return "Click a word first.";
       const i = s.line, j = s.word, start = s.starts[i][j];
       if (start == null) return "Mark where the word starts first.";
-      if (at <= start) return "That’s before the word starts.";
+      if (at <= start) return `That’s before this word starts (${clockOf(start)}${this.whoseStart(i, j)}). If it starts earlier, find where and press Start first.`;
       const [, next] = this.aroundWord(i, j);
-      if (next != null && at > next) return "That’s after the next word starts.";
+      if (next != null && at > next.t) return `That’s after “${s.words[next.i][next.j].trim()}” starts (${clockOf(next.t)}${this.whoseStart(next.i, next.j)}). Click that word and move its start first.`;
       s.ends[i][j] = at;
       s.changed = true;
       if (j + 1 < s.words[i].length) s.word = j + 1;
@@ -6996,6 +7009,7 @@ ${JSON.stringify(lines)}` }] }],
       if (!s || s.word < 0) return;
       s.starts[s.line][s.word] = null;
       s.ends[s.line][s.word] = null;
+      s.marked[s.line][s.word] = false;
       s.changed = true;
       this.onChange("timing");
     }
@@ -9897,8 +9911,9 @@ ${JSON.stringify(lines)}` }] }],
       const st = s.starts[s.line][s.word], en = s.ends[s.line][s.word];
       this.timingStart.textContent = st != null ? "Start " + clockText(st) : "Start";
       this.timingEnd.textContent = en != null ? "End " + clockText(en) : "End";
-      this.timingStart.classList.toggle("next", st == null);
-      this.timingEnd.classList.toggle("next", st != null && en == null);
+      const marked = s.marked[s.line][s.word];
+      this.timingStart.classList.toggle("next", st == null || !marked);
+      this.timingEnd.classList.toggle("next", st != null && marked && en == null);
       this.timingEnd.disabled = st == null;
       if (pop.parentNode !== this.timingLines) this.timingLines.appendChild(pop);
       const box = this.timingLines.getBoundingClientRect(), r = w.getBoundingClientRect();

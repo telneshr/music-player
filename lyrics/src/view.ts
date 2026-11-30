@@ -1461,8 +1461,10 @@ export class LyricsView {
     const st = s.starts[s.line][s.word], en = s.ends[s.line][s.word];
     this.timingStart.textContent = st != null ? 'Start ' + clockText(st) : 'Start';
     this.timingEnd.textContent = en != null ? 'End ' + clockText(en) : 'End';
-    this.timingStart.classList.toggle('next', st == null);
-    this.timingEnd.classList.toggle('next', st != null && en == null);
+    // (A start from before, the AI's say, is Start's to check first: End only once it's marked here.)
+    const marked = s.marked[s.line][s.word];
+    this.timingStart.classList.toggle('next', st == null || !marked);
+    this.timingEnd.classList.toggle('next', st != null && marked && en == null);
     this.timingEnd.disabled = st == null;
     if (pop.parentNode !== this.timingLines) this.timingLines.appendChild(pop);
     const box = this.timingLines.getBoundingClientRect(), r = w.getBoundingClientRect();

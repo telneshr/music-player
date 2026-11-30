@@ -113,13 +113,13 @@ test('pick a line, click a word, mark where it starts and ends, save', async () 
   assert.equal(e.pickWord(2, 0), null);
   assert.equal(e.markEnd(6.5), 'Mark where the word starts first.');
   assert.equal(e.markStart(6), '');
-  assert.equal(e.markEnd(5.9), 'That’s before the word starts.');
+  assert.equal(e.markEnd(5.9), 'That’s before this word starts (0:06.00). If it starts earlier, find where and press Start first.');
   assert.equal(e.markEnd(6.5), '');
   assert.deepEqual([e.timing!.line, e.timing!.word], [2, 1]); // on to the next word
   assert.equal(e.markStart(6.6), '');
   // A word on an earlier line can't start after one that comes later.
   assert.equal(e.pickWord(0, 4), 1.5);
-  assert.match(e.markStart(7), /after the next word/);
+  assert.match(e.markStart(7), /^That’s after “\w+” starts \(0:06\.00\)\. Click that word/);
   assert.equal(e.markStart(3.4), '');
   // A word timed already: picking it goes a little before it.
   assert.equal(e.pickWord(2, 0), 5.5);
@@ -137,9 +137,16 @@ test('pick a line, click a word, mark where it starts and ends, save', async () 
   e.startTiming();
   assert.deepEqual(e.timing!.starts[2], [6, 6.6]);
   assert.deepEqual(e.timing!.ends[2], [6.5, null]);
+  // A start from before: a problem says so, and when it was.
+  e.pickWord(2, 0);
+  assert.equal(e.timing!.marked[2][0], false);
+  assert.match(e.markEnd(5.8), /^That’s before this word starts \(0:06\.00, marked before\)/);
+  assert.equal(e.markStart(5.7), '');
+  assert.equal(e.timing!.marked[2][0], true);
+  assert.equal(e.markEnd(5.8), '');
   e.pickWord(2, 1);
   e.clearWord();
-  assert.deepEqual(e.timing!.starts[2], [6, null]);
+  assert.deepEqual(e.timing!.starts[2], [5.7, null]);
   e.stopTiming();
 
   // Played again: the timing shows straight away, before any source.
