@@ -8254,6 +8254,7 @@ ${JSON.stringify(lines)}` }] }],
     [/not checked/, '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>'],
     [/lyrics/, '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'],
     [/^Open on/, '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>'],
+    [/^Search again/, '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>'],
     [/^Report/, '<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>'],
     [/without timing/, '<path d="M4 6h16M4 12h16M4 18h10"/>'],
     [/^Cancel/, '<path d="M6 6l12 12M18 6L6 18"/>']
@@ -8944,41 +8945,39 @@ ${JSON.stringify(lines)}` }] }],
       if (e.gathering) listBox.append(el("div", "sm-wait", list ? "Still asking the other sources…" : "Asking every source…"));
       else if (!list) listBox.append(el("div", "sm-wait", "No other lyrics found for this song."));
       parts.push(listBox);
-      const near = () => this.credit.getBoundingClientRect();
-      const yours = e.yourWordsText(), written = !!(e.model.kind !== "none" && e.aiWriteRequest() && !e.showsSourceLyrics());
-      const own = [
-        e.canGiveWords() ? this.menuEntry(yours ? "Change your lyrics…" : e.showsSourceLyrics() ? "Use your own lyrics…" : "Correct the lyrics…", () => this.openYourWords(near())) : null,
-        e.canGiveWords() && yours ? this.menuEntry("Delete your lyrics", () => e.deleteYourWords()) : null,
-        this.onAiWrite && e.aiWriteRequest(true) ? this.menuEntry(written ? "Write the words again with AI…" : "Write the words with AI…", () => written ? this.openAiHint(near()) : this.openAiWrite(near())) : null,
-        ...this.timingEntries(near)
-      ].filter((b) => !!b);
-      if (own.length) {
-        const box = el("div", "sm-own");
-        box.append(...own);
-        parts.push(box);
-      }
       const row = el("div", "sm-row");
       if (info.page) {
         const [label, go] = info.page;
-        const site = this.button("sm-btn", "Website", () => {
+        const site = this.button("sm-btn", "", () => {
           this.closeMenu();
           go();
         });
         site.title = label;
-        site.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></svg>');
+        site.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>');
+        site.append("Website");
         row.append(site);
       }
-      const busy = e.gathering, can = e.canSearchAgain();
-      const search = this.button("sm-icbtn" + (busy ? " busy" : ""), "", () => {
-        e.searchAgain();
-        this.reopenFor = e.key;
-        this.openSourceMenu();
-      });
-      search.disabled = busy || !can;
-      search.title = busy ? "Asking every source…" : can ? "Search again: look this song up on every source" : "Searched just now";
-      search.setAttribute("aria-label", "Search again");
-      search.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>');
-      row.append(search);
+      row.append(el("span", "sm-gap"));
+      const icon = (label, title, svg, open) => {
+        const b = this.button("sm-icbtn" + (e.gathering && label === "Lyrics" ? " busy" : ""), "", () => open(b.getBoundingClientRect()));
+        b.title = title;
+        b.setAttribute("aria-label", label);
+        b.setAttribute("aria-haspopup", "menu");
+        b.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" aria-hidden="true">' + svg + "</svg>");
+        return b;
+      };
+      if (this.lyricsEntries(new DOMRect()).length) row.append(icon(
+        "Lyrics",
+        e.gathering ? "Lyrics (asking every source…)" : "Lyrics: add your own, have the AI write them, or search again",
+        '<path d="M4 6h10M4 10h10M4 14h6"/><path d="M18 5v10.5"/><circle cx="16" cy="16" r="2.5"/>',
+        (near) => this.openSmallMenu(this.lyricsEntries(near), near)
+      ));
+      if (this.timingEntries(() => new DOMRect()).length) row.append(icon(
+        "Word timing",
+        "Word timing: time the words, save or upload the timing, or delete it",
+        '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
+        (near) => this.openTimingMenu(near)
+      ));
       parts.push(row);
       this.menu.replaceChildren(...parts);
       this.menu.classList.add("srcmenu");
@@ -9227,8 +9226,26 @@ ${JSON.stringify(lines)}` }] }],
       focus.focus({ preventScroll: true });
     }
     /** The word timing menu, by a place on the page (also opened from the t-sync label by the cover). */
+    // What a song with no lyrics offers, for the lyrics shown: the person's own, the AI writing them, and
+    // asking every source again (forgetting what was saved: for lyrics added or fixed since).
+    lyricsEntries(near) {
+      const e = this.engine, yours = e.yourWordsText();
+      const written = !!(e.model.kind !== "none" && e.aiWriteRequest() && !e.showsSourceLyrics());
+      return [
+        e.canGiveWords() ? this.menuEntry(yours ? "Change your lyrics…" : e.showsSourceLyrics() ? "Add the lyrics yourself…" : "Correct the lyrics…", () => this.openYourWords(near)) : null,
+        e.canGiveWords() && yours ? this.menuEntry("Delete your lyrics", () => e.deleteYourWords()) : null,
+        this.onAiWrite && e.aiWriteRequest(true) ? this.menuEntry(written ? "Write the words again with AI…" : "Write the words with AI…", () => written ? this.openAiHint(near) : this.openAiWrite(near)) : null,
+        e.canSearchAgain() ? this.menuEntry("Search again on every source", () => {
+          e.searchAgain();
+          this.reopenFor = e.key;
+        }) : null
+      ].filter((b) => !!b);
+    }
     openTimingMenu(near) {
-      const entries = this.timingEntries(() => near);
+      this.openSmallMenu(this.timingEntries(() => near), near);
+    }
+    // A short menu just above a button (by its right edge), with Cancel.
+    openSmallMenu(entries, near) {
       if (!entries.length) return;
       this.closeMenu();
       this.menu.replaceChildren(...entries, this.sep(), this.menuEntry("Cancel", () => {
