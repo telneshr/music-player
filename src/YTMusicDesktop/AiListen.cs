@@ -23,6 +23,7 @@ sealed class AiListen
     readonly SemaphoreSlim one = new(1, 1); // the models, one song at a time
     Job? job;
     Kept? kept;
+    readonly List<Ask_> running = []; // (asks being worked on or waiting their turn: Stop reaches them)
     static readonly TimeSpan KeptFor = TimeSpan.FromMinutes(15);
 
     /// <summary>What's wanted of a song: its lines timed, or (Lines null) its words written down.</summary>
@@ -38,6 +39,8 @@ sealed class AiListen
         public string Title = "";
         public required List<(double from, double to)> Needed;
         public double Length;
+        /// <summary>Stopped by the person: nothing more is done for it, and its answer is dropped.</summary>
+        public volatile bool Stopped;
         public bool Whole => Lines == null || Lines.All(l => l.T == null);
     }
 
@@ -110,7 +113,7 @@ sealed class AiListen
         {
             log($"ai: {(want.Lines == null ? "writing" : "timing")} again from what was heard");
             Say(want.Key, "working", want.Auto);
-            _ = Task.Run(() => Run(want, k, null));
+            Go(want, k, null);
             return;
         }
         if (job != null && job.Want.Video == want.Video && job.Want.Key == want.Key && (job.Want.Lines == null) == (want.Lines == null))
@@ -195,7 +198,30 @@ sealed class AiListen
         bool any = j.Rate > 0 && j.Want.Needed.Any(w => Covers(j.Heard, w));
         if (!any) { log("ai: not enough heard"); Say(j.Want.Key, j.Want.Whole ? "partlyWhole" : "partly", j.Want.Auto); return; }
         Say(j.Want.Key, "working", j.Want.Auto);
-        _ = Task.Run(() => Run(j.Want, null, j));
+        Go(j.Want, null, j);
+    }
+
+    void Go(Ask_ want, Kept? k, Job? j)
+    {
+        lock (running) running.Add(want);
+        _ = Task.Run(async () => { try { await Run(want, k, j); } finally { lock (running) running.Remove(want); } });
+    }
+
+    /// <summary>The person stops the AI on a song (key; "" for whatever it's on): listening ends now; work
+    /// under way finishes its step in the background (it can't be cut short), and its answer is dropped.</summary>
+    public void Stop(string key)
+    {
+        var keys = new HashSet<string>();
+        var j = job;
+        if (j != null && (key.Length == 0 || j.Want.Key == key))
+        {
+            job = null; Listen("");
+            j.Want.Stopped = true; j.L = []; j.R = [];
+            keys.Add(j.Want.Key);
+        }
+        lock (running) foreach (var a in running) if (key.Length == 0 || a.Key == key) { a.Stopped = true; keys.Add(a.Key); }
+        if (keys.Count > 0) log("ai: stopped");
+        foreach (var k in keys) Say(k, "stopped", false);
     }
 
     // Hears the song (from the job's sound) or uses what was kept of it, then does what's wanted.
@@ -204,8 +230,10 @@ sealed class AiListen
         await one.WaitAsync();
         try
         {
+            if (want.Stopped) return;
             Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
-            if (want.Auto) while (gameRunning()) await Task.Delay(TimeSpan.FromSeconds(20));
+            if (want.Auto) while (gameRunning() && !want.Stopped) await Task.Delay(TimeSpan.FromSeconds(20));
+            if (want.Stopped) return;
             var seconds = new Dictionary<string, double>();
             if (k == null)
             {
@@ -221,6 +249,7 @@ sealed class AiListen
                 _ = Task.Delay(KeptFor).ContinueWith(_ => { if (kept == mine) kept = null; });
             }
             var heard = k.Heard;
+            if (want.Stopped) return;
             if (want.Lines == null) { await WriteWords(want, k, seconds); return; }
             var res = AiTiming.Place(k.Voice, want.Lines, heard, want.Length, seconds);
             if (AiPicture.Wanted) try
@@ -232,6 +261,7 @@ sealed class AiListen
                 }
             }
             catch (IOException) { }
+            if (want.Stopped) { log("ai: stopped, its timing dropped"); return; }
             bool partly = want.Needed.Any(w => !Covers(heard, w));
             log($"ai timed on {res.Device}, vocals {(res.Separated ? "separated" : "not separated")}, " + string.Join(", ", res.Seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s")));
             log($"ai: {res.Starts.Count(s => s != null)} of {want.Lines.Count} lines timed, heard in {heard.Count} stretch(es)"); // (counts only)
@@ -240,7 +270,7 @@ sealed class AiListen
         catch (Exception e)
         {
             log("ai failed: " + e.GetType().Name);
-            Say(want.Key, "failed", want.Auto);
+            if (!want.Stopped) Say(want.Key, "failed", want.Auto);
         }
         finally
         {
@@ -255,11 +285,13 @@ sealed class AiListen
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var (lines, language) = await AiWords.Write(k.Voice.Samples, k.Voice.Level, want.Hint);
         seconds["write words"] = Math.Round(clock.Elapsed.TotalSeconds, 2);
+        if (want.Stopped) { log("ai: stopped, its words dropped"); return; }
         if (lines.Count == 0) { log("ai: no words heard"); Say(want.Key, "noWords", false); return; }
         var latin = AiWords.Latin(lines);
         var res = latin
             ? AiWords.Time(k.Voice, lines, k.Heard, want.Length, seconds)
             : null;
+        if (want.Stopped) { log("ai: stopped, its words dropped"); return; }
         if (res != null && AiPicture.Wanted) try { AiPicture.SaveForSong(k.Voice, res, AiTiming.ModelsDir, want.Title); } catch (IOException) { }
         log($"ai wrote {lines.Count} lines ({language}, {(latin ? "timed" : "not Latin letters: by line only")}), " + string.Join(", ", seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s"))); // (no words)
         toUi(JsonSerializer.Serialize(new

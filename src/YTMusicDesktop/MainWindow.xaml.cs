@@ -564,6 +564,9 @@ public partial class MainWindow : Window
                 if (!AiDev) return;
                 try { Ai.Ask(id ?? "", value == 1); } catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException) { }
                 return;
+            case "aiStop":
+                Ai.Stop(id ?? "");
+                return;
             case "aiWrite":
                 if (!AiDev) return;
                 try { Ai.AskWrite(id ?? ""); } catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException) { }

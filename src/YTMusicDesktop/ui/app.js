@@ -291,6 +291,7 @@ const AI_SAYS = {
   missing: 'The AI word timing needs its files, which aren’t on this PC yet.',
   silent: 'Nothing was heard (the sound is off), so the words weren’t timed.',
   failed: 'The words couldn’t be timed this time.',
+  stopped: 'Stopped. The AI won’t time this song unless you ask it again.',
 };
 // "“Title”" when the song is known, else "the song".
 function aiSong(key) { const t = aiTitles.get(key); return t ? '“' + t + '”' : 'the song'; }
@@ -1850,11 +1851,24 @@ const lyricTools = ['lyricTools', 'bigTools'].map((id) => Object.fromEntries(LYR
 
 // While the AI listens to a song or works on it (asked, or by itself): a sign at the bar's end, so
 // it's plain that it's on. Its words say what it does, and for which song.
+// Clicked, it offers to stop.
 const aiChips = ['lyricTools', 'bigTools'].map((id, i) => {
-  const c = make('span', 'aichip');
-  if (i === 0) c.setAttribute('role', 'status');
+  const c = make('button', 'aichip');
+  c.type = 'button';
+  c.setAttribute('aria-haspopup', 'menu');
   c.hidden = true;
-  c.append(make('span', 'aidot'), make('span', 'aitext'));
+  const text = make('span', 'aitext');
+  if (i === 0) text.setAttribute('role', 'status');
+  c.append(make('span', 'aidot'), text);
+  c.addEventListener('click', () => {
+    const busy = [...aiJobs.entries()].filter(([, j]) => j.state), last = busy[busy.length - 1];
+    if (!last) return;
+    const [key, j] = last, write = j.kind === 'write', r = c.getBoundingClientRect();
+    SongMenu.open(r.left, r.bottom + 4, [
+      { label: write ? 'Stop writing the words' : j.state === 'working' ? 'Stop timing the words' : 'Stop listening', danger: true, run: () => send('aiStop', 0, key) },
+      { label: 'Keep going', run: () => {} },
+    ]);
+  });
   $(id).append(c);
   return c;
 });
@@ -1870,6 +1884,7 @@ function showAiChip() {
     c.title = listening
       ? 'The AI is listening to ' + song + ' to ' + (write ? 'write down its words' : 'time its words') + (j.state === 'listeningWhole' ? '. Play it from its start to its end.' : '. Let it play through.')
       : 'The AI is ' + (write ? 'writing down the words of ' : 'timing the words of ') + song + '. They follow in a minute.';
+    c.title += ' Click to stop it.';
     c.classList.toggle('working', !listening);
   });
 }

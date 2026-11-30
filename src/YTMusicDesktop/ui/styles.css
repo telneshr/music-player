@@ -382,6 +382,8 @@ input[data-volume]:active::-webkit-slider-thumb { width: 2px; }
 /* While the AI listens to a song or works on it: a quiet pill at the bar's end, its dot breathing. */
 .aichip { display: inline-flex; align-items: center; gap: 8px; align-self: center; height: 28px; margin-left: auto; padding: 0 12px; border-radius: 14px; background: var(--raise); color: var(--text-2); font-size: 13px; font-weight: 700; white-space: nowrap; }
 .aichip[hidden] { display: none; }
+.aichip { cursor: pointer; transition: background .12s cubic-bezier(.22, .8, .24, 1); }
+.aichip:hover { background: var(--hover-2); color: var(--text); }
 .aidot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: aibreathe 1.6s cubic-bezier(.22, .8, .24, 1) infinite alternate; }
 .aichip.working .aidot { animation-duration: .7s; }
 @keyframes aibreathe { from { opacity: .35; scale: .75; } to { opacity: 1; scale: 1; } }
