@@ -5062,6 +5062,7 @@ The lines to translate:
         contents: [{ role: "user", parts: [{ text: `Someone is fixing the word-by-word timing of the song "${song.title}" by ${song.artist || "unknown artist"}. An AI lined the words up with the recording; they marked lines it timed wrong and wrote notes. Read the notes and decide two things.
 
 1. fixes: which lines to time again, and what's wrong with each, as any of "early" (it lights up before it's sung), "late" (it lights up after the singing starts), "long" (it sticks on a word, then rushes the rest), "fast" (the words light up quicker than they're sung). Start from the marks they gave and keep them unless a note says otherwise; add what the notes ask for. Only lines the AI timed can be timed again. Notes only about who sings need no fixes.
+When a note is about one word of a line rather than the line (say, a word in its middle starts too early), give that word in "word", exactly as written in the line, and its place among the line's words in "pos" (from 1): the fix is then about that word only ("early": that word lights up before it's sung). Don't also mark the line itself "early" or "late" for it: the line's start stays. Leave "word" empty for fixes about the whole line.
 Names in front of a line ("Ana: ...") aren't sung and are already left out of the timing, so a line that started early because of its name is already right: don't mark it "early" for that.
 2. speakers: who sings which lines, only where the notes say so. The first singer goes on the left, the others on the right, lines with no confirmed singer in the middle. A singer's part usually goes on until the next (music) break or the next singer. Give each part as its first and last line numbers and the name; an empty name for lines no one in particular sings. Leave out lines the notes say nothing about: they stay as they are.
 Then summary: one short plain sentence, in the language of the notes, on what you understood and will do.
@@ -5076,7 +5077,7 @@ ${notes.join("\n")}` }] }],
           maxOutputTokens: 8192,
           responseMimeType: "application/json",
           responseSchema: { type: "OBJECT", properties: {
-            fixes: { type: "ARRAY", items: { type: "OBJECT", properties: { line: { type: "INTEGER" }, fix: { type: "ARRAY", items: { type: "STRING", enum: ["early", "late", "long", "fast"] } } }, required: ["line", "fix"], propertyOrdering: ["line", "fix"] } },
+            fixes: { type: "ARRAY", items: { type: "OBJECT", properties: { line: { type: "INTEGER" }, word: { type: "STRING" }, pos: { type: "INTEGER" }, fix: { type: "ARRAY", items: { type: "STRING", enum: ["early", "late", "long", "fast"] } } }, required: ["line", "fix"], propertyOrdering: ["line", "word", "pos", "fix"] } },
             speakers: { type: "ARRAY", items: { type: "OBJECT", properties: { from: { type: "INTEGER" }, to: { type: "INTEGER" }, name: { type: "STRING" } }, required: ["from", "to", "name"], propertyOrdering: ["from", "to", "name"] } },
             summary: { type: "STRING" }
           }, required: ["fixes", "speakers", "summary"], propertyOrdering: ["fixes", "speakers", "summary"] }
@@ -6427,6 +6428,22 @@ ${JSON.stringify(lines)}` }] }],
 
   // src/engine.ts
   var FIXES = ["early", "late", "long", "fast"];
+  var letterKey = (w) => w.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  function wordNamed(words, word, pos) {
+    const k = typeof word === "string" ? letterKey(word) : "";
+    if (!words || !k) return -1;
+    const p = Math.round(Number(pos)) - 1;
+    if (p >= 0 && p < words.length && letterKey(words[p].text) === k) return p;
+    return words.findIndex((w) => letterKey(w.text) === k);
+  }
+  function sameWordIn(shown, at, words) {
+    const k = letterKey(shown[at] || "");
+    if (!k) return -1;
+    let n = 0;
+    for (let j = 0; j < at; j++) if (letterKey(shown[j]) === k) n++;
+    for (let j = 0; j < words.length; j++) if (letterKey(words[j]) === k && n-- === 0) return j;
+    return -1;
+  }
   var LINE_LEAD = 0.15;
   var RETRY_AFTER = [10, 30, 60, 120];
   var TR_VERSION = 7;
@@ -7131,9 +7148,17 @@ ${JSON.stringify(lines)}` }] }],
         for (const f of fixes) {
           const q2 = of[f.item], it = this.model.items[f.item], fix = f.fix.filter((x) => FIXES.includes(x));
           if (q2 == null || !it || !fix.length || !out[q2].words.length) continue;
+          const old = it.words && it.words.length ? it.words.map((w) => w.t) : [it.t];
+          const at = f.word != null && it.words && it.words[f.word] ? sameWordIn(it.words.map((w) => w.text), f.word, out[q2].words) : -1;
+          if (at >= 0) {
+            const was2 = Math.round(it.words[f.word].t * 100) / 100;
+            out[q2] = { ...out[q2], fix, was: was2, word: at };
+            marks.set(q2, { old, word: { at, was: was2 } });
+            continue;
+          }
           const was = it.words && it.words.length ? it.words[0].t : it.t;
           out[q2] = { ...out[q2], fix, was: Math.round(was * 100) / 100 };
-          marks.set(q2, it.words && it.words.length ? it.words.map((w) => w.t) : [it.t]);
+          marks.set(q2, { old });
         }
       }
       return { key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0, lines: out };
@@ -7222,8 +7247,13 @@ ${JSON.stringify(lines)}` }] }],
       if (!marks) return;
       this.aiMarks.delete(key);
       let changed = 0;
-      for (const [q2, old] of marks) {
+      for (const [q2, { old, word }] of marks) {
         const now = starts[q2];
+        if (word) {
+          const t = now ? now[word.at] : null;
+          if (t != null && Math.abs(t - word.was) >= 0.1) changed++;
+          continue;
+        }
         if (now && now.some((t, i) => t != null && (old[i] == null || Math.abs(t - old[i]) >= 0.1))) changed++;
       }
       this.markResults.set(key, { marked: marks.size, changed });
@@ -8132,7 +8162,9 @@ ${JSON.stringify(lines)}` }] }],
         if (i < 0 || of[i] == null) continue;
         const fx = [...new Set((Array.isArray(f.fix) ? f.fix : []).map(String).filter((x) => FIXES.includes(x)))];
         if (fx.includes("early") && fx.includes("late")) fx.splice(fx.indexOf("late"), 1);
-        if (fx.length) fixes.set(i, [.../* @__PURE__ */ new Set([...fixes.get(i) || [], ...fx])]);
+        if (!fx.length) continue;
+        const w = wordNamed(items[i].words, f.word, f.pos), had = fixes.get(i);
+        fixes.set(i, { fix: [.../* @__PURE__ */ new Set([...had ? had.fix : [], ...fx])], ...w >= 0 ? { word: w } : had && had.word != null ? { word: had.word } : {} });
       }
       const speakers = [];
       for (const s of (Array.isArray(d.speakers) ? d.speakers : []).slice(0, 60)) {
@@ -8141,7 +8173,7 @@ ${JSON.stringify(lines)}` }] }],
         speakers.push({ items: nums.filter((i) => i >= a && i <= b), name: String((s && s.name) ?? "").replace(/\s+/g, " ").trim().slice(0, 40) });
       }
       const summary = String(d.summary || "").replace(/\s+/g, " ").trim().slice(0, 300);
-      return { fixes: [...fixes].sort((x, y) => x[0] - y[0]).map(([i, fix]) => ({ item: i, fix })), speakers, summary };
+      return { fixes: [...fixes].sort((x, y) => x[0] - y[0]).map(([i, f]) => ({ item: i, ...f })), speakers, summary };
     }
     /* ---------- explanations ---------- */
     /** Gemini on what these lines mean, in the language translations go into. Saved, so asking again is free. */

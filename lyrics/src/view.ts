@@ -1132,7 +1132,7 @@ export class LyricsView {
     if (!marks.length && !notes.length) return;
     const noteText = notes.map((x) => x.text).join(' | ').slice(0, 1000);
     this.stopChoosing();
-    const time = (fixes: { item: number; fix: string[] }[]) => {
+    const time = (fixes: { item: number; fix: string[]; word?: number }[]) => {
       const req = e.aiRequest(fixes);
       if (req && this.onAiTime) this.onAiTime(noteText ? { ...req, note: noteText } : req);
       return !!req;

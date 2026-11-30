@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming } from '../src/owntiming.ts';
 import { MemoryStorage } from '../src/cache.ts';
-import { LyricsEngine } from '../src/engine.ts';
+import { LyricsEngine, sameWordIn, wordNamed } from '../src/engine.ts';
 import { hasWordTiming } from '../src/record.ts';
 import { parseLyricsfile } from '../src/parse.ts';
 import { fakeResponse } from '../demo/fake-lrclib.ts';
@@ -520,6 +520,50 @@ test('notes on the AI timing are read by Gemini: only lines shown, fixes it know
   // An unreadable answer is a problem, not a guess.
   reply = 'not json at all';
   assert.ok('problem' in await e.readTimingNotes([{ item: last, fix: ['fast'] }], [{ items: [], text: 'a note' }]));
+});
+
+test('a note about one word of a line: that word is what the AI times again, from where it started', async () => {
+  let reply: unknown = {};
+  const fetch = (async (url: string) => {
+    if (url.includes('lrclib')) return fakeResponse({ status: 200, body: url.includes('/search') ? [upload] : upload });
+    if (url.includes('generativelanguage')) return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }] }), text: async () => '' };
+    return fakeResponse({ status: 404, body: {} });
+  }) as unknown as FetchLike;
+  const e = new LyricsEngine({ fetch, storage: new MemoryStorage(), debounceMs: 0, durationWaitMs: 0 });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]]), true);
+  e.setGeminiKey('test-key');
+  const first = e.model.items.findIndex((it) => !it.gap && it.text && /boats/.test(it.text));
+  // Named as written (another comma, other capitals): the fourth word; a word not in the line: the line.
+  reply = { fixes: [{ line: 1, word: 'The,', pos: 4, fix: ['early'] }, { line: 2, word: 'nowhere', pos: 1, fix: ['late'] }], speakers: [], summary: '' };
+  const out = await e.readTimingNotes([], [{ items: [first], text: 'a note' }]);
+  assert.ok(!('problem' in out));
+  if ('problem' in out) return;
+  assert.deepEqual(out.fixes[0], { item: first, fix: ['early'], word: 3 });
+  assert.equal(out.fixes[1].word, undefined);
+  // Asked of the AI: that word, where it started (not the line's start).
+  const asked = e.aiRequest([out.fixes[0]])!;
+  assert.deepEqual([asked.lines[0].fix, asked.lines[0].word, asked.lines[0].was], [['early'], 3, 3.2]);
+  // Only whether that word moved counts: the line's first word moving isn't it.
+  assert.equal(e.saveAiTiming(req.key, [[2.6, 2.7, 2.9, 3.2, 3.6], [], [6.2, 6.7]]), true);
+  assert.deepEqual(e.markResult(req.key), { marked: 1, changed: 0 });
+  e.aiRequest([out.fixes[0]]);
+  assert.equal(e.saveAiTiming(req.key, [[2.6, 2.7, 2.9, 3.6, 3.8], [], [6.2, 6.7]]), true);
+  assert.deepEqual(e.markResult(req.key), { marked: 1, changed: 1 });
+});
+
+test('the word a note names is found by its letters, and the same one among the AI’s words', () => {
+  const shown = [{ text: 'Go ' }, { text: 'g-g-go, ' }, { text: 'go ' }, { text: 'now' }];
+  assert.equal(wordNamed(shown, 'G-G-GO', 2), 1);
+  assert.equal(wordNamed(shown, 'go', 3), 2); // (its place, when it's that word)
+  assert.equal(wordNamed(shown, 'go', 4), 0); // (else the first)
+  assert.equal(wordNamed(shown, 'later', 1), -1);
+  assert.equal(wordNamed(shown, '', 1), -1);
+  // The second "go" shown is the second "go" the AI is asked (a name in front isn't sung: left out).
+  assert.equal(sameWordIn(shown.map((w) => w.text), 2, ['', 'Go ', 'g-g-go, ', 'go ', 'now']), 3);
+  assert.equal(sameWordIn(shown.map((w) => w.text), 3, ['Go ', 'go']), -1);
 });
 
 test('after the AI times a song again with lines marked, it says how many of them it changed', async () => {

@@ -256,6 +256,10 @@ export class Gemini {
         `(it lights up after the singing starts), "long" (it sticks on a word, then rushes the rest), "fast" (the words light up quicker ` +
         `than they're sung). Start from the marks they gave and keep them unless a note says otherwise; add what the notes ask for. ` +
         `Only lines the AI timed can be timed again. Notes only about who sings need no fixes.\n` +
+        `When a note is about one word of a line rather than the line (say, a word in its middle starts too early), give that word in ` +
+        `"word", exactly as written in the line, and its place among the line's words in "pos" (from 1): the fix is then about that word ` +
+        `only ("early": that word lights up before it's sung). Don't also mark the line itself "early" or "late" for it: the line's ` +
+        `start stays. Leave "word" empty for fixes about the whole line.\n` +
         `Names in front of a line ("Ana: ...") aren't sung and are already left out of the timing, so a line that started early because ` +
         `of its name is already right: don't mark it "early" for that.\n` +
         `2. speakers: who sings which lines, only where the notes say so. The first singer goes on the left, the others on the right, ` +
@@ -266,7 +270,7 @@ export class Gemini {
         `The lines as shown (number, start, [who sings it, where known], words):\n${rows.join('\n')}\n\nTheir notes:\n${notes.join('\n')}` }] }],
       generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: 'application/json',
         responseSchema: { type: 'OBJECT', properties: {
-          fixes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, fix: { type: 'ARRAY', items: { type: 'STRING', enum: ['early', 'late', 'long', 'fast'] } } }, required: ['line', 'fix'], propertyOrdering: ['line', 'fix'] } },
+          fixes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, word: { type: 'STRING' }, pos: { type: 'INTEGER' }, fix: { type: 'ARRAY', items: { type: 'STRING', enum: ['early', 'late', 'long', 'fast'] } } }, required: ['line', 'fix'], propertyOrdering: ['line', 'word', 'pos', 'fix'] } },
           speakers: { type: 'ARRAY', items: { type: 'OBJECT', properties: { from: { type: 'INTEGER' }, to: { type: 'INTEGER' }, name: { type: 'STRING' } }, required: ['from', 'to', 'name'], propertyOrdering: ['from', 'to', 'name'] } },
           summary: { type: 'STRING' },
         }, required: ['fixes', 'speakers', 'summary'], propertyOrdering: ['fixes', 'speakers', 'summary'] } },

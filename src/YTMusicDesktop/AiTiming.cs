@@ -28,8 +28,9 @@ public static class AiTiming
     /// the singing stops after it, if LRCLIB marks that (an empty timed line before an instrumental part).</summary>
     /// <remarks>Fix: what the person marked wrong with the line as the AI timed it before ("early": it starts
     /// too early, "late": too late, "long": a word stays lit too long, "fast": words go too fast), and Was:
-    /// where that timing started it (seconds).</remarks>
-    public sealed record LineIn(double? T, string[] Words, double? Stop = null, string[]? Fix = null, double? Was = null)
+    /// where that timing started it (seconds). Word: the fix is about that word of the line only (by
+    /// Words), "early" / "late" then being where it starts, and Was where it started.</remarks>
+    public sealed record LineIn(double? T, string[] Words, double? Stop = null, string[]? Fix = null, double? Was = null, int? Word = null)
     {
         public bool Wrong(string what) => Fix != null && Array.IndexOf(Fix, what) >= 0;
     }
@@ -41,8 +42,9 @@ public static class AiTiming
         string[]? fix = e.TryGetProperty("fix", out var f) && f.ValueKind == JsonValueKind.Array
             ? f.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x is "early" or "late" or "long" or "fast").Distinct().ToArray()
             : null;
-        return new LineIn(Num(e, "t"), e.GetProperty("words").EnumerateArray().Select(w => w.GetString() ?? "").ToArray(),
-            Num(e, "stop"), fix is { Length: > 0 } ? fix : null, Num(e, "was"));
+        var words = e.GetProperty("words").EnumerateArray().Select(w => w.GetString() ?? "").ToArray();
+        int? word = Num(e, "word") is double wd && wd >= 0 && wd < words.Length && wd == Math.Floor(wd) ? (int)wd : null;
+        return new LineIn(Num(e, "t"), words, Num(e, "stop"), fix is { Length: > 0 } ? fix : null, Num(e, "was"), fix is { Length: > 0 } ? word : null);
     }
 
     /// <summary>Per line, per word: when it starts (seconds), or null (not placed). A line is null when
@@ -500,9 +502,23 @@ public static class AiTiming
             // tried, it made the test songs worse.)
             (int, int, double)? early = expect[k] is double ex ? (2 * P + 1, (int)((ex - EarlyLead) * Fps), 0.5) : null;
             (int, int, int, int, double)? late = null;
+            (int, int, double)? wordEarly = null;
+            // A fix about one word (a note naming it): that word, not the line, starts later (earlier) than
+            // where it was; the line's start is left to the model.
+            int wa = line.Word is int wd ? ownOwner.IndexOf(wd) : -1, wb = line.Word is int wd2 ? ownOwner.LastIndexOf(wd2) : -1;
+            if (wa >= 0 && line.Was is double wwas)
+            {
+                int ws = 2 * (P + wa) + 1, wl = 2 * (P + wb) + 1;
+                if (line.Wrong("early")) wordEarly = (ws, (int)((wwas + MovedAtLeast) * Fps), 2.0);
+                else if (line.Wrong("late"))
+                {
+                    int by = (int)((wwas - MovedAtLeast) * Fps);
+                    late = (ws, by, wl, by + (int)(Math.Max(0.6, 0.12 * (wb - wa + 1)) * Fps), 2.0);
+                }
+            }
             // The person marked the line as starting too early or too late where it was timed before: it pays
             // for starting before (after) that, or nearer LRCLIB's time when that's on the side they say.
-            if (line.Was is double was)
+            else if (line.Was is double was)
             {
                 double? exp = expect[k];
                 if (line.Wrong("early")) early = (2 * P + 1, (int)(Math.Max(was + MovedAtLeast, exp is double a && a > was ? a - 0.25 : 0) * Fps), 2.0);
@@ -539,7 +555,7 @@ public static class AiTiming
                     }
                 }
             }
-            var path = Viterbi(em, f0, f1, tok, null, 2 * P + 1, 2 * (P + L) - 1, skip, early, late);
+            var path = Viterbi(em, f0, f1, tok, null, 2 * P + 1, 2 * (P + L) - 1, skip, early, late, wordEarly);
             int n = line.Words.Length;
             var starts = new double?[n];
             var lastTok = new int[n]; Array.Fill(lastTok, -1);
@@ -858,7 +874,8 @@ public static class AiTiming
     // in a state up to startMax and ends in one from endMin (by default: at the first letter or the blank
     // before it, and at the last or the blank after it). Per frame: its state (odd: letter s / 2; even: a blank).
     static int[] Viterbi(float[,] em, int f0, int f1, List<int> tok, bool[]? free = null, int startMax = 1, int endMin = -1,
-        int[]? skipFrom = null, (int state, int before, double perFrame)? early = null, (int state, int after, int endState, int endAfter, double perFrame)? late = null)
+        int[]? skipFrom = null, (int state, int before, double perFrame)? early = null, (int state, int after, int endState, int endAfter, double perFrame)? late = null,
+        (int state, int before, double perFrame)? early2 = null)
     {
         int T = f1 - f0, S = 2 * tok.Count + 1, V = em.GetLength(1);
         var lab = new int[S];
@@ -881,6 +898,7 @@ public static class AiTiming
         {
             double v = free != null && free[s] ? Math.Max(em[f0 + t, Blank], anyLetter![t]) : em[f0 + t, lab[s]];
             if (early is var (es, eb, ep) && s >= es && f0 + t < eb) v -= ep * (eb - f0 - t);
+            if (early2 is var (es2, eb2, ep2) && s >= es2 && f0 + t < eb2) v -= ep2 * (eb2 - f0 - t);
             // (Late: not started yet, still before state, after that frame costs as much per frame more; and
             // not at the last letter yet, endState, after endAfter.)
             if (late is var (ls, la, le, lea, lp))
@@ -993,7 +1011,7 @@ public static class AiTiming
         WriteVoice(run + ".voice.bin", v);
         File.WriteAllText(run + ".lines.json", JsonSerializer.Serialize(new
         {
-            lines = lines.Select(l => new { t = l.T, words = l.Words, stop = l.Stop, fix = l.Fix, was = l.Was }),
+            lines = lines.Select(l => new { t = l.T, words = l.Words, stop = l.Stop, fix = l.Fix, was = l.Was, word = l.Word }),
             heard = heard.Select(h => new[] { h.from, h.to }),
             length,
         }));
