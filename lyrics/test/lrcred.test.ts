@@ -118,35 +118,37 @@ test('lrc.red\'s word timing comes before LRCLIB\'s, credited to lrc.red and not
   assert.equal(e.canReport(), false);
 });
 
-test('"Search again" offers every answer, and a pick stays for the song', async () => {
+test('every answer is there to choose from as the song plays (and after "Search again"), and a pick stays for the song', async () => {
   const storage = new MemoryStorage();
   const e = engine({ storage });
   e.setTrack(song);
-  await until(() => e.model.kind === 'synced' && e.canSearchAgain());
-  assert.equal(e.choices, null); // only after "Search again"
+  await until(() => e.model.kind === 'synced' && e.canSearchAgain() && !e.gathering);
+  assert.ok(e.choices && e.choices.length === 4); // (without "Search again")
   e.searchAgain();
   assert.equal(e.gathering, true);
-  await until(() => !!e.choices);
+  await until(() => !e.gathering && !!e.choices);
   const list = e.choices!;
   assert.equal(list[0].key, 'auto');
   assert.equal(list[0].current, true);
-  // LRCLIB's word timing, the same upload timed by line, and lrc.red's line timing.
-  assert.deepEqual(list.slice(1).map((c) => [c.source, c.detail]).sort(), [
-    ['LRCLIB', 'timed by line · same upload · 1:40'], ['LRCLIB', 'timed by word · 1:40'], ['lrc.red', 'timed by line · 1:40']]);
+  // LRCLIB's word timing, the same upload timed by line, and lrc.red's line timing; each with its length.
+  assert.deepEqual(list.slice(1).map((c) => [c.source, c.detail, c.length]).sort(), [
+    ['LRCLIB', 'timed by line · same upload', '1:40'], ['LRCLIB', 'timed by word', '1:40'], ['lrc.red', 'timed by line', '1:40']]);
   const lineOnly = list.find((c) => c.detail.includes('same upload'))!;
   e.choose(lineOnly.key);
   assert.equal(e.ownPick, true);
   assert.equal(e.model.hasWords, false);
   assert.equal(e.choices!.find((c) => c.current)!.key, lineOnly.key);
 
-  // Played again later: the pick shows straight away, without asking anyone.
-  const asked: string[] = [];
-  const again = new LyricsEngine({ storage, debounceMs: 0, durationWaitMs: 0, fetch: (async (url: string) => { asked.push(url); return fakeResponse({ status: 500, body: {} }); }) as unknown as FetchLike });
+  // Played again later: the pick shows straight away, though no source answers (they're asked quietly,
+  // for the lyrics to choose from).
+  const again = new LyricsEngine({ storage, debounceMs: 0, durationWaitMs: 0, fetch: (async () => fakeResponse({ status: 500, body: {} })) as unknown as FetchLike });
   again.setTrack(song);
   await until(() => again.model.kind === 'synced');
   assert.equal(again.ownPick, true);
   assert.equal(again.model.hasWords, false);
-  assert.deepEqual(asked, []);
+  await until(() => !again.gathering);
+  assert.equal(again.model.hasWords, false);
+  assert.equal(again.choices!.find((c) => c.current)!.source, 'LRCLIB');
 
   // "Automatic" goes back to the usual order, and forgets the pick.
   e.choose('auto');
@@ -165,7 +167,7 @@ test('reporting picked lyrics forgets the pick, so the next play looks the song 
   e.setTrack(song);
   await until(() => e.model.kind === 'synced' && e.canSearchAgain());
   e.searchAgain();
-  await until(() => !!e.choices);
+  await until(() => !e.gathering && !!e.choices);
   e.choose(e.choices!.find((c) => c.detail.includes('same upload'))!.key);
   assert.equal(e.ownPick, true);
   await e.report();
@@ -182,7 +184,7 @@ test('a new song drops the choice', async () => {
   e.setTrack(song);
   await until(() => e.model.kind === 'synced' && e.canSearchAgain());
   e.searchAgain();
-  await until(() => !!e.choices);
+  await until(() => !e.gathering && !!e.choices);
   e.setTrack({ ...song, title: 'Stone Bridges', videoId: 'bcdefghijkl' });
   assert.equal(e.choices, null);
   assert.equal(e.gathering, false);
@@ -195,4 +197,24 @@ test('the line-by-line option is an option like the others', () => {
   assert.equal(e.options.lineByLine, true);
   e.setOptions({ offsetMs: 100 });
   assert.equal(e.options.lineByLine, true);
+});
+
+test('words the AI writes over a source\'s lyrics show as a pick, and the others stay to choose from', async () => {
+  const e = engine();
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced' && !e.gathering && !!e.choices);
+  const lines = [{ t: 2, end: 4, text: 'a made up line', starts: null }, { t: 5, end: 7, text: 'and another one', starts: null }];
+  // Not asked for over these lyrics: kept, not shown.
+  assert.equal(e.saveAiWritten(e.key, lines, '', 'English'), true);
+  assert.equal(e.ownPick, false);
+  assert.ok(e.aiWriteRequest() === null && e.aiWriteRequest(true) !== null);
+  e.writeOverShown();
+  assert.equal(e.saveAiWritten(e.key, lines, '', 'English'), true);
+  assert.equal(e.ownPick, true);
+  assert.equal(e.model.items.filter((it) => !it.gap && it.text).length, 2);
+  await until(() => !!e.choices && e.choices.some((c) => c.source === 'The AI’s words'));
+  assert.equal(e.choices!.find((c) => c.current)!.source, 'The AI’s words');
+  e.choose('auto');
+  assert.equal(e.ownPick, false);
+  assert.ok(e.model.items.filter((it) => !it.gap && it.text).length > 2 || e.model.hasWords);
 });

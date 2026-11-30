@@ -89,6 +89,13 @@ const SOURCE_ICONS = {
   amll: 'https://avatars.githubusercontent.com/amll-dev?s=64',
   lrcred: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='6' width='20' height='20' fill='%23e30613'/%3E%3C/svg%3E",
 };
+// Drawn icons for lyrics that aren't a source's (24 px, lines).
+const OWN_ICONS: Record<string, string> = {
+  Automatic: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
+  'Your lyrics': '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  'Your timing': '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
+  'The AI’s words': '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+};
 const CANT_MARK = 'That line can’t be matched to the lyrics the AI timed.';
 
 const MENU_ICONS: [RegExp, string][] = [
@@ -238,8 +245,8 @@ export class LyricsView {
   private timingTicker = 0;
   // → plays this far and then pauses (0: not doing that).
   private previewUntil = 0;
-  private reopenChoices = false;
-  private offeredList: unknown = null;
+  // ("Search again" pressed in the menu, for this song: it opens again by itself once every source has answered.)
+  private reopenFor = '';
   /** Whenever a break's bars start or stop moving with the music, so the host can send the levels more often meanwhile. */
   onBars: ((moving: boolean) => void) | null = null;
   /** Whenever what the buttons can do might have changed. */
@@ -399,19 +406,25 @@ export class LyricsView {
       // The lyrics' choice stays open over a redraw (a pick, or the search finishing), ticking anew.
       const choicesOpen = !this.menu.hidden && this.menu.classList.contains('srcmenu');
       this.render();
-      if (choicesOpen && this.engine.choices) this.openChoices();
+      if (choicesOpen) this.openChoices();
+      else this.reopenWhenDone();
     }
     if (what === 'track') { this.markLonger(); if (this.nodes.length && !this.jumping) this.layoutTo(this.idx); }
     if (what === 'timing') this.showTiming();
     if (what === 'choices') {
       this.showCredit();
-      // Opens by itself once, when "Search again" has every answer; again after each pick.
-      const list = this.engine.choices;
-      if (list && (this.reopenChoices || this.offeredList !== list)) this.openChoices();
-      this.offeredList = list;
-      this.reopenChoices = false;
+      // Open: drawn again as answers come. Closed: opens by itself only after "Search again" in it.
+      if (!this.menu.hidden && this.menu.classList.contains('srcmenu')) this.openChoices();
+      else this.reopenWhenDone();
     }
     this.updateChrome();
+  }
+
+  private reopenWhenDone() {
+    const e = this.engine;
+    if (!this.reopenFor || this.reopenFor !== e.key || e.gathering || e.model.kind === 'loading') return;
+    this.reopenFor = '';
+    this.openChoices();
   }
 
   private button(cls: string, text: string, run: () => void): HTMLButtonElement {
@@ -676,6 +689,22 @@ export class LyricsView {
     box.append(btn);
   }
 
+  // A source's icon (from its site), or a drawn one for the person's own and "Automatic".
+  private sourceIcon(name: string, icon: string, cls: string): HTMLElement {
+    const src = icon || ({ LRCLIB: SOURCE_ICONS.lrclib, Unison: SOURCE_ICONS.unison, 'Better Lyrics': SOURCE_ICONS.better, 'AMLL TTML DB': SOURCE_ICONS.amll, 'lrc.red': SOURCE_ICONS.lrcred } as Record<string, string>)[name];
+    if (src) {
+      const img = el('img', cls);
+      img.alt = '';
+      img.referrerPolicy = 'no-referrer';
+      img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
+      img.src = src;
+      return img;
+    }
+    const drawn = el('span', cls + ' drawn');
+    drawn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (OWN_ICONS[name] || OWN_ICONS.Automatic) + '</svg>';
+    return drawn;
+  }
+
   private toggleSourceMenu() {
     if (!this.menu.hidden && this.menu.classList.contains('srcmenu')) this.closeMenu();
     else this.openSourceMenu();
@@ -699,41 +728,67 @@ export class LyricsView {
   private openSourceMenu() {
     const e = this.engine, info = this.sourceInfo();
     if (!info) return;
+    this.drawSourceMenu(e, info);
+  }
+
+  // The menu: where the lyrics come from; every lyrics found for the song (each source's, as it answers);
+  // the person's own (their lyrics, the AI writing them, the word timing); the source's site, and searching again.
+  private drawSourceMenu(e: LyricsEngine, info: NonNullable<ReturnType<LyricsView['sourceInfo']>>) {
     // Open again over a pick: it stays as it was, scrolled where it was, without its opening animation.
     const again = !this.menu.hidden && this.menu.classList.contains('srcmenu');
     const scrolled = again ? this.menu.querySelector('.sm-list')?.scrollTop ?? 0 : 0;
     this.closeMenu();
+    const head = el('div', 'sm-head');
+    head.append(this.sourceIcon(info.name, info.icon, 'sm-head-ic'));
     const text = el('div', 'sm-text');
     text.append(...info.text);
     text.title = info.text.map((t) => (typeof t === 'string' ? t : t.textContent)).join('');
-    const parts: HTMLElement[] = [text];
+    head.append(text);
+    const parts: HTMLElement[] = [head];
+    // Every lyrics found: the one shown has its radio filled; a pick stays for this song.
     const list = e.choices;
-    let listBox: HTMLElement | null = null;
-    if (list) {
-      listBox = el('div', 'sm-list');
-      for (const ch of list) {
-        const b = this.button('smItem', '', () => { this.reopenChoices = true; e.choose(ch.key); });
-        b.setAttribute('role', 'menuitemradio');
-        b.setAttribute('aria-checked', String(ch.current));
-        b.append(el('span', 'dot'), el('b', '', ch.source), el('i', '', ch.detail));
-        listBox.append(b);
-      }
-      parts.push(listBox);
+    const listBox = el('div', 'sm-list');
+    listBox.setAttribute('role', 'group');
+    listBox.setAttribute('aria-label', 'Lyrics for this song');
+    for (const ch of list || []) {
+      const b = this.button('smItem', '', () => e.choose(ch.key));
+      b.setAttribute('role', 'menuitemradio');
+      b.setAttribute('aria-checked', String(ch.current));
+      b.title = [ch.source, ch.detail, ch.length].filter(Boolean).join(' · ');
+      b.append(el('span', 'dot'), this.sourceIcon(ch.source, '', 'sm-ic'), el('b', '', ch.source), el('i', '', ch.detail));
+      if (ch.length) b.append(el('span', 'sm-len', ch.length));
+      listBox.append(b);
     }
+    if (e.gathering) listBox.append(el('div', 'sm-wait', list ? 'Still asking the other sources…' : 'Asking every source…'));
+    else if (!list) listBox.append(el('div', 'sm-wait', 'No other lyrics found for this song.'));
+    parts.push(listBox);
+    // The person's own: their lyrics, the AI writing them, and the word timing (as in a line's menu).
+    const near = () => this.credit.getBoundingClientRect();
+    const yours = e.yourWordsText(), written = !!(e.model.kind !== 'none' && e.aiWriteRequest() && !e.showsSourceLyrics());
+    const own = [
+      e.canGiveWords() ? this.menuEntry(yours ? 'Change your lyrics…' : e.showsSourceLyrics() ? 'Use your own lyrics…' : 'Correct the lyrics…', () => this.openYourWords(near())) : null,
+      e.canGiveWords() && yours ? this.menuEntry('Delete your lyrics', () => e.deleteYourWords()) : null,
+      this.onAiWrite && e.aiWriteRequest(true) ? this.menuEntry(written ? 'Write the words again with AI…' : 'Write the words with AI…', () => (written ? this.openAiHint(near()) : this.openAiWrite(near()))) : null,
+      ...this.timingEntries(near),
+    ].filter((b): b is HTMLButtonElement => !!b);
+    if (own.length) { const box = el('div', 'sm-own'); box.append(...own); parts.push(box); }
+    // The source's site, and asking every source again (forgetting what was saved: for lyrics added or
+    // fixed since, or a source that didn't answer in time).
     const row = el('div', 'sm-row');
-    if (info.page) { const [label, go] = info.page; row.append(this.button('sm-btn', label, () => { this.closeMenu(); go(); })); }
-    // Asks every source again, forgetting what was saved: for lyrics added or fixed since, or a better
-    // source that didn't answer in time. Once all have answered, their lyrics can be chosen from here.
-    const search = this.button('sm-btn', e.gathering ? 'Asking every source…' : 'Search again', () => { e.searchAgain(); this.openSourceMenu(); });
-    search.disabled = e.gathering;
-    search.title = 'Look this song up again on every source';
-    row.append(search);
-    // Timing the words (again), saving, uploading or deleting the timing: also in a line's right-click menu.
-    if (this.timingEntries(() => new DOMRect()).length) {
-      const t = this.button('sm-btn', 'Word timing', () => this.openTimingMenu(t.getBoundingClientRect()));
-      t.title = 'Time the words, save or upload the timing, or delete it';
-      row.append(t);
+    if (info.page) {
+      const [label, go] = info.page;
+      const site = this.button('sm-btn', 'Website', () => { this.closeMenu(); go(); });
+      site.title = label;
+      site.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></svg>');
+      row.append(site);
     }
+    const busy = e.gathering, can = e.canSearchAgain();
+    const search = this.button('sm-icbtn' + (busy ? ' busy' : ''), '', () => { e.searchAgain(); this.reopenFor = e.key; this.openSourceMenu(); });
+    search.disabled = busy || !can;
+    search.title = busy ? 'Asking every source…' : can ? 'Search again: look this song up on every source' : 'Searched just now';
+    search.setAttribute('aria-label', 'Search again');
+    search.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>');
+    row.append(search);
     parts.push(row);
     this.menu.replaceChildren(...parts);
     this.menu.classList.add('srcmenu');
@@ -742,7 +797,7 @@ export class LyricsView {
     this.menu.hidden = false;
     const logo = this.credit.querySelector('.srclogo');
     if (logo) { logo.classList.add('open'); logo.setAttribute('aria-expanded', 'true'); }
-    if (listBox) listBox.scrollTop = scrolled;
+    listBox.scrollTop = scrolled;
     const focus = (this.menu.querySelector('[aria-checked="true"]') || this.menu.querySelector('button:not(:disabled)')) as HTMLElement | null;
     if (focus) focus.focus({ preventScroll: true });
   }
@@ -750,10 +805,22 @@ export class LyricsView {
   /* ---------- timing the words by hand ---------- */
 
   // Asks the AI to write the words down: with the hint given (null: the one it had before, if any).
-  private aiWrite(hint: string | null) {
-    const req = this.engine.aiWriteRequest();
+  private aiWrite(hint: string | null, over = false) {
+    const e = this.engine, req = e.aiWriteRequest(over);
     if (!req || !this.onAiWrite) return;
+    if (over) e.writeOverShown();
     this.onAiWrite({ ...req, hint: hint == null ? req.hint : hint.trim() });
+  }
+
+  // Writing the words of a song that has lyrics: a box for words it might get wrong, if any.
+  private openAiWrite(near: DOMRect) {
+    const req = this.engine.aiWriteRequest(true);
+    if (!req) return;
+    this.textMenu(near, {
+      note: 'The AI listens to the song as it plays, then writes its words down. Names or made-up words it might get wrong help it, if you like.',
+      value: req.hint, rows: 3, max: 600, placeholder: 'Names, made-up words (optional)',
+      label: 'Words for the AI to listen for', go: 'Write the words', onGo: (h) => this.aiWrite(h, true),
+    });
   }
 
   // Writing the words again: a box for words the AI got wrong or missed, given to it as a hint.

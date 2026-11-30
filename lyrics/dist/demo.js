@@ -6488,7 +6488,7 @@ ${JSON.stringify(lines)}` }] }],
   var OFFER_MAX = 10;
   var lengthText = (s) => s && s > 0 ? Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0") : "";
   var choiceKeyOf = (r) => String(r.id) + (hasWordTiming(r) ? ":w" : hasSynced(r) ? ":l" : ":p");
-  var sourceOf = (r) => r.mine ? "Your timing" : !r.unison ? "LRCLIB" : r.unison.lrcred ? "lrc.red" : r.unison.amll != null ? "AMLL TTML DB" : r.unison.api ? "Better Lyrics" : "Unison";
+  var sourceOf = (r) => r.yourWords ? "Your lyrics" : r.aiWritten ? "The AI’s words" : r.mine ? "Your timing" : !r.unison ? "LRCLIB" : r.unison.lrcred ? "lrc.red" : r.unison.amll != null ? "AMLL TTML DB" : r.unison.api ? "Better Lyrics" : "Unison";
   function timingText(r) {
     const t = r.unison ? r.unison.timing : hasWordTiming(r) ? "word" : hasSynced(r) ? "line" : "plain";
     if (r.fit) return "timing fitted from another version";
@@ -6511,13 +6511,17 @@ ${JSON.stringify(lines)}` }] }],
     lrcRed;
     amll;
     finder;
-    /** After "Search again": the answers to choose from, once every source has answered (null: none). */
+    /** Every lyrics found for the song playing, to choose from, as the sources answer (null: none yet). */
     choices = null;
-    /** "Search again" is still waiting for some source, before offering the choice. */
+    /** Some source hasn't answered yet (the choices may grow). */
     gathering = false;
     /** The lyrics shown are the ones the person picked for this song. */
     ownPick = false;
     offered = null;
+    // The sources' answers last offered, to offer again when the person's own lyrics or timing change.
+    lastOffer = null;
+    // Songs the person asked the AI to write the words of over a source's lyrics: they show as their pick.
+    writeOver = /* @__PURE__ */ new Set();
     clock = new PlaybackClock();
     picker;
     media = { title: "", artist: "", album: "", duration: 0 };
@@ -7010,7 +7014,7 @@ ${JSON.stringify(lines)}` }] }],
       this.store.remove(this.pickKey(this.key));
       this.timing = null;
       this.ownPick = false;
-      this.dropChoices();
+      this.reoffer();
       this.picker.stop();
       this.showing = r;
       this.model = this.build(r);
@@ -7199,7 +7203,7 @@ ${JSON.stringify(lines)}` }] }],
       if (key !== this.key || this.timing || !this.aiMayTime(key)) return true;
       this.store.remove(this.pickKey(key));
       this.ownPick = false;
-      this.dropChoices();
+      this.reoffer();
       this.picker.stop();
       this.showing = r;
       this.model = this.build(r);
@@ -7236,15 +7240,20 @@ ${JSON.stringify(lines)}` }] }],
     }
     /** What the AI needs to write this song's words down: only for a song no source has lyrics for (or
      *  whose words it wrote before: to write them again, with a hint). Null otherwise. */
-    aiWriteRequest() {
+    aiWriteRequest(over = false) {
       const key = this.key, m = this.model;
       if (!key || this.timing) return null;
       const written = !!(this.showing && this.showing.aiWritten);
-      if (!(m.kind === "none" && !this.reportedKey) && !written) return null;
+      const shown = over && !!this.asked && (m.kind === "synced" || m.kind === "plain");
+      if (!(m.kind === "none" && !this.reportedKey) && !written && !shown) return null;
       const length = this.media.duration || 0;
       if (!(length > 20)) return null;
       const e = this.aiWrittenFor(key);
       return { key, length, hint: e ? e.hint : "" };
+    }
+    /** The AI is asked to write the words over the lyrics shown: once written, they show as the person's pick. */
+    writeOverShown() {
+      if (this.key && this.model.kind !== "none") this.writeOver.add(this.key);
     }
     /** Keeps the words the AI wrote for a song, as its lyrics (only while no source has any), and shows
      *  them at once when that song is still on. False when there was nothing to keep. */
@@ -7281,10 +7290,22 @@ ${JSON.stringify(lines)}` }] }],
         aiWritten: true
       };
       this.store.set(this.writtenKey(key), { at: this.now(), r, hint: String(hint || "").slice(0, 600), language: String(language || "") });
+      const over = this.writeOver.delete(key);
       if (key !== this.key || this.timing) return true;
+      if (over && !(this.model.kind === "none" || this.showing && this.showing.aiWritten)) {
+        this.store.set(this.pickKey(key), { at: this.now(), r, k: choiceKeyOf(r) });
+        this.ownPick = true;
+        this.picker.stop();
+        this.showing = r;
+        this.model = this.build(r);
+        this.reoffer();
+        this.applyCachedTr();
+        this.onChange("lyrics");
+        return true;
+      }
       if (!(this.model.kind === "none" || this.showing && this.showing.aiWritten)) return true;
       this.picker.stop();
-      this.dropChoices();
+      this.reoffer();
       this.showing = r;
       this.model = this.build(r);
       this.markCurrent();
@@ -7400,7 +7421,7 @@ ${JSON.stringify(lines)}` }] }],
       this.store.remove(this.pickKey(key));
       this.ownPick = false;
       this.picker.stop();
-      this.dropChoices();
+      this.reoffer();
       this.showing = r;
       this.model = this.build(r);
       this.markCurrent();
@@ -7616,20 +7637,26 @@ ${JSON.stringify(lines)}` }] }],
       this.choices = null;
       this.offered = null;
       this.gathering = false;
+      this.lastOffer = null;
       if (had) this.onChange("choices");
     }
     // Every answer the sources gave, best first as LYRICS_PRIORITY ranks them, plus the line timing of
     // an upload timed by word (LRCLIB's word timing is sometimes off where its line timing isn't), and
     // LRCLIB's other uploads of the song. Labelled by source and timing only.
-    offerChoices(auto, answers) {
+    offerChoices(best, answers) {
+      const key = this.key;
+      this.lastOffer = { key, best, answers };
+      const y = this.yourWordsFor(key), mine = y ? null : this.ownTimingFor(key), w = this.aiWrittenFor(key);
+      const auto = y && y.r || mine || best || w && w.r || null;
+      answers = [["Your lyrics", y ? y.r : null], ["Your timing", mine], ["The AI’s words", w ? w.r : null], ...answers];
       const recs = /* @__PURE__ */ new Map(), list = [];
       const add = (r, source, extra = "") => {
         if (!r || !hasAny(r) || list.length >= OFFER_MAX) return;
-        const key = choiceKeyOf(r);
-        if (recs.has(key)) return;
+        const key2 = choiceKeyOf(r);
+        if (recs.has(key2)) return;
         const few = r.unison && !r.unison.api && r.unison.confidence === "low" ? "few votes so far" : "";
-        recs.set(key, r);
-        list.push({ key, source, detail: [timingText(r), extra, few, lengthText(r.duration)].filter(Boolean).join(" · "), current: false });
+        recs.set(key2, r);
+        list.push({ key: key2, source, detail: [timingText(r), extra, few].filter(Boolean).join(" · "), length: lengthText(r.duration), current: false });
       };
       const withLines = (r, source, extra = "") => {
         add(r, source, extra);
@@ -7643,11 +7670,21 @@ ${JSON.stringify(lines)}` }] }],
         withLines(r, source);
         for (const x of r && r.alts || []) withLines(x, source, "another upload");
       }
-      const rank = (r) => r && r.mine ? -1 : rankOf(r);
-      list.sort((x, y) => rank(recs.get(x.key)) - rank(recs.get(y.key)) || 0);
+      const rank = (r) => r && (r.mine || r.yourWords) ? -1 : rankOf(r);
+      list.sort((x, y2) => rank(recs.get(x.key)) - rank(recs.get(y2.key)) || 0);
       this.offered = { key: this.key, auto, recs };
-      this.choices = list.length > 1 || list.length === 1 && this.ownPick ? [{ key: "auto", source: "Automatic", detail: auto ? sourceOf(auto) + ", " + timingText(auto) : "none found", current: false }, ...list] : null;
+      this.choices = list.length ? [{ key: "auto", source: "Automatic", detail: auto ? sourceOf(auto) + ", " + timingText(auto) : "none found", length: "", current: false }, ...list] : null;
       this.markCurrent();
+    }
+    // The person's own lyrics or timing changed: the same answers, offered again (once the lyrics shown are set).
+    reoffer() {
+      const key = this.key;
+      queueMicrotask(() => {
+        const o = this.lastOffer;
+        if (!o || o.key !== key || this.key !== key) return;
+        this.offerChoices(o.best, o.answers);
+        this.onChange("choices");
+      });
     }
     markCurrent() {
       if (!this.choices) return;
@@ -7727,8 +7764,8 @@ ${JSON.stringify(lines)}` }] }],
       let failed = false;
       try {
         let own = job.recheck ? null : this.ownPickFor(key);
-        if (own && (own.r.mine || own.r.yourWords)) {
-          const now = own.r.mine ? this.ownTimingFor(key) : this.yourWordsFor(key)?.r ?? null;
+        if (own && (own.r.mine || own.r.yourWords || own.r.aiWritten)) {
+          const now = own.r.mine ? this.ownTimingFor(key) : own.r.aiWritten ? this.aiWrittenFor(key)?.r ?? null : this.yourWordsFor(key)?.r ?? null;
           own = now ? { ...own, r: now } : null;
           if (!own) this.store.remove(this.pickKey(key));
         }
@@ -7739,7 +7776,8 @@ ${JSON.stringify(lines)}` }] }],
         const yours = job.recheck || own ? null : this.yourWordsFor(key);
         const mine = job.recheck || yours ? null : this.ownTimingFor(key);
         const fixed = own ? own.r : yours ? yours.r : mine;
-        const r = fixed && !job.offer ? fixed : await this.allSources({ title, artist, key, ctl, offer: job.offer });
+        if (fixed && !job.offer && !job.recheck) void this.allSources({ title, artist, key, ctl, only: true }).catch(() => null);
+        const r = fixed && !job.offer ? fixed : await this.allSources({ title, artist, key, ctl });
         if (ctl.signal.aborted || this.key !== key) return;
         if (job.recheck && (!r || !hasSynced(r) || r.id === this.model.trackId && (r.shift || 0) === (this.model.shift || 0))) return;
         const none = !own && !yours && !job.offer && (!r || !textLines(r).length && !hasSynced(r));
@@ -7774,6 +7812,7 @@ ${JSON.stringify(lines)}` }] }],
     // LYRICS_PRIORITY says which is shown. An answer no source still to answer could beat shows at
     // once (LRCLIB's lookup still finishes, and is saved). Once LRCLIB has answered, the others get a
     // moment; if one takes longer, its lyrics replace those shown only if they rank higher.
+    // Each answer goes into the lyrics to choose from as it comes (only: just that, for lyrics shown without asking).
     async allSources(job) {
       const { title, artist, key, ctl } = job, signal = ctl.signal;
       let u, a, d, h, l;
@@ -7789,17 +7828,22 @@ ${JSON.stringify(lines)}` }] }],
       }).then((r) => l = r);
       const dur = () => this.media.duration;
       const best = () => chooseLyrics(chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur()), l, dur());
-      if (job.offer) {
-        this.gathering = true;
+      const all = [fromUnison, fromApi, fromRed, fromAmll, fromLrclib];
+      const offer = () => {
+        if (signal.aborted || this.key !== key) return;
+        this.offerChoices(best(), [["Unison", u], ["Better Lyrics", a], ["lrc.red", d], ["AMLL TTML DB", h], ["LRCLIB", l]]);
         this.onChange("choices");
-        void Promise.all([fromUnison, fromApi, fromRed, fromAmll, fromLrclib]).then(() => {
-          if (signal.aborted || this.key !== key) return;
-          this.gathering = false;
-          const y = this.yourWordsFor(key), mine = y ? null : this.ownTimingFor(key);
-          this.offerChoices(y && y.r || mine || best(), [["Your lyrics", y ? y.r : null], ["Your timing", mine], ["Unison", u], ["Better Lyrics", a], ["lrc.red", d], ["AMLL TTML DB", h], ["LRCLIB", l]]);
-          this.onChange("choices");
-        });
-      }
+      };
+      this.gathering = true;
+      this.onChange("choices");
+      for (const heard of all) void heard.then(offer, () => {
+      });
+      void Promise.allSettled(all).then(() => {
+        if (signal.aborted || this.key !== key) return;
+        this.gathering = false;
+        offer();
+      });
+      if (job.only) return null;
       await new Promise((resolve) => {
         let grace = 0;
         const check = () => {
@@ -8190,6 +8234,12 @@ ${JSON.stringify(lines)}` }] }],
     amll: "https://avatars.githubusercontent.com/amll-dev?s=64",
     lrcred: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='6' width='20' height='20' fill='%23e30613'/%3E%3C/svg%3E"
   };
+  var OWN_ICONS = {
+    Automatic: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
+    "Your lyrics": '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+    "Your timing": '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
+    "The AI’s words": '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>'
+  };
   var CANT_MARK = "That line can’t be matched to the lyrics the AI timed.";
   var MENU_ICONS = [
     [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
@@ -8330,8 +8380,8 @@ ${JSON.stringify(lines)}` }] }],
     timingTicker = 0;
     // → plays this far and then pauses (0: not doing that).
     previewUntil = 0;
-    reopenChoices = false;
-    offeredList = null;
+    // ("Search again" pressed in the menu, for this song: it opens again by itself once every source has answered.)
+    reopenFor = "";
     /** Whenever a break's bars start or stop moving with the music, so the host can send the levels more often meanwhile. */
     onBars = null;
     /** Whenever what the buttons can do might have changed. */
@@ -8509,7 +8559,8 @@ ${JSON.stringify(lines)}` }] }],
         this.lastKind = this.engine.model.kind;
         const choicesOpen = !this.menu.hidden && this.menu.classList.contains("srcmenu");
         this.render();
-        if (choicesOpen && this.engine.choices) this.openChoices();
+        if (choicesOpen) this.openChoices();
+        else this.reopenWhenDone();
       }
       if (what === "track") {
         this.markLonger();
@@ -8518,12 +8569,16 @@ ${JSON.stringify(lines)}` }] }],
       if (what === "timing") this.showTiming();
       if (what === "choices") {
         this.showCredit();
-        const list = this.engine.choices;
-        if (list && (this.reopenChoices || this.offeredList !== list)) this.openChoices();
-        this.offeredList = list;
-        this.reopenChoices = false;
+        if (!this.menu.hidden && this.menu.classList.contains("srcmenu")) this.openChoices();
+        else this.reopenWhenDone();
       }
       this.updateChrome();
+    }
+    reopenWhenDone() {
+      const e = this.engine;
+      if (!this.reopenFor || this.reopenFor !== e.key || e.gathering || e.model.kind === "loading") return;
+      this.reopenFor = "";
+      this.openChoices();
     }
     button(cls, text, run) {
       const b = el("button", cls, text);
@@ -8819,6 +8874,23 @@ ${JSON.stringify(lines)}` }] }],
       btn.insertAdjacentHTML("beforeend", '<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-528 296-344l-56-56 240-240 240 240-56 56-184-184Z"/></svg>');
       box.append(btn);
     }
+    // A source's icon (from its site), or a drawn one for the person's own and "Automatic".
+    sourceIcon(name, icon, cls) {
+      const src = icon || { LRCLIB: SOURCE_ICONS.lrclib, Unison: SOURCE_ICONS.unison, "Better Lyrics": SOURCE_ICONS.better, "AMLL TTML DB": SOURCE_ICONS.amll, "lrc.red": SOURCE_ICONS.lrcred }[name];
+      if (src) {
+        const img = el("img", cls);
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        img.addEventListener("error", () => {
+          img.style.visibility = "hidden";
+        });
+        img.src = src;
+        return img;
+      }
+      const drawn = el("span", cls + " drawn");
+      drawn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (OWN_ICONS[name] || OWN_ICONS.Automatic) + "</svg>";
+      return drawn;
+    }
     toggleSourceMenu() {
       if (!this.menu.hidden && this.menu.classList.contains("srcmenu")) this.closeMenu();
       else this.openSourceMenu();
@@ -8841,49 +8913,72 @@ ${JSON.stringify(lines)}` }] }],
     openSourceMenu() {
       const e = this.engine, info = this.sourceInfo();
       if (!info) return;
+      this.drawSourceMenu(e, info);
+    }
+    // The menu: where the lyrics come from; every lyrics found for the song (each source's, as it answers);
+    // the person's own (their lyrics, the AI writing them, the word timing); the source's site, and searching again.
+    drawSourceMenu(e, info) {
       const again = !this.menu.hidden && this.menu.classList.contains("srcmenu");
       const scrolled = again ? this.menu.querySelector(".sm-list")?.scrollTop ?? 0 : 0;
       this.closeMenu();
+      const head = el("div", "sm-head");
+      head.append(this.sourceIcon(info.name, info.icon, "sm-head-ic"));
       const text = el("div", "sm-text");
       text.append(...info.text);
       text.title = info.text.map((t) => typeof t === "string" ? t : t.textContent).join("");
-      const parts = [text];
+      head.append(text);
+      const parts = [head];
       const list = e.choices;
-      let listBox = null;
-      if (list) {
-        listBox = el("div", "sm-list");
-        for (const ch of list) {
-          const b = this.button("smItem", "", () => {
-            this.reopenChoices = true;
-            e.choose(ch.key);
-          });
-          b.setAttribute("role", "menuitemradio");
-          b.setAttribute("aria-checked", String(ch.current));
-          b.append(el("span", "dot"), el("b", "", ch.source), el("i", "", ch.detail));
-          listBox.append(b);
-        }
-        parts.push(listBox);
+      const listBox = el("div", "sm-list");
+      listBox.setAttribute("role", "group");
+      listBox.setAttribute("aria-label", "Lyrics for this song");
+      for (const ch of list || []) {
+        const b = this.button("smItem", "", () => e.choose(ch.key));
+        b.setAttribute("role", "menuitemradio");
+        b.setAttribute("aria-checked", String(ch.current));
+        b.title = [ch.source, ch.detail, ch.length].filter(Boolean).join(" · ");
+        b.append(el("span", "dot"), this.sourceIcon(ch.source, "", "sm-ic"), el("b", "", ch.source), el("i", "", ch.detail));
+        if (ch.length) b.append(el("span", "sm-len", ch.length));
+        listBox.append(b);
+      }
+      if (e.gathering) listBox.append(el("div", "sm-wait", list ? "Still asking the other sources…" : "Asking every source…"));
+      else if (!list) listBox.append(el("div", "sm-wait", "No other lyrics found for this song."));
+      parts.push(listBox);
+      const near = () => this.credit.getBoundingClientRect();
+      const yours = e.yourWordsText(), written = !!(e.model.kind !== "none" && e.aiWriteRequest() && !e.showsSourceLyrics());
+      const own = [
+        e.canGiveWords() ? this.menuEntry(yours ? "Change your lyrics…" : e.showsSourceLyrics() ? "Use your own lyrics…" : "Correct the lyrics…", () => this.openYourWords(near())) : null,
+        e.canGiveWords() && yours ? this.menuEntry("Delete your lyrics", () => e.deleteYourWords()) : null,
+        this.onAiWrite && e.aiWriteRequest(true) ? this.menuEntry(written ? "Write the words again with AI…" : "Write the words with AI…", () => written ? this.openAiHint(near()) : this.openAiWrite(near())) : null,
+        ...this.timingEntries(near)
+      ].filter((b) => !!b);
+      if (own.length) {
+        const box = el("div", "sm-own");
+        box.append(...own);
+        parts.push(box);
       }
       const row = el("div", "sm-row");
       if (info.page) {
         const [label, go] = info.page;
-        row.append(this.button("sm-btn", label, () => {
+        const site = this.button("sm-btn", "Website", () => {
           this.closeMenu();
           go();
-        }));
+        });
+        site.title = label;
+        site.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></svg>');
+        row.append(site);
       }
-      const search = this.button("sm-btn", e.gathering ? "Asking every source…" : "Search again", () => {
+      const busy = e.gathering, can = e.canSearchAgain();
+      const search = this.button("sm-icbtn" + (busy ? " busy" : ""), "", () => {
         e.searchAgain();
+        this.reopenFor = e.key;
         this.openSourceMenu();
       });
-      search.disabled = e.gathering;
-      search.title = "Look this song up again on every source";
+      search.disabled = busy || !can;
+      search.title = busy ? "Asking every source…" : can ? "Search again: look this song up on every source" : "Searched just now";
+      search.setAttribute("aria-label", "Search again");
+      search.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>');
       row.append(search);
-      if (this.timingEntries(() => new DOMRect()).length) {
-        const t = this.button("sm-btn", "Word timing", () => this.openTimingMenu(t.getBoundingClientRect()));
-        t.title = "Time the words, save or upload the timing, or delete it";
-        row.append(t);
-      }
       parts.push(row);
       this.menu.replaceChildren(...parts);
       this.menu.classList.add("srcmenu");
@@ -8895,16 +8990,32 @@ ${JSON.stringify(lines)}` }] }],
         logo.classList.add("open");
         logo.setAttribute("aria-expanded", "true");
       }
-      if (listBox) listBox.scrollTop = scrolled;
+      listBox.scrollTop = scrolled;
       const focus = this.menu.querySelector('[aria-checked="true"]') || this.menu.querySelector("button:not(:disabled)");
       if (focus) focus.focus({ preventScroll: true });
     }
     /* ---------- timing the words by hand ---------- */
     // Asks the AI to write the words down: with the hint given (null: the one it had before, if any).
-    aiWrite(hint) {
-      const req = this.engine.aiWriteRequest();
+    aiWrite(hint, over = false) {
+      const e = this.engine, req = e.aiWriteRequest(over);
       if (!req || !this.onAiWrite) return;
+      if (over) e.writeOverShown();
       this.onAiWrite({ ...req, hint: hint == null ? req.hint : hint.trim() });
+    }
+    // Writing the words of a song that has lyrics: a box for words it might get wrong, if any.
+    openAiWrite(near) {
+      const req = this.engine.aiWriteRequest(true);
+      if (!req) return;
+      this.textMenu(near, {
+        note: "The AI listens to the song as it plays, then writes its words down. Names or made-up words it might get wrong help it, if you like.",
+        value: req.hint,
+        rows: 3,
+        max: 600,
+        placeholder: "Names, made-up words (optional)",
+        label: "Words for the AI to listen for",
+        go: "Write the words",
+        onGo: (h) => this.aiWrite(h, true)
+      });
     }
     // Writing the words again: a box for words the AI got wrong or missed, given to it as a hint.
     openAiHint(near) {
