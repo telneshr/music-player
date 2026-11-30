@@ -687,7 +687,7 @@ export class LyricsView {
     let out: { name: string; icon: string; text: (HTMLElement | string)[]; page: [string, () => void] | null };
     if (yours) out = { name: 'Your lyrics', icon: '', text: [b('Your lyrics'), yours.timed ? ' · words timed by AI' : ' · kept on this PC'], page: null };
     else if (mine) out = { name: 'LRCLIB', icon: SOURCE_ICONS.lrclib, page: ['Open on LRCLIB', lrclib(mine)],
-      text: [e.ownTimingMade(e.key) === 'ai' ? 'Timed by AI' : 'Timed by you', ' · words from ', b('LRCLIB')] };
+      text: [e.ownTimingMade(e.key) === 'ai' ? (e.handFixedLines() ? 'Timed by AI and you' : 'Timed by AI') : 'Timed by you', ' · words from ', b('LRCLIB')] };
     else if (c && c.amll != null) {
       // AMLL asks for a link to it, or the name of whoever timed the lyrics: both are here.
       const who = c.amll;

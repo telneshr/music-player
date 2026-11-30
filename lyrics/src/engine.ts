@@ -170,8 +170,11 @@ export interface TimingSession {
   ends: (number | null)[][];
   /** Starts marked since it was opened; the others are from before (the AI's, or marked earlier). */
   marked: boolean[][];
-  /** Who made the timing it opened with. */
+  /** Who made the timing it opened with; of the AI's, the lines fixed by hand since. */
   from: 'hand' | 'ai' | null;
+  handBefore: number[];
+  /** Lines changed since it was opened. */
+  touched: boolean[];
   /** The line and word picked (-1: none yet). */
   line: number;
   word: number;
@@ -597,13 +600,14 @@ export class LyricsEngine implements LyricsHost {
     const starts = words.map((w) => w.map((): number | null => null)), ends = words.map((w) => w.map((): number | null => null));
     const e = this.store.get<OwnTimingEntry>(this.timingKey(this.key));
     const f = e ? parseTiming(e.file) : null;
-    let from: 'hand' | 'ai' | null = null;
+    let from: 'hand' | 'ai' | null = null, handBefore: number[] = [];
     if (f && f.lrclib === Number(base.id) && f.lines.length === lines.length) {
       from = f.made === 'ai' ? 'ai' : 'hand';
+      handBefore = f.hand || [];
       f.lines.forEach((l, i) => { if (l && l.length === words[i].length) l.forEach((w, j) => { starts[i][j] = w.t; ends[i][j] = w.end; }); });
     }
     this.picker.stop();
-    this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words, starts, ends, marked: words.map((w) => w.map(() => false)), from, line: -1, word: -1, changed: false };
+    this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words, starts, ends, marked: words.map((w) => w.map(() => false)), from, handBefore, touched: words.map(() => false), line: -1, word: -1, changed: false };
     this.onChange('timing');
     return true;
   }
@@ -653,7 +657,7 @@ export class LyricsEngine implements LyricsHost {
   private whoseStart(i: number, j: number): string {
     const s = this.timing!;
     if (s.marked[i][j]) return '';
-    return s.from === 'ai' ? ', the AI’s time' : s.from === 'hand' ? ', marked before' : '';
+    return s.from === 'ai' && !s.handBefore.includes(i) ? ', the AI’s time' : s.from ? ', marked before' : '';
   }
   /** The picked word starts here. Returns a problem to show, or ''. */
   markStart(at = this.position()): string {
@@ -665,6 +669,7 @@ export class LyricsEngine implements LyricsHost {
     if (next != null && at > next.t) return `That’s after “${s.words[next.i][next.j].trim()}” starts (${clockOf(next.t)}${this.whoseStart(next.i, next.j)}). Click that word and move its start first.`;
     s.starts[i][j] = at;
     s.marked[i][j] = true;
+    s.touched[i] = true;
     if (s.ends[i][j] != null && s.ends[i][j]! <= at) s.ends[i][j] = null;
     // The word before can't end after this one starts.
     if (j > 0 && s.ends[i][j - 1] != null && s.ends[i][j - 1]! > at) s.ends[i][j - 1] = at;
@@ -684,6 +689,7 @@ export class LyricsEngine implements LyricsHost {
     const [, next] = this.aroundWord(i, j);
     if (next != null && next.i === i && at > next.t) return `That’s after “${s.words[next.i][next.j].trim()}” starts (${clockOf(next.t)}${this.whoseStart(next.i, next.j)}). Click that word and move its start first.`;
     s.ends[i][j] = at;
+    s.touched[i] = true;
     s.changed = true;
     if (j + 1 < s.words[i].length) s.word = j + 1;
     else if (i + 1 < s.lines.length) { s.line = i + 1; s.word = 0; }
@@ -697,6 +703,7 @@ export class LyricsEngine implements LyricsHost {
     s.starts[s.line][s.word] = null;
     s.ends[s.line][s.word] = null;
     s.marked[s.line][s.word] = false;
+    s.touched[s.line] = true;
     s.changed = true;
     this.onChange('timing');
   }
@@ -710,13 +717,16 @@ export class LyricsEngine implements LyricsHost {
   /** Is there anything to keep (a word timed)? */
   canSaveTiming(): boolean { return this.timingProgress().done > 0; }
 
-  /** Keeps the timing for this song and shows it: before any source's lyrics, from now on. */
+  /** Keeps the timing for this song and shows it: before any source's lyrics, from now on. Fixes to the
+   *  AI's timing keep it the AI's, with the lines changed listed as fixed by hand: the AI leaves them as
+   *  they are, unless they're marked as timed wrong. */
   saveTiming(): boolean {
     const s = this.timing;
     if (!s || !this.canSaveTiming() || s.key !== this.key) return false;
+    const hand = [...s.handBefore, ...s.touched.flatMap((t, i) => (t ? [i] : []))];
     const f: OwnTiming = {
       song: this.media.title, artist: this.media.artist, length: this.media.duration || s.base.duration || 0,
-      lrclib: Number(s.base.id), check: textCheck(s.lines),
+      lrclib: Number(s.base.id), check: textCheck(s.lines), ...(s.from === 'ai' ? { made: 'ai' as const, hand } : {}),
       lines: s.lines.map((_, i) => (s.starts[i].some((t) => t != null) ? s.starts[i].map((t, j) => ({ t, end: t != null ? s.ends[i][j] : null })) : null)),
     };
     const r = applyTiming(s.base, f);
@@ -756,12 +766,19 @@ export class LyricsEngine implements LyricsHost {
   private markResults = new Map<string, { marked: number; changed: number }>();
   // Songs whose last answer from the AI was the same timing as before (see aiSameAsBefore).
   private aiSame = new Set<string>();
-  // Shown: LRCLIB's lyrics, or the AI's timing (never a source timed by people, nor a timing by hand).
-  private aiMayTime(key: string): boolean {
+  // Shown: LRCLIB's lyrics, or the AI's timing (never a source timed by people). A timing by hand only
+  // for lines marked as timed wrong (marking): the AI times those, and leaves the others as they are.
+  private aiMayTime(key: string, marking = false): boolean {
     const s = this.showing, made = this.ownTimingMade(key);
     if (s && s.yourWords) return !!this.yourWordsFor(key); // (the person's own lyrics)
-    if (!s || made === 'hand') return false;
+    if (!s) return false;
+    if (made === 'hand') return marking && !!s.mine;
     return s.mine ? made === 'ai' : !s.unison && Number(s.id) > 0;
+  }
+  /** Lines of the AI's timing shown that were fixed by hand (0: none, or not the AI's). */
+  handFixedLines(): number {
+    const e = this.key ? this.store.get<OwnTimingEntry>(this.timingKey(this.key)) : null, f = e ? parseTiming(e.file) : null;
+    return f && f.made === 'ai' && f.hand ? f.hand.length : 0;
   }
 
   // The lyrics whose words the AI times: the person's own, if shown, else LRCLIB's.
@@ -773,9 +790,9 @@ export class LyricsEngine implements LyricsHost {
   /** Can lines of the lyrics shown be marked as timed wrong, to be timed again: the AI timed them. */
   canMarkWrong(): boolean {
     const s = this.showing, key = this.key;
-    if (!s || !key || this.model.kind !== 'synced' || !this.aiRequest()) return false;
+    if (!s || !key || this.model.kind !== 'synced' || !this.aiRequest(null, true)) return false;
     if (s.yourWords) { const y = this.yourWordsShown(); return !!(y && y.timed); }
-    return !!s.mine && this.ownTimingMade(key) === 'ai';
+    return !!s.mine && this.ownTimingMade(key) != null;
   }
   /** For each line shown (model.items), which line of the lyrics the AI is asked to time it is (by
    *  aiRequest's lines): null for a gap, or where it can't be told. */
@@ -800,10 +817,11 @@ export class LyricsEngine implements LyricsHost {
    *  Better Lyrics, lrc.red or AMLL, nor over words timed by hand; and only for words in Latin letters
    *  (the model knows a to z).
    *  fixes: lines shown (model.items) the person marked as timed wrong, and what's wrong with each
-   *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently. */
-  aiRequest(fixes?: { item: number; fix: string[]; word?: number }[] | null): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; word?: number; at?: number }[] } | null {
+   *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently.
+   *  marking: asked for lines marked (a timing by hand may be, for those lines only). */
+  aiRequest(fixes?: { item: number; fix: string[]; word?: number }[] | null, marking = !!(fixes && fixes.length)): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; word?: number; at?: number }[] } | null {
     const key = this.key;
-    if (!key || this.timing || !this.aiMayTime(key)) return null;
+    if (!key || this.timing || !this.aiMayTime(key, marking)) return null;
     const base = this.aiBase(key);
     if (!base) return null;
     const lines = textLines(base), times = textLineTimes(base), sh = base.shift || 0;
@@ -899,19 +917,25 @@ export class LyricsEngine implements LyricsHost {
   saveAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null): boolean {
     const asked = this.aiAsked.get(key);
     const { starts, ends } = this.foldRepeats(key, starts0, ends0);
+    const marked = new Set(this.aiMarks.get(key)?.keys() ?? []);
     this.noteMarks(key, starts);
     if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends);
-    if (!asked || this.ownTimingMade(key) === 'hand') return false;
+    if (!asked || (this.ownTimingMade(key) === 'hand' && !marked.size)) return false;
     const { base } = asked, lines = textLines(base);
     if (starts.length !== lines.length) return false;
     const e = this.store.get<OwnTimingEntry>(this.timingKey(key)), before = e ? parseTiming(e.file) : null;
-    const old = before && before.made === 'ai' && before.lrclib === Number(base.id) && before.lines.length === lines.length ? before : null;
+    const old = before && before.lrclib === Number(base.id) && before.lines.length === lines.length ? before : null;
+    // Lines fixed by hand (all of a timing by hand) stay as they are, unless marked as timed wrong.
+    const hand = new Set(old ? (old.made === 'ai' ? old.hand || [] : old.lines.flatMap((l, i) => (l ? [i] : []))) : []);
+    const keep = (i: number) => hand.has(i) && !marked.has(i);
     const f: OwnTiming = {
       song: asked.song, artist: asked.artist, length: asked.length, lrclib: Number(base.id), check: textCheck(lines), made: 'ai',
+      hand: [...hand].filter(keep),
       lines: lines.map((l, i) => {
         const st = starts[i], n = wordsOf(l).length;
+        if (old && keep(i)) return old.lines[i];
         if (st && st.length === n && st.some((t) => t != null)) return withEnds(st, wordEnds(ends ? ends[i] : null, n));
-        return old ? old.lines[i] : null;
+        return old && (old.made === 'ai' || !marked.has(i)) ? old.lines[i] : null;
       }),
     };
     const r = applyTiming(base, f);
@@ -1373,7 +1397,7 @@ export class LyricsEngine implements LyricsHost {
       r = applied ? { ...applied, id: 'your-words', mine: undefined, yourWords: true } : null;
       if (r) this.store.set(this.yourKey(key), { at: this.now(), text: src.y.text, timed: lines, r } satisfies YourWordsEntry);
     } else {
-      const f: OwnTiming = { ...src.f!, lines };
+      const f: OwnTiming = { ...src.f!, lines, ...(src.f!.made === 'ai' ? { hand: [...(src.f!.hand || []), q] } : {}) };
       r = applyTiming(src.base, f);
       if (r) this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(f), r } satisfies OwnTimingEntry);
     }

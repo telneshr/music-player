@@ -425,6 +425,48 @@ test('the AI never times over words timed by hand', async () => {
   assert.equal(e.aiWanted(), false);
   assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, null, 3.2, 3.6], null, null]), false);
   assert.equal(e.ownTimingMade(req.key), 'hand');
+  // Unless lines are marked as timed wrong: those only are timed by the AI, the others stay as they are.
+  assert.equal(e.canMarkWrong(), true);
+  const last = e.model.items.findIndex((it) => !it.gap && it.text && /drift/.test(it.text));
+  e.aiRequest([{ item: last, fix: ['late'] }]);
+  assert.equal(e.saveAiTiming(req.key, [[9, 9.1, 9.2, 9.3, 9.4], null, [6.2, 6.7]]), true);
+  const f = parseTiming(e.ownTimingFile()!.text)!;
+  assert.equal(f.made, 'ai');
+  assert.deepEqual(f.hand, [0]);
+  assert.equal(f.lines[0]![0].t, 2.05); // (fixed by hand, not marked: kept)
+  assert.deepEqual(f.lines[2]!.map((w) => w.t), [6.2, 6.7]);
+  assert.equal(e.handFixedLines(), 1);
+});
+
+test('fixing the AI’s timing by hand keeps it the AI’s; the lines fixed stay as they are when it times again', async () => {
+  const storage = new MemoryStorage();
+  const e = engine(storage);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.8, 3.2, 3.6], null, [6.2, 6.7]]), true);
+  assert.equal(e.startTiming(), true);
+  e.pickWord(2, 0);
+  assert.equal(e.markStart(6.0), '');
+  assert.equal(e.saveTiming(), true);
+  assert.equal(e.ownTimingMade(req.key), 'ai');
+  assert.equal(e.handFixedLines(), 1);
+  assert.equal(e.canMarkWrong(), true);
+  assert.ok(e.ownTimingFile()!.text.includes('hand: 3'));
+  // Timed again: the line fixed by hand stays; the others are the AI's new ones.
+  e.aiRequest();
+  assert.equal(e.saveAiTiming(req.key, [[2.0, 2.4, 2.8, 3.2, 3.6], null, [6.4, 6.9]]), true);
+  let f = parseTiming(e.ownTimingFile()!.text)!;
+  assert.equal(f.lines[0]![0].t, 2.0);
+  assert.equal(f.lines[2]![0].t, 6.0);
+  // Marked as timed wrong: the AI times it after all, and it's the AI's again.
+  const last = e.model.items.findIndex((it) => !it.gap && it.text && /drift/.test(it.text));
+  e.aiRequest([{ item: last, fix: ['early'] }]);
+  assert.equal(e.saveAiTiming(req.key, [[2.0, 2.4, 2.8, 3.2, 3.6], null, [6.4, 6.9]]), true);
+  f = parseTiming(e.ownTimingFile()!.text)!;
+  assert.equal(f.lines[2]![0].t, 6.4);
+  assert.equal(f.hand, undefined);
+  assert.equal(e.handFixedLines(), 0);
 });
 
 test('a timing made here is t-sync-test until the person says it is right; a new timing starts unchecked again', async () => {

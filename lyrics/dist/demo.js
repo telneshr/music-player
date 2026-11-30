@@ -4588,7 +4588,8 @@ ${exception.mark.snippet}`;
       "length: " + sec(f.length),
       "text: lrclib " + f.lrclib,
       "check: " + f.check,
-      ...f.made === "ai" ? ["made: ai"] : []
+      ...f.made === "ai" ? ["made: ai"] : [],
+      ...f.made === "ai" && f.hand && f.hand.length ? ["hand: " + [...new Set(f.hand)].sort((a, b) => a - b).map((i) => i + 1).join(" ")] : []
     ];
     f.lines.forEach((l, i) => out.push(`L${i + 1} ` + (timed(l) ? l.map((w) => w.t == null ? "~" : sec(w.t) + (w.end != null ? "-" + sec(w.end) : "")).join(" ") : "-")));
     return out.join("\n") + "\n";
@@ -4633,7 +4634,8 @@ ${exception.mark.snippet}`;
     if (!(id > 0) || !/^[0-9a-f]{8}$/.test(head.check || "") || !lines.length) return null;
     const all = lines.flatMap((l) => l ? l.map((w) => w.t).filter((t) => t != null) : []);
     if (all.some((t, i) => i > 0 && t < all[i - 1])) return null;
-    return { song: head.song || "", artist: head.artist || "", length: Number(head.length) || 0, lrclib: id, check: head.check, ...head.made === "ai" ? { made: "ai" } : {}, lines };
+    const hand = head.made === "ai" && head.hand ? head.hand.split(/\s+/).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= lines.length).map((n) => n - 1) : [];
+    return { song: head.song || "", artist: head.artist || "", length: Number(head.length) || 0, lrclib: id, check: head.check, ...head.made === "ai" ? { made: "ai" } : {}, ...hand.length ? { hand } : {}, lines };
   }
   function fillLine(ws, lineStart, nextStart) {
     const known = ws.map((w, j) => w.t != null ? j : -1).filter((j) => j >= 0);
@@ -6899,9 +6901,10 @@ ${JSON.stringify(lines)}` }] }],
       const starts = words2.map((w) => w.map(() => null)), ends = words2.map((w) => w.map(() => null));
       const e = this.store.get(this.timingKey(this.key));
       const f = e ? parseTiming(e.file) : null;
-      let from = null;
+      let from = null, handBefore = [];
       if (f && f.lrclib === Number(base.id) && f.lines.length === lines.length) {
         from = f.made === "ai" ? "ai" : "hand";
+        handBefore = f.hand || [];
         f.lines.forEach((l, i) => {
           if (l && l.length === words2[i].length) l.forEach((w, j) => {
             starts[i][j] = w.t;
@@ -6910,7 +6913,7 @@ ${JSON.stringify(lines)}` }] }],
         });
       }
       this.picker.stop();
-      this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words: words2, starts, ends, marked: words2.map((w) => w.map(() => false)), from, line: -1, word: -1, changed: false };
+      this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words: words2, starts, ends, marked: words2.map((w) => w.map(() => false)), from, handBefore, touched: words2.map(() => false), line: -1, word: -1, changed: false };
       this.onChange("timing");
       return true;
     }
@@ -6966,7 +6969,7 @@ ${JSON.stringify(lines)}` }] }],
     whoseStart(i, j) {
       const s = this.timing;
       if (s.marked[i][j]) return "";
-      return s.from === "ai" ? ", the AI’s time" : s.from === "hand" ? ", marked before" : "";
+      return s.from === "ai" && !s.handBefore.includes(i) ? ", the AI’s time" : s.from ? ", marked before" : "";
     }
     /** The picked word starts here. Returns a problem to show, or ''. */
     markStart(at = this.position()) {
@@ -6978,6 +6981,7 @@ ${JSON.stringify(lines)}` }] }],
       if (next != null && at > next.t) return `That’s after “${s.words[next.i][next.j].trim()}” starts (${clockOf(next.t)}${this.whoseStart(next.i, next.j)}). Click that word and move its start first.`;
       s.starts[i][j] = at;
       s.marked[i][j] = true;
+      s.touched[i] = true;
       if (s.ends[i][j] != null && s.ends[i][j] <= at) s.ends[i][j] = null;
       if (j > 0 && s.ends[i][j - 1] != null && s.ends[i][j - 1] > at) s.ends[i][j - 1] = at;
       s.changed = true;
@@ -6996,6 +7000,7 @@ ${JSON.stringify(lines)}` }] }],
       const [, next] = this.aroundWord(i, j);
       if (next != null && next.i === i && at > next.t) return `That’s after “${s.words[next.i][next.j].trim()}” starts (${clockOf(next.t)}${this.whoseStart(next.i, next.j)}). Click that word and move its start first.`;
       s.ends[i][j] = at;
+      s.touched[i] = true;
       s.changed = true;
       if (j + 1 < s.words[i].length) s.word = j + 1;
       else if (i + 1 < s.lines.length) {
@@ -7012,6 +7017,7 @@ ${JSON.stringify(lines)}` }] }],
       s.starts[s.line][s.word] = null;
       s.ends[s.line][s.word] = null;
       s.marked[s.line][s.word] = false;
+      s.touched[s.line] = true;
       s.changed = true;
       this.onChange("timing");
     }
@@ -7029,16 +7035,20 @@ ${JSON.stringify(lines)}` }] }],
     canSaveTiming() {
       return this.timingProgress().done > 0;
     }
-    /** Keeps the timing for this song and shows it: before any source's lyrics, from now on. */
+    /** Keeps the timing for this song and shows it: before any source's lyrics, from now on. Fixes to the
+     *  AI's timing keep it the AI's, with the lines changed listed as fixed by hand: the AI leaves them as
+     *  they are, unless they're marked as timed wrong. */
     saveTiming() {
       const s = this.timing;
       if (!s || !this.canSaveTiming() || s.key !== this.key) return false;
+      const hand = [...s.handBefore, ...s.touched.flatMap((t, i) => t ? [i] : [])];
       const f = {
         song: this.media.title,
         artist: this.media.artist,
         length: this.media.duration || s.base.duration || 0,
         lrclib: Number(s.base.id),
         check: textCheck(s.lines),
+        ...s.from === "ai" ? { made: "ai", hand } : {},
         lines: s.lines.map((_, i) => s.starts[i].some((t) => t != null) ? s.starts[i].map((t, j) => ({ t, end: t != null ? s.ends[i][j] : null })) : null)
       };
       const r = applyTiming(s.base, f);
@@ -7077,12 +7087,19 @@ ${JSON.stringify(lines)}` }] }],
     markResults = /* @__PURE__ */ new Map();
     // Songs whose last answer from the AI was the same timing as before (see aiSameAsBefore).
     aiSame = /* @__PURE__ */ new Set();
-    // Shown: LRCLIB's lyrics, or the AI's timing (never a source timed by people, nor a timing by hand).
-    aiMayTime(key) {
+    // Shown: LRCLIB's lyrics, or the AI's timing (never a source timed by people). A timing by hand only
+    // for lines marked as timed wrong (marking): the AI times those, and leaves the others as they are.
+    aiMayTime(key, marking = false) {
       const s = this.showing, made = this.ownTimingMade(key);
       if (s && s.yourWords) return !!this.yourWordsFor(key);
-      if (!s || made === "hand") return false;
+      if (!s) return false;
+      if (made === "hand") return marking && !!s.mine;
       return s.mine ? made === "ai" : !s.unison && Number(s.id) > 0;
+    }
+    /** Lines of the AI's timing shown that were fixed by hand (0: none, or not the AI's). */
+    handFixedLines() {
+      const e = this.key ? this.store.get(this.timingKey(this.key)) : null, f = e ? parseTiming(e.file) : null;
+      return f && f.made === "ai" && f.hand ? f.hand.length : 0;
     }
     // The lyrics whose words the AI times: the person's own, if shown, else LRCLIB's.
     aiBase(key) {
@@ -7096,12 +7113,12 @@ ${JSON.stringify(lines)}` }] }],
     /** Can lines of the lyrics shown be marked as timed wrong, to be timed again: the AI timed them. */
     canMarkWrong() {
       const s = this.showing, key = this.key;
-      if (!s || !key || this.model.kind !== "synced" || !this.aiRequest()) return false;
+      if (!s || !key || this.model.kind !== "synced" || !this.aiRequest(null, true)) return false;
       if (s.yourWords) {
         const y = this.yourWordsShown();
         return !!(y && y.timed);
       }
-      return !!s.mine && this.ownTimingMade(key) === "ai";
+      return !!s.mine && this.ownTimingMade(key) != null;
     }
     /** For each line shown (model.items), which line of the lyrics the AI is asked to time it is (by
      *  aiRequest's lines): null for a gap, or where it can't be told. */
@@ -7129,10 +7146,11 @@ ${JSON.stringify(lines)}` }] }],
      *  Better Lyrics, lrc.red or AMLL, nor over words timed by hand; and only for words in Latin letters
      *  (the model knows a to z).
      *  fixes: lines shown (model.items) the person marked as timed wrong, and what's wrong with each
-     *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently. */
-    aiRequest(fixes) {
+     *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently.
+     *  marking: asked for lines marked (a timing by hand may be, for those lines only). */
+    aiRequest(fixes, marking = !!(fixes && fixes.length)) {
       const key = this.key;
-      if (!key || this.timing || !this.aiMayTime(key)) return null;
+      if (!key || this.timing || !this.aiMayTime(key, marking)) return null;
       const base = this.aiBase(key);
       if (!base) return null;
       const lines = textLines(base), times = textLineTimes(base), sh = base.shift || 0;
@@ -7226,13 +7244,16 @@ ${JSON.stringify(lines)}` }] }],
     saveAiTiming(key, starts0, ends0) {
       const asked = this.aiAsked.get(key);
       const { starts, ends } = this.foldRepeats(key, starts0, ends0);
+      const marked = new Set(this.aiMarks.get(key)?.keys() ?? []);
       this.noteMarks(key, starts);
       if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends);
-      if (!asked || this.ownTimingMade(key) === "hand") return false;
+      if (!asked || this.ownTimingMade(key) === "hand" && !marked.size) return false;
       const { base } = asked, lines = textLines(base);
       if (starts.length !== lines.length) return false;
       const e = this.store.get(this.timingKey(key)), before = e ? parseTiming(e.file) : null;
-      const old = before && before.made === "ai" && before.lrclib === Number(base.id) && before.lines.length === lines.length ? before : null;
+      const old = before && before.lrclib === Number(base.id) && before.lines.length === lines.length ? before : null;
+      const hand = new Set(old ? old.made === "ai" ? old.hand || [] : old.lines.flatMap((l, i) => l ? [i] : []) : []);
+      const keep = (i) => hand.has(i) && !marked.has(i);
       const f = {
         song: asked.song,
         artist: asked.artist,
@@ -7240,10 +7261,12 @@ ${JSON.stringify(lines)}` }] }],
         lrclib: Number(base.id),
         check: textCheck(lines),
         made: "ai",
+        hand: [...hand].filter(keep),
         lines: lines.map((l, i) => {
           const st = starts[i], n = wordsOf(l).length;
+          if (old && keep(i)) return old.lines[i];
           if (st && st.length === n && st.some((t) => t != null)) return withEnds(st, wordEnds(ends ? ends[i] : null, n));
-          return old ? old.lines[i] : null;
+          return old && (old.made === "ai" || !marked.has(i)) ? old.lines[i] : null;
         })
       };
       const r = applyTiming(base, f);
@@ -7765,7 +7788,7 @@ ${JSON.stringify(lines)}` }] }],
         r = applied ? { ...applied, id: "your-words", mine: void 0, yourWords: true } : null;
         if (r) this.store.set(this.yourKey(key), { at: this.now(), text: src.y.text, timed: lines, r });
       } else {
-        const f = { ...src.f, lines };
+        const f = { ...src.f, lines, ...src.f.made === "ai" ? { hand: [...src.f.hand || [], q4] } : {} };
         r = applyTiming(src.base, f);
         if (r) this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(f), r });
       }
@@ -9031,7 +9054,7 @@ ${JSON.stringify(lines)}` }] }],
         name: "LRCLIB",
         icon: SOURCE_ICONS.lrclib,
         page: ["Open on LRCLIB", lrclib(mine)],
-        text: [e.ownTimingMade(e.key) === "ai" ? "Timed by AI" : "Timed by you", " · words from ", b("LRCLIB")]
+        text: [e.ownTimingMade(e.key) === "ai" ? e.handFixedLines() ? "Timed by AI and you" : "Timed by AI" : "Timed by you", " · words from ", b("LRCLIB")]
       };
       else if (c && c.amll != null) {
         const who = c.amll;
