@@ -484,6 +484,34 @@ test('the person’s own lyrics, timed by the AI, can be timed by hand: kept wit
   assert.equal(e.lineTiming(items.findIndex((it) => /First/.test(it.text || '')))!.t[0], 1.1);
 });
 
+test('the AI’s timing deleted: the automatic timing leaves the song (also after a restart) until the AI is asked and answers', async () => {
+  const storage = new MemoryStorage();
+  const e = engine(storage, null);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'none');
+  assert.equal(e.saveYourWords('First line here\nSecond line now'), true);
+  await until(() => e.model.kind === 'plain');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[1, 1.5, 2], [4, 4.5, 5]]), true);
+  e.deleteYourTiming();
+  assert.equal(e.model.kind, 'plain');
+  const again = engine(storage, null);
+  again.setTrack(song);
+  await until(() => again.model.kind === 'plain');
+  assert.equal(again.aiWanted(), false);
+  // Asked by the person: kept, and the automatic timing may come back to it.
+  assert.equal(again.saveAiTiming(again.aiRequest()!.key, [[1, 1.5, 2], [null, null, null]]), true);
+  assert.equal(again.aiWanted(), true);
+  // LRCLIB's lyrics timed by the AI, deleted: the same.
+  const lr = engine(new MemoryStorage(), { ...upload, syncedLyrics: null });
+  lr.setTrack(song);
+  await until(() => lr.model.kind === 'plain');
+  assert.equal(lr.saveAiTiming(lr.aiRequest()!.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]]), true);
+  lr.deleteOwnTiming();
+  await until(() => lr.model.kind === 'plain' && !lr.model.mine);
+  assert.equal(lr.aiWanted(), false);
+});
+
 test('timed again with a line marked, only that line changes: a line fixed by an earlier mark stays', async () => {
   const e = engine(new MemoryStorage());
   e.setTrack(song);

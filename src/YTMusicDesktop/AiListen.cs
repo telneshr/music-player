@@ -50,6 +50,9 @@ sealed class AiListen
         public bool Whole => Lines == null || Lines.All(l => l.T == null);
         /// <summary>Only some lines are wanted (lines marked): the song is moved to each in turn.</summary>
         public bool Jump;
+        /// <summary>Asked again with nothing marked: heard again, not from what was heard before (which
+        /// would give the very same timing).</summary>
+        public bool Fresh;
     }
 
     sealed class Job
@@ -104,7 +107,7 @@ sealed class AiListen
             foreach (var (from, to) in marked) AddRange(near, (Math.Max(0, from - Around), length > 0 ? Math.Min(length, to + Around) : to + Around));
             needed = near;
         }
-        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root), Note = NoteOf(root), Jump = some });
+        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root), Note = NoteOf(root), Jump = some, Fresh = !auto && !some });
     }
 
     /// <summary>The interface asks for a song's words to be written down (it has no lyrics):
@@ -129,9 +132,9 @@ sealed class AiListen
     {
         // Heard already (asked again): no need to play it again.
         var k = kept;
-        if (k != null && (DateTime.Now - k.At > KeptFor)) kept = k = null;
+        if (k != null && (DateTime.Now - k.At > KeptFor || (want.Fresh && k.Video == want.Video))) kept = k = null;
         // (Heard before the app was closed: what it heard is on this PC. Writing words needs the sound.)
-        if ((k == null || k.Video != want.Video) && want.Lines != null && Heard.Load(want.Video) is var (voice, heardThen))
+        if (!want.Fresh && (k == null || k.Video != want.Video) && want.Lines != null && Heard.Load(want.Video) is var (voice, heardThen))
         {
             kept = k = new Kept(want.Video, voice, heardThen, DateTime.Now);
             var mine = k;
@@ -269,6 +272,14 @@ sealed class AiListen
         lock (running) foreach (var a in running) if (key.Length == 0 || a.Key == key) { a.Stopped = true; keys.Add(a.Key); }
         if (keys.Count > 0) log("ai: stopped");
         foreach (var k in keys) Say(k, "stopped", false);
+    }
+
+    /// <summary>Forgets what was heard of a song (its AI timing deleted): asked again, it listens again.</summary>
+    public void Forget(string video)
+    {
+        if (kept is { } k && k.Video == video) kept = null;
+        Heard.Delete(video);
+        log("ai: forgot what it heard of a song");
     }
 
     // Hears the song (from the job's sound) or uses what was kept of it, then does what's wanted.

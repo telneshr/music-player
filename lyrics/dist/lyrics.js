@@ -7300,10 +7300,15 @@ ${JSON.stringify(lines)}` }] }],
       });
       return { starts: st, ends: en };
     }
+    // Songs whose AI timing the person deleted: the automatic timing leaves them (also after the app
+    // started again) until the person asks the AI themself.
+    aiOffKey(song) {
+      return "aioff:" + song;
+    }
     /** Should the automatic AI timing do this song: it may, and hasn't timed every line it can yet. */
     aiWanted() {
       const key = this.key, s = this.showing;
-      if (!key || !s || !this.aiMayTime(key)) return false;
+      if (!key || !s || !this.aiMayTime(key) || this.store.get(this.aiOffKey(key))) return false;
       const base = this.aiBase(key);
       if (!base) return false;
       if (s.yourWords) {
@@ -7322,6 +7327,11 @@ ${JSON.stringify(lines)}` }] }],
      *  it timed before for lines it didn't hear this time. Shows it at once when that song is still on.
      *  False when nothing was kept. */
     saveAiTiming(key, starts0, ends0) {
+      const kept = this.keepAiTiming(key, starts0, ends0);
+      if (kept) this.store.remove(this.aiOffKey(key));
+      return kept;
+    }
+    keepAiTiming(key, starts0, ends0) {
       const asked = this.aiAsked.get(key);
       const { starts, ends } = this.foldRepeats(key, starts0, ends0);
       const marked = new Set(this.aiMarks.get(key)?.keys() ?? []);
@@ -7731,6 +7741,7 @@ ${JSON.stringify(lines)}` }] }],
       const key = this.key, y = this.yourWordsFor(key);
       if (!y || !y.timed) return;
       this.forgetAiAsk(key);
+      this.store.set(this.aiOffKey(key), { at: this.now() });
       const r = this.yourRecord(y.text);
       this.store.set(this.yourKey(key), { at: this.now(), text: y.text, timed: null, r });
       if (!(this.showing && this.showing.yourWords) || this.timing) return;
@@ -7888,6 +7899,7 @@ ${JSON.stringify(lines)}` }] }],
     deleteOwnTiming() {
       const asked = this.asked;
       if (!this.key || !asked) return;
+      if (this.ownTimingMade(this.key) === "ai") this.store.set(this.aiOffKey(this.key), { at: this.now() });
       this.store.remove(this.timingKey(this.key));
       this.forgetAiAsk(this.key);
       this.abort();
@@ -9588,7 +9600,7 @@ ${JSON.stringify(lines)}` }] }],
       const key = this.engine.key;
       run();
       if (byAi && this.onAiForget) this.onAiForget(key);
-      this.toast(byAi ? "The AI’s timing is deleted." : "Your timing is deleted.", 3e3);
+      this.toast(byAi ? "The AI’s timing is deleted, with what it heard of the song. It won’t time this song again unless you ask it." : "Your timing is deleted.", byAi ? 6e3 : 3e3);
     }
     aiTime() {
       const req = this.engine.aiRequest();

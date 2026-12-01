@@ -966,10 +966,13 @@ export class LyricsEngine implements LyricsHost {
     });
     return { starts: st, ends: en };
   }
+  // Songs whose AI timing the person deleted: the automatic timing leaves them (also after the app
+  // started again) until the person asks the AI themself.
+  private aiOffKey(song: string) { return 'aioff:' + song; }
   /** Should the automatic AI timing do this song: it may, and hasn't timed every line it can yet. */
   aiWanted(): boolean {
     const key = this.key, s = this.showing;
-    if (!key || !s || !this.aiMayTime(key)) return false;
+    if (!key || !s || !this.aiMayTime(key) || this.store.get(this.aiOffKey(key))) return false;
     const base = this.aiBase(key);
     if (!base) return false;
     if (s.yourWords) {
@@ -988,6 +991,12 @@ export class LyricsEngine implements LyricsHost {
    *  it timed before for lines it didn't hear this time. Shows it at once when that song is still on.
    *  False when nothing was kept. */
   saveAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null): boolean {
+    // (An answer kept: the person asked for it, so the automatic timing may do the song again.)
+    const kept = this.keepAiTiming(key, starts0, ends0);
+    if (kept) this.store.remove(this.aiOffKey(key));
+    return kept;
+  }
+  private keepAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null): boolean {
     const asked = this.aiAsked.get(key);
     const { starts, ends } = this.foldRepeats(key, starts0, ends0);
     const marked = new Set(this.aiMarks.get(key)?.keys() ?? []);
@@ -1345,6 +1354,7 @@ export class LyricsEngine implements LyricsHost {
     const key = this.key, y = this.yourWordsFor(key);
     if (!y || !y.timed) return;
     this.forgetAiAsk(key);
+    this.store.set(this.aiOffKey(key), { at: this.now() });
     const r = this.yourRecord(y.text);
     this.store.set(this.yourKey(key), { at: this.now(), text: y.text, timed: null, r } satisfies YourWordsEntry);
     if (!(this.showing && this.showing.yourWords) || this.timing) return;
@@ -1495,6 +1505,7 @@ export class LyricsEngine implements LyricsHost {
   deleteOwnTiming(): void {
     const asked = this.asked;
     if (!this.key || !asked) return;
+    if (this.ownTimingMade(this.key) === 'ai') this.store.set(this.aiOffKey(this.key), { at: this.now() });
     this.store.remove(this.timingKey(this.key));
     this.forgetAiAsk(this.key);
     this.abort();

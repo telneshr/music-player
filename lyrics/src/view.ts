@@ -1052,7 +1052,7 @@ export class LyricsView {
     const key = this.engine.key;
     run();
     if (byAi && this.onAiForget) this.onAiForget(key);
-    this.toast(byAi ? 'The AI’s timing is deleted.' : 'Your timing is deleted.', 3000);
+    this.toast(byAi ? 'The AI’s timing is deleted, with what it heard of the song. It won’t time this song again unless you ask it.' : 'Your timing is deleted.', byAi ? 6000 : 3000);
   }
 
   private aiTime() {

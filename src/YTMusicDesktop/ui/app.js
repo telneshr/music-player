@@ -244,8 +244,9 @@ function setUpLyricsView() {
 function wireAi(api) {
   const on = settings.aiDev;
   api.view.onAiTime = on ? (req) => askAi(req, false) : null;
-  // (Its timing deleted: a run still going for the song stops, and the automatic timing leaves it.)
-  api.view.onAiForget = (key) => { aiAskedFor.add(key); if (aiJobs.has(key)) send('aiStop', 0, key); };
+  // (Its timing deleted: a run still going for the song stops, what the AI heard of it goes (so asked
+  // again, it listens again), and the automatic timing leaves it.)
+  api.view.onAiForget = (key) => { aiAskedFor.add(key); if (aiJobs.has(key)) send('aiStop', 0, key); if (state.id) send('aiForget', 0, state.id); };
   api.view.onAiWrite = on ? (req) => { if (state.id) aiJob(req.key, 'write'); if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint, known: req.known || '', title: state.title || '' })); } : null;
   if (api.view.aiChanged) api.view.aiChanged();
 }
@@ -287,7 +288,7 @@ const AI_SAYS = {
   listening: 'Listening to the song: its words are timed once it has played through.',
   listeningWhole: 'Listening to the song: play it from start to end, and its words follow once it ends.',
   listeningLines: 'Listening again to just the lines you marked: the song moves to them. Their words follow once they’ve played.',
-  working: 'The AI is on it: its words follow in a minute.',
+  working: 'The AI is on it, with what it heard of the song before: its words follow in a moment.',
   partly: 'Only part of the song was heard. Its words are timed there, and the rest next time it plays.',
   partlyWhole: 'Not all of the song was heard. Play it from its start to its end, and ask again.',
   noWords: 'The AI heard no words in this song.',

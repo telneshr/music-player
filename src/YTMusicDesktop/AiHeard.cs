@@ -34,6 +34,14 @@ static partial class Heard
         }
     }
 
+    /// <summary>Forgets what was heard of a song (its AI timing deleted).</summary>
+    public static void Delete(string video)
+    {
+        if (!VideoId().IsMatch(video)) return;
+        var at = Path.Combine(Dir, video);
+        try { File.Delete(at + ".bin"); File.Delete(at + ".json"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
     public static (AiTiming.Voice voice, List<(double from, double to)> heard)? Load(string video)
     {
         if (!VideoId().IsMatch(video)) return null;
