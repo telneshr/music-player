@@ -260,6 +260,10 @@ export class Gemini {
         `"word", exactly as written in the line, and its place among the line's words in "pos" (from 1): the fix is then about that word ` +
         `only ("early": that word lights up before it's sung). Don't also mark the line itself "early" or "late" for it: the line's ` +
         `start stays. Leave "word" empty for fixes about the whole line.\n` +
+        `A note about several words of one line gives one fix for each of those words (the same line number can come several times), ` +
+        `each with what's wrong with that word: say "x goes too fast, y is stuck" gives x "fast" and y "long". Words repeated quickly ` +
+        `("na, na, na goes too fast") give one fix for each of those words, "fast". Never fold two problems of a line into one fix ` +
+        `about the whole line.\n` +
         `Names in front of a line ("Ana: ...") aren't sung and are already left out of the timing, so a line that started early because ` +
         `of its name is already right: don't mark it "early" for that.\n` +
         `2. speakers: who sings which lines, only where the notes say so. The first singer goes on the left, the others on the right, ` +

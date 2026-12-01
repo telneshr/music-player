@@ -438,6 +438,27 @@ test('the AI never times over words timed by hand', async () => {
   assert.equal(e.handFixedLines(), 1);
 });
 
+test('a note about several words of one line: each word goes with its own fix', async () => {
+  const e = engine(new MemoryStorage());
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.8, 3.2, 3.6], null, [6.2, 6.7]]), true);
+  const first = e.model.items.findIndex((it) => !it.gap && it.text && /boats/.test(it.text));
+  const asked = e.aiRequest([{ item: first, fix: ['fast'], word: 0 }, { item: first, fix: ['fast'], word: 1 }, { item: first, fix: ['long'], word: 3 }])!;
+  const l = asked.lines[0];
+  assert.deepEqual([...l.fix!].sort(), ['fast', 'long']);
+  assert.deepEqual(l.lineFix, []);
+  assert.deepEqual(l.wordFixes, [{ word: 0, fix: ['fast'], was: 2.1 }, { word: 1, fix: ['fast'], was: 2.5 }, { word: 3, fix: ['long'], was: 3.2 }]);
+  assert.equal(l.word, undefined);
+  // The answer: the marked line counts as changed when one of its words moved.
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.7, 3.0, 3.2, 3.6], null, [6.2, 6.7]]), true);
+  assert.deepEqual(e.markResult(req.key), { marked: 1, changed: 1 });
+  // One word only: as before (word and was).
+  const one = e.aiRequest([{ item: first, fix: ['late'], word: 2 }])!.lines[0];
+  assert.deepEqual([one.fix, one.word, one.wordFixes], [['late'], 2, undefined]);
+});
+
 test('timed again with a line marked, only that line changes: a line fixed by an earlier mark stays', async () => {
   const e = engine(new MemoryStorage());
   e.setTrack(song);
