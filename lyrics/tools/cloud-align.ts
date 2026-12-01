@@ -66,14 +66,15 @@ for (const song of songs) {
     continue;
   }
   const answer = await res.json() as { characters?: Span[]; words?: Span[] };
-  // Each character of what was sent, with its time: a word starts where its first letter does.
+  // Matched by letters (ElevenLabs may split words at apostrophes or dashes, or count spaces as words): each of
+  // the song's words starts where the service's word holding its first letter does.
+  const letters = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const theirs: number[] = []; let them = '';
+  for (const w of answer.words || []) { const l = letters(w.text); for (let c = 0; c < l.length; c++) theirs.push(w.start); them += l; }
+  let ours = ''; const firstLetter: number[][] = run.lines.map((l) => l.words.map((w) => { const i = ours.length; ours += letters(w); return i; }));
   let starts: (number | null)[][] | null = null;
-  if (answer.characters && answer.characters.length === text.length) {
-    starts = at.map((l) => l.map((i) => answer.characters![i].start));
-  } else {
-    const ws = (answer.words || []).filter((w) => w.text.trim());
-    if (ws.length === wordCount) { let n = 0; starts = at.map((l) => l.map(() => ws[n++].start)); }
-  }
+  if (them === ours) starts = firstLetter.map((l, k) => l.map((i, j) => (letters(run.lines[k].words[j]) ? theirs[i] : null)));
+  else console.log(`(letters: theirs ${them.length}, ours ${ours.length}, the same up to ${[...ours].findIndex((c, i) => c !== them[i])}; words back ${(answer.words || []).length}, characters back ${(answer.characters || []).length}, sent ${text.length})`);
   if (!starts) { console.log(`skipped (its words didn't line up with the song's): ${song}`); continue; }
   fs.writeFileSync(path.join(outDir, song + '.starts.json'), JSON.stringify({ Starts: starts }));
   fs.rmSync(path.join(runs, song + '.vocals.wav'));
