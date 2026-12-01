@@ -1783,6 +1783,7 @@ $('elevenForm').addEventListener('submit', (e) => {
   send('setElevenKey', 0, key);
 });
 $('elevenRemove').addEventListener('click', () => send('setElevenKey', 0, ''));
+$('adblock').addEventListener('change', () => send('setAdblock', $('adblock').checked ? 1 : 0, ''));
 $('elevenSend').value = settings.elevenSend;
 $('elevenSend').addEventListener('change', () => { settings.elevenSend = $('elevenSend').value; store('elevenSend', settings.elevenSend); });
 
@@ -2029,6 +2030,13 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'audio') {
     const api = lyricsApi();
     if (api) api.engine.pushAudio(m.t, m.e);
+  }
+  else if (m.type === 'adblock') {
+    $('adblock').checked = !!m.on && !!m.present;
+    $('adblock').disabled = !m.present;
+    $('adblockDesc').textContent = !m.present ? 'uBlock Origin Lite isn’t on this PC, so ads aren’t blocked.'
+      : m.on && !m.loaded ? 'uBlock Origin Lite couldn’t be loaded into the player, so ads aren’t blocked.'
+      : 'uBlock Origin Lite, in the player. YouTube may notice and pause videos or warn about it: turn this off if it does.';
   }
   else if (m.type === 'elevenKey') {
     elevenKeySet = !!m.has;
