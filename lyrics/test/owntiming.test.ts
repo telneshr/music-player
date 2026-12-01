@@ -611,6 +611,10 @@ test('a note about one word of a line: that word is what the AI times again, fro
   e.aiRequest([out.fixes[0]]);
   assert.equal(e.saveAiTiming(req.key, [[2.6, 2.7, 2.9, 3.6, 3.8], [], [6.2, 6.7]]), true);
   assert.deepEqual(e.markResult(req.key), { marked: 1, changed: 1 });
+  // A word marked that ends elsewhere now, where it starts as before: changed too.
+  e.aiRequest([out.fixes[0]]);
+  assert.equal(e.saveAiTiming(req.key, [[2.6, 2.7, 2.9, 3.6, 3.8], [], [6.2, 6.7]], [[null, null, null, 3.65, null], null, null]), true);
+  assert.deepEqual(e.markResult(req.key), { marked: 1, changed: 1 });
 });
 
 test('a line’s word timing made here can be adjusted by hand: kept, shown, and checked', async () => {

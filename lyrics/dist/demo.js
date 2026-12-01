@@ -7193,7 +7193,8 @@ ${JSON.stringify(lines)}` }] }],
           if (at >= 0) {
             const was2 = Math.round(it.words[f.word].t * 100) / 100;
             out[q4] = { ...out[q4], fix, was: was2, word: at };
-            marks.set(q4, { old, word: { at, was: was2 } });
+            const w = it.words[f.word], end = w.end ?? it.words[f.word + 1]?.t ?? it.end;
+            marks.set(q4, { old, word: { at, was: was2, ...end != null && Number.isFinite(end) ? { end } : {} } });
             continue;
           }
           const was = it.words && it.words.length ? it.words[0].t : it.t;
@@ -7245,7 +7246,7 @@ ${JSON.stringify(lines)}` }] }],
       const asked = this.aiAsked.get(key);
       const { starts, ends } = this.foldRepeats(key, starts0, ends0);
       const marked = new Set(this.aiMarks.get(key)?.keys() ?? []);
-      this.noteMarks(key, starts);
+      this.noteMarks(key, starts, ends);
       if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends);
       if (!asked || this.ownTimingMade(key) === "hand" && !marked.size) return false;
       const { base } = asked, lines = textLines(base);
@@ -7286,8 +7287,9 @@ ${JSON.stringify(lines)}` }] }],
       this.onChange("lyrics");
       return true;
     }
-    // How many of the lines marked as timed wrong the AI's new answer changed (a word moved 0.1 s or more).
-    noteMarks(key, starts) {
+    // How many of the lines marked as timed wrong the AI's new answer changed (a word moved 0.1 s or more;
+    // a word marked: it starts or ends 0.1 s or more from where it did).
+    noteMarks(key, starts, ends) {
       const marks = this.aiMarks.get(key);
       if (!marks) return;
       this.aiMarks.delete(key);
@@ -7295,8 +7297,9 @@ ${JSON.stringify(lines)}` }] }],
       for (const [q4, { old, word }] of marks) {
         const now = starts[q4];
         if (word) {
-          const t = now ? now[word.at] : null;
-          if (t != null && Math.abs(t - word.was) >= 0.1) changed++;
+          const t = now ? now[word.at] : null, e = ends ? ends[q4] : null;
+          const end = Array.isArray(e) ? e[word.at] ?? (now ? now[word.at + 1] : null) : now && word.at === now.length - 1 ? e : now ? now[word.at + 1] : null;
+          if (t != null && Math.abs(t - word.was) >= 0.1 || end != null && word.end != null && Math.abs(end - word.end) >= 0.1) changed++;
           continue;
         }
         if (now && now.some((t, i) => t != null && (old[i] == null || Math.abs(t - old[i]) >= 0.1))) changed++;
@@ -9629,6 +9632,7 @@ ${JSON.stringify(lines)}` }] }],
       const time = (fixes) => {
         const req = e.aiRequest(fixes);
         if (req && this.onAiTime) this.onAiTime(noteText ? { ...req, note: noteText } : req);
+        if (!req && fixes.length) this.toast("The AI couldn’t be asked to time these lines again. To fix them yourself, right-click a line and choose “Adjust the timing…”.", 8e3);
         return !!req;
       };
       if (!notes.length) {

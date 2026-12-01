@@ -528,6 +528,14 @@ public static class AiTiming
             {
                 int ws = 2 * (P + wa) + 1, wl = 2 * (P + wb) + 1;
                 if (line.Wrong("early")) wordEarly = (ws, (int)((wwas + MovedAtLeast) * Fps), 2.0);
+                // That word goes by too fast: the word after it starts FastWord after it at the soonest (the
+                // line's last word: it lasts longer, see the end of Place).
+                else if (line.Wrong("fast") && line.Word is int fw)
+                {
+                    int na = -1;
+                    for (int x = fw + 1; x < line.Words.Length && na < 0; x++) na = ownOwner.IndexOf(x);
+                    if (na >= 0) wordEarly = (2 * (P + na) + 1, (int)((wwas + FastWord) * Fps), 2.0);
+                }
                 else if (line.Wrong("late"))
                 {
                     int by = (int)((wwas - MovedAtLeast) * Fps);
@@ -663,6 +671,14 @@ public static class AiTiming
             if (unheard[k] is { } groups) Unheard(st, we, groups, next);
             Spread(st, we, next, lines[k]);
             int lastW = Array.FindLastIndex(st, t => t != null);
+            // The line's last word marked as going by too fast: it lasts FastWord at least, on into the next
+            // line if need be (RunOn at most). (Pushing the next line back instead crammed its first words:
+            // 99 by Jala Brat, 2026-12-01, where the mark changed nothing before.)
+            if (lastW >= 0 && lines[k].Wrong("fast") && lines[k].Word == lastW && st[lastW] is double sl)
+            {
+                we[lastW] = Math.Round(Math.Max(we[lastW] ?? sl, sl + FastWord), 2);
+                runOn.Add(k);
+            }
             for (int w = 0; w < we.Length; w++)
             {
                 if (we[w] is not double e || st[w] is not double s0) continue;
@@ -707,6 +723,9 @@ public static class AiTiming
     // word held too long ends at most HeldMarked after its last letter, and one that would still last over
     // HeldAlone till the next word ends HeldMarked in.
     const double MovedAtLeast = 0.3, FastMarked = 0.3, HeldMarked = 0.8, HeldAlone = 1.2;
+    // One word marked too fast lasts at least this long (the next word starts no sooner; the line's last
+    // word goes on into the next line if need be).
+    const double FastWord = 0.5;
     // Words in brackets not heard: the word before them ends this long after its last letter, and each of
     // them lasts at most BracketMaxWord.
     const double BracketAfter = 0.25, BracketMaxWord = 1.0;
@@ -716,7 +735,8 @@ public static class AiTiming
     {
         var idx = Enumerable.Range(0, st.Length).Where(i => st[i] != null).ToList();
         double Span(int a) => (a + 1 < idx.Count ? st[idx[a + 1]]!.Value : nextLine ?? double.PositiveInfinity) - st[idx[a]]!.Value;
-        bool fast = line.Wrong("fast"), held = line.Wrong("long");
+        // (Too fast about one word: that word is made room for; the line isn't spread.)
+        bool fast = line.Wrong("fast") && line.Word == null, held = line.Wrong("long");
         double MinWord = fast ? FastMarked : AiTiming.MinWord, MaxMove = fast ? FastMarked : AiTiming.MaxMove;
         if (held && idx.Count >= 2)
         {

@@ -311,7 +311,8 @@ function onAiMessage(m) {
       const mr = api.engine.markResult ? api.engine.markResult(m.key) : null;
       const marks = !mr ? '' : mr.changed === mr.marked ? (mr.marked === 1 ? ' The line you marked is timed differently.' : ' All ' + mr.marked + ' lines you marked are timed differently.')
         : mr.changed ? ' ' + mr.changed + ' of the ' + mr.marked + ' lines you marked are timed differently; the AI heard the rest where they were.'
-        : (mr.marked === 1 ? ' The line you marked stayed: the AI heard it where it was.' : ' The lines you marked stayed: the AI heard them where they were.');
+        : (mr.marked === 1 ? ' The line you marked stayed: the AI heard it where it was.' : ' The lines you marked stayed: the AI heard them where they were.')
+          + ' To move words yourself, right-click a line and choose “Adjust the timing…”.';
       // (Asked again with nothing marked: it hears the song as it did, so nothing changes.)
       if (same && !mr && !m.partly) { api.view.toast('The AI timed ' + song + ' again and heard it the same way, so nothing changed. To have lines timed differently, right-click them and choose “Mark as timed wrong…”.', 9000); return; }
       api.view.toast((m.partly ? 'Part of ' + song + ' was heard and timed by AI. ' + when + ' The rest is timed the next time it plays through.'

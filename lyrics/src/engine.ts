@@ -762,7 +762,7 @@ export class LyricsEngine implements LyricsHost {
   private aiAsked = new Map<string, { base: LrcRecord; song: string; artist: string; length: number; reps?: number[] }>();
   // Lines marked as timed wrong when the AI was asked again: each one's word times as they were shown
   // (by the AI's line); and, once it answered, how many of them it changed (see markResult).
-  private aiMarks = new Map<string, Map<number, { old: number[]; word?: { at: number; was: number } }>>();
+  private aiMarks = new Map<string, Map<number, { old: number[]; word?: { at: number; was: number; end?: number } }>>();
   private markResults = new Map<string, { marked: number; changed: number }>();
   // Songs whose last answer from the AI was the same timing as before (see aiSameAsBefore).
   private aiSame = new Set<string>();
@@ -847,7 +847,7 @@ export class LyricsEngine implements LyricsHost {
       return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words, ...(stop != null ? { stop } : {}) };
     });
     if (fixes && fixes.length) {
-      const of = this.aiLinesOfItems(), marks = new Map<number, { old: number[]; word?: { at: number; was: number } }>();
+      const of = this.aiLinesOfItems(), marks = new Map<number, { old: number[]; word?: { at: number; was: number; end?: number } }>();
       this.aiMarks.set(key, marks);
       // Where the timing shown starts each line: when only the lines marked are heard again, the others
       // tell the AI how far the song is from LRCLIB's times.
@@ -866,7 +866,9 @@ export class LyricsEngine implements LyricsHost {
         if (at >= 0) {
           const was = Math.round(it.words![f.word!].t * 100) / 100;
           out[q] = { ...out[q], fix, was, word: at };
-          marks.set(q, { old, word: { at, was } });
+          // (Where it went out as shown: its end, or the next word's start, or the line's end.)
+          const w = it.words![f.word!], end = w.end ?? it.words![f.word! + 1]?.t ?? it.end;
+          marks.set(q, { old, word: { at, was, ...(end != null && Number.isFinite(end) ? { end } : {}) } });
           continue;
         }
         const was = it.words && it.words.length ? it.words[0].t : it.t;
@@ -918,7 +920,7 @@ export class LyricsEngine implements LyricsHost {
     const asked = this.aiAsked.get(key);
     const { starts, ends } = this.foldRepeats(key, starts0, ends0);
     const marked = new Set(this.aiMarks.get(key)?.keys() ?? []);
-    this.noteMarks(key, starts);
+    this.noteMarks(key, starts, ends);
     if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends);
     if (!asked || (this.ownTimingMade(key) === 'hand' && !marked.size)) return false;
     const { base } = asked, lines = textLines(base);
@@ -956,8 +958,9 @@ export class LyricsEngine implements LyricsHost {
     return true;
   }
 
-  // How many of the lines marked as timed wrong the AI's new answer changed (a word moved 0.1 s or more).
-  private noteMarks(key: string, starts: ((number | null)[] | null)[]) {
+  // How many of the lines marked as timed wrong the AI's new answer changed (a word moved 0.1 s or more;
+  // a word marked: it starts or ends 0.1 s or more from where it did).
+  private noteMarks(key: string, starts: ((number | null)[] | null)[], ends?: (number | (number | null)[] | null)[] | null) {
     const marks = this.aiMarks.get(key);
     if (!marks) return;
     this.aiMarks.delete(key);
@@ -965,7 +968,12 @@ export class LyricsEngine implements LyricsHost {
     for (const [q, { old, word }] of marks) {
       const now = starts[q];
       // (A word marked: only whether it moved.)
-      if (word) { const t = now ? now[word.at] : null; if (t != null && Math.abs(t - word.was) >= 0.1) changed++; continue; }
+      if (word) {
+        const t = now ? now[word.at] : null, e = ends ? ends[q] : null;
+        const end = Array.isArray(e) ? e[word.at] ?? (now ? now[word.at + 1] : null) : now && word.at === now.length - 1 ? e : now ? now[word.at + 1] : null;
+        if ((t != null && Math.abs(t - word.was) >= 0.1) || (end != null && word.end != null && Math.abs(end - word.end) >= 0.1)) changed++;
+        continue;
+      }
       if (now && now.some((t, i) => t != null && (old[i] == null || Math.abs(t - old[i]) >= 0.1))) changed++;
     }
     this.markResults.set(key, { marked: marks.size, changed });

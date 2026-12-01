@@ -1173,6 +1173,8 @@ export class LyricsView {
     const time = (fixes: { item: number; fix: string[]; word?: number }[]) => {
       const req = e.aiRequest(fixes);
       if (req && this.onAiTime) this.onAiTime(noteText ? { ...req, note: noteText } : req);
+      // (Never nothing at all: say it couldn't be asked.)
+      if (!req && fixes.length) this.toast('The AI couldn’t be asked to time these lines again. To fix them yourself, right-click a line and choose “Adjust the timing…”.', 8000);
       return !!req;
     };
     if (!notes.length) { time(marks); return; }
