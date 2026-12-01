@@ -182,6 +182,34 @@ export interface TimingSession {
   changed: boolean;
 }
 const PICK_BEFORE_S = 0.5; // picking a line or word goes this far before it, to hear it come in
+
+/* The AI's answer with the timing kept before (old): lines kept (keep: fixed by hand) stay; asked with
+   lines marked, only those change, the others stay as they are shown. (The AI places every line it
+   heard: a line fixed by an earlier mark, not marked this time, went back to how it was, so fixing one
+   line undid another.) Lines next to a marked one change too where they must, to keep the words in
+   order. oldAi: the old timing is the AI's (a line of a timing by hand isn't dropped for none). */
+function mergeAnswer(lines: string[], starts: ((number | null)[] | null)[], ends: (number | (number | null)[] | null)[] | null | undefined,
+  old: OwnTiming['lines'] | null, oldAi: boolean, marked: Set<number>, keep: (i: number) => boolean): OwnTiming['lines'] {
+  const onlyMarked = marked.size > 0 && !!old;
+  const fresh = (i: number) => {
+    const st = starts[i], n = wordsOf(lines[i]).length;
+    return st && st.length === n && st.some((t) => t != null) ? withEnds(st, wordEnds(ends ? ends[i] : null, n)) : null;
+  };
+  const pick = (i: number, near: Set<number>) => {
+    if (old && keep(i)) return old[i];
+    if (onlyMarked && !marked.has(i) && !near.has(i) && old![i]) return old![i];
+    return fresh(i) ?? (old && (oldAi || !marked.has(i)) ? old[i] : null);
+  };
+  const inOrder = (ls: OwnTiming['lines']) => { let last = -Infinity; for (const l of ls) for (const w of l || []) { if (w.t == null) continue; if (w.t < last) return false; last = w.t; } return true; };
+  let picked = lines.map((_, i) => pick(i, new Set()));
+  if (onlyMarked && !inOrder(picked)) {
+    const near = new Set<number>();
+    for (const q of marked) for (let d = -2; d <= 2; d++) if (d) near.add(q + d);
+    picked = lines.map((_, i) => pick(i, near));
+    if (!inOrder(picked)) picked = lines.map((_, i) => (old && keep(i) ? old[i] : fresh(i) ?? (old ? old[i] : null)));
+  }
+  return picked;
+}
 const clockOf = (t: number) => { const c = Math.max(0, Math.round(t * 100) / 100); return Math.floor(c / 60) + ':' + (c % 60).toFixed(2).padStart(5, '0'); };
 const OFFER_MAX = 10;
 const lengthText = (s: number | undefined) => (s && s > 0 ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : '');
@@ -921,7 +949,7 @@ export class LyricsEngine implements LyricsHost {
     const { starts, ends } = this.foldRepeats(key, starts0, ends0);
     const marked = new Set(this.aiMarks.get(key)?.keys() ?? []);
     this.noteMarks(key, starts, ends);
-    if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends);
+    if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends, marked);
     if (!asked || (this.ownTimingMade(key) === 'hand' && !marked.size)) return false;
     const { base } = asked, lines = textLines(base);
     if (starts.length !== lines.length) return false;
@@ -930,15 +958,11 @@ export class LyricsEngine implements LyricsHost {
     // Lines fixed by hand (all of a timing by hand) stay as they are, unless marked as timed wrong.
     const hand = new Set(old ? (old.made === 'ai' ? old.hand || [] : old.lines.flatMap((l, i) => (l ? [i] : []))) : []);
     const keep = (i: number) => hand.has(i) && !marked.has(i);
+    const picked = mergeAnswer(lines, starts, ends, old ? old.lines : null, !old || old.made === 'ai', marked, keep);
     const f: OwnTiming = {
       song: asked.song, artist: asked.artist, length: asked.length, lrclib: Number(base.id), check: textCheck(lines), made: 'ai',
       hand: [...hand].filter(keep),
-      lines: lines.map((l, i) => {
-        const st = starts[i], n = wordsOf(l).length;
-        if (old && keep(i)) return old.lines[i];
-        if (st && st.length === n && st.some((t) => t != null)) return withEnds(st, wordEnds(ends ? ends[i] : null, n));
-        return old && (old.made === 'ai' || !marked.has(i)) ? old.lines[i] : null;
-      }),
+      lines: picked,
     };
     const r = applyTiming(base, f);
     if (!r) return false;
@@ -1283,16 +1307,12 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('lyrics');
   }
   // What the AI timed of the person's lyrics: kept with them, and shown when that song is still on.
-  private saveAiYourWords(key: string, base: LrcRecord, starts: ((number | null)[] | null)[], ends?: (number | (number | null)[] | null)[] | null): boolean {
+  private saveAiYourWords(key: string, base: LrcRecord, starts: ((number | null)[] | null)[], ends: (number | (number | null)[] | null)[] | null | undefined, marked: Set<number>): boolean {
     const e = this.yourWordsFor(key), lines = textLines(base);
     if (!e || starts.length !== lines.length || textCheck(textLines(this.yourRecord(e.text))) !== textCheck(lines)) return false;
     const old = e.timed && e.timed.length === lines.length ? e.timed : null;
     const before = e.timed ? JSON.stringify(e.timed) : '';
-    const timed: OwnTiming['lines'] = lines.map((l, i) => {
-      const st = starts[i], n = wordsOf(l).length;
-      if (st && st.length === n && st.some((t) => t != null)) return withEnds(st, wordEnds(ends ? ends[i] : null, n));
-      return old ? old[i] : null;
-    });
+    const timed = mergeAnswer(lines, starts, ends, old, true, marked, () => false);
     const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: base.duration || 0, lrclib: 0, check: textCheck(lines), made: 'ai', lines: timed };
     const applied = applyTiming(base, f);
     if (!applied) return false;

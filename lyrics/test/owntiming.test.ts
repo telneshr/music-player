@@ -438,6 +438,33 @@ test('the AI never times over words timed by hand', async () => {
   assert.equal(e.handFixedLines(), 1);
 });
 
+test('timed again with a line marked, only that line changes: a line fixed by an earlier mark stays', async () => {
+  const e = engine(new MemoryStorage());
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.8, 3.2, 3.6], null, [6.2, 6.7]]), true);
+  const first = e.model.items.findIndex((it) => !it.gap && it.text && /boats/.test(it.text));
+  const last = e.model.items.findIndex((it) => !it.gap && it.text && /drift/.test(it.text));
+  // The first line marked: fixed. The AI's answer has the last line as it heard it before the fix of it.
+  e.aiRequest([{ item: first, fix: ['late'] }]);
+  assert.equal(e.saveAiTiming(req.key, [[1.8, 2.3, 2.7, 3.1, 3.5], null, [6.0, 6.4]]), true);
+  let f = parseTiming(e.ownTimingFile()!.text)!;
+  assert.equal(f.lines[0]![0].t, 1.8);
+  assert.equal(f.lines[2]![0].t, 6.2); // (not marked: as it was)
+  // Then the last line marked: the first stays fixed, though the AI places it as it heard it at first.
+  e.aiRequest([{ item: last, fix: ['early'] }]);
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.8, 3.2, 3.6], null, [6.5, 6.9]]), true);
+  f = parseTiming(e.ownTimingFile()!.text)!;
+  assert.equal(f.lines[0]![0].t, 1.8);
+  assert.equal(f.lines[2]![0].t, 6.5);
+  // Timed again with nothing marked: all the AI's.
+  e.aiRequest();
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.8, 3.2, 3.6], null, [6.2, 6.7]]), true);
+  f = parseTiming(e.ownTimingFile()!.text)!;
+  assert.equal(f.lines[0]![0].t, 2.1);
+});
+
 test('fixing the AI’s timing by hand keeps it the AI’s; the lines fixed stay as they are when it times again', async () => {
   const storage = new MemoryStorage();
   const e = engine(storage);

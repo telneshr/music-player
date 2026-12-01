@@ -6504,6 +6504,35 @@ ${JSON.stringify(lines)}` }] }],
     });
   }
   var PICK_BEFORE_S = 0.5;
+  function mergeAnswer(lines, starts, ends, old, oldAi, marked, keep) {
+    const onlyMarked = marked.size > 0 && !!old;
+    const fresh = (i) => {
+      const st = starts[i], n = wordsOf(lines[i]).length;
+      return st && st.length === n && st.some((t) => t != null) ? withEnds(st, wordEnds(ends ? ends[i] : null, n)) : null;
+    };
+    const pick3 = (i, near) => {
+      if (old && keep(i)) return old[i];
+      if (onlyMarked && !marked.has(i) && !near.has(i) && old[i]) return old[i];
+      return fresh(i) ?? (old && (oldAi || !marked.has(i)) ? old[i] : null);
+    };
+    const inOrder = (ls) => {
+      let last = -Infinity;
+      for (const l of ls) for (const w of l || []) {
+        if (w.t == null) continue;
+        if (w.t < last) return false;
+        last = w.t;
+      }
+      return true;
+    };
+    let picked = lines.map((_, i) => pick3(i, /* @__PURE__ */ new Set()));
+    if (onlyMarked && !inOrder(picked)) {
+      const near = /* @__PURE__ */ new Set();
+      for (const q2 of marked) for (let d = -2; d <= 2; d++) if (d) near.add(q2 + d);
+      picked = lines.map((_, i) => pick3(i, near));
+      if (!inOrder(picked)) picked = lines.map((_, i) => old && keep(i) ? old[i] : fresh(i) ?? (old ? old[i] : null));
+    }
+    return picked;
+  }
   var clockOf = (t) => {
     const c = Math.max(0, Math.round(t * 100) / 100);
     return Math.floor(c / 60) + ":" + (c % 60).toFixed(2).padStart(5, "0");
@@ -7247,7 +7276,7 @@ ${JSON.stringify(lines)}` }] }],
       const { starts, ends } = this.foldRepeats(key, starts0, ends0);
       const marked = new Set(this.aiMarks.get(key)?.keys() ?? []);
       this.noteMarks(key, starts, ends);
-      if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends);
+      if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends, marked);
       if (!asked || this.ownTimingMade(key) === "hand" && !marked.size) return false;
       const { base } = asked, lines = textLines(base);
       if (starts.length !== lines.length) return false;
@@ -7255,6 +7284,7 @@ ${JSON.stringify(lines)}` }] }],
       const old = before && before.lrclib === Number(base.id) && before.lines.length === lines.length ? before : null;
       const hand = new Set(old ? old.made === "ai" ? old.hand || [] : old.lines.flatMap((l, i) => l ? [i] : []) : []);
       const keep = (i) => hand.has(i) && !marked.has(i);
+      const picked = mergeAnswer(lines, starts, ends, old ? old.lines : null, !old || old.made === "ai", marked, keep);
       const f = {
         song: asked.song,
         artist: asked.artist,
@@ -7263,12 +7293,7 @@ ${JSON.stringify(lines)}` }] }],
         check: textCheck(lines),
         made: "ai",
         hand: [...hand].filter(keep),
-        lines: lines.map((l, i) => {
-          const st = starts[i], n = wordsOf(l).length;
-          if (old && keep(i)) return old.lines[i];
-          if (st && st.length === n && st.some((t) => t != null)) return withEnds(st, wordEnds(ends ? ends[i] : null, n));
-          return old && (old.made === "ai" || !marked.has(i)) ? old.lines[i] : null;
-        })
+        lines: picked
       };
       const r = applyTiming(base, f);
       if (!r) return false;
@@ -7661,16 +7686,12 @@ ${JSON.stringify(lines)}` }] }],
       this.onChange("lyrics");
     }
     // What the AI timed of the person's lyrics: kept with them, and shown when that song is still on.
-    saveAiYourWords(key, base, starts, ends) {
+    saveAiYourWords(key, base, starts, ends, marked) {
       const e = this.yourWordsFor(key), lines = textLines(base);
       if (!e || starts.length !== lines.length || textCheck(textLines(this.yourRecord(e.text))) !== textCheck(lines)) return false;
       const old = e.timed && e.timed.length === lines.length ? e.timed : null;
       const before = e.timed ? JSON.stringify(e.timed) : "";
-      const timed2 = lines.map((l, i) => {
-        const st = starts[i], n = wordsOf(l).length;
-        if (st && st.length === n && st.some((t) => t != null)) return withEnds(st, wordEnds(ends ? ends[i] : null, n));
-        return old ? old[i] : null;
-      });
+      const timed2 = mergeAnswer(lines, starts, ends, old, true, marked, () => false);
       const f = { song: this.media.title, artist: this.media.artist, length: base.duration || 0, lrclib: 0, check: textCheck(lines), made: "ai", lines: timed2 };
       const applied = applyTiming(base, f);
       if (!applied) return false;
