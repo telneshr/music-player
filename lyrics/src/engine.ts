@@ -104,7 +104,8 @@ interface OwnTimingEntry { at: number; file: string; r: LrcRecord; checked?: boo
 interface AiWrittenEntry { at: number; r: LrcRecord; hint: string; language: string; checked?: boolean }
 /** Lyrics the person gave for a song with none: their text as given, what the AI timed of it (per line,
  *  as a timing file has it), and the lyrics shown. Kept for good, like a timing ("yourwords:…"). */
-interface YourWordsEntry { at: number; text: string; timed: OwnTiming['lines'] | null; r: LrcRecord; checked?: boolean }
+// hand: lines of the AI's timing of them fixed by hand since (it leaves them as they are, unless marked).
+interface YourWordsEntry { at: number; text: string; timed: OwnTiming['lines'] | null; r: LrcRecord; checked?: boolean; hand?: number[] }
 // A line starting with a time, as in an .lrc file: [01:23.45]
 const LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
 /** A line the AI wrote: when it starts and ends, its words, each word's start (null: not placed) and
@@ -172,6 +173,8 @@ export interface TimingSession {
   marked: boolean[][];
   /** Who made the timing it opened with; of the AI's, the lines fixed by hand since. */
   from: 'hand' | 'ai' | null;
+  /** The person's own lyrics are timed (kept with them), not LRCLIB's. */
+  yours?: boolean;
   handBefore: number[];
   /** Lines changed since it was opened. */
   touched: boolean[];
@@ -617,25 +620,35 @@ export class LyricsEngine implements LyricsHost {
     const saved = this.asked ? this.store.get<CacheEntry>(cacheKeyOf(this.asked.artist, this.asked.title)) : null;
     return lrclibOne(this.showing) || lrclibOne(saved && saved.r);
   }
-  /** Can the words be timed here (LRCLIB has the song's text)? */
-  canTimeWords(): boolean { return !!this.key && !this.timing && !!this.timingBase(); }
+  // The person's own lyrics shown: those are timed by hand (with what the AI timed of them), not LRCLIB's.
+  private yoursToTime(): YourWordsEntry | null {
+    const s = this.showing;
+    return s && s.yourWords && this.key ? this.yourWordsFor(this.key) : null;
+  }
+  /** Can the words be timed here (LRCLIB has the song's text, or the person's own lyrics are shown)? */
+  canTimeWords(): boolean { return !!this.key && !this.timing && (!!this.yoursToTime() || !!this.timingBase()); }
 
   /** Opens timing by hand, with what was timed here before for this song. */
   startTiming(): boolean {
-    const base = this.timingBase();
+    const y = this.yoursToTime();
+    const base = y ? this.yourRecord(y.text) : this.timingBase();
     if (!this.key || !base) return false;
     const lines = textLines(base), words = lines.map(wordsOf);
+    if (!lines.length) return false;
     const starts = words.map((w) => w.map((): number | null => null)), ends = words.map((w) => w.map((): number | null => null));
-    const e = this.store.get<OwnTimingEntry>(this.timingKey(this.key));
+    const e = y ? null : this.store.get<OwnTimingEntry>(this.timingKey(this.key));
     const f = e ? parseTiming(e.file) : null;
     let from: 'hand' | 'ai' | null = null, handBefore: number[] = [];
-    if (f && f.lrclib === Number(base.id) && f.lines.length === lines.length) {
+    const fill = (ls: OwnTiming['lines']) => ls.forEach((l, i) => { if (l && l.length === words[i].length) l.forEach((w, j) => { starts[i][j] = w.t; ends[i][j] = w.end; }); });
+    if (y) {
+      if (y.timed && y.timed.length === lines.length) { from = 'ai'; handBefore = y.hand || []; fill(y.timed); }
+    } else if (f && f.lrclib === Number(base.id) && f.lines.length === lines.length) {
       from = f.made === 'ai' ? 'ai' : 'hand';
       handBefore = f.hand || [];
-      f.lines.forEach((l, i) => { if (l && l.length === words[i].length) l.forEach((w, j) => { starts[i][j] = w.t; ends[i][j] = w.end; }); });
+      fill(f.lines);
     }
     this.picker.stop();
-    this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words, starts, ends, marked: words.map((w) => w.map(() => false)), from, handBefore, touched: words.map(() => false), line: -1, word: -1, changed: false };
+    this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words, starts, ends, marked: words.map((w) => w.map(() => false)), from, ...(y ? { yours: true } : {}), handBefore, touched: words.map(() => false), line: -1, word: -1, changed: false };
     this.onChange('timing');
     return true;
   }
@@ -751,7 +764,8 @@ export class LyricsEngine implements LyricsHost {
   saveTiming(): boolean {
     const s = this.timing;
     if (!s || !this.canSaveTiming() || s.key !== this.key) return false;
-    const hand = [...s.handBefore, ...s.touched.flatMap((t, i) => (t ? [i] : []))];
+    const hand = [...new Set([...s.handBefore, ...s.touched.flatMap((t, i) => (t ? [i] : []))])].sort((a, b) => a - b);
+    if (s.yours) return this.saveYourTiming(s, hand);
     const f: OwnTiming = {
       song: this.media.title, artist: this.media.artist, length: this.media.duration || s.base.duration || 0,
       lrclib: Number(s.base.id), check: textCheck(s.lines), ...(s.from === 'ai' ? { made: 'ai' as const, hand } : {}),
@@ -765,6 +779,25 @@ export class LyricsEngine implements LyricsHost {
     this.ownPick = false;
     this.reoffer();
     this.picker.stop();
+    this.showing = r;
+    this.model = this.build(r);
+    this.applyCachedTr();
+    this.onChange('timing');
+    this.onChange('lyrics');
+    return true;
+  }
+  // Timed by hand, the person's own lyrics: kept with them (as the AI's timing of them is), the lines
+  // changed listed as fixed by hand.
+  private saveYourTiming(s: TimingSession, hand: number[]): boolean {
+    const y = this.yourWordsFor(s.key);
+    if (!y || textCheck(textLines(this.yourRecord(y.text))) !== textCheck(s.lines)) return false;
+    const timed: OwnTiming['lines'] = s.lines.map((_, i) => (s.starts[i].some((t) => t != null) ? s.starts[i].map((t, j) => ({ t, end: t != null ? s.ends[i][j] : null })) : null));
+    const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: this.media.duration || s.base.duration || 0, lrclib: 0, check: textCheck(s.lines), made: 'ai', lines: timed };
+    const applied = applyTiming(s.base, f);
+    if (!applied) return false;
+    const r: LrcRecord = { ...applied, id: 'your-words', mine: undefined, yourWords: true };
+    this.store.set(this.yourKey(s.key), { at: this.now(), text: y.text, timed, r, ...(hand.length ? { hand } : {}) } satisfies YourWordsEntry);
+    this.timing = null;
     this.showing = r;
     this.model = this.build(r);
     this.applyCachedTr();
@@ -1327,13 +1360,15 @@ export class LyricsEngine implements LyricsHost {
     if (!e || starts.length !== lines.length || textCheck(textLines(this.yourRecord(e.text))) !== textCheck(lines)) return false;
     const old = e.timed && e.timed.length === lines.length ? e.timed : null;
     const before = e.timed ? JSON.stringify(e.timed) : '';
-    const timed = mergeAnswer(lines, starts, ends, old, true, marked, () => false);
+    const hand = new Set(old ? e.hand || [] : []), keep = (i: number) => hand.has(i) && !marked.has(i);
+    const timed = mergeAnswer(lines, starts, ends, old, true, marked, keep);
     const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: base.duration || 0, lrclib: 0, check: textCheck(lines), made: 'ai', lines: timed };
     const applied = applyTiming(base, f);
     if (!applied) return false;
     this.noteSame(key, before === JSON.stringify(timed));
     const r: LrcRecord = { ...applied, id: 'your-words', mine: undefined, yourWords: true };
-    this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed, r } satisfies YourWordsEntry);
+    const stillHand = [...hand].filter(keep);
+    this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed, r, ...(stillHand.length ? { hand: stillHand } : {}) } satisfies YourWordsEntry);
     if (key !== this.key || this.timing || !(this.showing && this.showing.yourWords)) return true;
     this.showing = r;
     this.model = this.build(r);
@@ -1438,7 +1473,7 @@ export class LyricsEngine implements LyricsHost {
       const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: src.base.duration || 0, lrclib: 0, check: textCheck(textLines(src.base)), made: 'ai', lines };
       const applied = applyTiming(src.base, f);
       r = applied ? { ...applied, id: 'your-words', mine: undefined, yourWords: true } : null;
-      if (r) this.store.set(this.yourKey(key), { at: this.now(), text: src.y.text, timed: lines, r } satisfies YourWordsEntry);
+      if (r) this.store.set(this.yourKey(key), { at: this.now(), text: src.y.text, timed: lines, r, hand: [...new Set([...(src.y.hand || []), q])] } satisfies YourWordsEntry);
     } else {
       const f: OwnTiming = { ...src.f!, lines, ...(src.f!.made === 'ai' ? { hand: [...(src.f!.hand || []), q] } : {}) };
       r = applyTiming(src.base, f);

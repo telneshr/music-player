@@ -6919,31 +6919,45 @@ ${JSON.stringify(lines)}` }] }],
       const saved = this.asked ? this.store.get(cacheKeyOf(this.asked.artist, this.asked.title)) : null;
       return lrclibOne(this.showing) || lrclibOne(saved && saved.r);
     }
-    /** Can the words be timed here (LRCLIB has the song's text)? */
+    // The person's own lyrics shown: those are timed by hand (with what the AI timed of them), not LRCLIB's.
+    yoursToTime() {
+      const s = this.showing;
+      return s && s.yourWords && this.key ? this.yourWordsFor(this.key) : null;
+    }
+    /** Can the words be timed here (LRCLIB has the song's text, or the person's own lyrics are shown)? */
     canTimeWords() {
-      return !!this.key && !this.timing && !!this.timingBase();
+      return !!this.key && !this.timing && (!!this.yoursToTime() || !!this.timingBase());
     }
     /** Opens timing by hand, with what was timed here before for this song. */
     startTiming() {
-      const base = this.timingBase();
+      const y = this.yoursToTime();
+      const base = y ? this.yourRecord(y.text) : this.timingBase();
       if (!this.key || !base) return false;
       const lines = textLines(base), words2 = lines.map(wordsOf);
+      if (!lines.length) return false;
       const starts = words2.map((w) => w.map(() => null)), ends = words2.map((w) => w.map(() => null));
-      const e = this.store.get(this.timingKey(this.key));
+      const e = y ? null : this.store.get(this.timingKey(this.key));
       const f = e ? parseTiming(e.file) : null;
       let from = null, handBefore = [];
-      if (f && f.lrclib === Number(base.id) && f.lines.length === lines.length) {
+      const fill = (ls) => ls.forEach((l, i) => {
+        if (l && l.length === words2[i].length) l.forEach((w, j) => {
+          starts[i][j] = w.t;
+          ends[i][j] = w.end;
+        });
+      });
+      if (y) {
+        if (y.timed && y.timed.length === lines.length) {
+          from = "ai";
+          handBefore = y.hand || [];
+          fill(y.timed);
+        }
+      } else if (f && f.lrclib === Number(base.id) && f.lines.length === lines.length) {
         from = f.made === "ai" ? "ai" : "hand";
         handBefore = f.hand || [];
-        f.lines.forEach((l, i) => {
-          if (l && l.length === words2[i].length) l.forEach((w, j) => {
-            starts[i][j] = w.t;
-            ends[i][j] = w.end;
-          });
-        });
+        fill(f.lines);
       }
       this.picker.stop();
-      this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words: words2, starts, ends, marked: words2.map((w) => w.map(() => false)), from, handBefore, touched: words2.map(() => false), line: -1, word: -1, changed: false };
+      this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words: words2, starts, ends, marked: words2.map((w) => w.map(() => false)), from, ...y ? { yours: true } : {}, handBefore, touched: words2.map(() => false), line: -1, word: -1, changed: false };
       this.onChange("timing");
       return true;
     }
@@ -7071,7 +7085,8 @@ ${JSON.stringify(lines)}` }] }],
     saveTiming() {
       const s = this.timing;
       if (!s || !this.canSaveTiming() || s.key !== this.key) return false;
-      const hand = [...s.handBefore, ...s.touched.flatMap((t, i) => t ? [i] : [])];
+      const hand = [.../* @__PURE__ */ new Set([...s.handBefore, ...s.touched.flatMap((t, i) => t ? [i] : [])])].sort((a, b) => a - b);
+      if (s.yours) return this.saveYourTiming(s, hand);
       const f = {
         song: this.media.title,
         artist: this.media.artist,
@@ -7089,6 +7104,25 @@ ${JSON.stringify(lines)}` }] }],
       this.ownPick = false;
       this.reoffer();
       this.picker.stop();
+      this.showing = r;
+      this.model = this.build(r);
+      this.applyCachedTr();
+      this.onChange("timing");
+      this.onChange("lyrics");
+      return true;
+    }
+    // Timed by hand, the person's own lyrics: kept with them (as the AI's timing of them is), the lines
+    // changed listed as fixed by hand.
+    saveYourTiming(s, hand) {
+      const y = this.yourWordsFor(s.key);
+      if (!y || textCheck(textLines(this.yourRecord(y.text))) !== textCheck(s.lines)) return false;
+      const timed2 = s.lines.map((_, i) => s.starts[i].some((t) => t != null) ? s.starts[i].map((t, j) => ({ t, end: t != null ? s.ends[i][j] : null })) : null);
+      const f = { song: this.media.title, artist: this.media.artist, length: this.media.duration || s.base.duration || 0, lrclib: 0, check: textCheck(s.lines), made: "ai", lines: timed2 };
+      const applied = applyTiming(s.base, f);
+      if (!applied) return false;
+      const r = { ...applied, id: "your-words", mine: void 0, yourWords: true };
+      this.store.set(this.yourKey(s.key), { at: this.now(), text: y.text, timed: timed2, r, ...hand.length ? { hand } : {} });
+      this.timing = null;
       this.showing = r;
       this.model = this.build(r);
       this.applyCachedTr();
@@ -7712,13 +7746,15 @@ ${JSON.stringify(lines)}` }] }],
       if (!e || starts.length !== lines.length || textCheck(textLines(this.yourRecord(e.text))) !== textCheck(lines)) return false;
       const old = e.timed && e.timed.length === lines.length ? e.timed : null;
       const before = e.timed ? JSON.stringify(e.timed) : "";
-      const timed2 = mergeAnswer(lines, starts, ends, old, true, marked, () => false);
+      const hand = new Set(old ? e.hand || [] : []), keep = (i) => hand.has(i) && !marked.has(i);
+      const timed2 = mergeAnswer(lines, starts, ends, old, true, marked, keep);
       const f = { song: this.media.title, artist: this.media.artist, length: base.duration || 0, lrclib: 0, check: textCheck(lines), made: "ai", lines: timed2 };
       const applied = applyTiming(base, f);
       if (!applied) return false;
       this.noteSame(key, before === JSON.stringify(timed2));
       const r = { ...applied, id: "your-words", mine: void 0, yourWords: true };
-      this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed: timed2, r });
+      const stillHand = [...hand].filter(keep);
+      this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed: timed2, r, ...stillHand.length ? { hand: stillHand } : {} });
       if (key !== this.key || this.timing || !(this.showing && this.showing.yourWords)) return true;
       this.showing = r;
       this.model = this.build(r);
@@ -7831,7 +7867,7 @@ ${JSON.stringify(lines)}` }] }],
         const f = { song: this.media.title, artist: this.media.artist, length: src.base.duration || 0, lrclib: 0, check: textCheck(textLines(src.base)), made: "ai", lines };
         const applied = applyTiming(src.base, f);
         r = applied ? { ...applied, id: "your-words", mine: void 0, yourWords: true } : null;
-        if (r) this.store.set(this.yourKey(key), { at: this.now(), text: src.y.text, timed: lines, r });
+        if (r) this.store.set(this.yourKey(key), { at: this.now(), text: src.y.text, timed: lines, r, hand: [.../* @__PURE__ */ new Set([...src.y.hand || [], q4])] });
       } else {
         const f = { ...src.f, lines, ...src.f.made === "ai" ? { hand: [...src.f.hand || [], q4] } : {} };
         r = applyTiming(src.base, f);

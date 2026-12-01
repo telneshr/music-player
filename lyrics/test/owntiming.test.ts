@@ -459,6 +459,31 @@ test('a note about several words of one line: each word goes with its own fix', 
   assert.deepEqual([one.fix, one.word, one.wordFixes], [['late'], 2, undefined]);
 });
 
+test('the person’s own lyrics, timed by the AI, can be timed by hand: kept with them, and the AI leaves those lines', async () => {
+  const e = engine(new MemoryStorage(), null);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'none');
+  assert.equal(e.saveYourWords('First line here\nSecond line now'), true);
+  assert.equal(e.model.kind, 'plain');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[1, 1.5, 2], [4, 4.5, 5]]), true);
+  assert.equal(e.canTimeWords(), true);
+  assert.equal(e.startTiming(), true);
+  assert.deepEqual(e.timing!.starts[1], [4, 4.5, 5]); // (the AI's timing, to change)
+  e.pickWord(1, 0);
+  assert.equal(e.markStart(3.8), '');
+  assert.equal(e.saveTiming(), true);
+  assert.equal(e.timing, null);
+  assert.equal(e.model.kind, 'synced');
+  assert.equal(e.lineTiming(e.model.items.findIndex((it) => /Second/.test(it.text || '')))!.t[0], 3.8);
+  // Timed again by the AI: the line fixed by hand stays.
+  e.aiRequest();
+  assert.equal(e.saveAiTiming(req.key, [[1.1, 1.6, 2.1], [4, 4.5, 5]]), true);
+  const items = e.model.items;
+  assert.equal(e.lineTiming(items.findIndex((it) => /Second/.test(it.text || '')))!.t[0], 3.8);
+  assert.equal(e.lineTiming(items.findIndex((it) => /First/.test(it.text || '')))!.t[0], 1.1);
+});
+
 test('timed again with a line marked, only that line changes: a line fixed by an earlier mark stays', async () => {
   const e = engine(new MemoryStorage());
   e.setTrack(song);
