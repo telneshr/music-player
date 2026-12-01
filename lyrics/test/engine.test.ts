@@ -207,6 +207,28 @@ test('speakers set by hand: kept for the song, the first on the left, others on 
   assert.deepEqual(e.speakerNames(), []);
 });
 
+test('lines put left, right or in the middle by hand: no names, more singers on the right each a colour', async () => {
+  const { e } = engine(fakeFetch(records), new MemoryStorage());
+  play(e, 'lanterns'); await until(() => e.model.kind === 'synced');
+  const [a, b, c] = e.model.items.map((it, i) => [it, i] as const).filter(([it]) => !it.gap && it.text).map(([, i]) => i);
+  const side = (i: number) => e.model.items[i].side ?? '';
+  // Only one line put on the right: it goes there, with no one on the left.
+  assert.equal(e.setSpeaker([a], 'v2'), true);
+  assert.deepEqual([side(a), side(b), side(c)], ['right', '', '']);
+  e.setSpeaker([b], 'v1');
+  e.setSpeaker([c], 'v3');
+  assert.deepEqual([side(a), side(b), side(c)], ['right', 'left', 'right']);
+  // No names shown, and the two singers on the right told apart by colour.
+  assert.deepEqual([a, b, c].map((i) => e.model.items[i].who || ''), ['', '', '']);
+  assert.deepEqual([a, b, c].map((i) => e.model.items[i].sc), [1, 0, 2]);
+  assert.deepEqual(e.speakerNames(), []);
+  assert.deepEqual(e.placesSet([a, b, c]), ['v2', 'v1', 'v3']);
+  e.setSpeaker([c], 'v1000');
+  assert.equal(side(c), '');
+  e.setSpeaker([a, b, c], null);
+  assert.deepEqual(e.placesSet([a, b, c]), [undefined, undefined, undefined]);
+});
+
 test('sections an upload left out are filled in from the complete text, marked as not timed', () => {
   const all = placeholderLines(12);
   const T = times(12, 10, 4);

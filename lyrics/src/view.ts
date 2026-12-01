@@ -989,11 +989,17 @@ export class LyricsView {
     const e = this.engine, its = lines.map((i) => e.model.items[i]).filter((it) => it && !it.gap && it.text);
     if (!its.length) return;
     this.closeMenu();
-    const names = e.speakerNames(), all = (name: string) => !!names.length && its.every((it) => norm(it.speaker || '') === norm(name));
-    const set = (name: string | null) => {
+    // Where the lines go: left, right (more singers on the right, each a colour of their own), the middle.
+    const had = e.placesSet(lines), all = (place: string) => had.every((p) => p === place);
+    const rights = new Set(e.placesSet(e.model.items.map((_, k) => k)).filter((p): p is string => !!p && /^v[2-9]$/.test(p)));
+    const more = [3, 4].filter((n) => rights.has('v' + n));
+    const nextRight = [3, 4].find((n) => !rights.has('v' + n));
+    const where = (p: string) => (p === 'v1' ? 'on the left' : p === 'v1000' ? 'in the middle' : p === 'v2' ? 'on the right' : 'on the right, as singer ' + p.slice(1));
+    const set = (place: string | null) => {
       this.stopChoosing();
-      if (!e.setSpeaker(lines, name)) return;
-      this.toast(name == null ? 'Speakers as the lyrics say.' : name ? name + ' sings ' + (its.length === 1 ? 'that line.' : 'those lines.') : 'No one in particular sings ' + (its.length === 1 ? 'that line.' : 'those lines.'), 3000);
+      if (!e.setSpeaker(lines, place)) return;
+      const them = its.length === 1 ? 'That line' : 'Those lines';
+      this.toast(place == null ? 'Where the lyrics put them.' : them + ' now show ' + where(place) + '.', 3000);
     };
     const pick = (label: string, on: boolean, run: () => void) => {
       const b = this.button('lmenu-item lmenu-choice', '', () => { this.closeMenu(); run(); });
@@ -1003,14 +1009,13 @@ export class LyricsView {
       return b;
     };
     this.menu.replaceChildren(
-      el('div', 'lmenu-note', its.length === 1 ? 'Who sings this line?' : 'Who sings these ' + its.length + ' lines?'),
-      ...names.map((n) => pick(n, all(n), () => set(n))),
-      pick('No one in particular', all(''), () => set('')),
+      el('div', 'lmenu-note', its.length === 1 ? 'Where does this line go?' : 'Where do these ' + its.length + ' lines go?'),
+      pick('Left', all('v1'), () => set('v1')),
+      pick('Right', all('v2'), () => set('v2')),
+      ...more.map((n) => pick('Right, singer ' + n, all('v' + n), () => set('v' + n))),
+      pick('Middle', all('v1000'), () => set('v1000')),
       this.sep(),
-      this.menuEntry('Someone else…', () => this.textMenu(near, {
-        note: 'Their name, as it shows above their lines.', value: '', rows: 1, max: 40, placeholder: 'A name',
-        label: 'Who sings these lines', go: 'Set', onGo: (n) => { if (n.trim()) set(n); },
-      })),
+      ...(nextRight != null ? [this.menuEntry('Right, another singer', () => set('v' + nextRight))] : []),
       this.menuEntry('As the lyrics say', () => set(null)),
       this.sep(),
       this.menuEntry('Cancel', () => {}),
@@ -1199,7 +1204,10 @@ export class LyricsView {
     }
     // The request goes with the lines as they are now; then the speakers are set (which draws them again).
     const timed = out.fixes.length ? time(out.fixes) : false;
-    if (out.speakers.length) e.setSpeakers(out.speakers);
+    if (out.speakers.length) {
+      const named = [...new Set(out.speakers.map((s) => norm(s.name)).filter(Boolean))];
+      e.setSpeakers(out.speakers.map((s) => ({ items: s.items, name: norm(s.name) ? 'v' + Math.min(4, named.indexOf(norm(s.name)) + 1) : 'v1000' })));
+    }
     const said = out.summary ? 'Understood: ' + out.summary : 'Understood.';
     // (Notes about lines that no fix could follow: said, with where those lines are.)
     const at = out.unread.map((i) => e.model.items[i]).filter(Boolean).map((it) => Math.floor(it.t / 60) + ':' + String(Math.floor(it.t % 60)).padStart(2, '0'));

@@ -13,7 +13,7 @@ import type { UploadDraft } from './publish.ts';
 import { Store, type KeyValueStorage } from './cache.ts';
 import { Gemini, trFor } from './gemini.ts';
 import { Finder, ALT_VERSION, cacheKeyOf, type CacheEntry } from './lookup.ts';
-import { buildLyrics, speakerKeys } from './lyrics.ts';
+import { buildLyrics, PLACE, speakerKeys } from './lyrics.ts';
 import { PlaybackClock } from './clock.ts';
 import { VersionPicker } from './picker.ts';
 import { hasAny, hasSynced, hasWordTiming } from './record.ts';
@@ -1436,8 +1436,14 @@ export class LyricsEngine implements LyricsHost {
     const out: string[] = [], seen = new Set<string>();
     const add = (n: string) => { const k = norm(n); if (k && !seen.has(k)) { seen.add(k); out.push(n.trim()); } };
     for (const it of this.model.items) if (it.speaker) add(it.speaker);
-    for (const v of Object.values(this.speakersFor(this.key) || {})) if (v) add(v);
+    for (const v of Object.values(this.speakersFor(this.key) || {})) if (v && !PLACE.test(v)) add(v);
     return out;
+  }
+  /** Where these lines (model.items) were put by hand (an agent, see setSpeakers), or undefined. */
+  placesSet(items: number[]): (string | undefined)[] {
+    const set = this.speakersFor(this.key) || {}, m = this.model;
+    const keys = speakerKeys(m.items.map((it) => ({ text: it.gap ? '' : it.text || '' })));
+    return items.map((i) => { const v = keys[i] ? set[keys[i]] : undefined; return v != null && PLACE.test(v) ? v : undefined; });
   }
 
   /** Sets who sings these lines (model.items): a name, '' for no one in particular, or null for as the lyrics say. */

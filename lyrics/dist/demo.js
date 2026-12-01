@@ -5875,17 +5875,18 @@ ${JSON.stringify(lines)}` }] }],
   var sylCount = (text, lang) => (text.match(/\S+/g) || []).reduce((a, w) => a + syllables(w, lang), 0);
   var HOLD_MIN = 0.1;
   var HOLD_MAX = 15;
-  var onRight = (l) => l.agent === "v2" || l.agent === "v3";
+  var onRight = (l) => {
+    const n = Number((l.agent || "").slice(1));
+    return n >= 2 && n < 1e3;
+  };
   var inMiddle = (agent) => !agent || Number(agent.slice(1)) >= 1e3;
   function sidesOf(lines) {
     const solo = lines.filter((l) => l.text && !inMiddle(l.agent));
-    if (solo.length) {
-      if (!solo.some(onRight) || solo.every(onRight)) return () => void 0;
-      return (l) => inMiddle(l.agent) ? void 0 : onRight(l) ? "right" : "left";
-    }
-    const order = [...new Set(lines.filter((l) => l.text && l.speaker).map((l) => norm(l.speaker)))];
-    if (order.length < 2) return () => void 0;
-    return (l) => !l.speaker ? void 0 : norm(l.speaker) === order[0] ? "left" : "right";
+    const byAgent = lines.some((l) => l.handSide) || solo.some(onRight) && !solo.every(onRight);
+    const order = [...new Set(lines.filter((l) => l.text && l.speaker && !l.agent).map((l) => norm(l.speaker)))];
+    const byName = order.length >= 2;
+    if (!byAgent && !byName) return () => void 0;
+    return (l) => l.agent ? byAgent && !inMiddle(l.agent) ? onRight(l) ? "right" : "left" : void 0 : byName && l.speaker ? norm(l.speaker) === order[0] ? "left" : "right" : void 0;
   }
   function buildItems(lines, duration) {
     const items = [];
@@ -6062,16 +6063,26 @@ ${JSON.stringify(lines)}` }] }],
       return k + "#" + n;
     });
   }
+  var PLACE = /^v\d{1,4}$/;
   function setSpeakers(lines, set) {
     if (!set || !Object.keys(set).length) return lines;
     const keys = speakerKeys(lines), own = (i) => !!keys[i] && Object.prototype.hasOwnProperty.call(set, keys[i]);
-    const out = lines.map((l, i) => own(i) ? { ...l, speaker: set[keys[i]] } : l);
+    const out = lines.map((l, i) => {
+      if (!own(i)) return l;
+      const v = set[keys[i]];
+      return PLACE.test(v) ? { ...l, agent: v, handSide: true, speaker: "" } : { ...l, speaker: v };
+    });
     const order = [...new Set(out.filter((l) => l.text && l.speaker).map((l) => norm(l.speaker)))];
+    const placed = new Set(out.filter((l) => l.text && l.handSide && !inMiddle(l.agent)).map((l) => l.agent));
     let prev = "";
     return out.map((l, i) => {
       if (!l.text) {
         prev = "";
         return l;
+      }
+      if (l.handSide) {
+        prev = "";
+        return l.fill ? l : { ...l, who: "", sc: placed.size >= 2 && !inMiddle(l.agent) ? (Number(l.agent.slice(1)) - 1) % 4 : null };
       }
       const s = l.speaker ? norm(l.speaker) : "";
       const first = !!s && s !== prev;
@@ -7844,8 +7855,17 @@ ${JSON.stringify(lines)}` }] }],
         }
       };
       for (const it of this.model.items) if (it.speaker) add(it.speaker);
-      for (const v of Object.values(this.speakersFor(this.key) || {})) if (v) add(v);
+      for (const v of Object.values(this.speakersFor(this.key) || {})) if (v && !PLACE.test(v)) add(v);
       return out;
+    }
+    /** Where these lines (model.items) were put by hand (an agent, see setSpeakers), or undefined. */
+    placesSet(items) {
+      const set = this.speakersFor(this.key) || {}, m = this.model;
+      const keys = speakerKeys(m.items.map((it) => ({ text: it.gap ? "" : it.text || "" })));
+      return items.map((i) => {
+        const v = keys[i] ? set[keys[i]] : void 0;
+        return v != null && PLACE.test(v) ? v : void 0;
+      });
     }
     /** Sets who sings these lines (model.items): a name, '' for no one in particular, or null for as the lyrics say. */
     setSpeaker(items, name) {
@@ -9572,11 +9592,16 @@ ${JSON.stringify(lines)}` }] }],
       const e = this.engine, its = lines.map((i) => e.model.items[i]).filter((it) => it && !it.gap && it.text);
       if (!its.length) return;
       this.closeMenu();
-      const names = e.speakerNames(), all = (name) => !!names.length && its.every((it) => norm(it.speaker || "") === norm(name));
-      const set = (name) => {
+      const had = e.placesSet(lines), all = (place) => had.every((p) => p === place);
+      const rights = new Set(e.placesSet(e.model.items.map((_, k) => k)).filter((p) => !!p && /^v[2-9]$/.test(p)));
+      const more = [3, 4].filter((n) => rights.has("v" + n));
+      const nextRight = [3, 4].find((n) => !rights.has("v" + n));
+      const where = (p) => p === "v1" ? "on the left" : p === "v1000" ? "in the middle" : p === "v2" ? "on the right" : "on the right, as singer " + p.slice(1);
+      const set = (place) => {
         this.stopChoosing();
-        if (!e.setSpeaker(lines, name)) return;
-        this.toast(name == null ? "Speakers as the lyrics say." : name ? name + " sings " + (its.length === 1 ? "that line." : "those lines.") : "No one in particular sings " + (its.length === 1 ? "that line." : "those lines."), 3e3);
+        if (!e.setSpeaker(lines, place)) return;
+        const them = its.length === 1 ? "That line" : "Those lines";
+        this.toast(place == null ? "Where the lyrics put them." : them + " now show " + where(place) + ".", 3e3);
       };
       const pick4 = (label, on, run) => {
         const b = this.button("lmenu-item lmenu-choice", "", () => {
@@ -9589,22 +9614,13 @@ ${JSON.stringify(lines)}` }] }],
         return b;
       };
       this.menu.replaceChildren(
-        el("div", "lmenu-note", its.length === 1 ? "Who sings this line?" : "Who sings these " + its.length + " lines?"),
-        ...names.map((n) => pick4(n, all(n), () => set(n))),
-        pick4("No one in particular", all(""), () => set("")),
+        el("div", "lmenu-note", its.length === 1 ? "Where does this line go?" : "Where do these " + its.length + " lines go?"),
+        pick4("Left", all("v1"), () => set("v1")),
+        pick4("Right", all("v2"), () => set("v2")),
+        ...more.map((n) => pick4("Right, singer " + n, all("v" + n), () => set("v" + n))),
+        pick4("Middle", all("v1000"), () => set("v1000")),
         this.sep(),
-        this.menuEntry("Someone else…", () => this.textMenu(near, {
-          note: "Their name, as it shows above their lines.",
-          value: "",
-          rows: 1,
-          max: 40,
-          placeholder: "A name",
-          label: "Who sings these lines",
-          go: "Set",
-          onGo: (n) => {
-            if (n.trim()) set(n);
-          }
-        })),
+        ...nextRight != null ? [this.menuEntry("Right, another singer", () => set("v" + nextRight))] : [],
         this.menuEntry("As the lyrics say", () => set(null)),
         this.sep(),
         this.menuEntry("Cancel", () => {
@@ -9808,7 +9824,10 @@ ${JSON.stringify(lines)}` }] }],
         return;
       }
       const timed2 = out.fixes.length ? time(out.fixes) : false;
-      if (out.speakers.length) e.setSpeakers(out.speakers);
+      if (out.speakers.length) {
+        const named = [...new Set(out.speakers.map((s) => norm(s.name)).filter(Boolean))];
+        e.setSpeakers(out.speakers.map((s) => ({ items: s.items, name: norm(s.name) ? "v" + Math.min(4, named.indexOf(norm(s.name)) + 1) : "v1000" })));
+      }
       const said = out.summary ? "Understood: " + out.summary : "Understood.";
       const at = out.unread.map((i) => e.model.items[i]).filter(Boolean).map((it) => Math.floor(it.t / 60) + ":" + String(Math.floor(it.t % 60)).padStart(2, "0"));
       const left = at.length ? ` Your notes on the line${at.length > 1 ? "s" : ""} at ${at.slice(0, 6).join(", ")}${at.length > 6 ? "…" : ""} asked for something the AI can’t do (it can only move lines or words, or slow them down): fix ${at.length > 1 ? "those" : "that"} with “Adjust the timing…”.` : "";

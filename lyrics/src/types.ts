@@ -38,6 +38,8 @@ export interface Line {
   /** Who sings it, as the timing file says: v1, v2, ... and from v1000 on not one singer (v1000 everyone,
       v2000 someone else): those go in the middle. */
   agent?: string;
+  /** Its place (agent) was set by hand: shown there even with no singer on the other side. */
+  handSide?: boolean;
   /** Who sings it, as the lyrics name them ("Ana:" before their part) or as set by hand; '' for no one in particular. */
   speaker?: string;
   /** Filled in from the complete text: timing guessed. */

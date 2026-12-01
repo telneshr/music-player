@@ -133,19 +133,20 @@ const HOLD_MIN = 0.1, HOLD_MAX = 15;
 // As on Unison: the second and third singers on the right, the first on the left, and in the middle
 // everyone together (v1000) or someone who isn't one of the singers (v2000, "other": Somebody's
 // Watching Me, 2026-12-01, where it went left). Only in a real duet: a song with one singer stays centred.
-const onRight = (l: Line) => l.agent === 'v2' || l.agent === 'v3';
+// (Any singer after the first is on the right: v4 and on are more singers on the right, set by hand.)
+const onRight = (l: Line) => { const n = Number((l.agent || '').slice(1)); return n >= 2 && n < 1000; };
 export const inMiddle = (agent: string | undefined) => !agent || Number(agent.slice(1)) >= 1000;
-// Lyrics that name their speakers instead (or speakers set by hand): the first one named on the left,
-// the others on the right, lines no one in particular sings in the middle.
+// Lyrics that name their speakers instead (or speakers named by hand before): the first one named on the
+// left, the others on the right, lines no one in particular sings in the middle. Places set by hand (left,
+// right, middle: an agent) are kept even with no one on the other side; other lines go by their names.
 function sidesOf(lines: Line[]): (l: Line) => Item['side'] {
   const solo = lines.filter((l) => l.text && !inMiddle(l.agent));
-  if (solo.length) {
-    if (!solo.some(onRight) || solo.every(onRight)) return () => undefined;
-    return (l) => (inMiddle(l.agent) ? undefined : onRight(l) ? 'right' : 'left');
-  }
-  const order = [...new Set(lines.filter((l) => l.text && l.speaker).map((l) => norm(l.speaker)))];
-  if (order.length < 2) return () => undefined;
-  return (l) => (!l.speaker ? undefined : norm(l.speaker) === order[0] ? 'left' : 'right');
+  const byAgent = lines.some((l) => l.handSide) || (solo.some(onRight) && !solo.every(onRight));
+  const order = [...new Set(lines.filter((l) => l.text && l.speaker && !l.agent).map((l) => norm(l.speaker)))];
+  const byName = order.length >= 2;
+  if (!byAgent && !byName) return () => undefined;
+  return (l) => (l.agent ? (byAgent && !inMiddle(l.agent) ? (onRight(l) ? 'right' : 'left') : undefined)
+    : byName && l.speaker ? (norm(l.speaker) === order[0] ? 'left' : 'right') : undefined);
 }
 
 // Turn raw timed lines into display items: fill line ends, word ends, and silence gaps.
@@ -336,17 +337,26 @@ export function speakerKeys(lines: { text?: string }[]): string[] {
   });
 }
 
-// Speakers set by hand (by line key; '' for no one in particular) over what the lyrics say. Then each
-// part's first line carries the speaker's name as its label, and with two or more speakers each gets
-// a colour. (A line for several singers named by the lyrics, and "Not timed on LRCLIB", keep their label.)
+// Speakers set by hand (by line key) over what the lyrics say: a place (an agent: v1 left, v2 right, v3
+// and v4 more singers on the right, v1000 the middle), or from before, a name ('' for no one in
+// particular). A place shows no name; with two or more singers placed, each gets a colour. A name: each
+// part's first line carries it as its label, and with two or more speakers each gets a colour. (A line for
+// several singers named by the lyrics, and "Not timed on LRCLIB", keep their label.)
+export const PLACE = /^v\d{1,4}$/;
 export function setSpeakers(lines: Line[], set?: Record<string, string> | null): Line[] {
   if (!set || !Object.keys(set).length) return lines;
   const keys = speakerKeys(lines), own = (i: number) => !!keys[i] && Object.prototype.hasOwnProperty.call(set, keys[i]);
-  const out = lines.map((l, i) => (own(i) ? { ...l, speaker: set[keys[i]] } : l));
+  const out = lines.map((l, i): Line => {
+    if (!own(i)) return l;
+    const v = set[keys[i]];
+    return PLACE.test(v) ? { ...l, agent: v, handSide: true, speaker: '' } : { ...l, speaker: v };
+  });
   const order = [...new Set(out.filter((l) => l.text && l.speaker).map((l) => norm(l.speaker)))];
+  const placed = new Set(out.filter((l) => l.text && l.handSide && !inMiddle(l.agent)).map((l) => l.agent));
   let prev = '';
   return out.map((l, i) => {
     if (!l.text) { prev = ''; return l; }
+    if (l.handSide) { prev = ''; return l.fill ? l : { ...l, who: '', sc: placed.size >= 2 && !inMiddle(l.agent) ? (Number(l.agent!.slice(1)) - 1) % 4 : null }; }
     const s = l.speaker ? norm(l.speaker) : '';
     const first = !!s && s !== prev;
     prev = s;
