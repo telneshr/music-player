@@ -312,6 +312,13 @@ sealed class AiListen
             if (want.Stopped) return;
             if (want.Lines == null) { await WriteWords(want, k, seconds); return; }
             var res = AiTiming.Place(k.Voice, want.Lines, heard, want.Length, seconds);
+            // (A test: while "show elevenlabs.txt" is in the models folder, the song's timing from ElevenLabs,
+            // when there is one, is shown instead, to compare the two by eye.)
+            if (AiTiming.OtherTiming(want.Title, want.Lines.Count) is double?[]?[] other)
+            {
+                res = res with { Starts = other, Ends = other.Select(l => l?.Select(_ => (double?)null).ToArray()).ToArray() };
+                log("ai: showing ElevenLabs' timing (the test)");
+            }
             if (AiPicture.Wanted) try
             {
                 AiPicture.SaveForSong(k.Voice, res, AiTiming.ModelsDir, want.Title);

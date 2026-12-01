@@ -1160,6 +1160,17 @@ public static class AiTiming
         }));
     }
 
+    /// <summary>ElevenLabs' word starts for a song (runs/elevenlabs/<title>.starts.json, by tools/cloud-align.ts),
+    /// while "show elevenlabs.txt" is in the models folder: a test, to see its timing in place of the AI's.</summary>
+    public static double?[]?[]? OtherTiming(string title, int lines)
+    {
+        if (!File.Exists(Path.Combine(ModelsDir, "show elevenlabs.txt")) || AiPicture.RunPath(ModelsDir, title) is not string run) return null;
+        var f = Path.Combine(Path.GetDirectoryName(run)!, "elevenlabs", Path.GetFileName(run) + ".starts.json");
+        try { return File.Exists(f) && JsonSerializer.Deserialize<OtherStarts>(File.ReadAllText(f)) is { Starts: { } s } && s.Length == lines ? s : null; }
+        catch (Exception x) when (x is IOException or JsonException) { return null; }
+    }
+    sealed record OtherStarts(double?[]?[]? Starts);
+
     /// <summary>The vocals are written out (see WriteWav16) only while this file is in the models folder:
     /// for a test of another timing service on a few songs. The sound is otherwise never kept.</summary>
     public static bool KeepVocals => File.Exists(Path.Combine(ModelsDir, "keep vocals.txt"));
