@@ -29,7 +29,7 @@ static class AiPicture
         foreach (var old in new DirectoryInfo(runs).GetFiles("*.png").OrderByDescending(f => f.LastWriteTimeUtc).Skip(30))
         {
             old.Delete();
-            foreach (var ext in new[] { ".txt", ".voice.bin", ".lines.json", ".note.txt" })
+            foreach (var ext in new[] { ".txt", ".voice.bin", ".lines.json", ".note.txt", ".vocals.wav" })
             {
                 var other = Path.ChangeExtension(old.FullName, null) + ext;
                 if (File.Exists(other)) File.Delete(other);

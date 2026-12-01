@@ -317,6 +317,9 @@ sealed class AiListen
                 AiPicture.SaveForSong(k.Voice, res, AiTiming.ModelsDir, want.Title);
                 if (AiPicture.RunPath(AiTiming.ModelsDir, want.Title) is string run) {
                     AiTiming.SaveReplay(run, k.Voice, want.Lines, heard, want.Length);
+                    // (Only for a test against another timing service, while "keep vocals.txt" is there: the
+                    // vocals of a fresh hearing, 16 kHz, on the song's own clock. Never otherwise.)
+                    if (AiTiming.KeepVocals && k.Voice.Samples.Length > 0) AiTiming.WriteWav16(run + ".vocals.wav", k.Voice.Samples);
                     if (want.Note != null) File.WriteAllText(run + ".note.txt", want.Note); else File.Delete(run + ".note.txt");
                 }
             }

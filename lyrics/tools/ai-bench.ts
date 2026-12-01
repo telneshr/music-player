@@ -16,7 +16,10 @@
 
    Prints numbers and song titles only, never lyrics.
 
-   node tools/ai-bench.ts [--exe path\to\telnes.exe] [--runs dir] [--songs]
+   --starts dir scores another service's word starts instead (<title>.starts.json, as tools/cloud-align.ts
+   writes them), --storage dir reads a copy of the app's storage (taken before songs were timed again).
+
+   node tools/ai-bench.ts [--exe path\to\telnes.exe] [--runs dir] [--starts dir] [--storage dir] [--songs]
 */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,7 +31,8 @@ const arg = (name: string, d: string) => { const i = process.argv.indexOf(name);
 const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
 const exe = arg('--exe', path.join(local, 'Programs', 'telnes', 'telnes.exe'));
 const runs = arg('--runs', path.join(local, 'YTMusicDesktop', 'ai', 'runs'));
-const storage = path.join(local, 'YTMusicDesktop', 'WebView2-ui', 'EBWebView', 'Default', 'Local Storage', 'leveldb');
+const storage = arg('--storage', path.join(local, 'YTMusicDesktop', 'WebView2-ui', 'EBWebView', 'Default', 'Local Storage', 'leveldb'));
+const startsDir = arg('--starts', '');
 const perSong = process.argv.includes('--songs');
 
 // ---------- the app's local storage (LevelDB tables, snappy blocks), read only ----------
@@ -122,10 +126,17 @@ for (const t of truths) {
   // (Fresh: what was marked wrong, and where the timing shown had each line, left out.)
   run.lines = run.lines.map((l: Record<string, unknown>) => ({ t: l.t ?? null, words: l.words, ...(l.stop != null ? { stop: l.stop } : {}) }));
   if (run.lines.length !== t.lines.length) { missing++; continue; }
-  const inFile = path.join(tmp, 'lines.json'), outFile = path.join(tmp, 'out.json');
-  fs.writeFileSync(inFile, JSON.stringify(run));
-  try { execFileSync(exe, ['--ai-check', base + '.voice.bin', inFile, outFile], { stdio: 'ignore' }); } catch { /* (its answer says) */ }
-  const out = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+  let out: { Starts?: ((number | null)[] | null)[] };
+  if (startsDir) {
+    const f = path.join(startsDir, runName(t.title) + '.starts.json');
+    if (!fs.existsSync(f)) { missing++; continue; }
+    out = JSON.parse(fs.readFileSync(f, 'utf8'));
+  } else {
+    const inFile = path.join(tmp, 'lines.json'), outFile = path.join(tmp, 'out.json');
+    fs.writeFileSync(inFile, JSON.stringify(run));
+    try { execFileSync(exe, ['--ai-check', base + '.voice.bin', inFile, outFile], { stdio: 'ignore' }); } catch { /* (its answer says) */ }
+    out = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+  }
   if (!out.Starts) { missing++; continue; }
   songs++;
   const song = { hand: blank(), checked: blank() };
@@ -151,7 +162,7 @@ function line(s: Score, label: string) {
   const within = (x: number) => Math.round((100 * e.filter((d) => d <= x).length) / e.length);
   return `${label ? label.padEnd(10) : ''}${String(s.words).padStart(5)} words, median ${med.toFixed(2)} s, mean ${mean.toFixed(2)} s, ${String(within(0.3)).padStart(3)}% ≤0.3 s, ${String(within(1)).padStart(3)}% ≤1 s, lines off >1 s ${s.linesOff}/${s.lines}`;
 }
-console.log(`telnes: ${exe}`);
+console.log(startsDir ? `starts from: ${startsDir}` : `telnes: ${exe}`);
 console.log(`songs: ${songs} placed again (${missing} with a vouched timing but no run kept here)`);
 if (perSong) { console.log('per song: lines fixed by hand | lines of songs said right'); rows.forEach((r) => console.log(r)); }
 console.log(line(total.hand, 'by hand'));
