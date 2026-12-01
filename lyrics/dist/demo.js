@@ -319,7 +319,7 @@
   }
 
   // src/text.ts
-  var HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?|\(?\s*(ref|refren|refrain|pripjev|pripev|chorus|pre-?chorus|post-?chorus|verse|strofa|kitica|bridge|intro|outro|hook|interlude|instrumental)\s*\.?\s*\d*\s*[:.]?\s*\)?\s*(\(?\s*[x×]\s*\d+\s*\)?)?)\s*$/i;
+  var HEADING = /^\s*(\[+[^\]]*\]+|\(?\s*[x×]\s*\d+\s*\)?|\(?\s*(ref|refren|refrain|pripjev|pripev|chorus|pre-?chorus|post-?chorus|verse|strofa|kitica|bridge|intro|outro|hook|interlude|instrumental)\s*\.?\s*\d*\s*[:.]?\s*\)?\s*(\(?\s*[x×]\s*\d+\s*\)?)?)\s*$/i;
   var UNSUNG = /^\(?\s*[x×]\s*\d+\s*\)?$|^(ref|refren|refrain|pripjev|pripev|chorus)\s*[.:]$/i;
   var REPEAT_MARK = /^\(?\s*[x×]\s*\d+\s*\)?$/i;
   var LEAD_LABEL = /^(ref|refren|refrain|pripjev|pripev|chorus)\s*[.:]$/i;

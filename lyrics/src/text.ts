@@ -4,7 +4,8 @@ import { fixLookalikes } from './latin.ts';
 // A line of only a heading, like [Chorus] or [Verse 2: Ray Dalton], or a repeat mark (x2): not sung, so
 // not timed. (A line in round brackets is sung: a backing vocal.)
 // Also a heading written out, as in "Ref.", "Refren:", "Chorus 2", "Strofa", "Pripjev x2".
-export const HEADING = /^\s*(\[[^\]]*\]|\(?\s*[x×]\s*\d+\s*\)?|\(?\s*(ref|refren|refrain|pripjev|pripev|chorus|pre-?chorus|post-?chorus|verse|strofa|kitica|bridge|intro|outro|hook|interlude|instrumental)\s*\.?\s*\d*\s*[:.]?\s*\)?\s*(\(?\s*[x×]\s*\d+\s*\)?)?)\s*$/i;
+// (A heading pasted with its brackets doubled, "[Intro: Name]]", is one too.)
+export const HEADING = /^\s*(\[+[^\]]*\]+|\(?\s*[x×]\s*\d+\s*\)?|\(?\s*(ref|refren|refrain|pripjev|pripev|chorus|pre-?chorus|post-?chorus|verse|strofa|kitica|bridge|intro|outro|hook|interlude|instrumental)\s*\.?\s*\d*\s*[:.]?\s*\)?\s*(\(?\s*[x×]\s*\d+\s*\)?)?)\s*$/i;
 // A word that isn't sung: a repeat mark (x4) or a heading's name at a line's start ("Ref:"). Not timed.
 export const UNSUNG = /^\(?\s*[x×]\s*\d+\s*\)?$|^(ref|refren|refrain|pripjev|pripev|chorus)\s*[.:]$/i;
 export const REPEAT_MARK = /^\(?\s*[x×]\s*\d+\s*\)?$/i;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dropMarks } from '../src/lyrics.ts';
-import { sungPart } from '../src/text.ts';
+import { HEADING, sungPart } from '../src/text.ts';
 import type { Line } from '../src/types.ts';
 
 // Made-up lines only.
@@ -32,4 +32,9 @@ test('the line sung again keeps its last word lit until the repeats end', () => 
   assert.deepEqual(out[0].words!.map((w) => w.text.trim()), ['Lanterns', 'over', 'water']);
   assert.equal(out[0].words![2].end, 9.8);
   assert.deepEqual(out[1].words!.map((w) => w.text.trim()), ['paper', 'boats']);
+});
+
+test('section headings are not sung, also pasted with their brackets doubled', () => {
+  for (const h of ['[Chorus]', '[Intro: Some Singer]', '[Intro: Some Singer]]', '[[Verse 2]]', 'Refren x2']) assert.equal(HEADING.test(h), true, h);
+  for (const l of ['Paper boats [on] the river', 'drift away]']) assert.equal(HEADING.test(l), false, l);
 });
