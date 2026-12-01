@@ -130,16 +130,18 @@ const sylCount = (text: string, lang: string) => (text.match(/\S+/g) || []).redu
 // its own timing says, unless that's so little it wouldn't show, or so much it's surely a mistake.
 const HOLD_MIN = 0.1, HOLD_MAX = 15;
 
-// As on Unison: the second and third singers on the right, the first on the left, everyone together
-// in the middle. Only in a real duet: a song with one singer stays centred.
+// As on Unison: the second and third singers on the right, the first on the left, and in the middle
+// everyone together (v1000) or someone who isn't one of the singers (v2000, "other": Somebody's
+// Watching Me, 2026-12-01, where it went left). Only in a real duet: a song with one singer stays centred.
 const onRight = (l: Line) => l.agent === 'v2' || l.agent === 'v3';
+export const inMiddle = (agent: string | undefined) => !agent || Number(agent.slice(1)) >= 1000;
 // Lyrics that name their speakers instead (or speakers set by hand): the first one named on the left,
 // the others on the right, lines no one in particular sings in the middle.
 function sidesOf(lines: Line[]): (l: Line) => Item['side'] {
-  const solo = lines.filter((l) => l.text && l.agent && l.agent !== 'v1000');
+  const solo = lines.filter((l) => l.text && !inMiddle(l.agent));
   if (solo.length) {
     if (!solo.some(onRight) || solo.every(onRight)) return () => undefined;
-    return (l) => (!l.agent || l.agent === 'v1000' ? undefined : onRight(l) ? 'right' : 'left');
+    return (l) => (inMiddle(l.agent) ? undefined : onRight(l) ? 'right' : 'left');
   }
   const order = [...new Set(lines.filter((l) => l.text && l.speaker).map((l) => norm(l.speaker)))];
   if (order.length < 2) return () => undefined;

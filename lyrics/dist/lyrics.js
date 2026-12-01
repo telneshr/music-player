@@ -3852,6 +3852,11 @@ ${exception.mark.snippet}`;
   function parseTTML(src, lineOnly = false) {
     const at = src.search(/<body[\s>]/i);
     const out = [];
+    const notPerson = /* @__PURE__ */ new Set();
+    for (const tag of src.slice(0, Math.max(0, at)).match(/<ttm:agent\b[^>]*>/gi) || []) {
+      const id = attr(tag, "xml:id"), type = (attr(tag, "type") || "").toLowerCase();
+      if (id && (type === "group" || type === "other")) notPerson.add(id);
+    }
     let line = null;
     let open = [];
     let spaceNext = false, bgOpen = false;
@@ -3882,7 +3887,8 @@ ${exception.mark.snippet}`;
       if (name === "p") {
         if (!closing) {
           const t = seconds(attr(m[0], "begin"));
-          const agent = attr(m[0], "ttm:agent");
+          const said = attr(m[0], "ttm:agent");
+          const agent = said && notPerson.has(said) && Number(said.slice(1)) < 1e3 ? "v1000" : said;
           line = t == null ? null : { t, end: seconds(attr(m[0], "end")), pieces: [], ...agent && /^v\d{1,4}$/.test(agent) ? { agent } : {} };
           open = [];
           spaceNext = false;
@@ -3980,7 +3986,7 @@ ${exception.mark.snippet}`;
     const lines = d.format === "ttml" ? parseTTML(d.lyrics, lineOnly) : parseLRC(d.lyrics).map((l) => lineOnly ? { ...l, words: null } : l);
     if (!lines.some((l) => l.text)) return null;
     credit.timing = timingOf(lines);
-    const singers = new Set(lines.map((l) => l.agent).filter((a) => a && a !== "v1000"));
+    const singers = new Set(lines.map((l) => l.agent).filter((a) => a && Number(a.slice(1)) < 1e3));
     credit.detailed = credit.timing === "syllable" || singers.size > 1 || /ttm:role=["']x-bg/.test(d.lyrics);
     return { ...base, lyricsfile: toLyricsfile(lines), hasWordSync: credit.timing !== "line" };
   }
@@ -5866,11 +5872,12 @@ ${JSON.stringify(lines)}` }] }],
   var HOLD_MIN = 0.1;
   var HOLD_MAX = 15;
   var onRight = (l) => l.agent === "v2" || l.agent === "v3";
+  var inMiddle = (agent) => !agent || Number(agent.slice(1)) >= 1e3;
   function sidesOf(lines) {
-    const solo = lines.filter((l) => l.text && l.agent && l.agent !== "v1000");
+    const solo = lines.filter((l) => l.text && !inMiddle(l.agent));
     if (solo.length) {
       if (!solo.some(onRight) || solo.every(onRight)) return () => void 0;
-      return (l) => !l.agent || l.agent === "v1000" ? void 0 : onRight(l) ? "right" : "left";
+      return (l) => inMiddle(l.agent) ? void 0 : onRight(l) ? "right" : "left";
     }
     const order = [...new Set(lines.filter((l) => l.text && l.speaker).map((l) => norm(l.speaker)))];
     if (order.length < 2) return () => void 0;

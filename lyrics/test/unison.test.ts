@@ -263,6 +263,13 @@ test('each singer of a duet gets a side, and one singer stays centred', () => {
   assert.deepEqual(buildItems(duet, 60).filter((x) => !x.gap).map((x) => x.side), ['left', 'right', undefined, 'right']);
   const solo = parseTTML(file(p(1, 'v1', 'one'), p(3, 'v1', 'two'), p(5, 'v1000', 'all')));
   assert.deepEqual(buildItems(solo, 60).filter((x) => !x.gap).map((x) => x.side), [undefined, undefined, undefined]);
+  // Someone who isn't one of the singers ("other", v2000 as Unison writes it) goes in the middle too, as
+  // does one the file calls a group or other whatever its number.
+  const other = parseTTML(file(p(1, 'v1', 'one'), p(3, 'v2000', 'aside'), p(5, 'v2', 'two')));
+  assert.deepEqual(buildItems(other, 60).filter((x) => !x.gap).map((x) => x.side), ['left', undefined, 'right']);
+  const typed = parseTTML('<tt><head><metadata><ttm:agent xml:id="v1" type="person"/><ttm:agent xml:id="v2" type="person"/><ttm:agent xml:id="v3" type="other"/></metadata></head><body><div>'
+    + p(1, 'v1', 'one') + p(3, 'v3', 'aside') + p(5, 'v2', 'two') + '</div></body></tt>');
+  assert.deepEqual(buildItems(typed, 60).filter((x) => !x.gap).map((x) => x.side), ['left', undefined, 'right']);
   const r = recordOf({ id: 1, videoId: 'abcdefghijk', song: 's', artist: 'a', format: 'ttml', syncType: 'richsync', score: 1, confidence: 'high', lyrics: file(p(1, 'v1', 'one'), p(3, 'v2', 'two')) })!;
   assert.deepEqual(parseLyricsfile(r.lyricsfile as string)!.lines.map((l) => l.agent), ['v1', 'v2']);
 });

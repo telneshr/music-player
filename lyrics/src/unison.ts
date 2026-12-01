@@ -42,6 +42,13 @@ interface OpenSpan { t: number | null; end: number | null; bg: boolean; skip: bo
 export function parseTTML(src: string, lineOnly = false): Line[] {
   const at = src.search(/<body[\s>]/i);
   const out: Line[] = [];
+  // Singers the file says aren't a person (a group, or "other"), whatever their number: in the middle,
+  // as v1000.
+  const notPerson = new Set<string>();
+  for (const tag of src.slice(0, Math.max(0, at)).match(/<ttm:agent\b[^>]*>/gi) || []) {
+    const id = attr(tag, 'xml:id'), type = (attr(tag, 'type') || '').toLowerCase();
+    if (id && (type === 'group' || type === 'other')) notPerson.add(id);
+  }
   let line: { t: number; end: number | null; agent?: string; pieces: { t: number | null; end: number | null; text: string }[] } | null = null;
   let open: OpenSpan[] = [];
   let spaceNext = false, bgOpen = false;
@@ -66,7 +73,8 @@ export function parseTTML(src: string, lineOnly = false): Line[] {
     if (name === 'p') {
       if (!closing) {
         const t = seconds(attr(m[0], 'begin'));
-        const agent = attr(m[0], 'ttm:agent');
+        const said = attr(m[0], 'ttm:agent');
+        const agent = said && notPerson.has(said) && Number(said.slice(1)) < 1000 ? 'v1000' : said;
         line = t == null ? null : { t, end: seconds(attr(m[0], 'end')), pieces: [], ...(agent && /^v\d{1,4}$/.test(agent) ? { agent } : {}) };
         open = []; spaceNext = false; bgOpen = false;
         if (selfClosed) line = null;
@@ -141,7 +149,7 @@ export function recordOf(d: any): LrcRecord | null {
   const lines = d.format === 'ttml' ? parseTTML(d.lyrics, lineOnly) : parseLRC(d.lyrics).map((l) => (lineOnly ? { ...l, words: null } : l));
   if (!lines.some((l) => l.text)) return null;
   credit.timing = timingOf(lines);
-  const singers = new Set(lines.map((l) => l.agent).filter((a) => a && a !== 'v1000'));
+  const singers = new Set(lines.map((l) => l.agent).filter((a) => a && Number(a.slice(1)) < 1000));
   credit.detailed = credit.timing === 'syllable' || singers.size > 1 || /ttm:role=["']x-bg/.test(d.lyrics);
   return { ...base, lyricsfile: toLyricsfile(lines), hasWordSync: credit.timing !== 'line' };
 }

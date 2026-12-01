@@ -35,7 +35,8 @@ export interface Line {
   who?: string;
   /** Singer colour index (0-3), -1 for several singers, null for none. */
   sc?: number | null;
-  /** Who sings it, as the timing file says: v1, v2, ... and v1000 for everyone. */
+  /** Who sings it, as the timing file says: v1, v2, ... and from v1000 on not one singer (v1000 everyone,
+      v2000 someone else): those go in the middle. */
   agent?: string;
   /** Who sings it, as the lyrics name them ("Ana:" before their part) or as set by hand; '' for no one in particular. */
   speaker?: string;
