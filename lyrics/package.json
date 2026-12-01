@@ -8,6 +8,7 @@
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
+    "ai-bench": "node tools/ai-bench.ts",
     "test": "node --test test/*.test.ts",
     "check": "npm run typecheck && npm test && npm run build"
   },
