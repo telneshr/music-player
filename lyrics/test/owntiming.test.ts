@@ -867,3 +867,22 @@ test('lyrics put right keep the AI’s word timing for the words that stay', asy
   assert.equal(plainEngine.saveYourWords('[00:02.00]Paper boats the river\n[00:06.00]drift away'), true);
   assert.equal(plainEngine.localSync(), null);
 });
+
+test('the AI’s timing adjusted, then fixed with the hand timer: still the AI’s, with only the lines fixed', async () => {
+  const storage = new MemoryStorage();
+  const e = engine(storage);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]], [4.2, null, 7.1]), true);
+  const first = e.model.items.findIndex((it) => !it.gap && it.text && /boats/.test(it.text));
+  const lt = e.lineTiming(first)!;
+  assert.equal(e.setLineTiming(first, lt.t.map((x) => (x != null ? x + 0.1 : x)), lt.end.map((x) => (x != null ? x + 0.1 : x))), true);
+  assert.equal(e.startTiming(), true);
+  assert.equal(e.timing!.from, 'ai');
+  e.pickWord(2, 0);
+  assert.equal(e.markStart(6.1), '');
+  assert.equal(e.saveTiming(), true);
+  assert.equal(e.ownTimingMade(req.key), 'ai');
+  assert.equal(e.handFixedLines(), 2); // (the line adjusted, and the one timed by hand)
+});
