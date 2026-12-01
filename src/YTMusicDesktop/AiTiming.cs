@@ -483,6 +483,16 @@ public static class AiTiming
         return to > from ? (from, to) : null;
     }
 
+    /// <summary>The person's own lyrics (no line times) asked again with lines marked: where the timing
+    /// shown starts each line stands in for the line times, as LRCLIB's do, so only the marked lines'
+    /// stretches are heard again (not the whole song) and the words are looked for near where they were.</summary>
+    public static List<LineIn> ByShownTiming(List<LineIn> lines, bool auto)
+    {
+        if (auto || lines.Count == 0 || !lines.All(l => l.T == null) || !lines.Any(l => l.Fix != null)) return lines;
+        int shown = lines.Count(l => l.At != null), sung = lines.Count(l => l.Words.Length > 0);
+        return shown > 0 && shown >= sung * 0.8 ? lines.Select(l => l with { T = l.At }).ToList() : lines;
+    }
+
     /// <summary>Every timed line's window, in order: the stretches of the song that must be heard. Lyrics
     /// not timed by line need the whole song (from its start to a few seconds before its end).</summary>
     public static List<(double from, double to)> Windows(IReadOnlyList<LineIn> lines, double length = 0)
@@ -1103,7 +1113,7 @@ public static class AiTiming
             bool replay = args[0].EndsWith(".voice.bin", StringComparison.OrdinalIgnoreCase);
             var (l, r, rate) = replay ? ([], [], 16000) : ReadWav(args[0]);
             using var doc = JsonDocument.Parse(File.ReadAllText(args[1]));
-            var lines = doc.RootElement.GetProperty("lines").EnumerateArray().Select(ReadLine).ToList();
+            var lines = ByShownTiming(doc.RootElement.GetProperty("lines").EnumerateArray().Select(ReadLine).ToList(), false); // (as asked from the app)
             var seconds = new Dictionary<string, double>();
             // --cache: what was heard is kept next to the song (<song>.voice.bin), so placing the words
             // can be tried again in a moment.
