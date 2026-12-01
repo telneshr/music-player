@@ -794,7 +794,10 @@ public static class AiTiming
             if (ends[k] is not { } we || result[k] is not { } st) continue;
             double? next = null;
             for (int j = k + 1; j < lines.Count && next == null; j++) next = result[j]?.FirstOrDefault(t => t != null);
-            if (unheard[k] is { } groups) Unheard(st, we, groups, next);
+            // (Brackets ending the line with no room before the next one are left out of the spacing, and put
+            // in last, over the next line.)
+            var over = unheard[k] is { } groups ? Unheard(st, we, groups, next) : null;
+            if (over != null) foreach (var (a, b, _) in over) for (int w = a; w <= b; w++) { st[w] = null; we[w] = null; }
             Spread(st, we, next, lines[k]);
             int lastW = Array.FindLastIndex(st, t => t != null);
             // The line's last word marked as going by too fast: it lasts FastWord at least, on into the next
@@ -811,6 +814,7 @@ public static class AiTiming
                 if (next is double nx) e = Math.Min(e, w == lastW && runOn.Contains(k) ? nx + RunOn : nx - 0.05);
                 we[w] = e > s0 + 0.08 ? Math.Round(e, 2) : null;
             }
+            if (over != null) Over(st, we, over);
         }
         return (result, ends, score);
     }
@@ -818,15 +822,21 @@ public static class AiTiming
     // Words in brackets the model didn't hear (an answer, an echo: "privacy (oh oh oh)") are sung after the
     // word before them, whose sound it then stretches over theirs: that word ends BracketAfter after its
     // last letter, and they go one after another in the time left before the next word or line (at most
-    // BracketMaxWord each). With no room for them they stay lit with that word.
-    static void Unheard(double?[] st, double?[] we, List<(int p, int a, int b, double pEnd, double winEnd)> groups, double? nextLine)
+    // BracketMaxWord each). Ending the line with less room than BracketOver each, they're a backing voice
+    // sung over the next line's start: they go on into it, BracketOver each (see Over; they stayed lit with
+    // the word before them, all at once: Light It Up, 2026-12-01, "goes into the next line"). Elsewhere,
+    // with no room for them, they stay lit with that word. Returns the groups that go on into the next line.
+    static List<(int a, int b, double pEnd)>? Unheard(double?[] st, double?[] we, List<(int p, int a, int b, double pEnd, double winEnd)> groups, double? nextLine)
     {
+        List<(int a, int b, double pEnd)>? over = null;
         foreach (var (p, a, b, pEnd, winEnd) in groups)
         {
             int count = b - a + 1;
             double? t1 = null;
             for (int x = b + 1; x < st.Length && t1 == null; x++) t1 = st[x];
+            bool lineEnd = t1 == null && nextLine != null;
             t1 ??= nextLine is double nx ? nx - 0.05 : winEnd;
+            if (lineEnd && t1 is double e0 && e0 - pEnd < count * BracketOver) { (over ??= []).Add((a, b, pEnd)); continue; }
             if (t1 is not double end || end - pEnd < count * MinWord) continue;
             double step = Math.Min((end - pEnd) / count, BracketMaxWord);
             we[p] = Math.Round(pEnd, 2);
@@ -835,6 +845,24 @@ public static class AiTiming
                 st[a + i] = Math.Round(pEnd + i * step, 2);
                 we[a + i] = i == count - 1 ? Math.Round(Math.Min(end, pEnd + count * step), 2) : null;
             }
+        }
+        return over;
+    }
+
+    // Those brackets, once the line's other words are spaced and kept out of the next line: from where the
+    // word before them ends (no sooner than MinWord after it starts), BracketOver each, the last with an end
+    // of its own (the line stays lit over the next one until then).
+    static void Over(double?[] st, double?[] we, List<(int a, int b, double pEnd)> over)
+    {
+        foreach (var (a, b, pEnd) in over)
+        {
+            int p = a - 1;
+            while (p >= 0 && st[p] == null) p--;
+            if (p < 0 || st[p] is not double sp) continue;
+            double from = Math.Max(pEnd, sp + MinWord);
+            if (we[p] is not double pe || pe > from) we[p] = Math.Round(from, 2);
+            for (int i = 0; i <= b - a; i++) { st[a + i] = Math.Round(from + i * BracketOver, 2); we[a + i] = null; }
+            we[b] = Math.Round(from + (b - a + 1) * BracketOver, 2);
         }
     }
 
@@ -854,7 +882,9 @@ public static class AiTiming
     const double FastWord = 0.5;
     // Words in brackets not heard: the word before them ends this long after its last letter, and each of
     // them lasts at most BracketMaxWord.
-    const double BracketAfter = 0.25, BracketMaxWord = 1.0;
+    const double BracketAfter = 0.25, BracketMaxWord = 0.6;
+    // ...and ending a line with less room than this each, they go on into the next line, this long each.
+    const double BracketOver = 0.3;
     // ...and lasts at most BracketPerLetter a letter (BracketWordMin for a short word).
     const double BracketPerLetter = 0.12, BracketWordMin = 0.6;
     static void Spread(double?[] st, double?[] we, double? nextLine, LineIn line)

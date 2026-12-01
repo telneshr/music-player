@@ -185,6 +185,19 @@ export interface TimingSession {
   changed: boolean;
 }
 const PICK_BEFORE_S = 0.5; // picking a line or word goes this far before it, to hear it come in
+/** Which words of a line are in brackets: a backing voice, sung over the others (it may start before the
+ *  word before it, or go on into the next line). A line all in brackets is just the line. */
+export function bracketVoice(words: string[]): boolean[] {
+  let depth = 0;
+  const f = words.map((p) => {
+    const w = p.trim();
+    if (w.startsWith('(')) depth++;
+    const inside = depth > 0;
+    if (/\)[,.!?;:…"'’]*$/.test(w)) depth = Math.max(0, depth - 1);
+    return inside;
+  });
+  return f.every(Boolean) ? f.map(() => false) : f;
+}
 
 /* The AI's answer with the timing kept before (old): lines kept (keep: fixed by hand) stay; asked with
    lines marked, only those change, the others stay as they are shown. (The AI places every line it
@@ -665,6 +678,20 @@ export class LyricsEngine implements LyricsHost {
     return at != null ? Math.max(0, at - PICK_BEFORE_S) : null;
   }
   /** Picks a line. Returns where to move the song (a little before the line), or null. */
+  /** The hand timer's line for a line shown (model.items), or null: matched by its words, in order. */
+  timingLineOf(item: number): number | null {
+    const s = this.timing, items = this.model.items;
+    if (!s || !items[item]) return null;
+    let p = 0, found: number | null = null;
+    items.forEach((it, k) => {
+      if (it.gap || !it.text || found != null || k > item) return;
+      for (let q = p; q < Math.min(s.lines.length, p + 4); q++) {
+        const x = sungPart(s.lines[q]);
+        if (x != null && (norm(x) === norm(it.text) || lineLike(x, it.text) >= 0.6)) { p = q + 1; if (k === item) found = q; return; }
+      }
+    });
+    return found;
+  }
   pickLine(i: number): number | null {
     const s = this.timing;
     if (!s || i < 0 || i >= s.lines.length) return null;
@@ -686,12 +713,17 @@ export class LyricsEngine implements LyricsHost {
     if (own != null) return Math.max(0, own - PICK_BEFORE_S);
     return otherLine ? this.lineSeek(i) : null;
   }
-  // The timed words just before and after a word, in reading order: their start, and where they are.
+  // The timed words just before and after a word, in reading order: their start, and where they are. Words
+  // in brackets are a voice of their own, sung over the others: a word in brackets is kept in order with the
+  // bracketed words of its line only, and the others with each other, the brackets left out.
   private aroundWord(i: number, j: number): [{ t: number; i: number; j: number } | null, { t: number; i: number; j: number } | null] {
     const s = this.timing!;
+    const voice = s.words.map((w, a) => (a >= i - 1 && a <= i + 1 ? bracketVoice(w) : null));
+    const bg = (a: number, b: number) => (voice[a] ?? (voice[a] = bracketVoice(s.words[a])))[b];
+    const mine = bg(i, j), lo = mine ? i : 0, hi = mine ? i : s.lines.length - 1;
     let prev: { t: number; i: number; j: number } | null = null, next: { t: number; i: number; j: number } | null = null;
-    for (let a = i; a >= 0 && prev == null; a--) for (let b = a === i ? j - 1 : s.words[a].length - 1; b >= 0; b--) if (s.starts[a][b] != null) { prev = { t: s.starts[a][b]!, i: a, j: b }; break; }
-    for (let a = i; a < s.lines.length && next == null; a++) for (let b = a === i ? j + 1 : 0; b < s.words[a].length; b++) if (s.starts[a][b] != null) { next = { t: s.starts[a][b]!, i: a, j: b }; break; }
+    for (let a = i; a >= lo && prev == null; a--) for (let b = a === i ? j - 1 : s.words[a].length - 1; b >= 0; b--) if (s.starts[a][b] != null && bg(a, b) === mine) { prev = { t: s.starts[a][b]!, i: a, j: b }; break; }
+    for (let a = i; a <= hi && next == null; a++) for (let b = a === i ? j + 1 : 0; b < s.words[a].length; b++) if (s.starts[a][b] != null && bg(a, b) === mine) { next = { t: s.starts[a][b]!, i: a, j: b }; break; }
     return [prev, next];
   }
   // Where a time marked before came from, for the problems shown.
@@ -712,15 +744,16 @@ export class LyricsEngine implements LyricsHost {
     s.marked[i][j] = true;
     s.touched[i] = true;
     if (s.ends[i][j] != null && s.ends[i][j]! <= at) s.ends[i][j] = null;
-    // The word before can't end after this one starts.
-    if (j > 0 && s.ends[i][j - 1] != null && s.ends[i][j - 1]! > at) s.ends[i][j - 1] = at;
+    // The word before (of the same voice) can't end after this one starts.
+    if (prev != null && prev.i === i && s.ends[i][prev.j] != null && s.ends[i][prev.j]! > at) s.ends[i][prev.j] = at;
     s.changed = true;
     this.onChange('timing');
     return '';
   }
   /** The picked word ends here; then the next word is picked, to go on from here. Returns a problem to show, or ''.
       A line's last word may go on after the next line starts (a held note under the next line); a word
-      within a line can't end after the next word of that line starts. */
+      within a line can't end after the next word of that line starts (of its voice: words in brackets may
+      go on under the others, and the others under them). */
   markEnd(at = this.position()): string {
     const s = this.timing;
     if (!s || s.word < 0) return 'Click a word first.';
@@ -1893,7 +1926,7 @@ export class LyricsEngine implements LyricsHost {
    *  the whole song when none), with the marks they gave: which lines to time again and for what (the
    *  marks it keeps and adds), who sings which lines, and what it understood. Nothing changes here. */
   async readTimingNotes(marks: { item: number; fix: string[] }[], notes: { items: number[]; text: string }[]): Promise<
-    { fixes: { item: number; fix: string[]; word?: number }[]; speakers: { items: number[]; name: string }[]; summary: string } | { problem: string }> {
+    { fixes: { item: number; fix: string[]; word?: number }[]; speakers: { items: number[]; name: string }[]; summary: string; unread: number[] } | { problem: string }> {
     const key = this.key, items = this.model.items;
     if (!key || this.model.kind !== 'synced') return { problem: 'No lyrics shown' };
     if (!this.gemini.enabled) return { problem: 'No Gemini key' };
@@ -1924,6 +1957,9 @@ export class LyricsEngine implements LyricsHost {
     // One entry per word named (a note can be about several words of a line, each its own way), and one
     // for the line itself.
     const fixes = new Map<string, { item: number; fix: string[]; word?: number }>();
+    // The person's own marks always stay (Gemini is asked to keep them, but left 6 of 14 out once: Light It
+    // Up, 2026-12-01); what it reads in the notes is added to them.
+    for (const [i, fx] of markOf) if (of[i] != null && fx.length) fixes.set(i + ':-1', { item: i, fix: [...fx] });
     for (const f of (Array.isArray(d.fixes) ? d.fixes : []).slice(0, 200)) {
       const i = item(f && f.line);
       if (i < 0 || of[i] == null) continue;
@@ -1947,7 +1983,10 @@ export class LyricsEngine implements LyricsHost {
       speakers.push({ items: nums.filter((i) => i >= a && i <= b), name: String((s && s.name) ?? '').replace(/\s+/g, ' ').trim().slice(0, 40) });
     }
     const summary = String(d.summary || '').replace(/\s+/g, ' ').trim().slice(0, 300);
-    return { fixes: [...fixes.values()].sort((x, y) => x.item - y.item || (x.word ?? -1) - (y.word ?? -1)), speakers, summary };
+    // Lines a note was about that got nothing (the note asked what no fix does): said, not dropped unseen.
+    const fixed = new Set([...fixes.values()].map((f) => f.item)), named = new Set(speakers.flatMap((s) => s.items));
+    const unread = [...new Set(notes.flatMap((n) => n.items))].filter((i) => of[i] != null && !fixed.has(i) && !named.has(i)).sort((a, b) => a - b);
+    return { fixes: [...fixes.values()].sort((x, y) => x.item - y.item || (x.word ?? -1) - (y.word ?? -1)), speakers, summary, unread };
   }
 
   /* ---------- explanations ---------- */

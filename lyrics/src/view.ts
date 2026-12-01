@@ -966,14 +966,15 @@ export class LyricsView {
   }
 
   // What can be done with the timing of the lyrics shown (near: where a window that asks first opens).
-  private timingEntries(near: () => DOMRect): HTMLButtonElement[] {
+  // (item: the line right-clicked, where timing by hand starts.)
+  private timingEntries(near: () => DOMRect, item?: number): HTMLButtonElement[] {
     const e = this.engine, mine = !!e.model.mine, yours = e.yourWordsShown(), byAi = mine && e.ownTimingMade(e.key) === 'ai';
     const again = mine || !!(yours && yours.timed), local = e.localSync();
     return [
       local && !local.checked ? this.menuEntry('The timing is right', () => { e.checkLocalSync(true); this.toast('Timing checked: t-sync', 2500); }) : null,
       this.onAiTime && e.aiRequest() ? this.menuEntry(again ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
       this.onAiTime && this.cloudTiming && e.aiRequest() ? this.menuEntry(again ? 'Time the words with ElevenLabs again' : 'Time the words with ElevenLabs', () => this.aiTime(true)) : null,
-      e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again yourself' : 'Time the words yourself', () => this.startTiming()) : null,
+      e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again yourself' : 'Time the words yourself', () => this.startTiming(item)) : null,
       mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
       this.onUpload && e.uploadDraft() ? this.menuEntry('Upload to LRCLIB…', () => this.openUpload(near())) : null,
       mine ? this.menuEntry(byAi ? 'Delete the AI’s timing' : 'Delete your timing', () => this.deleteTiming(byAi, () => e.deleteOwnTiming())) : null,
@@ -1200,7 +1201,10 @@ export class LyricsView {
     const timed = out.fixes.length ? time(out.fixes) : false;
     if (out.speakers.length) e.setSpeakers(out.speakers);
     const said = out.summary ? 'Understood: ' + out.summary : 'Understood.';
-    this.toast(said + (timed ? ' Timing again…' : out.speakers.length ? '' : ' Nothing to change.'), 7000);
+    // (Notes about lines that no fix could follow: said, with where those lines are.)
+    const at = out.unread.map((i) => e.model.items[i]).filter(Boolean).map((it) => Math.floor(it.t / 60) + ':' + String(Math.floor(it.t % 60)).padStart(2, '0'));
+    const left = at.length ? ` Your notes on the line${at.length > 1 ? 's' : ''} at ${at.slice(0, 6).join(', ')}${at.length > 6 ? '…' : ''} asked for something the AI can’t do (it can only move lines or words, or slow them down): fix ${at.length > 1 ? 'those' : 'that'} with “Adjust the timing…”.` : '';
+    this.toast(said + (timed ? ' Timing again…' : out.speakers.length ? '' : ' Nothing to change.') + left, left ? 12000 : 7000);
   }
 
   /* ---------- adjusting a line's word timing by hand ---------- */
@@ -1300,9 +1304,12 @@ export class LyricsView {
     this.startMarking([...this.chosen].sort((a, b) => a - b));
   }
 
-  private startTiming() {
+  private startTiming(item?: number) {
     if (!this.engine.startTiming()) return;
-    this.toast('Pick a line, then click a word to mark where it starts and ends', 5000);
+    // From a line's menu: that line is picked (and the song goes to it).
+    const q = item != null ? this.engine.timingLineOf(item) : null;
+    if (q != null) this.pickedLine(q);
+    this.toast(q != null ? 'Click a word to mark where it starts and ends' : 'Pick a line, then click a word to mark where it starts and ends', 5000);
   }
   private seekTo(t: number) {
     const d = this.engine.media.duration;
@@ -1626,7 +1633,7 @@ export class LyricsView {
       [
         this.onAiTime && e.canMarkWrong() ? this.menuEntry('Mark as timed wrong…', () => this.startMarking([i])) : null,
         e.lineTiming(i) ? this.menuEntry('Adjust the timing…', () => this.startAdjust(i)) : null,
-        ...this.timingEntries(() => this.nodes[i].getBoundingClientRect()),
+        ...this.timingEntries(() => this.nodes[i].getBoundingClientRect(), i),
       ],
       [
         this.onAiWrite && e.aiWriteRequest() ? this.menuEntry('Write the words again with AI…', () => this.openAiHint(this.nodes[i].getBoundingClientRect())) : null,

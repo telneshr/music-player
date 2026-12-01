@@ -155,7 +155,9 @@ export function fillLine(ws: WordTime[], lineStart: number | null, nextStart: nu
   }
   return t.map((s, j) => {
     const mark = ws[j].end;
-    const next = j + 1 < n ? t[j + 1] : Number.isFinite(limit) ? limit : s + HOLD_MAX_S;
+    // (Up to the next word that starts after it: words in brackets, sung over the others, may start sooner.)
+    let next = Number.isFinite(limit) ? limit : s + HOLD_MAX_S;
+    for (let k = j + 1; k < n; k++) if (t[k] > s) { next = t[k]; break; }
     const end = mark != null && mark > s ? mark : next;
     return { t: s, end: Math.max(end, s + 0.1) };
   });

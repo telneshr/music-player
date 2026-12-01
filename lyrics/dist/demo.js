@@ -4665,7 +4665,11 @@ ${exception.mark.snippet}`;
     }
     return t.map((s, j) => {
       const mark = ws[j].end;
-      const next = j + 1 < n ? t[j + 1] : Number.isFinite(limit) ? limit : s + HOLD_MAX_S;
+      let next = Number.isFinite(limit) ? limit : s + HOLD_MAX_S;
+      for (let k = j + 1; k < n; k++) if (t[k] > s) {
+        next = t[k];
+        break;
+      }
       const end = mark != null && mark > s ? mark : next;
       return { t: s, end: Math.max(end, s + 0.1) };
     });
@@ -6512,6 +6516,17 @@ ${JSON.stringify(lines)}` }] }],
     });
   }
   var PICK_BEFORE_S = 0.5;
+  function bracketVoice(words2) {
+    let depth = 0;
+    const f = words2.map((p) => {
+      const w = p.trim();
+      if (w.startsWith("(")) depth++;
+      const inside = depth > 0;
+      if (/\)[,.!?;:…"'’]*$/.test(w)) depth = Math.max(0, depth - 1);
+      return inside;
+    });
+    return f.every(Boolean) ? f.map(() => false) : f;
+  }
   function mergeAnswer(lines, starts, ends, old, oldAi, marked, keep) {
     const onlyMarked = marked.size > 0 && !!old;
     const fresh = (i) => {
@@ -6981,6 +6996,24 @@ ${JSON.stringify(lines)}` }] }],
       return at != null ? Math.max(0, at - PICK_BEFORE_S) : null;
     }
     /** Picks a line. Returns where to move the song (a little before the line), or null. */
+    /** The hand timer's line for a line shown (model.items), or null: matched by its words, in order. */
+    timingLineOf(item) {
+      const s = this.timing, items = this.model.items;
+      if (!s || !items[item]) return null;
+      let p = 0, found = null;
+      items.forEach((it, k) => {
+        if (it.gap || !it.text || found != null || k > item) return;
+        for (let q4 = p; q4 < Math.min(s.lines.length, p + 4); q4++) {
+          const x = sungPart(s.lines[q4]);
+          if (x != null && (norm(x) === norm(it.text) || lineLike(x, it.text) >= 0.6)) {
+            p = q4 + 1;
+            if (k === item) found = q4;
+            return;
+          }
+        }
+      });
+      return found;
+    }
     pickLine(i) {
       const s = this.timing;
       if (!s || i < 0 || i >= s.lines.length) return null;
@@ -7002,15 +7035,20 @@ ${JSON.stringify(lines)}` }] }],
       if (own != null) return Math.max(0, own - PICK_BEFORE_S);
       return otherLine ? this.lineSeek(i) : null;
     }
-    // The timed words just before and after a word, in reading order: their start, and where they are.
+    // The timed words just before and after a word, in reading order: their start, and where they are. Words
+    // in brackets are a voice of their own, sung over the others: a word in brackets is kept in order with the
+    // bracketed words of its line only, and the others with each other, the brackets left out.
     aroundWord(i, j) {
       const s = this.timing;
+      const voice = s.words.map((w, a) => a >= i - 1 && a <= i + 1 ? bracketVoice(w) : null);
+      const bg = (a, b) => (voice[a] ?? (voice[a] = bracketVoice(s.words[a])))[b];
+      const mine = bg(i, j), lo = mine ? i : 0, hi = mine ? i : s.lines.length - 1;
       let prev = null, next = null;
-      for (let a = i; a >= 0 && prev == null; a--) for (let b = a === i ? j - 1 : s.words[a].length - 1; b >= 0; b--) if (s.starts[a][b] != null) {
+      for (let a = i; a >= lo && prev == null; a--) for (let b = a === i ? j - 1 : s.words[a].length - 1; b >= 0; b--) if (s.starts[a][b] != null && bg(a, b) === mine) {
         prev = { t: s.starts[a][b], i: a, j: b };
         break;
       }
-      for (let a = i; a < s.lines.length && next == null; a++) for (let b = a === i ? j + 1 : 0; b < s.words[a].length; b++) if (s.starts[a][b] != null) {
+      for (let a = i; a <= hi && next == null; a++) for (let b = a === i ? j + 1 : 0; b < s.words[a].length; b++) if (s.starts[a][b] != null && bg(a, b) === mine) {
         next = { t: s.starts[a][b], i: a, j: b };
         break;
       }
@@ -7034,14 +7072,15 @@ ${JSON.stringify(lines)}` }] }],
       s.marked[i][j] = true;
       s.touched[i] = true;
       if (s.ends[i][j] != null && s.ends[i][j] <= at) s.ends[i][j] = null;
-      if (j > 0 && s.ends[i][j - 1] != null && s.ends[i][j - 1] > at) s.ends[i][j - 1] = at;
+      if (prev != null && prev.i === i && s.ends[i][prev.j] != null && s.ends[i][prev.j] > at) s.ends[i][prev.j] = at;
       s.changed = true;
       this.onChange("timing");
       return "";
     }
     /** The picked word ends here; then the next word is picked, to go on from here. Returns a problem to show, or ''.
         A line's last word may go on after the next line starts (a held note under the next line); a word
-        within a line can't end after the next word of that line starts. */
+        within a line can't end after the next word of that line starts (of its voice: words in brackets may
+        go on under the others, and the others under them). */
     markEnd(at = this.position()) {
       const s = this.timing;
       if (!s || s.word < 0) return "Click a word first.";
@@ -8366,6 +8405,7 @@ ${JSON.stringify(lines)}` }] }],
         return k >= 1 && k <= nums.length ? nums[k - 1] : -1;
       };
       const fixes = /* @__PURE__ */ new Map();
+      for (const [i, fx] of markOf) if (of[i] != null && fx.length) fixes.set(i + ":-1", { item: i, fix: [...fx] });
       for (const f of (Array.isArray(d.fixes) ? d.fixes : []).slice(0, 200)) {
         const i = item(f && f.line);
         if (i < 0 || of[i] == null) continue;
@@ -8388,7 +8428,9 @@ ${JSON.stringify(lines)}` }] }],
         speakers.push({ items: nums.filter((i) => i >= a && i <= b), name: String((s && s.name) ?? "").replace(/\s+/g, " ").trim().slice(0, 40) });
       }
       const summary = String(d.summary || "").replace(/\s+/g, " ").trim().slice(0, 300);
-      return { fixes: [...fixes.values()].sort((x, y) => x.item - y.item || (x.word ?? -1) - (y.word ?? -1)), speakers, summary };
+      const fixed = new Set([...fixes.values()].map((f) => f.item)), named = new Set(speakers.flatMap((s) => s.items));
+      const unread = [...new Set(notes.flatMap((n) => n.items))].filter((i) => of[i] != null && !fixed.has(i) && !named.has(i)).sort((a, b) => a - b);
+      return { fixes: [...fixes.values()].sort((x, y) => x.item - y.item || (x.word ?? -1) - (y.word ?? -1)), speakers, summary, unread };
     }
     /* ---------- explanations ---------- */
     /** Gemini on what these lines mean, in the language translations go into. Saved, so asking again is free. */
@@ -9504,7 +9546,8 @@ ${JSON.stringify(lines)}` }] }],
       box.focus({ preventScroll: true });
     }
     // What can be done with the timing of the lyrics shown (near: where a window that asks first opens).
-    timingEntries(near) {
+    // (item: the line right-clicked, where timing by hand starts.)
+    timingEntries(near, item) {
       const e = this.engine, mine = !!e.model.mine, yours = e.yourWordsShown(), byAi = mine && e.ownTimingMade(e.key) === "ai";
       const again = mine || !!(yours && yours.timed), local = e.localSync();
       return [
@@ -9514,7 +9557,7 @@ ${JSON.stringify(lines)}` }] }],
         }) : null,
         this.onAiTime && e.aiRequest() ? this.menuEntry(again ? "Time the words with AI again" : "Time the words with AI", () => this.aiTime()) : null,
         this.onAiTime && this.cloudTiming && e.aiRequest() ? this.menuEntry(again ? "Time the words with ElevenLabs again" : "Time the words with ElevenLabs", () => this.aiTime(true)) : null,
-        e.canTimeWords() ? this.menuEntry(mine ? "Time the words again yourself" : "Time the words yourself", () => this.startTiming()) : null,
+        e.canTimeWords() ? this.menuEntry(mine ? "Time the words again yourself" : "Time the words yourself", () => this.startTiming(item)) : null,
         mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
         this.onUpload && e.uploadDraft() ? this.menuEntry("Upload to LRCLIB…", () => this.openUpload(near())) : null,
         mine ? this.menuEntry(byAi ? "Delete the AI’s timing" : "Delete your timing", () => this.deleteTiming(byAi, () => e.deleteOwnTiming())) : null,
@@ -9767,7 +9810,9 @@ ${JSON.stringify(lines)}` }] }],
       const timed2 = out.fixes.length ? time(out.fixes) : false;
       if (out.speakers.length) e.setSpeakers(out.speakers);
       const said = out.summary ? "Understood: " + out.summary : "Understood.";
-      this.toast(said + (timed2 ? " Timing again…" : out.speakers.length ? "" : " Nothing to change."), 7e3);
+      const at = out.unread.map((i) => e.model.items[i]).filter(Boolean).map((it) => Math.floor(it.t / 60) + ":" + String(Math.floor(it.t % 60)).padStart(2, "0"));
+      const left = at.length ? ` Your notes on the line${at.length > 1 ? "s" : ""} at ${at.slice(0, 6).join(", ")}${at.length > 6 ? "…" : ""} asked for something the AI can’t do (it can only move lines or words, or slow them down): fix ${at.length > 1 ? "those" : "that"} with “Adjust the timing…”.` : "";
+      this.toast(said + (timed2 ? " Timing again…" : out.speakers.length ? "" : " Nothing to change.") + left, left ? 12e3 : 7e3);
     }
     /* ---------- adjusting a line's word timing by hand ---------- */
     startAdjust(item) {
@@ -9874,9 +9919,11 @@ ${JSON.stringify(lines)}` }] }],
     markChosen() {
       this.startMarking([...this.chosen].sort((a, b) => a - b));
     }
-    startTiming() {
+    startTiming(item) {
       if (!this.engine.startTiming()) return;
-      this.toast("Pick a line, then click a word to mark where it starts and ends", 5e3);
+      const q4 = item != null ? this.engine.timingLineOf(item) : null;
+      if (q4 != null) this.pickedLine(q4);
+      this.toast(q4 != null ? "Click a word to mark where it starts and ends" : "Pick a line, then click a word to mark where it starts and ends", 5e3);
     }
     seekTo(t) {
       const d = this.engine.media.duration;
@@ -10203,7 +10250,7 @@ ${JSON.stringify(lines)}` }] }],
         [
           this.onAiTime && e.canMarkWrong() ? this.menuEntry("Mark as timed wrong…", () => this.startMarking([i])) : null,
           e.lineTiming(i) ? this.menuEntry("Adjust the timing…", () => this.startAdjust(i)) : null,
-          ...this.timingEntries(() => this.nodes[i].getBoundingClientRect())
+          ...this.timingEntries(() => this.nodes[i].getBoundingClientRect(), i)
         ],
         [
           this.onAiWrite && e.aiWriteRequest() ? this.menuEntry("Write the words again with AI…", () => this.openAiHint(this.nodes[i].getBoundingClientRect())) : null,

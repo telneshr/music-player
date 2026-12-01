@@ -98,6 +98,27 @@ function engine(storage = new MemoryStorage(), found: LrcRecord | null = upload)
 }
 const song = { title: 'Paper Boats', artist: 'Demo Band', album: '', duration: 30, videoId: 'abcdefghijk' };
 
+test('timing by hand: words in brackets are a voice of their own, and a line\'s menu opens it at that line', async () => {
+  const echo: LrcRecord = { ...upload, syncedLyrics: '[00:02.00]Paper boats (on the river)\n[00:05.00]drift away\n[00:08.00]', plainLyrics: 'Paper boats (on the river)\ndrift away' };
+  const e = engine(new MemoryStorage(), echo);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  assert.equal(e.startTiming(), true);
+  const drift = e.model.items.findIndex((it) => !it.gap && /drift/.test(it.text || ''));
+  assert.equal(e.timingLineOf(drift), 1);
+  e.pickWord(0, 0); assert.equal(e.markStart(2), '');
+  e.pickWord(0, 1); assert.equal(e.markStart(2.5), '');
+  // A bracket may start before the word before it ends or starts (sung over it)...
+  e.pickWord(0, 2); assert.equal(e.markStart(2.2), '');
+  // ...but its own words keep their order.
+  e.pickWord(0, 3); assert.match(e.markStart(2.1), /before/);
+  assert.equal(e.markStart(2.4), '');
+  // Its last word may go on into the next line, and the next line's words don't wait for it.
+  e.pickWord(0, 4); assert.equal(e.markStart(5.4), '');
+  e.pickWord(1, 0); assert.equal(e.markStart(5), '');
+  e.pickWord(1, 1); assert.match(e.markStart(2.4), /before/);
+});
+
 test('pick a line, click a word, mark where it starts and ends, save', async () => {
   const storage = new MemoryStorage();
   const e = engine(storage);
@@ -664,7 +685,9 @@ test('notes on the AI timing are read by Gemini: only lines shown, fixes it know
   const out = await e.readTimingNotes([{ item: last, fix: ['fast'] }], [{ items: [first], text: 'Lina sings this' }, { items: [], text: 'two singers' }]);
   assert.ok(!('problem' in out));
   if ('problem' in out) return;
-  assert.deepEqual(out.fixes, [{ item: first, fix: ['late'] }]);
+  // (The person's mark stays, though Gemini's answer left it out.)
+  assert.deepEqual(out.fixes, [{ item: first, fix: ['late'] }, { item: last, fix: ['fast'] }]);
+  assert.deepEqual(out.unread, []);
   assert.deepEqual(out.speakers, [{ items: [first], name: 'Lina' }, { items: [last], name: 'Toma' }]);
   assert.equal(out.summary, 'Lina, then Toma.');
   assert.match(prompts[0], /About line 1: "Lina sings this"/);
@@ -677,6 +700,11 @@ test('notes on the AI timing are read by Gemini: only lines shown, fixes it know
   reply = { fixes: [], speakers: [{ from: 1, to: 2, name: '' }], summary: 'No one in particular.' };
   const only = await e.readTimingNotes([], [{ items: [], text: 'nobody in particular' }]);
   assert.ok(!('problem' in only) && only.fixes.length === 0 && only.speakers.length === 1);
+  // A note about a line that gives no fix (it asks what none does): that line is said, not dropped unseen.
+  reply = { fixes: [], speakers: [], summary: 'Nothing I can do.' };
+  const none = await e.readTimingNotes([], [{ items: [last], text: 'the echo is wrong' }]);
+  assert.ok(!('problem' in none));
+  if (!('problem' in none)) assert.deepEqual(none.unread, [last]);
   // An unreadable answer is a problem, not a guess.
   reply = 'not json at all';
   assert.ok('problem' in await e.readTimingNotes([{ item: last, fix: ['fast'] }], [{ items: [], text: 'a note' }]));
