@@ -897,13 +897,23 @@ public partial class MainWindow : Window
         return (sent.IsSuccessStatusCode, 0);
     }
 
-    // Tries numbers on half the processor's cores until one hashes at or below the target.
+    // Tries numbers on half the processor's cores until one hashes at or below the target, at the lowest
+    // priority (anything else wanting the processor goes first).
     static string SolveChallenge(string prefix, byte[] target, CancellationToken stop)
     {
         var pre = Encoding.ASCII.GetBytes(prefix);
         var threads = Math.Max(1, Environment.ProcessorCount / 2);
         long found = -1;
         Parallel.For(0, threads, (worker, state) =>
+        {
+            var was = Thread.CurrentThread.Priority;
+            Thread.CurrentThread.Priority = ThreadPriority.Lowest;
+            try { Try(worker, state); } finally { Thread.CurrentThread.Priority = was; }
+        });
+        stop.ThrowIfCancellationRequested();
+        return found.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        void Try(int worker, ParallelLoopState state)
         {
             Span<byte> message = stackalloc byte[pre.Length + 20];
             Span<byte> hash = stackalloc byte[32];
@@ -916,9 +926,7 @@ public partial class MainWindow : Window
                 SHA256.HashData(message[..(pre.Length + digits)], hash);
                 if (hash.SequenceCompareTo(target) <= 0) { Interlocked.CompareExchange(ref found, n, -1); state.Stop(); return; }
             }
-        });
-        stop.ThrowIfCancellationRequested();
-        return found.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
     }
 
     // ---------- mini player ----------

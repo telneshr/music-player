@@ -91,6 +91,7 @@ static class AiPicture
         }
         var text = new StringBuilder();
         text.AppendLine($"shift {res.Shift:0.00} s, vocals {(res.Separated ? "separated" : "not separated")}, on {res.Device}");
+        text.AppendLine(string.Join(", ", res.Seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s")));
         text.AppendLine("line  lrclib   found    used     first    last end  words timed  score");
         for (int k = 0; k < res.Lines.Length; k++)
         {

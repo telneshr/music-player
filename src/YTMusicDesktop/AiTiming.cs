@@ -163,7 +163,17 @@ public static class AiTiming
     public static Voice Listen(float[] left, float[] right, int rate, bool separate, Dictionary<string, double> seconds, Action<string>? progress = null, CancellationToken ct = default)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        void Lap(string name) { seconds[name] = Math.Round(clock.Elapsed.TotalSeconds, 2); clock.Restart(); }
+        // Each step's time, and for the AI's models how much processor time they took (the graphics card
+        // doing the work, it's little; a lot means the processor did it).
+        var me = System.Diagnostics.Process.GetCurrentProcess();
+        var cpu = me.TotalProcessorTime;
+        void Lap(string name)
+        {
+            seconds[name] = Math.Round(clock.Elapsed.TotalSeconds, 2); clock.Restart();
+            me.Refresh();
+            if (name is "separate vocals" or "letter model") seconds[name + " (processor)"] = Math.Round((me.TotalProcessorTime - cpu).TotalSeconds, 1);
+            cpu = me.TotalProcessorTime;
+        }
 
         if (rate != SepRate) { left = Resample(left, rate, SepRate); right = Resample(right, rate, SepRate); }
         Lap("resample");
@@ -203,7 +213,15 @@ public static class AiTiming
 
     static SessionOptions Options(ref string device)
     {
-        var so = new SessionOptions { EnableMemoryPattern = false, ExecutionMode = ExecutionMode.ORT_SEQUENTIAL, LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR };
+        // A few of the processor's threads at most, which don't spin while waiting: whatever of the models
+        // runs on the processor (all of it without a DirectX 12 graphics card) mustn't take the whole PC
+        // (it took 16 threads for minutes once, the music and everything else slowing down).
+        var so = new SessionOptions
+        {
+            EnableMemoryPattern = false, ExecutionMode = ExecutionMode.ORT_SEQUENTIAL, LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR,
+            IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount / 4, 2, 6), InterOpNumThreads = 1,
+        };
+        so.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
         if (device == "directml")
         {
             try { so.AppendExecutionProvider_DML(0); }
