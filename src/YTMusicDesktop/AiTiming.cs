@@ -1160,32 +1160,6 @@ public static class AiTiming
         }));
     }
 
-    /// <summary>ElevenLabs' word starts for a song (runs/elevenlabs/<title>.starts.json, by tools/cloud-align.ts),
-    /// while "show elevenlabs.txt" is in the models folder: a test, to see its timing in place of the AI's.</summary>
-    public static double?[]?[]? OtherTiming(string title, int lines)
-    {
-        if (!File.Exists(Path.Combine(ModelsDir, "show elevenlabs.txt")) || AiPicture.RunPath(ModelsDir, title) is not string run) return null;
-        var f = Path.Combine(Path.GetDirectoryName(run)!, "elevenlabs", Path.GetFileName(run) + ".starts.json");
-        try { return File.Exists(f) && JsonSerializer.Deserialize<OtherStarts>(File.ReadAllText(f)) is { Starts: { } s } && s.Length == lines ? s : null; }
-        catch (Exception x) when (x is IOException or JsonException) { return null; }
-    }
-    sealed record OtherStarts(double?[]?[]? Starts);
-
-    /// <summary>The vocals are written out (see WriteWav16) only while this file is in the models folder:
-    /// for a test of another timing service on a few songs. The sound is otherwise never kept.</summary>
-    public static bool KeepVocals => File.Exists(Path.Combine(ModelsDir, "keep vocals.txt"));
-
-    /// <summary>16 kHz mono 16-bit WAV of the vocals.</summary>
-    internal static void WriteWav16(string path, float[] samples)
-    {
-        using var bw = new BinaryWriter(File.Create(path));
-        int bytes = samples.Length * 2;
-        bw.Write("RIFF"u8); bw.Write(36 + bytes); bw.Write("WAVE"u8);
-        bw.Write("fmt "u8); bw.Write(16); bw.Write((short)1); bw.Write((short)1); bw.Write(AlignRate); bw.Write(AlignRate * 2); bw.Write((short)2); bw.Write((short)16);
-        bw.Write("data"u8); bw.Write(bytes);
-        foreach (var x in samples) bw.Write((short)Math.Clamp(Math.Round(x * 32767.0), -32768, 32767));
-    }
-
     internal static void WriteVoice(string path, Voice v)
     {
         using var bw = new BinaryWriter(File.Create(path));

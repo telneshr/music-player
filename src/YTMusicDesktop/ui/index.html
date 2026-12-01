@@ -409,6 +409,29 @@
             </div>
           </section>
 
+          <section class="setsec" id="set-eleven" aria-labelledby="set-eleven-h">
+            <h2 class="seth" id="set-eleven-h"><span class="sethic"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M9.5 8h1.65v8H9.5zM12.8 8h1.65v8H12.8z" fill="currentColor" stroke="none"/></svg></span>ElevenLabs</h2>
+            <div class="setpanel">
+              <form id="elevenForm" class="setrow block">
+                <label class="settext" for="elevenKey"><span class="setname">API key</span><span class="setdesc">Optional. With a key, the timing menu also offers “Time the words with ElevenLabs”: that song’s sound and words go to ElevenLabs, only when you pick it. The key needs Forced Alignment, and Audio Isolation to let ElevenLabs take out the vocals.</span></label>
+                <div class="setform">
+                  <span class="field"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><input id="elevenKey" class="text" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"></span>
+                  <button class="btn primary" type="submit">Save</button>
+                  <button class="btn" id="elevenRemove" type="button" hidden>Remove</button>
+                </div>
+                <p class="setstatus" id="elevenStatus" role="status"></p>
+              </form>
+              <div class="setrow">
+                <label class="settext" for="elevenSend"><span class="setname">What ElevenLabs gets</span><span class="setdesc">The vocals are taken out on this PC, or by ElevenLabs (it costs more of the plan’s credits), or the whole song is sent as it is.</span></label>
+                <select id="elevenSend" class="text">
+                  <option value="vocals">The vocals, taken out on this PC</option>
+                  <option value="isolated">The whole song, ElevenLabs takes out the vocals</option>
+                  <option value="song">The whole song, as it is</option>
+                </select>
+              </div>
+            </div>
+          </section>
+
           <section class="setsec" id="set-discord" aria-labelledby="set-discord-h">
             <h2 class="seth" id="set-discord-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-discord"/></svg></span>Discord</h2>
             <div class="setpanel">

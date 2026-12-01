@@ -143,7 +143,8 @@ const stored = (key, fallback) => {
 };
 const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), aiAuto: stored('aiAuto', false), aiDev: false };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), aiAuto: stored('aiAuto', false), aiDev: false, elevenSend: stored('elevenSend', 'vocals') };
+let elevenKeySet = false; // (whether an ElevenLabs key is saved: the key itself stays with the app)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '';
 
@@ -244,6 +245,7 @@ function setUpLyricsView() {
 function wireAi(api) {
   const on = settings.aiDev;
   api.view.onAiTime = on ? (req) => askAi(req, false) : null;
+  api.view.cloudTiming = on && elevenKeySet;
   // (Its timing deleted: a run still going for the song stops, what the AI heard of it goes (so asked
   // again, it listens again), and the automatic timing leaves it.)
   api.view.onAiForget = (key) => { aiAskedFor.add(key); if (aiJobs.has(key)) send('aiStop', 0, key); if (state.id) send('aiForget', 0, state.id); };
@@ -275,7 +277,7 @@ function askAi(req, auto) {
   if (!state.id) return;
   aiAskedFor.add(req.key);
   aiJob(req.key, 'time');
-  send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines, title: state.title || '', ...(req.note ? { note: req.note } : {}) }));
+  send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines, title: state.title || '', ...(req.note ? { note: req.note } : {}), ...(req.cloud ? { cloud: settings.elevenSend } : {}) }));
 }
 function aiAutoCheck() {
   const api = lyricsApi();
@@ -305,6 +307,13 @@ function onAiMessage(m) {
   aiJobState(m.key, m.type === 'aiStatus' ? m.state : 'done');
   if (m.type === 'aiTimed') {
     const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends);
+    // (ElevenLabs was asked: who timed it, or why it didn't, and that the AI here did instead.)
+    if (kept && !m.auto && (m.by === 'elevenlabs' || m.cloudError)) {
+      const song = aiSong(m.key), when = now ? 'They show now.' : 'They show the next time it plays.';
+      api.view.toast(m.by === 'elevenlabs' ? 'Words timed by ElevenLabs for ' + song + '. ' + when
+        : 'ElevenLabs didn’t time ' + song + ': ' + m.cloudError + ' The AI on this PC timed it instead. ' + when, m.cloudError ? 9000 : 6000);
+      return;
+    }
     const same = kept && api.engine.aiSameAsBefore ? api.engine.aiSameAsBefore(m.key) : false;
     if (kept && !m.auto) {
       const song = aiSong(m.key), when = now ? 'They show now.' : 'They show the next time it plays.';
@@ -1761,6 +1770,22 @@ $('keyForm').addEventListener('submit', (e) => {
 });
 $('keyRemove').addEventListener('click', () => send('setKey', 0, ''));
 
+function showElevenStatus() {
+  $('elevenRemove').hidden = !elevenKeySet;
+  $('elevenKey').placeholder = elevenKeySet ? 'Saved. Type a new key to replace it.' : 'Paste your ElevenLabs API key';
+  $('elevenStatus').textContent = elevenKeySet ? 'Key saved and encrypted on this PC.' : 'No key saved.';
+}
+$('elevenForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const key = $('elevenKey').value.trim();
+  if (!key) return;
+  $('elevenKey').value = '';
+  send('setElevenKey', 0, key);
+});
+$('elevenRemove').addEventListener('click', () => send('setElevenKey', 0, ''));
+$('elevenSend').value = settings.elevenSend;
+$('elevenSend').addEventListener('change', () => { settings.elevenSend = $('elevenSend').value; store('elevenSend', settings.elevenSend); });
+
 $('trLang').value = settings.translateTo;
 $('showTr').checked = settings.showTranslations;
 $('lineByLine').checked = settings.lineByLine;
@@ -2004,6 +2029,12 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'audio') {
     const api = lyricsApi();
     if (api) api.engine.pushAudio(m.t, m.e);
+  }
+  else if (m.type === 'elevenKey') {
+    elevenKeySet = !!m.has;
+    showElevenStatus();
+    const api = lyricsApi();
+    if (api) api.view.cloudTiming = settings.aiDev && elevenKeySet;
   }
   else if (m.type === 'geminiKey') {
     geminiKey = m.key || '';
