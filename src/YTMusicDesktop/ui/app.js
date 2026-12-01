@@ -2032,11 +2032,11 @@ window.chrome.webview.addEventListener('message', (e) => {
     if (api) api.engine.pushAudio(m.t, m.e);
   }
   else if (m.type === 'adblock') {
-    $('adblock').checked = !!m.on && !!m.present;
-    $('adblock').disabled = !m.present;
-    $('adblockDesc').textContent = !m.present ? 'uBlock Origin Lite isn’t on this PC, so ads aren’t blocked.'
-      : m.on && !m.loaded ? 'uBlock Origin Lite couldn’t be loaded into the player, so ads aren’t blocked.'
-      : 'uBlock Origin Lite, in the player. YouTube may notice and pause videos or warn about it: turn this off if it does.';
+    $('adblock').checked = !!m.on;
+    $('adblockDesc').textContent = !m.on ? 'Off. When on, uBlock Origin Lite blocks ads in the player, and is kept up to date by itself.'
+      : m.version ? 'uBlock Origin Lite ' + m.version + ', kept up to date by itself. YouTube may notice and pause videos or warn about it: turn this off if it does.'
+      : m.fetching ? 'Getting uBlock Origin Lite from its release page…'
+      : 'uBlock Origin Lite isn’t working yet: it’s fetched when there’s internet, and tried again on the next start.';
   }
   else if (m.type === 'elevenKey') {
     elevenKeySet = !!m.has;

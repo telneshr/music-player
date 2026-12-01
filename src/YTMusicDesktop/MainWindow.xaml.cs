@@ -110,6 +110,7 @@ public partial class MainWindow : Window
             env = environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"), new CoreWebView2EnvironmentOptions(baseArgs) { AreBrowserExtensionsEnabled = true });
             await Player.EnsureCoreWebView2Async(env);
             await ApplyAdblock();
+            _ = Dispatcher.BeginInvoke(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); await UpdateAdblock(); });
         }
         catch (WebView2RuntimeNotFoundException)
         {
@@ -607,7 +608,7 @@ public partial class MainWindow : Window
             case "setAdblock":
                 try { if (value == 1) File.Delete(AdblockOffFile); else File.WriteAllText(AdblockOffFile, ""); }
                 catch (Exception x) when (x is IOException or UnauthorizedAccessException) { Log("ad blocker setting " + x.GetType().Name); }
-                _ = ApplyAdblock().ContinueWith(_ => Dispatcher.BeginInvoke(SendAdblock));
+                _ = Dispatcher.BeginInvoke(async () => { await ApplyAdblock(); SendAdblock(); await UpdateAdblock(); });
                 return;
             case "setElevenKey":
                 SaveElevenKey(id);
@@ -1275,31 +1276,36 @@ public partial class MainWindow : Window
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { Log("key save failed " + e.GetType().Name); }
     }
 
-    // The ad blocker: uBlock Origin Lite, unpacked in the data folder (extensions\uBOLite), loaded into the
-    // player as a browser extension; on unless the person turns it off (a file says so). Not shipped with the
-    // app: it's put there by hand from its own release page, and updated the same way.
-    string AdblockDir => Path.Combine(dataDir, "extensions", "uBOLite");
+    // The ad blocker (see AdBlock): on unless the person turns it off (a file says so).
     string AdblockOffFile => Path.Combine(dataDir, "adblock-off");
-    bool AdblockPresent => File.Exists(Path.Combine(AdblockDir, "manifest.json"));
-    bool adblockLoaded;
+    Version? adblockVersion;
+    bool adblockFetching;
 
     async Task ApplyAdblock()
     {
         try
         {
             if (Player.CoreWebView2 is not { } core) return;
-            bool on = !File.Exists(AdblockOffFile);
-            var have = (await core.Profile.GetBrowserExtensionsAsync()).FirstOrDefault(x => x.Name.Contains("uBlock", StringComparison.OrdinalIgnoreCase));
-            if (have == null && on && AdblockPresent) have = await core.Profile.AddBrowserExtensionAsync(AdblockDir);
-            if (have != null && have.IsEnabled != on) await have.EnableAsync(on);
-            adblockLoaded = have != null && on;
-            Log(adblockLoaded ? "ad blocker on" : "ad blocker off");
+            adblockVersion = await AdBlock.Apply(core.Profile, dataDir, !File.Exists(AdblockOffFile));
+            Log(adblockVersion != null ? "ad blocker on, " + adblockVersion : "ad blocker off");
         }
-        catch (Exception e) { adblockLoaded = false; Log("ad blocker failed " + e.GetType().Name); }
+        catch (Exception e) { adblockVersion = null; Log("ad blocker failed " + e.GetType().Name); }
+    }
+
+    /// <summary>Fetches uBlock Origin Lite the first time, and a newer release once a day; a new one goes in at once.</summary>
+    async Task UpdateAdblock()
+    {
+        if (File.Exists(AdblockOffFile) || adblockFetching) return;
+        adblockFetching = true;
+        SendAdblock();
+        try { if (await AdBlock.Update(dataDir, Log)) await ApplyAdblock(); }
+        catch (Exception e) when (e is HttpRequestException or IOException or JsonException or TaskCanceledException or InvalidDataException or UnauthorizedAccessException or KeyNotFoundException or InvalidOperationException)
+        { Log("ad blocker update failed " + e.GetType().Name); }
+        finally { adblockFetching = false; SendAdblock(); }
     }
 
     void SendAdblock() =>
-        Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "adblock", on = !File.Exists(AdblockOffFile), present = AdblockPresent, loaded = adblockLoaded }));
+        Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "adblock", on = !File.Exists(AdblockOffFile), version = adblockVersion?.ToString(), fetching = adblockFetching }));
 
     // ElevenLabs' key (word timing by ElevenLabs, when picked for a song): kept encrypted like Gemini's, and
     // never sent to the interface, which is only told whether there is one.
