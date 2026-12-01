@@ -117,6 +117,29 @@ test('timing by hand: words in brackets are a voice of their own, and a line\'s 
   e.pickWord(0, 4); assert.equal(e.markStart(5.4), '');
   e.pickWord(1, 0); assert.equal(e.markStart(5), '');
   e.pickWord(1, 1); assert.match(e.markStart(2.4), /before/);
+  // Saved, it shows as marked (a timing whose bracket starts before the words ahead of it is still read).
+  assert.equal(e.saveTiming(), true);
+  assert.equal(e.ownTimingMade(e.key), 'hand');
+  const line = e.model.items.find((it) => it.words && /boats/.test(it.text || ''))!;
+  assert.deepEqual(line.words!.map((x) => x.t), [2, 2.5, 2.2, 2.4, 5.4]);
+});
+
+test('a bracket timed by hand to start before the words ahead of it keeps the AI’s timing the AI’s', async () => {
+  const echo: LrcRecord = { ...upload, syncedLyrics: '[00:02.00]Paper boats (on the river)\n[00:05.00]drift away\n[00:08.00]', plainLyrics: 'Paper boats (on the river)\ndrift away' };
+  const e = engine(new MemoryStorage(), echo);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.0, 2.5, 3.0, 3.3, 3.6], [5.0, 5.5]]), true);
+  assert.equal(e.canMarkWrong(), true);
+  assert.equal(e.startTiming(), true);
+  e.pickWord(0, 2); assert.equal(e.markStart(2.2), '');
+  assert.equal(e.saveTiming(), true);
+  assert.equal(e.ownTimingMade(req.key), 'ai');
+  assert.equal(e.handFixedLines(), 1);
+  assert.equal(e.canMarkWrong(), true);
+  const line = e.model.items.find((it) => it.words && /boats/.test(it.text || ''))!;
+  assert.equal(line.words![2].t, 2.2);
 });
 
 test('pick a line, click a word, mark where it starts and ends, save', async () => {

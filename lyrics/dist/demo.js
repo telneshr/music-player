@@ -4638,8 +4638,8 @@ ${exception.mark.snippet}`;
     }
     const id = Number((head.text || "").match(/^lrclib (\d{1,12})$/)?.[1]);
     if (!(id > 0) || !/^[0-9a-f]{8}$/.test(head.check || "") || !lines.length) return null;
-    const all = lines.flatMap((l) => l ? l.map((w) => w.t).filter((t) => t != null) : []);
-    if (all.some((t, i) => i > 0 && t < all[i - 1])) return null;
+    const firsts = lines.map((l) => l ? Math.min(...l.map((w) => w.t ?? Infinity)) : Infinity).filter((t) => Number.isFinite(t));
+    if (firsts.some((t, i) => i > 0 && t < firsts[i - 1])) return null;
     const hand = head.made === "ai" && head.hand ? head.hand.split(/\s+/).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= lines.length).map((n) => n - 1) : [];
     return { song: head.song || "", artist: head.artist || "", length: Number(head.length) || 0, lrclib: id, check: head.check, ...head.made === "ai" ? { made: "ai" } : {}, ...hand.length ? { hand } : {}, lines };
   }
