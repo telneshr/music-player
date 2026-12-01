@@ -383,6 +383,13 @@
                 <span class="settext"><span class="setname">Time the words with AI by itself</span><span class="setdesc">Songs with LRCLIB's lyrics get their words timed on this PC once they've played through. It waits while a game runs. The song's sound stays in memory and is never saved.</span></span>
                 <input class="switch" id="aiAuto" type="checkbox">
               </label>
+              <div class="setrow" id="aiModelRow" hidden>
+                <label class="settext" for="aiModel"><span class="setname">Model that hears the words</span><span class="setdesc">MMS is quicker but knows only a to z, so č or ü are heard as c or u. Omnilingual is about three times bigger and slower, and knows them as they are. A song heard by one is heard again for the other.</span></label>
+                <select id="aiModel" class="text">
+                  <option value="mms">MMS (quicker)</option>
+                  <option value="omni">Omnilingual (bigger)</option>
+                </select>
+              </div>
               <div class="setrow">
                 <label class="settext" for="trLang"><span class="setname">Translate lyrics into</span><span class="setdesc">For the Translate button. It needs a Gemini key.</span></label>
                 <input id="trLang" class="text" type="text" autocomplete="off">

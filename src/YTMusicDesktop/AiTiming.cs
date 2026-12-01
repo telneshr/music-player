@@ -24,6 +24,12 @@ public static class AiTiming
     public static string ModelsDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YTMusicDesktop", "ai");
     const string AlignerFile = "mms_300m_fa_fp16.onnx", VocabFile = "mms-vocab.json", SeparatorFile = "mel-roformer.half.onnx";
 
+    /// <summary>The model that hears the letters: MMS (300 million parts, a-z only: accents are dropped) or
+    /// Meta's Omnilingual (1 billion parts, slower; it knows č, ß and the other Latin letters as they are).</summary>
+    public const string Mms = "mms", Omni = "omni";
+    public static string ModelOf(string? name) => name == Omni ? Omni : Mms;
+    static (string onnx, string vocab) Files(string model) => model == Omni ? ("omni_1b_fp16.onnx", "omni-vocab.json") : (AlignerFile, VocabFile);
+
     /// <summary>One line of the lyrics: when LRCLIB says it starts (null: not known), its words, and when
     /// the singing stops after it, if LRCLIB marks that (an empty timed line before an instrumental part).</summary>
     /// <remarks>Fix: what the person marked wrong with the line as the AI timed it before ("early": it starts
@@ -88,12 +94,19 @@ public static class AiTiming
         public required float[] Level; // per 20 ms, how loud the voice is
         public required bool Separated;
         public required string Device;
+        /// <summary>The model that heard it (its letters are that model's).</summary>
+        public string Model = Mms;
     }
 
     /// <summary>Whether the aligner is here (needed), and whether the vocal separator is (better results).</summary>
-    public static (bool aligner, bool separator) ModelsPresent() =>
-        (File.Exists(Path.Combine(ModelsDir, AlignerFile)) && File.Exists(Path.Combine(ModelsDir, VocabFile)),
-         File.Exists(Path.Combine(ModelsDir, SeparatorFile)));
+    public static (bool aligner, bool separator) ModelsPresent(string model = Mms)
+    {
+        var (onnx, vocab) = Files(model);
+        // (Omnilingual's weights are in a file of their own beside it: over 2 GB.)
+        return (File.Exists(Path.Combine(ModelsDir, onnx)) && File.Exists(Path.Combine(ModelsDir, vocab))
+                && (model != Omni || File.Exists(Path.Combine(ModelsDir, onnx + ".data"))),
+                File.Exists(Path.Combine(ModelsDir, SeparatorFile)));
+    }
 
     /// <summary>
     /// Times the words. <paramref name="left"/> and <paramref name="right"/> are the song's sound from its
@@ -114,7 +127,7 @@ public static class AiTiming
     {
         seconds ??= [];
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var vocab = LoadVocab();
+        var vocab = LoadVocab(voice.Model);
         FillSeams(voice.Letters);
         var given = lines.Select(l => l.T).ToArray();
         double?[]? rough = null;
@@ -160,7 +173,7 @@ public static class AiTiming
 
     /// <summary>Hears a song: the vocals taken out (when the separator is here and <paramref name="separate"/>),
     /// then how likely each letter is every 20 ms. The slow part (about half a minute a song).</summary>
-    public static Voice Listen(float[] left, float[] right, int rate, bool separate, Dictionary<string, double> seconds, Action<string>? progress = null, CancellationToken ct = default)
+    public static Voice Listen(float[] left, float[] right, int rate, bool separate, Dictionary<string, double> seconds, Action<string>? progress = null, CancellationToken ct = default, string model = Mms)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         // Each step's time, and for the AI's models how much processor time they took (the graphics card
@@ -194,7 +207,7 @@ public static class AiTiming
         var voice16 = Resample(voice, SepRate, AlignRate);
         Lap("resample vocals");
         progress?.Invoke("listening");
-        var em = Emissions(voice16, ref device, ct);
+        var em = Emissions(voice16, model, ref device, ct);
         Lap("letter model");
         int frames = em.GetLength(0);
         var level = new float[frames];
@@ -205,7 +218,7 @@ public static class AiTiming
             for (int i = a; i < b; i++) sum += voice16[i] * voice16[i];
             level[f] = b > a ? (float)Math.Sqrt(sum / (b - a)) : 0;
         }
-        return new Voice { Samples = voice16, Letters = em, Level = level, Separated = separated, Device = device };
+        return new Voice { Samples = voice16, Letters = em, Level = level, Separated = separated, Device = device, Model = model };
     }
 
     // ---------- 1. the vocals ----------
@@ -376,21 +389,33 @@ public static class AiTiming
     // ---------- 2. how likely each letter is, every 20 ms ----------
     const int AlignRate = 16000, Fps = 50, Blank = 0;
 
-    static Dictionary<char, int> LoadVocab()
+    static Dictionary<char, int> LoadVocab(string model = Mms)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(ModelsDir, VocabFile)));
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(ModelsDir, Files(model).vocab)));
         var map = new Dictionary<char, int>();
         foreach (var p in doc.RootElement.GetProperty("vocab").EnumerateObject())
             if (p.Name.Length == 1 && p.Value.GetInt32() >= 4) map[p.Name[0]] = p.Value.GetInt32();
         return map;
     }
 
-    static float[,] Emissions(float[] x, ref string device, CancellationToken ct)
+    // Omnilingual knows 10,288 characters of every script; only the Latin letters are kept (each a column,
+    // as in the vocab file's "columns": the model's characters added up into it), so what's heard of a song
+    // stays small. Null: every one the model has (MMS's 31).
+    static int[][]? LoadColumns(string model)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(ModelsDir, Files(model).vocab)));
+        return doc.RootElement.TryGetProperty("columns", out var c)
+            ? c.EnumerateArray().Select(x => x.EnumerateArray().Select(i => i.GetInt32()).ToArray()).ToArray()
+            : null;
+    }
+
+    static float[,] Emissions(float[] x, string model, ref string device, CancellationToken ct)
     {
         int win = 30 * AlignRate, hop = 25 * AlignRate, n = x.Length;
         int total = (int)Math.Ceiling(n / (double)AlignRate * Fps);
         float[,]? em = null;
-        using var session = Open(AlignerFile, ref device);
+        var columns = LoadColumns(model);
+        using var session = Open(Files(model).onnx, ref device);
         var parts = new List<(int s0, float[,] lg)>();
         for (int s0 = 0; s0 < n; s0 += hop)
         {
@@ -406,21 +431,36 @@ public static class AiTiming
             for (int i = 0; i < len; i++) inp[i] = (float)((x[s0 + i] - mean) / sd);
             using var outputs = session.Run(new[] { NamedOnnxValue.CreateFromTensor("input_values", new DenseTensor<float>(inp, new[] { 1, len })) });
             var t = outputs.First().AsTensor<float>();
-            int T = t.Dimensions[1], V = t.Dimensions[2];
-            var lg = new float[T, V];
+            int T = t.Dimensions[1], V = t.Dimensions[2], W = columns?.Length ?? V;
+            var all = t.ToDenseTensor().Buffer.Span;
+            var lg = new float[T, W];
             for (int f = 0; f < T; f++)
             {
+                var row = all.Slice(f * V, V);
                 float mx = float.NegativeInfinity;
-                for (int v = 0; v < V; v++) mx = Math.Max(mx, t[0, f, v]);
+                for (int v = 0; v < V; v++) mx = Math.Max(mx, row[v]);
                 double sum = 0;
-                for (int v = 0; v < V; v++) sum += Math.Exp(t[0, f, v] - mx);
+                for (int v = 0; v < V; v++) sum += Math.Exp(row[v] - mx);
                 float lse = mx + (float)Math.Log(sum);
-                for (int v = 0; v < V; v++) lg[f, v] = t[0, f, v] - lse;
+                // (Half-precision maths that overflowed gives no numbers at all: better no timing than one
+                // guessed from nothing. Omnilingual's first layer is kept in full precision for that.)
+                if (!float.IsFinite(lse)) throw new InvalidDataException("the letter model gave no numbers");
+                if (columns == null) { for (int v = 0; v < V; v++) lg[f, v] = row[v] - lse; continue; }
+                for (int k = 0; k < W; k++)
+                {
+                    var ids = columns[k];
+                    if (ids.Length == 0) { lg[f, k] = -1e4f; continue; }
+                    double m = float.NegativeInfinity;
+                    foreach (var id in ids) m = Math.Max(m, row[id]);
+                    double s = 0;
+                    foreach (var id in ids) s += Math.Exp(row[id] - m);
+                    lg[f, k] = (float)(m + Math.Log(s)) - lse;
+                }
             }
             parts.Add((s0, lg));
             if (s0 + win >= n) break;
         }
-        int vocabSize = parts.Count > 0 ? parts[0].lg.GetLength(1) : 31;
+        int vocabSize = parts.Count > 0 ? parts[0].lg.GetLength(1) : columns?.Length ?? 31;
         em = new float[total, vocabSize];
         for (int f = 0; f < total; f++) for (int v = 0; v < vocabSize; v++) em[f, v] = -1e4f;
         // Pieces overlap by 5 s: each keeps its middle, the first its start and the last its end.
@@ -449,16 +489,18 @@ public static class AiTiming
     }
 
     // ---------- 3. the words, a line at a time ----------
-    // A word's letters as the model knows them: accents dropped (č is c), and the letters of Latin
-    // alphabets that don't come apart that way spelled out (đ is d, ß is ss, æ is ae).
+    // A word's letters as the model knows them. A letter it doesn't know (MMS knows a-z only) loses its
+    // accent (č is c), and the letters of Latin alphabets that don't come apart that way are spelled out
+    // (đ is d, ß is ss, æ is ae).
     static int[] Letters(string word, Dictionary<char, int> vocab)
     {
-        var s = word.ToLowerInvariant().Replace('’', '\'')
-            .Replace("đ", "d").Replace("ð", "d").Replace("ß", "ss").Replace("æ", "ae").Replace("œ", "oe")
-            .Replace("ø", "o").Replace("ł", "l").Replace("þ", "th").Replace("ı", "i")
-            .Normalize(NormalizationForm.FormD);
         var ids = new List<int>();
-        foreach (var c in s) if (vocab.TryGetValue(c, out var id) && id > 3) ids.Add(id);
+        foreach (var c in word.ToLowerInvariant().Replace('’', '\'').Normalize(NormalizationForm.FormC))
+        {
+            if (vocab.TryGetValue(c, out var id) && id > 3) { ids.Add(id); continue; }
+            var plain = c switch { 'đ' or 'ð' => "d", 'ß' => "ss", 'æ' => "ae", 'œ' => "oe", 'ø' => "o", 'ł' => "l", 'þ' => "th", 'ı' => "i", _ => c.ToString() };
+            foreach (var d in plain.Normalize(NormalizationForm.FormD)) if (vocab.TryGetValue(d, out var j) && j > 3) ids.Add(j);
+        }
         return ids.ToArray();
     }
 
@@ -1103,7 +1145,7 @@ public static class AiTiming
     }
 
     // ---------- the check from the command line (no window) ----------
-    // telnes.exe --ai-check <song.wav> <lines.json> <out.json> [--no-separate] [--picture]
+    // telnes.exe --ai-check <song.wav> <lines.json> <out.json> [--no-separate] [--picture] [--omni]
     // lines.json: {"lines":[{"t":12.3,"words":["..."]}]}. Writes the starts and the time each step took.
     public static int RunCheck(string[] args)
     {
@@ -1117,7 +1159,8 @@ public static class AiTiming
             var seconds = new Dictionary<string, double>();
             // --cache: what was heard is kept next to the song (<song>.voice.bin), so placing the words
             // can be tried again in a moment.
-            string cache = Path.ChangeExtension(Path.GetFullPath(args[0]), args.Contains("--no-separate") ? ".plain.voice.bin" : ".voice.bin");
+            string model = args.Contains("--omni") ? Omni : Mms;
+            string cache = Path.ChangeExtension(Path.GetFullPath(args[0]), (args.Contains("--no-separate") ? ".plain" : "") + (model == Omni ? ".omni" : "") + ".voice.bin");
             Voice voice;
             List<(double from, double to)>? covered = null;
             double length = l.Length / (double)rate;
@@ -1130,7 +1173,7 @@ public static class AiTiming
             else if (args.Contains("--cache") && File.Exists(cache)) voice = ReadVoice(cache);
             else
             {
-                voice = Listen(l, r, rate, !args.Contains("--no-separate"), seconds);
+                voice = Listen(l, r, rate, !args.Contains("--no-separate"), seconds, model: model);
                 if (args.Contains("--cache")) WriteVoice(cache, voice);
             }
             var res = Place(voice, lines, covered, length, seconds);
@@ -1167,6 +1210,7 @@ public static class AiTiming
         bw.Write(T); bw.Write(V); bw.Write(v.Separated); bw.Write(v.Device);
         for (int t = 0; t < T; t++) for (int k = 0; k < V; k++) bw.Write(v.Letters[t, k]);
         bw.Write(v.Level.Length); foreach (var x in v.Level) bw.Write(x);
+        bw.Write(v.Model);
     }
 
     internal static Voice ReadVoice(string path)
@@ -1177,7 +1221,9 @@ public static class AiTiming
         for (int t = 0; t < T; t++) for (int k = 0; k < V; k++) em[t, k] = br.ReadSingle();
         var level = new float[br.ReadInt32()];
         for (int i = 0; i < level.Length; i++) level[i] = br.ReadSingle();
-        return new Voice { Samples = [], Letters = em, Level = level, Separated = sep, Device = dev };
+        // (Kept before there was a choice of model: MMS's.)
+        var model = br.BaseStream.Position < br.BaseStream.Length ? ModelOf(br.ReadString()) : Mms;
+        return new Voice { Samples = [], Letters = em, Level = level, Separated = sep, Device = dev, Model = model };
     }
 
     internal static (float[] l, float[] r, int rate) ReadWav(string path)

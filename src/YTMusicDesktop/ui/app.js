@@ -143,7 +143,7 @@ const stored = (key, fallback) => {
 };
 const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), aiAuto: stored('aiAuto', false), aiDev: false, elevenSend: stored('elevenSend', 'vocals') };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), aiAuto: stored('aiAuto', false), aiDev: false, elevenSend: stored('elevenSend', 'vocals'), aiModel: stored('aiModel', 'mms') };
 let elevenKeySet = false; // (whether an ElevenLabs key is saved: the key itself stays with the app)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '';
@@ -277,7 +277,7 @@ function askAi(req, auto) {
   if (!state.id) return;
   aiAskedFor.add(req.key);
   aiJob(req.key, 'time');
-  send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines, title: state.title || '', ...(req.note ? { note: req.note } : {}), ...(req.cloud ? { cloud: settings.elevenSend } : {}) }));
+  send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines, title: state.title || '', ...(req.note ? { note: req.note } : {}), model: settings.aiModel, ...(req.cloud ? { cloud: settings.elevenSend } : {}) }));
 }
 function aiAutoCheck() {
   const api = lyricsApi();
@@ -1802,6 +1802,8 @@ $('showTr').addEventListener('change', () => {
   store('showTranslations', settings.showTranslations);
   applyLyricsOptions();
 });
+$('aiModel').value = settings.aiModel;
+$('aiModel').addEventListener('change', () => { settings.aiModel = $('aiModel').value; store('aiModel', settings.aiModel); });
 $('aiAuto').checked = settings.aiAuto;
 $('aiDev').addEventListener('change', () => send('setAiDev', $('aiDev').checked ? 1 : 0));
 $('aiAuto').addEventListener('change', () => {
@@ -1994,6 +1996,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     settings.aiDev = !!m.on;
     $('aiDev').checked = settings.aiDev;
     $('aiAutoRow').hidden = !settings.aiDev;
+    $('aiModelRow').hidden = !settings.aiDev;
     const api = lyricsApi();
     if (api) wireAi(api);
     if (settings.aiDev) aiAutoCheck();
