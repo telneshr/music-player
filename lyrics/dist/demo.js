@@ -5076,6 +5076,8 @@ The lines to translate:
 1. fixes: which lines to time again, and what's wrong with each, as any of "early" (it lights up before it's sung), "late" (it lights up after the singing starts), "long" (it sticks on a word, then rushes the rest), "fast" (the words light up quicker than they're sung). Start from the marks they gave and keep them unless a note says otherwise; add what the notes ask for. Only lines the AI timed can be timed again. Notes only about who sings need no fixes.
 When a note is about one word of a line rather than the line (say, a word in its middle starts too early), give that word in "word", exactly as written in the line, and its place among the line's words in "pos" (from 1): the fix is then about that word only ("early": that word lights up before it's sung). Don't also mark the line itself "early" or "late" for it: the line's start stays. Leave "word" empty for fixes about the whole line.
 A note about several words of one line gives one fix for each of those words (the same line number can come several times), each with what's wrong with that word: say "x goes too fast, y is stuck" gives x "fast" and y "long". Words repeated quickly ("na, na, na goes too fast") give one fix for each of those words, "fast". Never fold two problems of a line into one fix about the whole line.
+Words in brackets in a line are a second voice (backing vocals, an echo), sung over the line's other words or after them. When a note is about them ("the brackets start earlier", "the backing vocals come in sooner"), set "brackets" true on the fix (with "word" and "pos" of one bracketed word when it's about one group of them, else leave "word" empty for all of the line's brackets): the fix is then about those words only, never about the line's other words or its start. There "late" means they light up after they're sung (they should start earlier), "early" before. Don't mark the line itself for it.
+When a note says when something starts ("it starts at 2:08", "the brackets come in at 1:50"), give that time in "at" as minutes:seconds (2:08, or 2:08.5), on the fix it's about (a line, a word, or brackets).
 Names in front of a line ("Ana: ...") aren't sung and are already left out of the timing, so a line that started early because of its name is already right: don't mark it "early" for that.
 2. speakers: who sings which lines, only where the notes say so. The first singer goes on the left, the others on the right, lines with no confirmed singer in the middle. A singer's part usually goes on until the next (music) break or the next singer. Give each part as its first and last line numbers and the name; an empty name for lines no one in particular sings. Leave out lines the notes say nothing about: they stay as they are.
 Then summary: one short plain sentence, in the language of the notes, on what you understood and will do.
@@ -5090,7 +5092,7 @@ ${notes.join("\n")}` }] }],
           maxOutputTokens: 8192,
           responseMimeType: "application/json",
           responseSchema: { type: "OBJECT", properties: {
-            fixes: { type: "ARRAY", items: { type: "OBJECT", properties: { line: { type: "INTEGER" }, word: { type: "STRING" }, pos: { type: "INTEGER" }, fix: { type: "ARRAY", items: { type: "STRING", enum: ["early", "late", "long", "fast"] } } }, required: ["line", "fix"], propertyOrdering: ["line", "word", "pos", "fix"] } },
+            fixes: { type: "ARRAY", items: { type: "OBJECT", properties: { line: { type: "INTEGER" }, word: { type: "STRING" }, pos: { type: "INTEGER" }, brackets: { type: "BOOLEAN" }, fix: { type: "ARRAY", items: { type: "STRING", enum: ["early", "late", "long", "fast"] } }, at: { type: "STRING" } }, required: ["line", "fix"], propertyOrdering: ["line", "word", "pos", "brackets", "fix", "at"] } },
             speakers: { type: "ARRAY", items: { type: "OBJECT", properties: { from: { type: "INTEGER" }, to: { type: "INTEGER" }, name: { type: "STRING" } }, required: ["from", "to", "name"], propertyOrdering: ["from", "to", "name"] } },
             summary: { type: "STRING" }
           }, required: ["fixes", "speakers", "summary"], propertyOrdering: ["fixes", "speakers", "summary"] }
@@ -7315,25 +7317,34 @@ ${JSON.stringify(lines)}` }] }],
           const at = f.word != null && it.words && it.words[f.word] ? sameWordIn(it.words.map((w2) => w2.text), f.word, out[q4].words) : -1;
           if (at < 0) {
             fix.forEach((x) => p.line.add(x));
+            if (f.start != null) p.start = f.start;
             continue;
           }
           const had = p.words.find((w2) => w2.at === at);
           if (had) {
             fix.forEach((x) => had.fix.add(x));
+            if (f.start != null) had.start = f.start;
             continue;
           }
           const w = it.words[f.word], end = w.end ?? it.words[f.word + 1]?.t ?? it.end;
-          p.words.push({ at, fix: new Set(fix), was: Math.round(w.t * 100) / 100, ...end != null && Number.isFinite(end) ? { end } : {} });
+          p.words.push({ at, fix: new Set(fix), was: Math.round(w.t * 100) / 100, ...end != null && Number.isFinite(end) ? { end } : {}, ...f.start != null ? { start: f.start } : {} });
         }
-        for (const [q4, { it, line, words: words2 }] of per) {
+        for (const [q4, { it, line, words: words2, start }] of per) {
           const old = it.words && it.words.length ? it.words.map((w) => w.t) : [it.t];
           const lineWas = Math.round((it.words && it.words.length ? it.words[0].t : it.t) * 100) / 100;
           const marked = { words: words2.map(({ at, was, end }) => ({ at, was, ...end != null ? { end } : {} })), line: line.size > 0 };
-          if (!words2.length) out[q4] = { ...out[q4], fix: [...line], was: lineWas };
-          else if (words2.length === 1 && !line.size) out[q4] = { ...out[q4], fix: [...words2[0].fix], was: words2[0].was, word: words2[0].at };
+          if (!words2.length) out[q4] = { ...out[q4], fix: [...line], was: lineWas, ...start != null ? { start } : {} };
+          else if (words2.length === 1 && !line.size) out[q4] = { ...out[q4], fix: [...words2[0].fix], was: words2[0].was, word: words2[0].at, ...words2[0].start != null ? { start: words2[0].start } : {} };
           else {
             const all2 = /* @__PURE__ */ new Set([...line, ...words2.flatMap((w) => [...w.fix])]);
-            out[q4] = { ...out[q4], fix: [...all2], was: lineWas, lineFix: [...line], wordFixes: words2.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was })) };
+            out[q4] = {
+              ...out[q4],
+              fix: [...all2],
+              was: lineWas,
+              lineFix: [...line],
+              ...start != null ? { start } : {},
+              wordFixes: words2.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was, ...w.start != null ? { start: w.start } : {} }))
+            };
           }
           marks.set(q4, { old, ...words2.length ? marked : {} });
         }
@@ -7897,6 +7908,45 @@ ${JSON.stringify(lines)}` }] }],
       this.onChange("lyrics");
       return true;
     }
+    // ---------- where a line's words in brackets go, set by hand ----------
+    // They show on their own row under the line's other words: as the line is (the default), or on the
+    // left or the right. Kept for good per song, by line (see speakerKeys).
+    bracketsKey(song) {
+      return "brackets:" + song;
+    }
+    bracketSidesFor(song) {
+      const e = song ? this.store.get(this.bracketsKey(song)) : null;
+      return e && e.set && typeof e.set === "object" ? e.set : null;
+    }
+    /** Where these lines' (model.items) words in brackets were put: 'left', 'right', or undefined (as the line is). */
+    bracketSides(items) {
+      const set = this.bracketSidesFor(this.key) || {};
+      const keys = speakerKeys(this.model.items.map((it) => ({ text: it.gap ? "" : it.text || "" })));
+      return items.map((i) => {
+        const v = keys[i] ? set[keys[i]] : void 0;
+        return v === "left" || v === "right" ? v : void 0;
+      });
+    }
+    /** Puts these lines' words in brackets on the left or the right under them, or (null) as the line is. */
+    setBracketSide(items, side) {
+      const key = this.key, m = this.model;
+      if (!key || m.kind !== "synced") return false;
+      const keys = speakerKeys(m.items.map((it) => ({ text: it.gap ? "" : it.text || "" })));
+      const set = { ...this.bracketSidesFor(key) || {} };
+      let any = false;
+      for (const i of items) {
+        const k = keys[i];
+        if (!k) continue;
+        if (side == null) delete set[k];
+        else set[k] = side;
+        any = true;
+      }
+      if (!any) return false;
+      if (Object.keys(set).length) this.store.set(this.bracketsKey(key), { at: this.now(), set });
+      else this.store.remove(this.bracketsKey(key));
+      this.onChange("lyrics");
+      return true;
+    }
     /* ---------- adjusting a line's word timing by hand ---------- */
     // The timing made here that the lyrics shown have: over LRCLIB's lyrics (by the AI or by hand), or the
     // AI's of the person's own lyrics; with the lyrics it times.
@@ -8425,15 +8475,42 @@ ${JSON.stringify(lines)}` }] }],
         return k >= 1 && k <= nums.length ? nums[k - 1] : -1;
       };
       const fixes = /* @__PURE__ */ new Map();
+      const timeOf = (s) => {
+        const m = String(s ?? "").trim().match(/^(\d{1,2}):([0-5]?\d(?:\.\d+)?)$/);
+        const t = m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+        return Number.isFinite(t) ? Math.round(t * 100) / 100 : void 0;
+      };
+      const way = (fx, start, was) => fx.length || start == null || Math.abs(start - was) < 0.1 ? fx : [start < was ? "late" : "early"];
+      const add = (i, w, fx, start) => {
+        const k = i + ":" + w, had = fixes.get(k);
+        fixes.set(k, { item: i, fix: [.../* @__PURE__ */ new Set([...had ? had.fix : [], ...fx])], ...w >= 0 ? { word: w } : {}, ...start != null ? { start } : had && had.start != null ? { start: had.start } : {} });
+      };
       for (const [i, fx] of markOf) if (of[i] != null && fx.length) fixes.set(i + ":-1", { item: i, fix: [...fx] });
       for (const f of (Array.isArray(d.fixes) ? d.fixes : []).slice(0, 200)) {
         const i = item(f && f.line);
         if (i < 0 || of[i] == null) continue;
         const fx = [...new Set((Array.isArray(f.fix) ? f.fix : []).map(String).filter((x) => FIXES.includes(x)))];
         if (fx.includes("early") && fx.includes("late")) fx.splice(fx.indexOf("late"), 1);
-        if (!fx.length) continue;
-        const w = wordNamed(items[i].words, f.word, f.pos), k = i + ":" + w, had = fixes.get(k);
-        fixes.set(k, { item: i, fix: [.../* @__PURE__ */ new Set([...had ? had.fix : [], ...fx])], ...w >= 0 ? { word: w } : {} });
+        const start = timeOf(f.at), ws = items[i].words, w = wordNamed(ws, f.word, f.pos);
+        if (f.brackets && ws && ws.length) {
+          const br = bracketVoice(ws.map((x) => x.text)), groups = [];
+          br.forEach((b, j) => {
+            if (!b) return;
+            if (j > 0 && br[j - 1] && !ws[j].text.trim().startsWith("(")) groups[groups.length - 1].push(j);
+            else groups.push([j]);
+          });
+          const these = w >= 0 && br[w] ? groups.filter((g) => g.includes(w)) : groups;
+          if (these.length) {
+            for (const g of these) {
+              const gx2 = way(fx, start, ws[g[0]].t);
+              if (gx2.length) g.forEach((j, n) => add(i, j, gx2, n === 0 ? start : void 0));
+            }
+            continue;
+          }
+        }
+        const gx = way(fx, start, w >= 0 && ws && ws[w] ? ws[w].t : items[i].t);
+        if (!gx.length) continue;
+        add(i, w, gx, start);
       }
       for (const [k, f] of fixes) {
         if (f.word != null) continue;
@@ -9100,7 +9177,10 @@ ${JSON.stringify(lines)}` }] }],
         return;
       }
       if (m.kind !== "synced") return;
+      const bsides = e.bracketSides(m.items.map((_, k) => k));
+      let ix = -1;
       for (const it of m.items) {
+        ix++;
         it.show = it.gap ? null : it.words ? it.words : it.est && !e.options.lineByLine ? it.est : null;
         const n = el("div");
         if (it.gap) {
@@ -9110,14 +9190,14 @@ ${JSON.stringify(lines)}` }] }],
         } else if (it.show) {
           n.className = "line words";
           let whole = null;
-          let tail = it.show.length;
-          while (tail > 0 && it.show[tail - 1].bgTimed) tail--;
-          const under = tail > 0 && tail < it.show.length ? el("span", "bgline") : null;
+          const inBr = (w) => !!(w.bg || w.bgTimed);
+          const under = it.show.some((w) => !inBr(w) && w.text.trim()) && it.show.some(inBr) ? el("span", "bgline") : null;
+          if (under && bsides[ix]) under.classList.add("bg-" + bsides[ix]);
           const shownText = [], groups = [];
           for (const [j, w] of it.show.entries()) {
             w.letters = void 0;
             w.held = void 0;
-            w.under = !!under && j >= tail;
+            w.under = !!under && inBr(w);
             const host = w.under ? under : n;
             if (whole && whole.parentNode !== host) whole = null;
             const mm = e.shown(w.text).match(/^(\s*)(.*?)(\s*)$/s);
@@ -9613,6 +9693,23 @@ ${JSON.stringify(lines)}` }] }],
         b.append(el("span", "lmenu-tick"), el("span", "lmenu-src", label));
         return b;
       };
+      const brLines = lines.filter((i) => {
+        const it = e.model.items[i], ws = it && (it.words || it.est);
+        return !!ws && ws.some((w) => w.bg || w.bgTimed) && ws.some((w) => !w.bg && !w.bgTimed && w.text.trim());
+      });
+      const bHad = e.bracketSides(brLines), bAll = (s) => bHad.every((x) => x === s);
+      const setB = (side) => {
+        this.stopChoosing();
+        if (!e.setBracketSide(brLines, side)) return;
+        this.toast(side == null ? "Words in brackets show under the line." : "Words in brackets show under the line, on the " + side + ".", 3e3);
+      };
+      const brackets = brLines.length ? [
+        this.sep(),
+        el("div", "lmenu-note", "Words in brackets"),
+        pick4("Under the line", bAll(void 0), () => setB(null)),
+        pick4("Under, on the left", bAll("left"), () => setB("left")),
+        pick4("Under, on the right", bAll("right"), () => setB("right"))
+      ] : [];
       this.menu.replaceChildren(
         el("div", "lmenu-note", its.length === 1 ? "Where does this line go?" : "Where do these " + its.length + " lines go?"),
         pick4("Left", all("v1"), () => set("v1")),
@@ -9622,6 +9719,7 @@ ${JSON.stringify(lines)}` }] }],
         this.sep(),
         ...nextRight != null ? [this.menuEntry("Right, another singer", () => set("v" + nextRight))] : [],
         this.menuEntry("As the lyrics say", () => set(null)),
+        ...brackets,
         this.sep(),
         this.menuEntry("Cancel", () => {
         })

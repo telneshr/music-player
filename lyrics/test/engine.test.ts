@@ -229,6 +229,21 @@ test('lines put left, right or in the middle by hand: no names, more singers on 
   assert.deepEqual(e.placesSet([a, b, c]), [undefined, undefined, undefined]);
 });
 
+test('a line’s words in brackets: under the line as it is, or on the left or right, kept for the song', async () => {
+  const storage = new MemoryStorage();
+  let { e } = engine(fakeFetch(records), storage);
+  play(e, 'lanterns'); await until(() => e.model.kind === 'synced');
+  const [a, b] = e.model.items.map((it, i) => [it, i] as const).filter(([it]) => !it.gap && it.text).map(([, i]) => i);
+  assert.deepEqual(e.bracketSides([a, b]), [undefined, undefined]);
+  assert.equal(e.setBracketSide([a], 'right'), true);
+  ({ e } = engine(fakeFetch(records), storage));
+  play(e, 'lanterns'); await until(() => e.model.kind === 'synced');
+  assert.deepEqual(e.bracketSides([a, b]), ['right', undefined]);
+  assert.equal(e.model.items[a].side ?? '', ''); // (the line itself stays where it was)
+  e.setBracketSide([a], null);
+  assert.deepEqual(e.bracketSides([a, b]), [undefined, undefined]);
+});
+
 test('sections an upload left out are filled in from the complete text, marked as not timed', () => {
   const all = placeholderLines(12);
   const T = times(12, 10, 4);

@@ -230,6 +230,9 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .bgline { display: block; margin-top: .2em; font-size: .64em; font-weight: 600; line-height: 1.2; opacity: .6; transition: opacity .6s ease; }
 .line.active .bgline { opacity: 1; }
 .bgline .w.bgs { font-size: 1em; }
+/* ...set to the left or the right of the line (from its Speaker menu). */
+.bgline.bg-left { text-align: left; }
+.bgline.bg-right { text-align: right; }
 
 /* Translation shown under the sung line. */
 .line .tr {

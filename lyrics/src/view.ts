@@ -584,7 +584,10 @@ export class LyricsView {
       return;
     }
     if (m.kind !== 'synced') return;
+    const bsides = e.bracketSides(m.items.map((_, k) => k));
+    let ix = -1;
     for (const it of m.items) {
+      ix++;
       // (Lyrics timed by line: their words at guessed times, unless they're to show a line at a time.)
       it.show = it.gap ? null : it.words ? it.words : it.est && !e.options.lineByLine ? it.est : null;
       const n = el('div');
@@ -595,14 +598,16 @@ export class LyricsView {
       } else if (it.show) {
         n.className = 'line words';
         let whole: HTMLElement | null = null;
-        // Timed background vocals at the end of a line go on their own line under it.
-        let tail = it.show.length;
-        while (tail > 0 && it.show[tail - 1].bgTimed) tail--;
-        const under = tail > 0 && tail < it.show.length ? el('span', 'bgline') : null;
+        // Words in brackets (background vocals, a second voice) go on their own smaller row under the
+        // line's other words, wherever they are in it: under the line as it is, or on the left or the right
+        // as set for the line. (A line all in brackets stays as it is.)
+        const inBr = (w: { bg?: boolean; bgTimed?: boolean }) => !!(w.bg || w.bgTimed);
+        const under = it.show.some((w) => !inBr(w) && w.text.trim()) && it.show.some(inBr) ? el('span', 'bgline') : null;
+        if (under && bsides[ix]) under.classList.add('bg-' + bsides[ix]);
         const shownText: string[] = [], groups: (HTMLElement | null)[] = [];
         for (const [j, w] of it.show.entries()) {
           w.letters = undefined; w.held = undefined;
-          w.under = !!under && j >= tail;
+          w.under = !!under && inBr(w);
           const host = w.under ? under! : n;
           if (whole && whole.parentNode !== host) whole = null;
           const mm = e.shown(w.text).match(/^(\s*)(.*?)(\s*)$/s)!;
@@ -1008,6 +1013,21 @@ export class LyricsView {
       b.append(el('span', 'lmenu-tick'), el('span', 'lmenu-src', label));
       return b;
     };
+    // Words in brackets in them (with other words): under the line as it is, or on the left or the right.
+    const brLines = lines.filter((i) => { const it = e.model.items[i], ws = it && (it.words || it.est); return !!ws && ws.some((w) => w.bg || w.bgTimed) && ws.some((w) => !w.bg && !w.bgTimed && w.text.trim()); });
+    const bHad = e.bracketSides(brLines), bAll = (s: 'left' | 'right' | undefined) => bHad.every((x) => x === s);
+    const setB = (side: 'left' | 'right' | null) => {
+      this.stopChoosing();
+      if (!e.setBracketSide(brLines, side)) return;
+      this.toast(side == null ? 'Words in brackets show under the line.' : 'Words in brackets show under the line, on the ' + side + '.', 3000);
+    };
+    const brackets = brLines.length ? [
+      this.sep(),
+      el('div', 'lmenu-note', 'Words in brackets'),
+      pick('Under the line', bAll(undefined), () => setB(null)),
+      pick('Under, on the left', bAll('left'), () => setB('left')),
+      pick('Under, on the right', bAll('right'), () => setB('right')),
+    ] : [];
     this.menu.replaceChildren(
       el('div', 'lmenu-note', its.length === 1 ? 'Where does this line go?' : 'Where do these ' + its.length + ' lines go?'),
       pick('Left', all('v1'), () => set('v1')),
@@ -1017,6 +1037,7 @@ export class LyricsView {
       this.sep(),
       ...(nextRight != null ? [this.menuEntry('Right, another singer', () => set('v' + nextRight))] : []),
       this.menuEntry('As the lyrics say', () => set(null)),
+      ...brackets,
       this.sep(),
       this.menuEntry('Cancel', () => {}),
     );
@@ -1180,7 +1201,7 @@ export class LyricsView {
     if (!marks.length && !notes.length) return;
     const noteText = notes.map((x) => x.text).join(' | ').slice(0, 1000);
     this.stopChoosing();
-    const time = (fixes: { item: number; fix: string[]; word?: number }[]) => {
+    const time = (fixes: { item: number; fix: string[]; word?: number; start?: number }[]) => {
       const req = e.aiRequest(fixes);
       if (req && this.onAiTime) this.onAiTime(noteText ? { ...req, note: noteText } : req);
       // (Never nothing at all: say it couldn't be asked.)

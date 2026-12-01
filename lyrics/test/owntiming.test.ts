@@ -769,6 +769,45 @@ test('a note about one word of a line: that word is what the AI times again, fro
   assert.deepEqual(e.markResult(req.key), { marked: 1, changed: 1 });
 });
 
+test('a note about a line’s brackets: a fix on each bracketed word, never the line; a time it gives goes with it', async () => {
+  let reply: unknown = {};
+  const echo: LrcRecord = { ...upload, syncedLyrics: '[00:02.00]Paper boats (on the river)\n[00:05.00]drift away\n[00:08.00]', plainLyrics: 'Paper boats (on the river)\ndrift away' };
+  const fetch = (async (url: string) => {
+    if (url.includes('lrclib')) return fakeResponse({ status: 200, body: url.includes('/search') ? [echo] : echo });
+    if (url.includes('generativelanguage')) return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }] }), text: async () => '' };
+    return fakeResponse({ status: 404, body: {} });
+  }) as unknown as FetchLike;
+  const e = new LyricsEngine({ fetch, storage: new MemoryStorage(), debounceMs: 0, durationWaitMs: 0 });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.0, 2.5, 3.0, 3.3, 3.6], [5.0, 5.5]]), true);
+  e.setGeminiKey('test-key');
+  const first = e.model.items.findIndex((it) => !it.gap && it.text && /boats/.test(it.text));
+  // "The brackets start earlier": each bracketed word, as shown too late; the line itself isn't marked.
+  reply = { fixes: [{ line: 1, brackets: true, fix: ['late'] }], speakers: [], summary: '' };
+  let out = await e.readTimingNotes([], [{ items: [first], text: 'a note' }]);
+  assert.ok(!('problem' in out));
+  if ('problem' in out) return;
+  assert.deepEqual(out.fixes, [2, 3, 4].map((word) => ({ item: first, fix: ['late'], word })));
+  // "They come in at 0:02.2": no fix named, so the time says which way; it goes on the group's first word.
+  reply = { fixes: [{ line: 1, brackets: true, fix: [], at: '0:02.2' }], speakers: [], summary: '' };
+  out = await e.readTimingNotes([], [{ items: [first], text: 'a note' }]);
+  if ('problem' in out) return assert.fail(out.problem);
+  assert.deepEqual(out.fixes[0], { item: first, fix: ['late'], word: 2, start: 2.2 });
+  assert.equal(out.fixes[1].start, undefined);
+  // Asked of the AI: those words, where each started, the time on the first; nothing about the line itself.
+  const asked = e.aiRequest(out.fixes)!;
+  assert.deepEqual(asked.lines[0].lineFix, []);
+  assert.deepEqual(asked.lines[0].wordFixes, [{ word: 2, fix: ['late'], was: 3, start: 2.2 }, { word: 3, fix: ['late'], was: 3.3 }, { word: 4, fix: ['late'], was: 3.6 }]);
+  // A time for a whole line goes with the line.
+  reply = { fixes: [{ line: 2, fix: ['early'], at: '0:05.6' }], speakers: [], summary: '' };
+  out = await e.readTimingNotes([], [{ items: [first], text: 'a note' }]);
+  if ('problem' in out) return assert.fail(out.problem);
+  const line2 = e.aiRequest(out.fixes)!.lines[1];
+  assert.deepEqual([line2.fix, line2.start], [['early'], 5.6]);
+});
+
 test('a line’s word timing made here can be adjusted by hand: kept, shown, and checked', async () => {
   const storage = new MemoryStorage();
   const e = engine(storage);

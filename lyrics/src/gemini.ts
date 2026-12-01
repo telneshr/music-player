@@ -264,6 +264,13 @@ export class Gemini {
         `each with what's wrong with that word: say "x goes too fast, y is stuck" gives x "fast" and y "long". Words repeated quickly ` +
         `("na, na, na goes too fast") give one fix for each of those words, "fast". Never fold two problems of a line into one fix ` +
         `about the whole line.\n` +
+        `Words in brackets in a line are a second voice (backing vocals, an echo), sung over the line's other words or after them. ` +
+        `When a note is about them ("the brackets start earlier", "the backing vocals come in sooner"), set "brackets" true on the fix ` +
+        `(with "word" and "pos" of one bracketed word when it's about one group of them, else leave "word" empty for all of the ` +
+        `line's brackets): the fix is then about those words only, never about the line's other words or its start. There "late" means ` +
+        `they light up after they're sung (they should start earlier), "early" before. Don't mark the line itself for it.\n` +
+        `When a note says when something starts ("it starts at 2:08", "the brackets come in at 1:50"), give that time in "at" as ` +
+        `minutes:seconds (2:08, or 2:08.5), on the fix it's about (a line, a word, or brackets).\n` +
         `Names in front of a line ("Ana: ...") aren't sung and are already left out of the timing, so a line that started early because ` +
         `of its name is already right: don't mark it "early" for that.\n` +
         `2. speakers: who sings which lines, only where the notes say so. The first singer goes on the left, the others on the right, ` +
@@ -274,7 +281,7 @@ export class Gemini {
         `The lines as shown (number, start, [who sings it, where known], words):\n${rows.join('\n')}\n\nTheir notes:\n${notes.join('\n')}` }] }],
       generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: 'application/json',
         responseSchema: { type: 'OBJECT', properties: {
-          fixes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, word: { type: 'STRING' }, pos: { type: 'INTEGER' }, fix: { type: 'ARRAY', items: { type: 'STRING', enum: ['early', 'late', 'long', 'fast'] } } }, required: ['line', 'fix'], propertyOrdering: ['line', 'word', 'pos', 'fix'] } },
+          fixes: { type: 'ARRAY', items: { type: 'OBJECT', properties: { line: { type: 'INTEGER' }, word: { type: 'STRING' }, pos: { type: 'INTEGER' }, brackets: { type: 'BOOLEAN' }, fix: { type: 'ARRAY', items: { type: 'STRING', enum: ['early', 'late', 'long', 'fast'] } }, at: { type: 'STRING' } }, required: ['line', 'fix'], propertyOrdering: ['line', 'word', 'pos', 'brackets', 'fix', 'at'] } },
           speakers: { type: 'ARRAY', items: { type: 'OBJECT', properties: { from: { type: 'INTEGER' }, to: { type: 'INTEGER' }, name: { type: 'STRING' } }, required: ['from', 'to', 'name'], propertyOrdering: ['from', 'to', 'name'] } },
           summary: { type: 'STRING' },
         }, required: ['fixes', 'speakers', 'summary'], propertyOrdering: ['fixes', 'speakers', 'summary'] } },
