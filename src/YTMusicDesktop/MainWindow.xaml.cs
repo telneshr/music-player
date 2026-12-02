@@ -68,6 +68,7 @@ public partial class MainWindow : Window
         logFile = Path.Combine(dataDir, "test-log.txt");
         placeFile = Path.Combine(dataDir, "window.json");
         if (testLog) File.WriteAllText(logFile, "");
+        LrclibUploads.Init(dataDir, lrclibHttp, Log, () => Dispatcher.BeginInvoke(SendUploads));
         RestorePlace();
         Icon = BitmapFrame.Create(new Uri(Path.Combine(AppContext.BaseDirectory, "ui", "icon.png")));
         tray = MakeTray();
@@ -517,6 +518,7 @@ public partial class MainWindow : Window
                 SendAiDev();
                 SendDiscord();
                 SendDrawMode();
+                SendUploads();
                 return;
             case "setDrawMode":
                 SetDrawMode(id);
@@ -865,11 +867,11 @@ public partial class MainWindow : Window
 
     async Task PublishLyrics(string json)
     {
-        bool ok = false; double wait = 0;
+        bool ok = false; double wait = 0; string? sentBody = null;
         if (Interlocked.Exchange(ref publishing, 1) == 1) return; // (one already on its way: it answers)
         try
         {
-            var body = PublishBody(json);
+            var body = sentBody = PublishBody(json);
             if (body == null) Log("lrclib publish: not valid");
             else
             {
@@ -881,6 +883,14 @@ public partial class MainWindow : Window
         finally { Interlocked.Exchange(ref publishing, 0); }
         Log("lrclib publish ok=" + ok + (wait > 0 ? ", wait " + wait + " s" : ""));
         if (uiReady) Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "publishResult", ok, wait }));
+        // (Kept, and looked for on LRCLIB, so it can be opened there afterwards: see LrclibUploads.)
+        if (ok && sentBody != null) { LrclibUploads.Uploaded(sentBody); SendUploads(); }
+    }
+
+    // The person's uploads to LRCLIB, for the settings (names and numbers only).
+    void SendUploads()
+    {
+        if (uiReady) Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "lrclibUploads", list = LrclibUploads.ForPage() }));
     }
 
     // LRCLIB's publish body from the page's, checked: names and lyrics as text of sensible size.

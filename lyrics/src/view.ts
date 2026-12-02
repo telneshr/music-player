@@ -962,7 +962,7 @@ export class LyricsView {
   /** The app's answer about an upload. */
   uploaded(ok: boolean, wait: number) {
     this.uploading = false;
-    this.toast(ok ? 'Uploaded to LRCLIB. Thanks!' : wait > 0 ? 'LRCLIB is busy: try again in ' + Math.ceil(wait / 60) + ' min.' : 'The upload to LRCLIB didn’t go through. Nothing was published.', 5000);
+    this.toast(ok ? 'Uploaded to LRCLIB. Thanks! It’s listed in Settings, under Lyrics.' : wait > 0 ? 'LRCLIB is busy: try again in ' + Math.ceil(wait / 60) + ' min.' : 'The upload to LRCLIB didn’t go through. Nothing was published.', 5000);
   }
 
   // A box to type in, in the small menu, with a button that takes what's in it.

@@ -2044,6 +2044,37 @@ function restorePlace(text) {
   }
 }
 
+// The person's uploads to LRCLIB, in the settings: each song, when it went, and a button that opens
+// its page on LRCLIB (only its number goes to the host) once LRCLIB lists it.
+function showUploads(list) {
+  const ul = $('uploadsList');
+  $('uploadsRow').hidden = !list.length;
+  ul.replaceChildren(...list.slice(0, 300).map((u) => {
+    const li = document.createElement('li');
+    const text = document.createElement('span'); text.className = 'uptext';
+    const name = document.createElement('span'); name.className = 'upname';
+    name.textContent = [u.track, u.artist].filter(Boolean).join(' – ');
+    name.title = name.textContent;
+    const meta = document.createElement('span'); meta.className = 'upmeta';
+    const at = new Date(Number(u.at) || 0);
+    const when = at.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const id = /^[1-9]\d{0,11}$/.test(String(u.id || '')) ? String(u.id) : '';
+    meta.textContent = 'Uploaded ' + when + (id ? '' : '. LRCLIB doesn’t list it yet.');
+    text.append(name, meta);
+    li.append(text);
+    if (id) {
+      const b = document.createElement('button');
+      b.className = 'btn small'; b.type = 'button';
+      b.title = 'Open this upload on LRCLIB'; b.setAttribute('aria-label', 'Open ' + name.textContent + ' on LRCLIB, in your browser');
+      b.append('Open');
+      b.insertAdjacentHTML('beforeend', '<svg class="ic" aria-hidden="true"><use href="#i-open"/></svg>');
+      b.addEventListener('click', () => send('openLrclib', 0, id));
+      li.append(b);
+    }
+    return li;
+  }));
+}
+
 window.chrome.webview.addEventListener('message', (e) => {
   const m = e.data;
   if (m.type === 'vis') Vis.data(m.b, m.s);
@@ -2088,6 +2119,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     const api = lyricsApi();
     if (api) api.view.uploaded(!!m.ok, Number(m.wait) || 0);
   }
+  else if (m.type === 'lrclibUploads') showUploads(Array.isArray(m.list) ? m.list : []);
   else if (m.type === 'timingSaved') {
     const api = lyricsApi();
     if (api) api.view.toast(m.file ? 'Timing file saved as “' + m.file + '”.' : 'The timing file couldn’t be saved.', 4000);

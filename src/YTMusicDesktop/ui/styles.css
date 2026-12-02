@@ -653,6 +653,13 @@ input.eqslider:disabled { cursor: default; }
 .switch:checked { background: var(--accent); }
 .switch:checked::before { transform: translateX(18px); background: var(--ink); }
 label.setrow:hover .switch:not(:checked) { background: rgba(255, 255, 255, .28); }
+/* The person's uploads to LRCLIB: song, when, and a button to open it there. */
+.uplist { list-style: none; margin: 0; padding: 0; }
+.uplist li { display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 8px 0; }
+.uplist li + li { border-top: 1px solid var(--line); }
+.uplist .uptext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.uplist .upname { font-size: 14px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uplist .upmeta { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 36px; margin: 0; padding: 6px 0; }
 .keyrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 50px; border-top: 1px solid var(--line); }
 .keyrow:nth-child(-n+2) { border-top: 0; }
