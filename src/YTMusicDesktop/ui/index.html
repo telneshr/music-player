@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; frame-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://*.ytimg.com https://*.ggpht.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src https://mvod.itunes.apple.com; script-src 'self'; style-src 'self'; font-src 'self'; frame-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://*.ytimg.com https://*.ggpht.com">
 <title>telnes</title>
 <link rel="stylesheet" href="fonts/cover-fonts.css">
 <link rel="stylesheet" href="styles.css">
@@ -297,6 +297,10 @@
                   <option value="off">Off</option>
                 </select>
               </div>
+              <label class="setrow">
+                <span class="settext"><span class="setname">Animated covers</span><span class="setdesc">Albums with a moving cover on Apple Music show it, on Playing, Home and the album's page. The album's name and artist are looked up on Apple Music; the video is only played, never saved.</span></span>
+                <input class="switch" id="animatedCovers" type="checkbox">
+              </label>
               <div class="setrow">
                 <label class="settext" for="barStyle"><span class="setname">Seek bar</span><span class="setdesc">How the bar showing how far the song has played looks.</span></label>
                 <select id="barStyle" class="text">
@@ -717,6 +721,7 @@
 <script src="covers.js"></script>
 <script src="savedcovers.js"></script>
 <script src="seekbar.js"></script>
+<script src="motioncovers.js"></script>
 <script src="app.js"></script>
 <script src="songmenu.js"></script>
 <script src="themes.js"></script>

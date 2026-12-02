@@ -33,7 +33,7 @@ function setCover(img, url, size, videoId) {
 // time, and one that isn't here yet shows its saved copy or the queue row's small one in the meantime.
 const NOW_COVER_SIZE = 544, QUEUE_ROW_SIZE = 180, NOW_COVERS_KEPT = 6;
 const nowCovers = new Map();
-let nowCoverTurn = 0, coverMoved = '';
+let nowCoverTurn = 0, coverMoved = '', nowMotionKey = '';
 
 const isVideoStill = (url) => /(^|\.)ytimg\.com$/.test(new URL(url).hostname);
 const nowCoverUrl = (url, size = NOW_COVER_SIZE) => (isVideoStill(url) ? url : url.replace(/=w\d+-h\d+/, `=w${size}-h${size}`).replace(/=s\d+/, `=s${size}`));
@@ -143,7 +143,7 @@ const stored = (key, fallback) => {
 };
 const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), aiAuto: stored('aiAuto', false), aiDev: false, elevenSend: stored('elevenSend', 'vocals'), aiModel: stored('aiModel', 'mms') };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, elevenSend: stored('elevenSend', 'vocals'), aiModel: stored('aiModel', 'mms') };
 let elevenKeySet = false; // (whether an ElevenLabs key is saved: the key itself stays with the app)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '';
@@ -660,6 +660,13 @@ function applyState(s) {
     refreshAmbient();
     Theme.sample(art);
     Vis.setCover(art);
+  }
+  // The album's animated cover, if it has one (not over a music video's still, which isn't the album's).
+  const motionKey = JSON.stringify([art, s.artist, s.album]);
+  if (motionKey !== nowMotionKey) {
+    nowMotionKey = motionKey;
+    const album = art && s.album && !isVideoStill(art) ? { artist: s.artist, album: s.album, songs: [s.title] } : null;
+    all('img.npart[data-art], img.heroart[data-art]').forEach((img) => MotionCovers.show(img, album));
   }
 
   all('[data-toggle]').forEach((e) => { e.setAttribute('aria-label', s.playing ? 'Pause' : 'Play'); e.classList.toggle('playing', s.playing); });
@@ -1604,6 +1611,7 @@ function fillDetail(item, scrollTo = 0) {
   const id = browseIdOf(item);
   $('detailArt').hidden = !safeArt(item.art) && !Covers.has(id);
   setItemCover($('detailArt'), item, 680);
+  MotionCovers.show($('detailArt'), null);
   // Your own playlists have ids starting with VL; albums keep their real covers.
   $('detailCover').hidden = !id.startsWith('VL') || !!item.notYours;
   $('detailCover').onclick = () => Covers.open(id, item.title);
@@ -1650,6 +1658,12 @@ function fillDetail(item, scrollTo = 0) {
       });
     }
     const songs = shelves.flatMap((s) => s.items).filter((i) => !(i.endpoint && i.endpoint.browseEndpoint));
+    // An album (not a playlist, and without a cover made here) may have an animated cover.
+    const albumArtist = ((item.artists || [])[0] || {}).name;
+    if (browseId.startsWith('MPRE') && !Covers.has(id) && albumArtist && songs.length && detailItem === item) {
+      const year = Number((String(item.subtitle || '').match(/\b(19|20)\d\d\b/) || [])[0]) || 0;
+      MotionCovers.show($('detailArt'), { artist: albumArtist, album: item.title, songs: songs.map((i) => i.title), count: songs.length, year });
+    }
     const first = item.play ? item : songs[0];
     if (!first) return;
     $('detailBtns').hidden = false;
@@ -1824,6 +1838,13 @@ $('trLang').value = settings.translateTo;
 $('showTr').checked = settings.showTranslations;
 $('lineByLine').checked = settings.lineByLine;
 $('speakerColours').checked = settings.speakerColours;
+$('animatedCovers').checked = settings.animatedCovers;
+MotionCovers.setOn(settings.animatedCovers);
+$('animatedCovers').addEventListener('change', () => {
+  settings.animatedCovers = $('animatedCovers').checked;
+  store('animatedCovers', settings.animatedCovers);
+  MotionCovers.setOn(settings.animatedCovers);
+});
 $('offset').value = settings.offsetMs;
 $('trLang').addEventListener('change', () => {
   settings.translateTo = $('trLang').value.trim() || 'English';
@@ -2030,6 +2051,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'data') applyData(m);
+  else if (m.type === 'motionCover') MotionCovers.answer(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
   else if (m.type === 'aiDev') {
     settings.aiDev = !!m.on;
@@ -2045,6 +2067,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     $('drawModeNow').textContent = m.mode === 'auto' ? (m.light ? 'On now: a game is running.' : 'Off now: no game is running.') : '';
     // (The lyrics blur fewer lines while drawing lighter.)
     lightDrawing = !!m.light;
+    MotionCovers.setLight(lightDrawing); // (no animated covers during games)
     SeekBar.setSlow(lightDrawing); // (the seek bars move once a second then)
     const doc = lyricsFrame.contentDocument;
     if (doc && doc.documentElement) doc.documentElement.classList.toggle('light', lightDrawing);

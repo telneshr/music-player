@@ -507,6 +507,7 @@ public partial class MainWindow : Window
         {
             case "ready":
                 uiReady = true;
+                MotionCovers.Init(dataDir);
                 if (switching) AfterSwitch();
                 UpdateOwnBar();
                 SendGeminiKey();
@@ -555,6 +556,13 @@ public partial class MainWindow : Window
                 return;
             case "betterLyrics":
                 _ = AskBetterLyrics(id ?? "");
+                return;
+            case "motionCover":
+                // Only the album's name, its first artist and its songs' names go to Apple.
+                if (MotionCovers.Read(id ?? "") is { } ask) _ = SendMotionCover(ask);
+                return;
+            case "motionCoverFailed":
+                if (MotionCovers.Read(id ?? "") is { } failed) MotionCovers.Forget(failed.Artist, failed.Album);
                 return;
             case "openBetterLyrics":
                 OpenInBrowser(new Uri("https://betterlyrics.org"));
@@ -654,6 +662,13 @@ public partial class MainWindow : Window
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
                 return;
         }
+    }
+
+    // ---------- animated covers (see MotionCovers.cs) ----------
+    async Task SendMotionCover(MotionCovers.Ask ask)
+    {
+        var url = await MotionCovers.Find(ask, Log);
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "motionCover", artist = ask.Artist, album = ask.Album, url }));
     }
 
     // ---------- lyrics from the Better Lyrics API ----------

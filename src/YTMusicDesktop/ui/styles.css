@@ -430,7 +430,9 @@ input[data-volume]:active::-webkit-slider-thumb { width: 2px; }
 /* A song with only a video: the visualizer in the cover's place, if that's switched on. */
 #coverVis { display: none; position: relative; overflow: hidden; background: color-mix(in srgb, var(--panel) 55%, transparent); }
 .videovis #coverVis { display: block; }
-.videovis .npl img.npart { display: none; }
+.videovis .npl img.npart, .videovis .npl video.npart { display: none; }
+/* Animated covers (motioncovers.js): the video takes the still's place once it plays. */
+.motionunder, .motioncover.motionwait { display: none !important; }
 /* Full screen with both: the visualizer behind the lyrics, dimmed so the words stay easy to read. */
 .bigboth #visPane { visibility: visible; opacity: .45; pointer-events: none; }
 .bigboth #visPane .visnote { display: none; }

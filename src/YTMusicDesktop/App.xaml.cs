@@ -22,6 +22,12 @@ public partial class App : Application
             Shutdown(AiTiming.RunCheck(e.Args.Skip(aiCheck + 1).ToArray()));
             return;
         }
+        var motionCheck = Array.IndexOf(e.Args, "--motion-check");
+        if (motionCheck >= 0)
+        {
+            Shutdown(MotionCovers.RunCheck(e.Args.Skip(motionCheck + 1).ToArray()));
+            return;
+        }
         var aiWrite = Array.IndexOf(e.Args, "--ai-write");
         if (aiWrite >= 0)
         {
