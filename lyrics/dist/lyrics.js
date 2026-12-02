@@ -7228,6 +7228,7 @@ ${JSON.stringify(lines)}` }] }],
     aiAsked = /* @__PURE__ */ new Map();
     // Lines marked as timed wrong when the AI was asked again: each one's word times as they were shown
     // (by the AI's line); and, once it answered, how many of them it changed (see markResult).
+    // (brackets: only the line's words in brackets were marked, these: the others are kept as they were.)
     aiMarks = /* @__PURE__ */ new Map();
     markResults = /* @__PURE__ */ new Map();
     // Songs whose last answer from the AI was the same timing as before (see aiSameAsBefore).
@@ -7368,7 +7369,9 @@ ${JSON.stringify(lines)}` }] }],
               wordFixes: words.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was, ...w.start != null ? { start: w.start } : {} }))
             };
           }
-          marks.set(q2, { old, ...words.length ? marked : {} });
+          const bv = bracketVoice(out[q2].words);
+          const bracketsOnly = words.length > 0 && !line.size && words.every((w) => bv[w.at]) && bv.some((b, j) => !b && !!out[q2].words[j]);
+          marks.set(q2, { old, ...words.length ? marked : {}, ...bracketsOnly ? { brackets: bv } : {} });
         }
       }
       return { key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0, lines: out };
@@ -7424,14 +7427,35 @@ ${JSON.stringify(lines)}` }] }],
     keepAiTiming(key, starts0, ends0) {
       const asked = this.aiAsked.get(key);
       const { starts, ends } = this.foldRepeats(key, starts0, ends0);
-      const marked = new Set(this.aiMarks.get(key)?.keys() ?? []);
-      this.noteMarks(key, starts, ends);
-      if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends, marked);
-      if (!asked || this.ownTimingMade(key) === "hand" && !marked.size) return false;
+      const marks = this.aiMarks.get(key), marked = new Set(marks?.keys() ?? []);
+      if (asked && asked.base.yourWords) {
+        this.noteMarks(key, starts, ends);
+        return this.saveAiYourWords(key, asked.base, starts, ends, marked);
+      }
+      if (!asked || this.ownTimingMade(key) === "hand" && !marked.size) {
+        this.noteMarks(key, starts, ends);
+        return false;
+      }
       const { base } = asked, lines = textLines(base);
-      if (starts.length !== lines.length) return false;
+      if (starts.length !== lines.length) {
+        this.noteMarks(key, starts, ends);
+        return false;
+      }
       const e = this.store.get(this.timingKey(key)), before = e ? parseTiming(e.file) : null;
       const old = before && before.lrclib === Number(base.id) && before.lines.length === lines.length ? before : null;
+      if (marks && old) for (const [q2, m] of marks) {
+        const was = old.lines[q2], now = starts[q2];
+        if (!m.brackets || !was || !now || was.length !== now.length || m.brackets.length !== now.length) continue;
+        const e0 = ends ? ends[q2] : null;
+        const ws = Array.isArray(e0) ? [...e0] : now.map((_, j) => j === now.length - 1 && typeof e0 === "number" ? e0 : null);
+        for (let j = 0; j < now.length; j++) {
+          if (m.brackets[j] || was[j].t == null) continue;
+          now[j] = was[j].t;
+          ws[j] = was[j].end;
+        }
+        if (ends) ends[q2] = ws;
+      }
+      this.noteMarks(key, starts, ends);
       const hand = new Set(old ? old.made === "ai" ? old.hand || [] : old.lines.flatMap((l, i) => l ? [i] : []) : []);
       const keep = (i) => hand.has(i) && !marked.has(i);
       const picked = mergeAnswer(lines, starts, ends, old ? old.lines : null, !old || old.made === "ai", marked, keep);

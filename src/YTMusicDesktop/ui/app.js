@@ -314,6 +314,8 @@ function onAiMessage(m) {
         : 'ElevenLabs didn’t time ' + song + ': ' + m.cloudError + ' The AI on this PC timed it instead. ' + when, m.cloudError ? 9000 : 6000);
       return;
     }
+    // (Never nothing at all when asked: an answer that couldn't be kept is said.)
+    if (!kept && !m.auto && api) { api.view.toast('The AI timed ' + aiSong(m.key) + ' again, but its timing couldn’t be kept: the lyrics shown for it changed meanwhile. Try again with the song on.', 8000); return; }
     const same = kept && api.engine.aiSameAsBefore ? api.engine.aiSameAsBefore(m.key) : false;
     if (kept && !m.auto) {
       const song = aiSong(m.key), when = now ? 'They show now.' : 'They show the next time it plays.';

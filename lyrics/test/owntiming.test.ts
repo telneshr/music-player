@@ -821,6 +821,10 @@ test('a note about a line’s brackets: a fix on each bracketed word, never the 
   const asked = e.aiRequest(out.fixes)!;
   assert.deepEqual(asked.lines[0].lineFix, []);
   assert.deepEqual(asked.lines[0].wordFixes, [{ word: 2, fix: ['late'], was: 3, start: 2.2 }, { word: 3, fix: ['late'], was: 3.3 }, { word: 4, fix: ['late'], was: 3.6 }]);
+  // The AI's answer: the brackets moved, and the line's other words too (timed again): those stay as they were.
+  assert.equal(e.saveAiTiming(req.key, [[1.6, 2.1, 2.2, 2.6, 2.9], [5.0, 5.5]]), true);
+  const kept = parseTiming(e.ownTimingFile()!.text)!;
+  assert.deepEqual(kept.lines[0]!.map((w) => w.t), [2.0, 2.5, 2.2, 2.6, 2.9]);
   // A time for a whole line goes with the line.
   reply = { fixes: [{ line: 2, fix: ['early'], at: '0:05.6' }], speakers: [], summary: '' };
   out = await e.readTimingNotes([], [{ items: [first], text: 'a note' }]);

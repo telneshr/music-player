@@ -1514,6 +1514,18 @@ public partial class MainWindow : Window
 
     void Log(string line)
     {
+        // (The AI's steps are kept anyway, in a small file of their own: counts and states only, never
+        // lyrics or titles, so a timing that went nowhere can be looked into.)
+        if (!testLog && line.StartsWith("ai", StringComparison.Ordinal))
+        {
+            try
+            {
+                var f = Path.Combine(AiTiming.ModelsDir, "ai-log.txt");
+                if (File.Exists(f) && new FileInfo(f).Length > 200_000) File.Delete(f);
+                File.AppendAllText(f, DateTime.Now.ToString("MM-dd HH:mm:ss ") + line + Environment.NewLine);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
         if (!testLog) return;
         try { File.AppendAllText(logFile, DateTime.Now.ToString("HH:mm:ss ") + line + Environment.NewLine); }
         catch (IOException) { }

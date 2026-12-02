@@ -81,7 +81,13 @@ sealed class AiListen
     void Say(string key, string state, bool auto) => toUi(JsonSerializer.Serialize(new { type = "aiStatus", key, state, auto }));
     void Listen(string video) => toPlayer(JsonSerializer.Serialize(new { cmd = "aiListen", value = 0, id = video }));
 
-    static bool Covers(List<(double from, double to)> heard, (double from, double to) w) => heard.Any(h => h.from <= w.from + 0.05 && h.to >= w.to - 0.05);
+    // (Listening to lines marked, the song is moved to each stretch, and the player can land a little after
+    // where it was sent: a stretch heard from up to Landing after its start counts, as a second or two
+    // around each line is heard anyway. Missing that, it was listened for until the song ended.)
+    static bool Covers(List<(double from, double to)> heard, (double from, double to) w, bool jump = false) => heard.Any(h => h.from <= w.from + (jump ? Landing : 0.05) && h.to >= w.to - 0.05);
+    const double Landing = 1.0;
+    // Some of the stretch heard (at least a second of it): enough to time what's in it.
+    static bool Some(List<(double from, double to)> heard, (double from, double to) w) => heard.Any(h => Math.Min(h.to, w.to) - Math.Max(h.from, w.from) >= 1.0);
 
     static string? NoteOf(JsonElement root) =>
         root.TryGetProperty("note", out var n) && n.ValueKind == JsonValueKind.String && n.GetString() is { Length: > 0 } s ? (s.Length > 400 ? s[..400] : s) : null;
@@ -156,7 +162,8 @@ sealed class AiListen
             var mine = k;
             _ = Task.Delay(KeptFor).ContinueWith(_ => { if (kept == mine) kept = null; });
         }
-        if (k != null && k.Video == want.Video && want.Needed.All(w => Covers(k.Heard, w)) && (want.Lines != null || k.Voice.Samples.Length > 0))
+        log($"ai: asked, {want.Needed.Count} stretch(es) wanted{(want.Jump ? " (lines marked)" : "")}, kept: {(k == null ? "none" : k.Video != want.Video ? "another song" : k.Heard.Count + " stretch(es) heard")}");
+        if (k != null && k.Video == want.Video && want.Needed.All(w => Covers(k.Heard, w, want.Jump)) && (want.Lines != null || k.Voice.Samples.Length > 0))
         {
             log($"ai: {(want.Lines == null ? "writing" : "timing")} again from what was heard");
             Say(want.Key, "working", want.Auto);
@@ -202,7 +209,7 @@ sealed class AiListen
         if (n <= 0) return;
         for (int i = 0; i < n; i++) { j.L[start + i] = pcm[2 * i] / 32768f; j.R[start + i] = pcm[2 * i + 1] / 32768f; }
         AddRange(j.Heard, (at, at + n / (double)rate));
-        if (j.Want.Needed.All(w => Covers(j.Heard, w))) { Finish(j); return; }
+        if (j.Want.Needed.All(w => Covers(j.Heard, w, j.Want.Jump))) { Finish(j); return; }
         if (j.Want.Jump) JumpTo(j, at + n / (double)rate);
     }
 
@@ -213,7 +220,7 @@ sealed class AiListen
     // elsewhere (now: where it is, -1 not known), and plays.
     void JumpTo(Job j, double now)
     {
-        var next = j.Want.Needed.Where(w => !Covers(j.Heard, w)).Select(w => ((double from, double to)?)w).FirstOrDefault();
+        var next = j.Want.Needed.Where(w => !Covers(j.Heard, w, j.Want.Jump)).Select(w => ((double from, double to)?)w).FirstOrDefault();
         if (next is not var (from, to)) return;
         if (now >= from - 0.5 && now < to) return; // (playing it now)
         double go = Math.Max(0, from - 0.5);
@@ -261,7 +268,9 @@ sealed class AiListen
     void Finish(Job j)
     {
         if (job == j) { job = null; Listen(""); }
-        bool any = j.Rate > 0 && j.Want.Needed.Any(w => Covers(j.Heard, w));
+        // (Lines marked, part of a stretch heard: what's in it is timed; the rest of the song keeps its timing.)
+        bool any = j.Rate > 0 && j.Want.Needed.Any(w => Covers(j.Heard, w, j.Want.Jump) || (j.Want.Jump && Some(j.Heard, w)));
+        log($"ai: listening ended, {j.Heard.Count} stretch(es) heard, {j.Want.Needed.Count(w => Covers(j.Heard, w, j.Want.Jump))} of {j.Want.Needed.Count} wanted fully");
         if (!any) { log("ai: not enough heard"); Say(j.Want.Key, j.Want.Whole ? "partlyWhole" : "partly", j.Want.Auto); return; }
         Say(j.Want.Key, "working", j.Want.Auto);
         Go(j.Want, null, j);
@@ -362,7 +371,7 @@ sealed class AiListen
             }
             catch (IOException) { }
             if (want.Stopped) { log("ai: stopped, its timing dropped"); return; }
-            bool partly = want.Needed.Any(w => !Covers(heard, w));
+            bool partly = want.Needed.Any(w => !Covers(heard, w, want.Jump));
             log($"ai timed by {k.Voice.Model} on {res.Device}, vocals {(res.Separated ? "separated" : "not separated")}, " + string.Join(", ", res.Seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s")));
             log($"ai: {res.Starts.Count(s => s != null)} of {want.Lines.Count} lines timed, heard in {heard.Count} stretch(es)"); // (counts only)
             toUi(JsonSerializer.Serialize(new { type = "aiTimed", key = want.Key, auto = want.Auto, partly, starts = res.Starts, ends = res.Ends, by, cloudError }));

@@ -883,7 +883,8 @@ export class LyricsEngine implements LyricsHost {
   private aiAsked = new Map<string, { base: LrcRecord; song: string; artist: string; length: number; reps?: number[] }>();
   // Lines marked as timed wrong when the AI was asked again: each one's word times as they were shown
   // (by the AI's line); and, once it answered, how many of them it changed (see markResult).
-  private aiMarks = new Map<string, Map<number, { old: number[]; words?: { at: number; was: number; end?: number }[]; line?: boolean }>>();
+  // (brackets: only the line's words in brackets were marked, these: the others are kept as they were.)
+  private aiMarks = new Map<string, Map<number, { old: number[]; words?: { at: number; was: number; end?: number }[]; line?: boolean; brackets?: boolean[] }>>();
   private markResults = new Map<string, { marked: number; changed: number }>();
   // Songs whose last answer from the AI was the same timing as before (see aiSameAsBefore).
   private aiSame = new Set<string>();
@@ -1006,7 +1007,10 @@ export class LyricsEngine implements LyricsHost {
           out[q] = { ...out[q], fix: [...all], was: lineWas, lineFix: [...line], ...(start != null ? { start } : {}),
             wordFixes: words.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was, ...(w.start != null ? { start: w.start } : {}) })) };
         }
-        marks.set(q, { old, ...(words.length ? marked : {}) });
+        // (Only words in brackets marked: the line's other words stay where they are; see keepAiTiming.)
+        const bv = bracketVoice(out[q].words);
+        const bracketsOnly = words.length > 0 && !line.size && words.every((w) => bv[w.at]) && bv.some((b, j) => !b && !!out[q].words[j]);
+        marks.set(q, { old, ...(words.length ? marked : {}), ...(bracketsOnly ? { brackets: bv } : {}) });
       }
     }
     return { key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0, lines: out };
@@ -1061,14 +1065,29 @@ export class LyricsEngine implements LyricsHost {
   private keepAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null): boolean {
     const asked = this.aiAsked.get(key);
     const { starts, ends } = this.foldRepeats(key, starts0, ends0);
-    const marked = new Set(this.aiMarks.get(key)?.keys() ?? []);
-    this.noteMarks(key, starts, ends);
-    if (asked && asked.base.yourWords) return this.saveAiYourWords(key, asked.base, starts, ends, marked);
-    if (!asked || (this.ownTimingMade(key) === 'hand' && !marked.size)) return false;
+    const marks = this.aiMarks.get(key), marked = new Set(marks?.keys() ?? []);
+    if (asked && asked.base.yourWords) { this.noteMarks(key, starts, ends); return this.saveAiYourWords(key, asked.base, starts, ends, marked); }
+    if (!asked || (this.ownTimingMade(key) === 'hand' && !marked.size)) { this.noteMarks(key, starts, ends); return false; }
     const { base } = asked, lines = textLines(base);
-    if (starts.length !== lines.length) return false;
+    if (starts.length !== lines.length) { this.noteMarks(key, starts, ends); return false; }
     const e = this.store.get<OwnTimingEntry>(this.timingKey(key)), before = e ? parseTiming(e.file) : null;
     const old = before && before.lrclib === Number(base.id) && before.lines.length === lines.length ? before : null;
+    // Lines where only the words in brackets were marked: the rest of the line was right, so it stays as
+    // it was (timed again, the line's other words moved too: Say My Name, 2026-12-02, "the line isn't
+    // wrong, the brackets are").
+    if (marks && old) for (const [q, m] of marks) {
+      const was = old.lines[q], now = starts[q];
+      if (!m.brackets || !was || !now || was.length !== now.length || m.brackets.length !== now.length) continue;
+      const e0 = ends ? ends[q] : null;
+      const ws = Array.isArray(e0) ? [...e0] : now.map((_, j) => (j === now.length - 1 && typeof e0 === 'number' ? e0 : null));
+      for (let j = 0; j < now.length; j++) {
+        if (m.brackets[j] || was[j].t == null) continue;
+        now[j] = was[j].t;
+        ws[j] = was[j].end;
+      }
+      if (ends) ends[q] = ws;
+    }
+    this.noteMarks(key, starts, ends);
     // Lines fixed by hand (all of a timing by hand) stay as they are, unless marked as timed wrong.
     const hand = new Set(old ? (old.made === 'ai' ? old.hand || [] : old.lines.flatMap((l, i) => (l ? [i] : []))) : []);
     const keep = (i: number) => hand.has(i) && !marked.has(i);
