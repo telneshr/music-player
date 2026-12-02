@@ -2034,6 +2034,8 @@ export class LyricsEngine implements LyricsHost {
     // The person's own marks always stay (Gemini is asked to keep them, but left 6 of 14 out once: Light It
     // Up, 2026-12-01); what it reads in the notes is added to them.
     for (const [i, fx] of markOf) if (of[i] != null && fx.length) fixes.set(i + ':-1', { item: i, fix: [...fx] });
+    // (Lines Gemini gave a fix about their brackets, and lines it gave one about the whole line.)
+    const bracketLines = new Set<number>(), wholeLines = new Set<number>();
     for (const f of (Array.isArray(d.fixes) ? d.fixes : []).slice(0, 200)) {
       const i = item(f && f.line);
       if (i < 0 || of[i] == null) continue;
@@ -2051,12 +2053,23 @@ export class LyricsEngine implements LyricsHost {
             const gx = way(fx, start, ws[g[0]].t);
             if (gx.length) g.forEach((j, n) => add(i, j, gx, n === 0 ? start : undefined));
           }
+          bracketLines.add(i);
           continue;
         }
       }
       const gx = way(fx, start, w >= 0 && ws && ws[w] ? ws[w].t : items[i].t);
       if (!gx.length) continue;
       add(i, w, gx, start);
+      if (w < 0) wholeLines.add(i);
+    }
+    // A note about a line's brackets is about them only: a fix Gemini also gave the whole line goes (the
+    // person's own marks stay). ("The bracket ends too early" came back as the brackets shown too late
+    // and the whole line too fast: Say My Name, 2026-12-02, the bracket moved onto a word of the line.)
+    for (const i of bracketLines) {
+      if (!wholeLines.has(i)) continue;
+      const own = markOf.get(i);
+      if (own && own.length) fixes.set(i + ':-1', { item: i, fix: [...own] });
+      else fixes.delete(i + ':-1');
     }
     // (A word named wins over the line's own start: "early" / "late" of the line go when a word of it has one.)
     for (const [k, f] of fixes) {

@@ -5074,7 +5074,8 @@ The lines to translate:
 1. fixes: which lines to time again, and what's wrong with each, as any of "early" (it lights up before it's sung), "late" (it lights up after the singing starts), "long" (it sticks on a word, then rushes the rest), "fast" (the words light up quicker than they're sung). Start from the marks they gave and keep them unless a note says otherwise; add what the notes ask for. Only lines the AI timed can be timed again. Notes only about who sings need no fixes.
 When a note is about one word of a line rather than the line (say, a word in its middle starts too early), give that word in "word", exactly as written in the line, and its place among the line's words in "pos" (from 1): the fix is then about that word only ("early": that word lights up before it's sung). Don't also mark the line itself "early" or "late" for it: the line's start stays. Leave "word" empty for fixes about the whole line.
 A note about several words of one line gives one fix for each of those words (the same line number can come several times), each with what's wrong with that word: say "x goes too fast, y is stuck" gives x "fast" and y "long". Words repeated quickly ("na, na, na goes too fast") give one fix for each of those words, "fast". Never fold two problems of a line into one fix about the whole line.
-Words in brackets in a line are a second voice (backing vocals, an echo), sung over the line's other words or after them. When a note is about them ("the brackets start earlier", "the backing vocals come in sooner"), set "brackets" true on the fix (with "word" and "pos" of one bracketed word when it's about one group of them, else leave "word" empty for all of the line's brackets): the fix is then about those words only, never about the line's other words or its start. There "late" means they light up after they're sung (they should start earlier), "early" before. Don't mark the line itself for it.
+Words in brackets in a line are a second voice (backing vocals, an echo), sung over the line's other words or after them. When a note is about them ("the brackets start earlier", "the backing vocals come in sooner"), set "brackets" true on the fix (with "word" and "pos" of one bracketed word when it's about one group of them, else leave "word" empty for all of the line's brackets): the fix is then about those words only, never about the line's other words or its start. There "late" means they light up after they're sung (they should start earlier), "early" before. Don't mark the line itself for it: a note only about the brackets gives fixes with "brackets" true and nothing else for that line.
+"early" and "late" are only about where something starts. Something that ends too early, ends too soon, is too short or goes by too fast should last longer: that's "fast", never "early" or "late" ("the brackets end too early" is brackets "fast" only).
 When a note says when something starts ("it starts at 2:08", "the brackets come in at 1:50"), give that time in "at" as minutes:seconds (2:08, or 2:08.5), on the fix it's about (a line, a word, or brackets).
 Names in front of a line ("Ana: ...") aren't sung and are already left out of the timing, so a line that started early because of its name is already right: don't mark it "early" for that.
 2. speakers: who sings which lines, only where the notes say so. The first singer goes on the left, the others on the right, lines with no confirmed singer in the middle. A singer's part usually goes on until the next (music) break or the next singer. Give each part as its first and last line numbers and the name; an empty name for lines no one in particular sings. Leave out lines the notes say nothing about: they stay as they are.
@@ -8506,6 +8507,7 @@ ${JSON.stringify(lines)}` }] }],
         fixes.set(k, { item: i, fix: [.../* @__PURE__ */ new Set([...had ? had.fix : [], ...fx])], ...w >= 0 ? { word: w } : {}, ...start != null ? { start } : had && had.start != null ? { start: had.start } : {} });
       };
       for (const [i, fx] of markOf) if (of[i] != null && fx.length) fixes.set(i + ":-1", { item: i, fix: [...fx] });
+      const bracketLines = /* @__PURE__ */ new Set(), wholeLines = /* @__PURE__ */ new Set();
       for (const f of (Array.isArray(d.fixes) ? d.fixes : []).slice(0, 200)) {
         const i = item(f && f.line);
         if (i < 0 || of[i] == null) continue;
@@ -8525,12 +8527,20 @@ ${JSON.stringify(lines)}` }] }],
               const gx2 = way(fx, start, ws[g[0]].t);
               if (gx2.length) g.forEach((j, n) => add(i, j, gx2, n === 0 ? start : void 0));
             }
+            bracketLines.add(i);
             continue;
           }
         }
         const gx = way(fx, start, w >= 0 && ws && ws[w] ? ws[w].t : items[i].t);
         if (!gx.length) continue;
         add(i, w, gx, start);
+        if (w < 0) wholeLines.add(i);
+      }
+      for (const i of bracketLines) {
+        if (!wholeLines.has(i)) continue;
+        const own = markOf.get(i);
+        if (own && own.length) fixes.set(i + ":-1", { item: i, fix: [...own] });
+        else fixes.delete(i + ":-1");
       }
       for (const [k, f] of fixes) {
         if (f.word != null) continue;

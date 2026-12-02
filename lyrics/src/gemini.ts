@@ -268,7 +268,10 @@ export class Gemini {
         `When a note is about them ("the brackets start earlier", "the backing vocals come in sooner"), set "brackets" true on the fix ` +
         `(with "word" and "pos" of one bracketed word when it's about one group of them, else leave "word" empty for all of the ` +
         `line's brackets): the fix is then about those words only, never about the line's other words or its start. There "late" means ` +
-        `they light up after they're sung (they should start earlier), "early" before. Don't mark the line itself for it.\n` +
+        `they light up after they're sung (they should start earlier), "early" before. Don't mark the line itself for it: a note only ` +
+        `about the brackets gives fixes with "brackets" true and nothing else for that line.\n` +
+        `"early" and "late" are only about where something starts. Something that ends too early, ends too soon, is too short or goes ` +
+        `by too fast should last longer: that's "fast", never "early" or "late" ("the brackets end too early" is brackets "fast" only).\n` +
         `When a note says when something starts ("it starts at 2:08", "the brackets come in at 1:50"), give that time in "at" as ` +
         `minutes:seconds (2:08, or 2:08.5), on the fix it's about (a line, a word, or brackets).\n` +
         `Names in front of a line ("Ana: ...") aren't sung and are already left out of the timing, so a line that started early because ` +

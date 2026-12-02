@@ -800,6 +800,14 @@ test('a note about a line’s brackets: a fix on each bracketed word, never the 
   assert.ok(!('problem' in out));
   if ('problem' in out) return;
   assert.deepEqual(out.fixes, [2, 3, 4].map((word) => ({ item: first, fix: ['late'], word })));
+  // Gemini also marking the whole line for a note about its brackets: that goes; the person's own mark stays.
+  reply = { fixes: [{ line: 1, brackets: true, fix: ['fast'] }, { line: 1, fix: ['fast', 'early'] }], speakers: [], summary: '' };
+  out = await e.readTimingNotes([], [{ items: [first], text: 'a note' }]);
+  if ('problem' in out) return assert.fail(out.problem);
+  assert.deepEqual(out.fixes, [2, 3, 4].map((word) => ({ item: first, fix: ['fast'], word })));
+  out = await e.readTimingNotes([{ item: first, fix: ['long'] }], [{ items: [first], text: 'a note' }]);
+  if ('problem' in out) return assert.fail(out.problem);
+  assert.deepEqual(out.fixes, [{ item: first, fix: ['long'] }, ...[2, 3, 4].map((word) => ({ item: first, fix: ['fast'], word }))]);
   // "They come in at 0:02.2": no fix named, so the time says which way; it goes on the group's first word.
   reply = { fixes: [{ line: 1, brackets: true, fix: [], at: '0:02.2' }], speakers: [], summary: '' };
   out = await e.readTimingNotes([], [{ items: [first], text: 'a note' }]);

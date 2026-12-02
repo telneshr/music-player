@@ -877,36 +877,42 @@ public static class AiTiming
         foreach (var (a, b) in found)
         {
             var fx = fixes.Where(x => x.Word >= a && x.Word <= b).OrderBy(x => x.Word).ToList();
-            if (fx.Any(x => x.Start != null || Array.IndexOf(x.Fix, "late") >= 0 || Array.IndexOf(x.Fix, "early") >= 0)) groups.Add((a, b, fx));
+            if (fx.Any(x => x.Start != null || Array.IndexOf(x.Fix, "late") >= 0 || Array.IndexOf(x.Fix, "early") >= 0 || Array.IndexOf(x.Fix, "fast") >= 0)) groups.Add((a, b, fx));
         }
         return groups;
     }
 
     // Where moved brackets go: from the time a note gave; else, shown too late, halfway back to where the
-    // line's first word starts (half a second at least, never before it: marked again, they go on moving
-    // back), and shown too early, halfway on to the end of the line's window. This is a rule, not something
-    // heard. The group keeps the spacing it was shown with (its words' starts as they were, where marked),
-    // BracketOver apart elsewhere; each word lasts until the next, the last BracketMaxWord.
+    // line's first word starts (half a second at least, BracketStep at most, never before it: marked again,
+    // they go on moving back), and shown too early, halfway on to the end of the line's window (the same
+    // limits). This is a rule, not something heard. The group keeps the spacing it was shown with (its
+    // words' starts as they were, where marked), BracketOver apart elsewhere; each word lasts until the
+    // next, the last BracketMaxWord. Going by too fast (ending too soon): they start where they were shown,
+    // FastWord apart at least, the last lasting BracketFastLast (on over the next line's start, as a
+    // backing voice is sung).
     static List<(int w, double s, double? e)> Moved(List<(int a, int b, List<WordFix> fx)> groups, double?[] starts, double? lineT, double winEnd)
     {
         var out_ = new List<(int w, double s, double? e)>();
         double lineStart = starts.Where(t => t != null).Select(t => t!.Value).DefaultIfEmpty(lineT ?? 0).Min();
         foreach (var (a, b, fx) in groups)
         {
-            var first = fx.FirstOrDefault(x => x.Start != null) ?? fx.First(x => Array.IndexOf(x.Fix, "late") >= 0 || Array.IndexOf(x.Fix, "early") >= 0);
+            bool Has(WordFix x, string what) => Array.IndexOf(x.Fix, what) >= 0;
+            var first = fx.FirstOrDefault(x => x.Start != null) ?? fx.FirstOrDefault(x => Has(x, "late") || Has(x, "early")) ?? fx.First();
+            bool fast = fx.Any(x => Has(x, "fast"));
             double was = first.Was, target = first.Start is double s0 ? s0
-                : Array.IndexOf(first.Fix, "late") >= 0 ? Math.Max(Math.Min(lineStart, was), was - Math.Max(0.5, (was - lineStart) / 2))
-                : Math.Max(was, Math.Min(winEnd - 0.3, was + Math.Max(0.5, (winEnd - was) / 2)));
-            double delta = target - was;
+                : Has(first, "late") ? Math.Max(Math.Min(lineStart, was), was - Math.Min(BracketStep, Math.Max(0.5, (was - lineStart) / 2)))
+                : Has(first, "early") ? Math.Max(was, Math.Min(winEnd - 0.3, was + Math.Min(BracketStep, Math.Max(0.5, (winEnd - was) / 2))))
+                : was;
+            double delta = target - was, gap = fast ? FastWord : BracketOver;
             int n = b - a + 1;
             var at = new double[n];
             for (int i = 0; i < n; i++) at[i] = fx.FirstOrDefault(x => x.Word == a + i) is { } f ? f.Was + delta : double.NaN;
             at[first.Word - a] = target;
             int k0 = Array.FindIndex(at, t => !double.IsNaN(t));
-            for (int i = k0 - 1; i >= 0; i--) at[i] = at[i + 1] - BracketOver;
-            for (int i = k0 + 1; i < n; i++) if (double.IsNaN(at[i])) at[i] = at[i - 1] + BracketOver;
-            for (int i = 0; i < n; i++) at[i] = Math.Max(0, i > 0 ? Math.Max(at[i], at[i - 1] + MinWord) : at[i]);
-            for (int i = 0; i < n; i++) out_.Add((a + i, Math.Round(at[i], 2), i == n - 1 ? Math.Round(at[i] + BracketMaxWord, 2) : null));
+            for (int i = k0 - 1; i >= 0; i--) at[i] = at[i + 1] - gap;
+            for (int i = k0 + 1; i < n; i++) if (double.IsNaN(at[i])) at[i] = at[i - 1] + gap;
+            for (int i = 0; i < n; i++) at[i] = Math.Max(0, i > 0 ? Math.Max(at[i], at[i - 1] + (fast ? FastWord : MinWord)) : at[i]);
+            for (int i = 0; i < n; i++) out_.Add((a + i, Math.Round(at[i], 2), i == n - 1 ? Math.Round(at[i] + (fast ? BracketFastLast : BracketMaxWord), 2) : null));
         }
         return out_;
     }
@@ -979,6 +985,9 @@ public static class AiTiming
     const double BracketAfter = 0.25, BracketMaxWord = 0.6;
     // ...and ending a line with less room than this each, they go on into the next line, this long each.
     const double BracketOver = 0.3;
+    // Words in brackets moved by a fix go this far at most, each time (moved by half the line, they landed on
+    // the line's own words: Say My Name, 2026-12-02, 2.4 s back); marked too fast, the last lasts this long.
+    const double BracketStep = 1.0, BracketFastLast = 1.2;
     // ...and lasts at most BracketPerLetter a letter (BracketWordMin for a short word).
     const double BracketPerLetter = 0.12, BracketWordMin = 0.6;
     static void Spread(double?[] st, double?[] we, double? nextLine, LineIn line)
