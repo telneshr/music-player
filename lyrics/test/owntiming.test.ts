@@ -503,14 +503,15 @@ test('a note about several words of one line: each word goes with its own fix', 
   const l = asked.lines[0];
   assert.deepEqual([...l.fix!].sort(), ['fast', 'long']);
   assert.deepEqual(l.lineFix, []);
-  assert.deepEqual(l.wordFixes, [{ word: 0, fix: ['fast'], was: 2.1 }, { word: 1, fix: ['fast'], was: 2.5 }, { word: 3, fix: ['long'], was: 3.2 }]);
+  // (Each with where it went out as shown, here the next word's start: the fix changes it from that.)
+  assert.deepEqual(l.wordFixes, [{ word: 0, fix: ['fast'], was: 2.1, wasEnd: 2.5 }, { word: 1, fix: ['fast'], was: 2.5, wasEnd: 2.8 }, { word: 3, fix: ['long'], was: 3.2, wasEnd: 3.6 }]);
   assert.equal(l.word, undefined);
   // The answer: the marked line counts as changed when one of its words moved.
   assert.equal(e.saveAiTiming(req.key, [[2.1, 2.7, 3.0, 3.2, 3.6], null, [6.2, 6.7]]), true);
   assert.deepEqual(e.markResult(req.key), { marked: 1, changed: 1 });
   // One word only: as before (word and was).
   const one = e.aiRequest([{ item: first, fix: ['late'], word: 2 }])!.lines[0];
-  assert.deepEqual([one.fix, one.word, one.wordFixes], [['late'], 2, undefined]);
+  assert.deepEqual([one.fix, one.word, one.wordFixes, one.was, one.wasEnd], [['late'], 2, undefined, 3, 3.2]);
   // "Just time it again": the line goes marked, nothing wrong in particular (only it is heard again).
   const again = e.aiRequest([{ item: first, fix: ['again'] }])!.lines[0];
   assert.deepEqual([again.fix, again.was], [['again'], 2.1]);
@@ -820,7 +821,7 @@ test('a note about a line’s brackets: a fix on each bracketed word, never the 
   // Asked of the AI: those words, where each started, the time on the first; nothing about the line itself.
   const asked = e.aiRequest(out.fixes)!;
   assert.deepEqual(asked.lines[0].lineFix, []);
-  assert.deepEqual(asked.lines[0].wordFixes, [{ word: 2, fix: ['late'], was: 3, start: 2.2 }, { word: 3, fix: ['late'], was: 3.3 }, { word: 4, fix: ['late'], was: 3.6 }]);
+  assert.deepEqual(asked.lines[0].wordFixes, [{ word: 2, fix: ['late'], was: 3, wasEnd: 3.3, start: 2.2 }, { word: 3, fix: ['late'], was: 3.3, wasEnd: 3.6 }, { word: 4, fix: ['late'], was: 3.6, wasEnd: 5 }]);
   // The AI's answer: the brackets moved, and the line's other words too (timed again): those stay as they were.
   assert.equal(e.saveAiTiming(req.key, [[1.6, 2.1, 2.2, 2.6, 2.9], [5.0, 5.5]]), true);
   const kept = parseTiming(e.ownTimingFile()!.text)!;

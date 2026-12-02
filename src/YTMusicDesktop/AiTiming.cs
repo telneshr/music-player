@@ -44,7 +44,7 @@ public static class AiTiming
     /// all of them (the line is marked) and LineFix what's about the line itself. Start: when a note says
     /// the line (or the one Word) starts, in the song.</remarks>
     public sealed record LineIn(double? T, string[] Words, double? Stop = null, string[]? Fix = null, double? Was = null, int? Word = null, double? At = null,
-        WordFix[]? WordFixes = null, string[]? LineFix = null, double? Start = null)
+        WordFix[]? WordFixes = null, string[]? LineFix = null, double? Start = null, double? WasEnd = null)
     {
         /// <summary>What's wrong with the line itself (not one of its words given in WordFixes).</summary>
         public bool Wrong(string what) => (WordFixes is { Length: > 0 } ? LineFix : Fix) is { } f && Array.IndexOf(f, what) >= 0;
@@ -55,8 +55,9 @@ public static class AiTiming
             WordFixes is { Length: > 0 } ? WordFixes.Any(x => x.Word == w && Array.IndexOf(x.Fix, what) >= 0) : Word == w && Wrong(what);
     }
     /// <summary>One word of a line marked: its place among the line's Words, what's wrong, where it started,
-    /// and when a note says it starts (in the song), if it does.</summary>
-    public sealed record WordFix(int Word, string[] Fix, double Was, double? Start = null);
+    /// and when a note says it starts (in the song), if it does. WasEnd: where it went out as shown (its
+    /// end, or the next word's start), so a mark changes it from that each time (see Longer, Shorter).</summary>
+    public sealed record WordFix(int Word, string[] Fix, double Was, double? Start = null, double? WasEnd = null);
 
     /// <summary>A line as the interface (or a kept run) gives it: {t, words, stop?, fix?, was?}.</summary>
     public static LineIn ReadLine(JsonElement e)
@@ -71,13 +72,14 @@ public static class AiTiming
         WordFix[]? wordFixes = null;
         if (fix is { Length: > 0 } && e.TryGetProperty("wordFixes", out var wf) && wf.ValueKind == JsonValueKind.Array)
             wordFixes = wf.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object)
-                .Select(x => (w: Num(x, "word"), f: Fixes(x, "fix"), was: Num(x, "was"), start: Num(x, "start")))
+                .Select(x => (w: Num(x, "word"), f: Fixes(x, "fix"), was: Num(x, "was"), start: Num(x, "start"), end: Num(x, "wasEnd")))
                 .Where(x => x.w is double i && i >= 0 && i < words.Length && i == Math.Floor(i) && x.f is { Length: > 0 } && x.was != null)
-                .Select(x => new WordFix((int)x.w!.Value, x.f!, x.was!.Value, x.start is >= 0 ? x.start : null)).Take(64).ToArray();
+                .Select(x => new WordFix((int)x.w!.Value, x.f!, x.was!.Value, x.start is >= 0 ? x.start : null, x.end > x.was ? x.end : null)).Take(64).ToArray();
         if (wordFixes is { Length: 0 }) wordFixes = null;
         return new LineIn(Num(e, "t"), words, Num(e, "stop"), fix is { Length: > 0 } ? fix : null, Num(e, "was"),
             fix is { Length: > 0 } && wordFixes == null ? word : null, Num(e, "at"), wordFixes, wordFixes != null ? Fixes(e, "lineFix") ?? [] : null,
-            fix is { Length: > 0 } && Num(e, "start") is >= 0 and var st ? st : null);
+            fix is { Length: > 0 } && Num(e, "start") is >= 0 and var st ? st : null,
+            fix is { Length: > 0 } && wordFixes == null && Num(e, "wasEnd") is double we && we > (Num(e, "was") ?? double.MaxValue) ? we : null);
     }
 
     /// <summary>Per line, per word: when it starts (seconds), or null (not placed). A line is null when
@@ -657,7 +659,7 @@ public static class AiTiming
                 {
                     int na = -1;
                     for (int x = fw + 1; x < line.Words.Length && na < 0; x++) na = ownOwner.IndexOf(x);
-                    if (na >= 0) wordEarly = (2 * (P + na) + 1, (int)((wwas + FastWord) * Fps), 2.0);
+                    if (na >= 0) wordEarly = (2 * (P + na) + 1, (int)((wwas + FastFor(line, fw)) * Fps), 2.0);
                 }
                 else if (line.Wrong("late"))
                 {
@@ -672,7 +674,7 @@ public static class AiTiming
                     for (int x = hw + 1; x < line.Words.Length && na < 0; x++) na = ownOwner.IndexOf(x);
                     if (na >= 0)
                     {
-                        int by = (int)((wwas + HeldMarked) * Fps), rest = line.Words.Length - hw - 1;
+                        int by = (int)((wwas + HeldFor(line, hw)) * Fps), rest = line.Words.Length - hw - 1;
                         late = (2 * (P + na) + 1, by, 2 * (P + L) - 1, by + (int)(Math.Max(1.0, 0.4 * rest) * Fps), 2.0);
                     }
                 }
@@ -764,11 +766,12 @@ public static class AiTiming
                         lates.Add((s0, by, s1, by + (int)(Math.Max(0.6, 0.12 * (b - a + 1)) * Fps), 2.0));
                     }
                     double from = inChain ? Math.Max(chain!.Value, wf.Was) : wf.Was;
-                    if (na >= 0) { earlies.Add((2 * (P + na) + 1, (int)((from + FastWord) * Fps), 2.0)); chain = from + FastWord; chainAt = ownOwner[na]; }
+                    double fastFor = FastFor(line, wf.Word);
+                    if (na >= 0) { earlies.Add((2 * (P + na) + 1, (int)((from + fastFor) * Fps), 2.0)); chain = from + fastFor; chainAt = ownOwner[na]; }
                 }
                 if (Has("long") && !Has("late") && na >= 0)
                 {
-                    int by = (int)((wf.Was + HeldMarked) * Fps), rest = line.Words.Length - wf.Word - 1;
+                    int by = (int)((wf.Was + HeldFor(line, wf.Word)) * Fps), rest = line.Words.Length - wf.Word - 1;
                     lates.Add((2 * (P + na) + 1, by, 2 * (P + L) - 1, by + (int)(Math.Max(1.0, 0.4 * rest) * Fps), 2.0));
                 }
             }
@@ -865,8 +868,22 @@ public static class AiTiming
             // 99 by Jala Brat, 2026-12-01, where the mark changed nothing before.)
             if (lastW >= 0 && lines[k].WordWrong(lastW, "fast") && st[lastW] is double sl)
             {
-                we[lastW] = Math.Round(Math.Max(we[lastW] ?? sl, sl + FastWord), 2);
+                we[lastW] = Math.Round(Math.Max(we[lastW] ?? sl, sl + FastFor(lines[k], lastW)), 2);
                 runOn.Add(k);
+            }
+            // A word marked held too long ends sooner than it was shown (Shorter), wherever the voice was
+            // heard to stop; one marked too fast with room after it (its own end before the next word's
+            // start) lasts longer (Longer). Words in brackets moved are the group's own (see Moved).
+            for (int w = 0; w < st.Length; w++)
+            {
+                if (st[w] is not double s1 || ShownOf(lines[k], w) is not (double ws, double wsEnd)) continue;
+                if (placed[k] is { } pl0 && pl0.Any(p => p.w == w)) continue;
+                double? nextW = null;
+                for (int x = w + 1; x < st.Length && nextW == null; x++) nextW = st[x];
+                double endNow = we[w] ?? nextW ?? next ?? s1 + wsEnd - ws;
+                if (lines[k].WordWrong(w, "long") && endNow > s1 + Shorter(wsEnd - ws) + 0.02) we[w] = Math.Round(s1 + Shorter(wsEnd - ws), 2);
+                if (lines[k].WordWrong(w, "fast") && nextW is double nw && we[w] is double own && own < nw - 0.05)
+                    we[w] = Math.Round(Math.Min(nw - 0.05, Math.Max(own, s1 + Longer(wsEnd - ws))), 2);
             }
             for (int w = 0; w < we.Length; w++)
             {
@@ -875,7 +892,12 @@ public static class AiTiming
                 we[w] = e > s0 + 0.08 ? Math.Round(e, 2) : null;
             }
             if (over != null) Over(st, we, over);
-            if (placed[k] is { } pl) foreach (var (w, s, e) in pl) if (w < st.Length) { st[w] = s; we[w] = e; }
+            // (Moved words in brackets go on over the next line's start BracketFastLast at most.)
+            if (placed[k] is { } pl) foreach (var (w, s, e) in pl) if (w < st.Length)
+            {
+                st[w] = s;
+                we[w] = e is double e1 && next is double nx1 ? Math.Round(Math.Max(s + MinWord, Math.Min(e1, nx1 + BracketFastLast)), 2) : e;
+            }
         }
         return (result, ends, score);
     }
@@ -886,7 +908,7 @@ public static class AiTiming
     {
         var groups = new List<(int a, int b, List<WordFix> fx)>();
         var fixes = line.WordFixes?.ToList()
-            ?? (line.Word is int w1 && line.Was is double was1 && line.Fix != null ? [new WordFix(w1, line.Fix, was1, line.Start)] : []);
+            ?? (line.Word is int w1 && line.Was is double was1 && line.Fix != null ? [new WordFix(w1, line.Fix, was1, line.Start, line.WasEnd)] : []);
         if (fixes.Count == 0) return groups;
         bool other = false; int depth = 0, w0 = -1;
         var found = new List<(int a, int b)>();
@@ -901,7 +923,9 @@ public static class AiTiming
         foreach (var (a, b) in found)
         {
             var fx = fixes.Where(x => x.Word >= a && x.Word <= b).OrderBy(x => x.Word).ToList();
-            if (fx.Any(x => x.Start != null || Array.IndexOf(x.Fix, "late") >= 0 || Array.IndexOf(x.Fix, "early") >= 0 || Array.IndexOf(x.Fix, "fast") >= 0)) groups.Add((a, b, fx));
+            // (Held too long: only where it's known how long they were shown, to shorten them from that.)
+            if (fx.Any(x => x.Start != null || Array.IndexOf(x.Fix, "late") >= 0 || Array.IndexOf(x.Fix, "early") >= 0 || Array.IndexOf(x.Fix, "fast") >= 0
+                || (Array.IndexOf(x.Fix, "long") >= 0 && x.WasEnd != null && x.Word == b))) groups.Add((a, b, fx));
         }
         return groups;
     }
@@ -935,6 +959,31 @@ public static class AiTiming
             int k0 = Array.FindIndex(at, t => !double.IsNaN(t));
             for (int i = k0 - 1; i >= 0; i--) at[i] = at[i + 1] - gap;
             for (int i = k0 + 1; i < n; i++) if (double.IsNaN(at[i])) at[i] = at[i - 1] + gap;
+            // Too fast (too short) or held too long, and it's known how long they were shown: stretched or
+            // squeezed from that (see Longer, Shorter), each word keeping its place in the group, so marking
+            // them again goes on changing them. (A rule that ignored what was shown gave the same timing
+            // each time: Don't Worry, 2026-12-02, "bracket too short" did nothing.)
+            bool shorter = fx.Any(x => Has(x, "long"));
+            var last = fx[^1];
+            if ((fast || shorter) && last.Word == b && last.WasEnd is double shownEnd)
+            {
+                var shown = new double[n];
+                for (int i = 0; i < n; i++) shown[i] = fx.FirstOrDefault(x => x.Word == a + i) is { } f ? f.Was : double.NaN;
+                int s0i = Array.FindIndex(shown, t => !double.IsNaN(t));
+                for (int i = s0i - 1; i >= 0; i--) shown[i] = shown[i + 1] - BracketOver;
+                for (int i = s0i + 1; i < n; i++) if (double.IsNaN(shown[i])) shown[i] = shown[i - 1] + BracketOver;
+                double span = shownEnd - shown[0];
+                if (span > 0.1)
+                {
+                    double from = Math.Max(0, shown[0] + delta);
+                    // (Longer: on over the next line's start as a backing voice is sung, BracketFastLast at
+                    // most past it; see where placed words are put in, in Place.)
+                    double span2 = fast ? Longer(span) : Math.Max(n * MinWord, Shorter(span));
+                    for (int i = 0; i < n; i++)
+                        out_.Add((a + i, Math.Round(from + (shown[i] - shown[0]) * span2 / span, 2), i == n - 1 ? Math.Round(from + span2, 2) : null));
+                    continue;
+                }
+            }
             for (int i = 0; i < n; i++) at[i] = Math.Max(0, i > 0 ? Math.Max(at[i], at[i - 1] + (fast ? FastWord : MinWord)) : at[i]);
             for (int i = 0; i < n; i++) out_.Add((a + i, Math.Round(at[i], 2), i == n - 1 ? Math.Round(at[i] + (fast ? BracketFastLast : BracketMaxWord), 2) : null));
         }
@@ -999,6 +1048,22 @@ public static class AiTiming
     // word held too long ends at most HeldMarked after its last letter, and one that would still last over
     // HeldAlone till the next word ends HeldMarked in.
     const double MovedAtLeast = 0.3, FastMarked = 0.3, HeldMarked = 0.8, HeldAlone = 1.2;
+    // A word (or words in brackets) marked too fast / too short lasts longer than it was shown, and one
+    // marked held too long shorter, by ChangeAtLeast or ChangePart of how long it was shown, whichever is
+    // more: so marking it again always changes it, the way asked.
+    const double ChangeAtLeast = 0.3, ChangePart = 0.35;
+    static double Longer(double shown) => shown + Math.Max(ChangeAtLeast, ChangePart * shown);
+    static double Shorter(double shown) => Math.Max(2 * MinWord, shown - Math.Max(ChangeAtLeast, ChangePart * shown));
+    // Where a marked word was shown: its start and end (null where not known, from an older request).
+    static (double was, double end)? ShownOf(LineIn line, int w)
+    {
+        if (line.WordFixes is { Length: > 0 } wf)
+            return wf.FirstOrDefault(x => x.Word == w) is { WasEnd: double e } x && e > x.Was + 0.05 ? (x.Was, e) : null;
+        return line.Word == w && line.Was is double s && line.WasEnd is double e2 && e2 > s + 0.05 ? (s, e2) : null;
+    }
+    // How long after a word marked too fast the next word starts at the soonest; one held too long, by when.
+    static double FastFor(LineIn line, int w) => ShownOf(line, w) is (double s, double e) ? Math.Max(FastWord, Longer(e - s)) : FastWord;
+    static double HeldFor(LineIn line, int w) => ShownOf(line, w) is (double s, double e) ? Math.Min(HeldMarked, Shorter(e - s)) : HeldMarked;
     // A line or word a note gives a time for starts this near it, either way, or pays for it.
     const double StartNear = 0.3;
     // One word marked too fast lasts at least this long (the next word starts no sooner; the line's last
@@ -1353,8 +1418,8 @@ public static class AiTiming
         WriteVoice(run + ".voice.bin", v);
         File.WriteAllText(run + ".lines.json", JsonSerializer.Serialize(new
         {
-            lines = lines.Select(l => new { t = l.T, words = l.Words, stop = l.Stop, fix = l.Fix, was = l.Was, word = l.Word, at = l.At,
-                wordFixes = l.WordFixes?.Select(x => new { word = x.Word, fix = x.Fix, was = x.Was, start = x.Start }), lineFix = l.LineFix, start = l.Start }),
+            lines = lines.Select(l => new { t = l.T, words = l.Words, stop = l.Stop, fix = l.Fix, was = l.Was, wasEnd = l.WasEnd, word = l.Word, at = l.At,
+                wordFixes = l.WordFixes?.Select(x => new { word = x.Word, fix = x.Fix, was = x.Was, wasEnd = x.WasEnd, start = x.Start }), lineFix = l.LineFix, start = l.Start }),
             heard = heard.Select(h => new[] { h.from, h.to }),
             length,
         }));

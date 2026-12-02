@@ -5075,7 +5075,7 @@ The lines to translate:
 When a note is about one word of a line rather than the line (say, a word in its middle starts too early), give that word in "word", exactly as written in the line, and its place among the line's words in "pos" (from 1): the fix is then about that word only ("early": that word lights up before it's sung). Don't also mark the line itself "early" or "late" for it: the line's start stays. Leave "word" empty for fixes about the whole line.
 A note about several words of one line gives one fix for each of those words (the same line number can come several times), each with what's wrong with that word: say "x goes too fast, y is stuck" gives x "fast" and y "long". Words repeated quickly ("na, na, na goes too fast") give one fix for each of those words, "fast". Never fold two problems of a line into one fix about the whole line.
 Words in brackets in a line are a second voice (backing vocals, an echo), sung over the line's other words or after them. When a note is about them ("the brackets start earlier", "the backing vocals come in sooner"), set "brackets" true on the fix (with "word" and "pos" of one bracketed word when it's about one group of them, else leave "word" empty for all of the line's brackets): the fix is then about those words only, never about the line's other words or its start. There "late" means they light up after they're sung (they should start earlier), "early" before. Don't mark the line itself for it: a note only about the brackets gives fixes with "brackets" true and nothing else for that line.
-"early" and "late" are only about where something starts. Something that ends too early, ends too soon, is too short or goes by too fast should last longer: that's "fast", never "early" or "late" ("the brackets end too early" is brackets "fast" only).
+"early" and "late" are only about where something starts. Something that ends too early, ends too soon, is too short or goes by too fast should last longer: that's "fast", never "early" or "late" ("the brackets end too early" is brackets "fast" only). Something that lasts too long, ends too late or stays lit too long should be shorter: that's "long", never "early" or "late" ("the bracket is too long" is brackets "long" only).
 When a note says when something starts ("it starts at 2:08", "the brackets come in at 1:50"), give that time in "at" as minutes:seconds (2:08, or 2:08.5), on the fix it's about (a line, a word, or brackets).
 Names in front of a line ("Ana: ...") aren't sung and are already left out of the timing, so a line that started early because of its name is already right: don't mark it "early" for that.
 2. speakers: who sings which lines, only where the notes say so. The first singer goes on the left, the others on the right, lines with no confirmed singer in the middle. A singer's part usually goes on until the next (music) break or the next singer. Give each part as its first and last line numbers and the name; an empty name for lines no one in particular sings. Leave out lines the notes say nothing about: they stay as they are.
@@ -7350,14 +7350,14 @@ ${JSON.stringify(lines)}` }] }],
             continue;
           }
           const w = it.words[f.word], end = w.end ?? it.words[f.word + 1]?.t ?? it.end;
-          p.words.push({ at, fix: new Set(fix), was: Math.round(w.t * 100) / 100, ...end != null && Number.isFinite(end) ? { end } : {}, ...f.start != null ? { start: f.start } : {} });
+          p.words.push({ at, fix: new Set(fix), was: Math.round(w.t * 100) / 100, ...end != null && Number.isFinite(end) ? { end: Math.round(end * 100) / 100 } : {}, ...f.start != null ? { start: f.start } : {} });
         }
         for (const [q2, { it, line, words, start }] of per) {
           const old = it.words && it.words.length ? it.words.map((w) => w.t) : [it.t];
           const lineWas = Math.round((it.words && it.words.length ? it.words[0].t : it.t) * 100) / 100;
           const marked = { words: words.map(({ at, was, end }) => ({ at, was, ...end != null ? { end } : {} })), line: line.size > 0 };
           if (!words.length) out[q2] = { ...out[q2], fix: [...line], was: lineWas, ...start != null ? { start } : {} };
-          else if (words.length === 1 && !line.size) out[q2] = { ...out[q2], fix: [...words[0].fix], was: words[0].was, word: words[0].at, ...words[0].start != null ? { start: words[0].start } : {} };
+          else if (words.length === 1 && !line.size) out[q2] = { ...out[q2], fix: [...words[0].fix], was: words[0].was, ...words[0].end != null ? { wasEnd: words[0].end } : {}, word: words[0].at, ...words[0].start != null ? { start: words[0].start } : {} };
           else {
             const all2 = /* @__PURE__ */ new Set([...line, ...words.flatMap((w) => [...w.fix])]);
             out[q2] = {
@@ -7366,7 +7366,7 @@ ${JSON.stringify(lines)}` }] }],
               was: lineWas,
               lineFix: [...line],
               ...start != null ? { start } : {},
-              wordFixes: words.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was, ...w.start != null ? { start: w.start } : {} }))
+              wordFixes: words.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was, ...w.end != null ? { wasEnd: w.end } : {}, ...w.start != null ? { start: w.start } : {} }))
             };
           }
           const bv = bracketVoice(out[q2].words);

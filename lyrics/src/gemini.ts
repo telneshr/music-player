@@ -271,7 +271,9 @@ export class Gemini {
         `they light up after they're sung (they should start earlier), "early" before. Don't mark the line itself for it: a note only ` +
         `about the brackets gives fixes with "brackets" true and nothing else for that line.\n` +
         `"early" and "late" are only about where something starts. Something that ends too early, ends too soon, is too short or goes ` +
-        `by too fast should last longer: that's "fast", never "early" or "late" ("the brackets end too early" is brackets "fast" only).\n` +
+        `by too fast should last longer: that's "fast", never "early" or "late" ("the brackets end too early" is brackets "fast" only). ` +
+        `Something that lasts too long, ends too late or stays lit too long should be shorter: that's "long", never "early" or ` +
+        `"late" ("the bracket is too long" is brackets "long" only).\n` +
         `When a note says when something starts ("it starts at 2:08", "the brackets come in at 1:50"), give that time in "at" as ` +
         `minutes:seconds (2:08, or 2:08.5), on the fix it's about (a line, a word, or brackets).\n` +
         `Names in front of a line ("Ana: ...") aren't sung and are already left out of the timing, so a line that started early because ` +

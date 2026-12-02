@@ -941,7 +941,7 @@ export class LyricsEngine implements LyricsHost {
    *  fixes: lines shown (model.items) the person marked as timed wrong, and what's wrong with each
    *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently.
    *  marking: asked for lines marked (a timing by hand may be, for those lines only). */
-  aiRequest(fixes?: { item: number; fix: string[]; word?: number; start?: number }[] | null, marking = !!(fixes && fixes.length)): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; start?: number }[] }[] } | null {
+  aiRequest(fixes?: { item: number; fix: string[]; word?: number; start?: number }[] | null, marking = !!(fixes && fixes.length)): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[] }[] } | null {
     const key = this.key;
     if (!key || this.timing || !this.aiMayTime(key, marking)) return null;
     const base = this.aiBase(key);
@@ -961,7 +961,7 @@ export class LyricsEngine implements LyricsHost {
       return s == null ? undefined : Math.round((s + sh) * 100) / 100;
     };
     this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
-    const out: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; start?: number }[] }[] = lines.map((l, i) => {
+    const out: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[] }[] = lines.map((l, i) => {
       if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: [] };
       let words = wordsOf(l).map((w) => (UNSUNG.test(w.trim()) ? '' : w.trim()));
       if (reps[i] > 1) { const sung = words.slice(0, -1); words = Array.from({ length: reps[i] }, () => sung).flat(); }
@@ -994,18 +994,18 @@ export class LyricsEngine implements LyricsHost {
         if (had) { fix.forEach((x) => had.fix.add(x)); if (f.start != null) had.start = f.start; continue; }
         // (Where it went out as shown: its end, or the next word's start, or the line's end.)
         const w = it.words![f.word!], end = w.end ?? it.words![f.word! + 1]?.t ?? it.end;
-        p.words.push({ at, fix: new Set(fix), was: Math.round(w.t * 100) / 100, ...(end != null && Number.isFinite(end) ? { end } : {}), ...(f.start != null ? { start: f.start } : {}) });
+        p.words.push({ at, fix: new Set(fix), was: Math.round(w.t * 100) / 100, ...(end != null && Number.isFinite(end) ? { end: Math.round(end * 100) / 100 } : {}), ...(f.start != null ? { start: f.start } : {}) });
       }
       for (const [q, { it, line, words, start }] of per) {
         const old = it.words && it.words.length ? it.words.map((w) => w.t) : [it.t];
         const lineWas = Math.round((it.words && it.words.length ? it.words[0].t : it.t) * 100) / 100;
         const marked = { words: words.map(({ at, was, end }) => ({ at, was, ...(end != null ? { end } : {}) })), line: line.size > 0 };
         if (!words.length) out[q] = { ...out[q], fix: [...line], was: lineWas, ...(start != null ? { start } : {}) };
-        else if (words.length === 1 && !line.size) out[q] = { ...out[q], fix: [...words[0].fix], was: words[0].was, word: words[0].at, ...(words[0].start != null ? { start: words[0].start } : {}) };
+        else if (words.length === 1 && !line.size) out[q] = { ...out[q], fix: [...words[0].fix], was: words[0].was, ...(words[0].end != null ? { wasEnd: words[0].end } : {}), word: words[0].at, ...(words[0].start != null ? { start: words[0].start } : {}) };
         else {
           const all = new Set([...line, ...words.flatMap((w) => [...w.fix])]);
           out[q] = { ...out[q], fix: [...all], was: lineWas, lineFix: [...line], ...(start != null ? { start } : {}),
-            wordFixes: words.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was, ...(w.start != null ? { start: w.start } : {}) })) };
+            wordFixes: words.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was, ...(w.end != null ? { wasEnd: w.end } : {}), ...(w.start != null ? { start: w.start } : {}) })) };
         }
         // (Only words in brackets marked: the line's other words stay where they are; see keepAiTiming.)
         const bv = bracketVoice(out[q].words);
