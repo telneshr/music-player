@@ -44,11 +44,11 @@ test('files from before (a start per word, the line\'s end) are still read', () 
   assert.deepEqual(parseTiming(old)!.lines, [[w(2, 2.4), w(2.4, 2.9), w(2.9, 3.1), w(3.1, 3.4), w(3.4, 4.5)], null, [w(6, 6.6), w(6.6, null)]]);
 });
 
-test('files that aren\'t timing files, or whose times go backwards, are refused', () => {
+test('files that aren\'t timing files, or whose words end before they start, are refused (lines may overlap)', () => {
   const good = formatTiming(timing());
   assert.equal(parseTiming('hello'), null);
   assert.equal(parseTiming(good.replace('text: lrclib 123456', 'text: elsewhere 1')), null);
-  assert.equal(parseTiming(good.replace('L3 6.00', 'L3 1.00')), null);
+  assert.notEqual(parseTiming(good.replace('L3 6.00', 'L3 1.00')), null); // (a line before the one above it: read)
   assert.equal(parseTiming(good.replace('L3', 'L4')), null);
   assert.equal(parseTiming(good.replace('2.00-2.40', '2.00-1.00')), null); // ends before it starts
 });
@@ -171,10 +171,20 @@ test('pick a line, click a word, mark where it starts and ends, save', async () 
   e.pickWord(0, 4);
   e.clearWord();
   e.pickWord(2, 1); // (back where it was)
-  // A word on an earlier line can't start after one that comes later.
-  assert.equal(e.pickWord(0, 4), 1.5);
-  assert.match(e.markStart(7), /^That’s after “\w+” starts \(0:06\.00\)\. Click that word/);
+  // A word may start after the next line does (sung on while it starts): kept, nothing to say.
+  e.pickWord(0, 0); assert.equal(e.markStart(2), '');
+  e.pickWord(0, 4);
+  assert.equal(e.markStart(7), '');
+  assert.equal(e.takeTimingNote(), '');
   assert.equal(e.markStart(3.4), '');
+  // A line's first word after the next line's first: kept, but said (they'd show the other way round).
+  e.pickWord(2, 0);
+  assert.equal(e.markStart(1.0), '');
+  assert.match(e.takeTimingNote(), /^This line now starts before the one above it \(0:02\.00/);
+  assert.equal(e.takeTimingNote(), '');
+  assert.equal(e.markStart(6), '');
+  assert.equal(e.takeTimingNote(), '');
+  e.pickWord(0, 0); e.clearWord(); // (back as it was)
   // A word timed already: picking it goes a little before it.
   assert.equal(e.pickWord(2, 0), 5.5);
   assert.equal(e.timingProgress().done, 3);

@@ -4638,8 +4638,6 @@ ${exception.mark.snippet}`;
     }
     const id = Number((head.text || "").match(/^lrclib (\d{1,12})$/)?.[1]);
     if (!(id > 0) || !/^[0-9a-f]{8}$/.test(head.check || "") || !lines.length) return null;
-    const firsts = lines.map((l) => l ? Math.min(...l.map((w) => w.t ?? Infinity)) : Infinity).filter((t) => Number.isFinite(t));
-    if (firsts.some((t, i) => i > 0 && t < firsts[i - 1])) return null;
     const hand = head.made === "ai" && head.hand ? head.hand.split(/\s+/).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= lines.length).map((n) => n - 1) : [];
     return { song: head.song || "", artist: head.artist || "", length: Number(head.length) || 0, lrclib: id, check: head.check, ...head.made === "ai" ? { made: "ai" } : {}, ...hand.length ? { hand } : {}, lines };
   }
@@ -7048,14 +7046,16 @@ ${JSON.stringify(lines)}` }] }],
       if (own != null) return Math.max(0, own - PICK_BEFORE_S);
       return otherLine ? this.lineSeek(i) : null;
     }
-    // The timed words just before and after a word, in reading order: their start, and where they are. Words
-    // in brackets are a voice of their own, sung over the others: a word in brackets is kept in order with the
-    // bracketed words of its line only, and the others with each other, the brackets left out.
+    // The timed words just before and after a word in its line, in reading order: their start, and where they
+    // are. Words in brackets are a voice of their own, sung over the others: a word in brackets is kept in
+    // order with the bracketed words of its line only, and the others with each other, the brackets left out.
+    // (Words of other lines don't count: a line's words may go on after the next line starts, and the AI's
+    // times for that line may be what's wrong.)
     aroundWord(i, j) {
       const s = this.timing;
-      const voice = s.words.map((w, a) => a >= i - 1 && a <= i + 1 ? bracketVoice(w) : null);
-      const bg = (a, b) => (voice[a] ?? (voice[a] = bracketVoice(s.words[a])))[b];
-      const mine = bg(i, j), lo = mine ? i : 0, hi = mine ? i : s.lines.length - 1;
+      const voice = bracketVoice(s.words[i]);
+      const bg = (_a, b) => voice[b];
+      const mine = bg(i, j), lo = i, hi = i;
       let prev = null, next = null;
       for (let a = i; a >= lo && prev == null; a--) for (let b = a === i ? j - 1 : s.words[a].length - 1; b >= 0; b--) if (s.starts[a][b] != null && bg(a, b) === mine) {
         prev = { t: s.starts[a][b], i: a, j: b };
@@ -7087,8 +7087,28 @@ ${JSON.stringify(lines)}` }] }],
       if (s.ends[i][j] != null && s.ends[i][j] <= at) s.ends[i][j] = null;
       if (prev != null && prev.i === i && s.ends[i][prev.j] != null && s.ends[i][prev.j] > at) s.ends[i][prev.j] = at;
       s.changed = true;
+      const firstOf = (a) => {
+        const ts = (s.starts[a] || []).filter((t) => t != null);
+        return ts.length ? Math.min(...ts) : null;
+      };
+      let up = i - 1, down = i + 1;
+      while (up >= 0 && firstOf(up) == null) up--;
+      while (down < s.lines.length && firstOf(down) == null) down++;
+      const mineFirst = firstOf(i), before = up >= 0 ? firstOf(up) : null, after = down < s.lines.length ? firstOf(down) : null;
+      const whose = (a) => {
+        const ts = s.starts[a];
+        const b = ts.findIndex((t) => t != null && t === firstOf(a));
+        return b >= 0 ? this.whoseStart(a, b) : "";
+      };
+      s.note = mineFirst == null ? "" : after != null && mineFirst > after ? `This line now starts after the next one does (${clockOf(after)}${whose(down)}). Move that line’s first word too, or the two show the other way round.` : before != null && mineFirst < before ? `This line now starts before the one above it (${clockOf(before)}${whose(up)}). Move that line’s first word too, or the two show the other way round.` : "";
       this.onChange("timing");
       return "";
+    }
+    /** What the last mark left to say (it was kept), once; '' for nothing. */
+    takeTimingNote() {
+      const s = this.timing, n = s && s.note ? s.note : "";
+      if (s) s.note = "";
+      return n;
     }
     /** The picked word ends here; then the next word is picked, to go on from here. Returns a problem to show, or ''.
         A line's last word may go on after the next line starts (a held note under the next line); a word
@@ -10056,7 +10076,8 @@ ${JSON.stringify(lines)}` }] }],
     }
     markTiming(which) {
       const p = which === "start" ? this.engine.markStart() : this.engine.markEnd();
-      if (p) this.toast(p, 7e3);
+      const n = p ? "" : this.engine.takeTimingNote();
+      if (p || n) this.toast(p || n, 7e3);
     }
     saveTiming() {
       if (this.engine.saveTiming()) this.toast("Timing saved. It shows for this song from now on.");

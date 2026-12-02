@@ -1354,7 +1354,8 @@ export class LyricsView {
   }
   private markTiming(which: 'start' | 'end') {
     const p = which === 'start' ? this.engine.markStart() : this.engine.markEnd();
-    if (p) this.toast(p, 7000);
+    const n = p ? '' : this.engine.takeTimingNote();
+    if (p || n) this.toast(p || n, 7000);
   }
   private saveTiming() {
     if (this.engine.saveTiming()) this.toast('Timing saved. It shows for this song from now on.');

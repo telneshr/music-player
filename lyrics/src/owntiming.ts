@@ -91,9 +91,10 @@ export function formatTiming(f: OwnTiming): string {
 
 const num = (s: string) => (/^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN);
 
-/** A timing file, or null when it isn't one (or doesn't make sense: lines starting before the line before
- *  them. Within a line, words in brackets are sung over the others: they may start before words ahead of
- *  them, and go on after the next line starts.) */
+/** A timing file, or null when it isn't one (or doesn't make sense: a word ending before it starts). Times
+ *  may go back: words in brackets are sung over the others (they may start before words ahead of them), and
+ *  a line's words may go on after the next line starts, or a line be timed before the one above it while
+ *  it's being fixed (lines show in the order they start). */
 export function parseTiming(text: string): OwnTiming | null {
   const rows = String(text || '').split(/\r?\n/).map((r) => r.trim()).filter(Boolean);
   const old = rows[0] === OLD_FIRST_LINE;
@@ -125,8 +126,6 @@ export function parseTiming(text: string): OwnTiming | null {
   }
   const id = Number((head.text || '').match(/^lrclib (\d{1,12})$/)?.[1]);
   if (!(id > 0) || !/^[0-9a-f]{8}$/.test(head.check || '') || !lines.length) return null;
-  const firsts = lines.map((l) => (l ? Math.min(...l.map((w) => w.t ?? Infinity)) : Infinity)).filter((t) => Number.isFinite(t));
-  if (firsts.some((t, i) => i > 0 && t < firsts[i - 1])) return null;
   const hand = head.made === 'ai' && head.hand ? head.hand.split(/\s+/).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= lines.length).map((n) => n - 1) : [];
   return { song: head.song || '', artist: head.artist || '', length: Number(head.length) || 0, lrclib: id, check: head.check, ...(head.made === 'ai' ? { made: 'ai' as const } : {}), ...(hand.length ? { hand } : {}), lines };
 }

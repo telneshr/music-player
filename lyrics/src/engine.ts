@@ -183,6 +183,8 @@ export interface TimingSession {
   word: number;
   /** Anything marked since it was opened (or last saved). */
   changed: boolean;
+  /** Something to say about the last mark that didn't stop it (see markStart). */
+  note?: string;
 }
 const PICK_BEFORE_S = 0.5; // picking a line or word goes this far before it, to hear it come in
 /** Which words of a line are in brackets: a backing voice, sung over the others (it may start before the
@@ -713,14 +715,16 @@ export class LyricsEngine implements LyricsHost {
     if (own != null) return Math.max(0, own - PICK_BEFORE_S);
     return otherLine ? this.lineSeek(i) : null;
   }
-  // The timed words just before and after a word, in reading order: their start, and where they are. Words
-  // in brackets are a voice of their own, sung over the others: a word in brackets is kept in order with the
-  // bracketed words of its line only, and the others with each other, the brackets left out.
+  // The timed words just before and after a word in its line, in reading order: their start, and where they
+  // are. Words in brackets are a voice of their own, sung over the others: a word in brackets is kept in
+  // order with the bracketed words of its line only, and the others with each other, the brackets left out.
+  // (Words of other lines don't count: a line's words may go on after the next line starts, and the AI's
+  // times for that line may be what's wrong.)
   private aroundWord(i: number, j: number): [{ t: number; i: number; j: number } | null, { t: number; i: number; j: number } | null] {
     const s = this.timing!;
-    const voice = s.words.map((w, a) => (a >= i - 1 && a <= i + 1 ? bracketVoice(w) : null));
-    const bg = (a: number, b: number) => (voice[a] ?? (voice[a] = bracketVoice(s.words[a])))[b];
-    const mine = bg(i, j), lo = mine ? i : 0, hi = mine ? i : s.lines.length - 1;
+    const voice = bracketVoice(s.words[i]);
+    const bg = (_a: number, b: number) => voice[b];
+    const mine = bg(i, j), lo = i, hi = i;
     let prev: { t: number; i: number; j: number } | null = null, next: { t: number; i: number; j: number } | null = null;
     for (let a = i; a >= lo && prev == null; a--) for (let b = a === i ? j - 1 : s.words[a].length - 1; b >= 0; b--) if (s.starts[a][b] != null && bg(a, b) === mine) { prev = { t: s.starts[a][b]!, i: a, j: b }; break; }
     for (let a = i; a <= hi && next == null; a++) for (let b = a === i ? j + 1 : 0; b < s.words[a].length; b++) if (s.starts[a][b] != null && bg(a, b) === mine) { next = { t: s.starts[a][b]!, i: a, j: b }; break; }
@@ -747,8 +751,28 @@ export class LyricsEngine implements LyricsHost {
     // The word before (of the same voice) can't end after this one starts.
     if (prev != null && prev.i === i && s.ends[i][prev.j] != null && s.ends[i][prev.j]! > at) s.ends[i][prev.j] = at;
     s.changed = true;
+    // The line now starting before the line before it, or after the next: kept, but said (the lines show in
+    // the order they start, so they'd swap until the other one is moved too).
+    const firstOf = (a: number) => { const ts = (s.starts[a] || []).filter((t): t is number => t != null); return ts.length ? Math.min(...ts) : null; };
+    // (The nearest lines with a word timed: headings and lines not timed have none.)
+    let up = i - 1, down = i + 1;
+    while (up >= 0 && firstOf(up) == null) up--;
+    while (down < s.lines.length && firstOf(down) == null) down++;
+    const mineFirst = firstOf(i), before = up >= 0 ? firstOf(up) : null, after = down < s.lines.length ? firstOf(down) : null;
+    const whose = (a: number) => { const ts = s.starts[a]; const b = ts.findIndex((t) => t != null && t === firstOf(a)); return b >= 0 ? this.whoseStart(a, b) : ''; };
+    s.note = mineFirst == null ? '' : after != null && mineFirst > after
+      ? `This line now starts after the next one does (${clockOf(after)}${whose(down)}). Move that line’s first word too, or the two show the other way round.`
+      : before != null && mineFirst < before
+        ? `This line now starts before the one above it (${clockOf(before)}${whose(up)}). Move that line’s first word too, or the two show the other way round.`
+        : '';
     this.onChange('timing');
     return '';
+  }
+  /** What the last mark left to say (it was kept), once; '' for nothing. */
+  takeTimingNote(): string {
+    const s = this.timing, n = s && s.note ? s.note : '';
+    if (s) s.note = '';
+    return n;
   }
   /** The picked word ends here; then the next word is picked, to go on from here. Returns a problem to show, or ''.
       A line's last word may go on after the next line starts (a held note under the next line); a word
