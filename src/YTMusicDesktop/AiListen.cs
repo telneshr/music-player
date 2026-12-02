@@ -214,7 +214,9 @@ sealed class AiListen
     }
 
     // Around each line marked, this much more is heard (seconds).
-    const double Around = 2.0;
+    // (3.5: a line marked late, or to be timed again, is looked for up to 3 s before where it was shown;
+    // see AiTiming.Reached.)
+    const double Around = 3.5;
 
     // Listening to some lines only: the song goes to the next stretch not heard yet, when it plays
     // elsewhere (now: where it is, -1 not known), and plays.

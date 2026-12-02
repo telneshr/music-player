@@ -42,9 +42,10 @@ public static class AiTiming
     /// of LRCLIB's times when only the lines marked are heard. WordFixes: several words of the line, each
     /// with what's wrong with it and where it started (a note about more than one word); Fix then holds
     /// all of them (the line is marked) and LineFix what's about the line itself. Start: when a note says
-    /// the line (or the one Word) starts, in the song.</remarks>
+    /// the line (or the one Word) starts, in the song. LookFrom: looked for from there, not from its time
+    /// (set here, see Reached).</remarks>
     public sealed record LineIn(double? T, string[] Words, double? Stop = null, string[]? Fix = null, double? Was = null, int? Word = null, double? At = null,
-        WordFix[]? WordFixes = null, string[]? LineFix = null, double? Start = null, double? WasEnd = null)
+        WordFix[]? WordFixes = null, string[]? LineFix = null, double? Start = null, double? WasEnd = null, double? LookFrom = null)
     {
         /// <summary>What's wrong with the line itself (not one of its words given in WordFixes).</summary>
         public bool Wrong(string what) => (WordFixes is { Length: > 0 } ? LineFix : Fix) is { } f && Array.IndexOf(f, what) >= 0;
@@ -171,6 +172,20 @@ public static class AiTiming
             seconds["find lines"] = Math.Round(clock.Elapsed.TotalSeconds, 2); clock.Restart();
         }
         var expect = given.Select(g => g is double x ? x + shift : (double?)null).ToArray();
+        // Lines marked starting too late, or to be timed again, are looked for farther back (see Reached).
+        var moved = lines.ToList();
+        // (Found there: it's looked for and expected from there. Else it keeps its time, which the line
+        // before is looked for up to, and is looked for from farther back, free to start there: only
+        // where it was shown says by when, see PlaceLines. Its time moved, the line before it, Don't
+        // Worry's 101, was squeezed into a second.)
+        for (int k = 0; k < moved.Count; k++)
+            if (Reached(moved, k, rough, covered) is double t2 && moved[k].T is double t0 && Math.Abs(t2 - t0) > 0.05)
+            {
+                bool found = rough?[k] is double r && Math.Abs(r - t2) < 0.01;
+                moved[k] = found ? moved[k] with { T = t2 } : moved[k] with { LookFrom = t2 };
+                expect[k] = found ? t2 : null;
+            }
+        lines = moved;
         var (starts, ends, score) = PlaceLines(voice.Letters, lines, vocab, covered, length, voice.Separated ? voice.Level : null, expect, out int again);
         PlacedAgain = again;
         seconds["place words"] = Math.Round(clock.Elapsed.TotalSeconds, 2);
@@ -515,12 +530,42 @@ public static class AiTiming
     /// second after the next line's (at most 15 s), and not past the song's end (<paramref name="length"/>,
     /// when known, less a second and a half: YouTube's length can run a little past the sound). Null: the
     /// line has no time.</summary>
+    /// <summary>A line marked starting too late, or to be timed again, is looked for up to MarkedReach
+    /// before where it was shown (not into the line before): from where the whole-song pass found it, when
+    /// that's there, else from that far back. Null: looked for where its time says.</summary>
+    /// <remarks>(Don't Worry, 2026-12-02: its last lines were shown at LRCLIB's times, 2 s late. The
+    /// whole-song pass found the first 2.2 s earlier, too far off its time to be used, and a line's window
+    /// began half a second before its time: marked late, it moved 0.3 s once, then not at all, and "time
+    /// again" changed nothing.)</remarks>
+    static double? Reached(IReadOnlyList<LineIn> lines, int k, double?[]? rough, IReadOnlyList<(double from, double to)>? covered)
+    {
+        var l = lines[k];
+        if (l.T is not double t || l.Fix == null || l.Start != null || (l.Word != null && l.WordFixes == null)) return null;
+        bool late = l.Wrong("late"), again = l.Wrong("again");
+        if (!(late || again) || l.Wrong("early")) return null;
+        double was = l.Was ?? t;
+        double floor = 0;
+        // (Not before the line before could be sung, 0.3 s a word: Don't Worry's 102, marked late too, took
+        // the sound of the line before, much like it, and that one was squeezed into a third of a second.)
+        for (int j = k - 1; j >= 0; j--) if (lines[j].T is double tj) { floor = tj + Math.Max(0.5, 0.3 * lines[j].Words.Length); break; }
+        // (Only as far back as it was heard.)
+        if (covered != null && covered.Where(c => c.from <= t - 0.45 && c.to >= t).Select(c => (double?)c.from).FirstOrDefault() is double cf) floor = Math.Max(floor, cf + 0.55);
+        double lo = Math.Max(floor, Math.Min(t, was) - MarkedReach);
+        double? f = rough?[k] is double r && r >= lo && r <= t + MarkedReach ? r : null;
+        // Late: before where it was shown. Again: where the pass found it, when that's farther off than
+        // a line is moved to otherwise (found at its time, its window isn't opened: Don't Worry's line 98
+        // was then put on the line before's sound).
+        if (late) return f is double a && a < was - 0.1 ? Math.Min(t, a) : lo < t - 0.05 ? lo : null;
+        return f is double b && Math.Abs(b - t) > 0.05 ? b : null;
+    }
+    const double MarkedReach = 3.0;
+
     public static (double from, double to)? Window(IReadOnlyList<LineIn> lines, int k, double length = 0)
     {
         if (lines[k].T is not double t0) return null;
         double? next = null;
         for (int j = k + 1; j < lines.Count; j++) if (lines[j].T is double tj && tj > t0) { next = tj; break; }
-        double from = Math.Max(0, t0 - 0.5);
+        double from = Math.Max(0, Math.Min(t0, lines[k].LookFrom ?? t0) - 0.5);
         // (A line sung several times over, sent with its words that many times, gets longer: about a
         // second a word.)
         double most = Math.Max(15, 0.9 * lines[k].Words.Length);
