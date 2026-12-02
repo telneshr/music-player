@@ -33,6 +33,8 @@ export interface LyricsOptions {
   offsetMs?: number;
   /** Lyrics timed by line light up a line at a time, instead of word by word at guessed times (default false). */
   lineByLine?: boolean;
+  /** Singers named by hand light up in a colour of their own (default true). */
+  speakerColours?: boolean;
 }
 
 /** Everything the host can call. */

@@ -143,7 +143,7 @@ const stored = (key, fallback) => {
 };
 const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), aiAuto: stored('aiAuto', false), aiDev: false, elevenSend: stored('elevenSend', 'vocals'), aiModel: stored('aiModel', 'mms') };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), aiAuto: stored('aiAuto', false), aiDev: false, elevenSend: stored('elevenSend', 'vocals'), aiModel: stored('aiModel', 'mms') };
 let elevenKeySet = false; // (whether an ElevenLabs key is saved: the key itself stays with the app)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '';
@@ -1790,6 +1790,7 @@ $('elevenSend').addEventListener('change', () => { settings.elevenSend = $('elev
 $('trLang').value = settings.translateTo;
 $('showTr').checked = settings.showTranslations;
 $('lineByLine').checked = settings.lineByLine;
+$('speakerColours').checked = settings.speakerColours;
 $('offset').value = settings.offsetMs;
 $('trLang').addEventListener('change', () => {
   settings.translateTo = $('trLang').value.trim() || 'English';
@@ -1810,6 +1811,11 @@ $('aiAuto').addEventListener('change', () => {
   settings.aiAuto = $('aiAuto').checked;
   store('aiAuto', settings.aiAuto);
   if (settings.aiAuto) aiAutoCheck();
+});
+$('speakerColours').addEventListener('change', () => {
+  settings.speakerColours = $('speakerColours').checked;
+  store('speakerColours', settings.speakerColours);
+  applyLyricsOptions();
 });
 $('lineByLine').addEventListener('change', () => {
   settings.lineByLine = $('lineByLine').checked;

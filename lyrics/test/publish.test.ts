@@ -65,6 +65,11 @@ test('the person\'s lyrics, timed by the AI: a Lyricsfile with each word, that r
   assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [6.2, 6.7]], [[null, null, null, null, 4.4], [null, 7.3]]), true);
   d = e.uploadDraft()!;
   assert.equal(d.timing, 'word');
+  // The timing left out: the words alone.
+  const bare = uploadBody(d, { trackName: 'Paper Boats', artistName: 'Demo Band', albumName: '' }, false);
+  assert.equal(bare.syncedLyrics, null);
+  assert.equal(bare.lyricsfile, undefined);
+  assert.equal(bare.plainLyrics, 'Paper boats on the river\ndrift "away"');
   const body = uploadBody(d, { trackName: ' Paper Boats ', artistName: 'Demo Band', albumName: 'Rivers' });
   assert.equal(body.trackName, 'Paper Boats');
   assert.equal(body.duration, 30);

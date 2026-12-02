@@ -67,10 +67,10 @@ export function lyricsfileOf(m: { title: string; artist: string; album: string; 
   return out.join('\n') + '\n';
 }
 
-/** What goes to LRCLIB, with the names the person checked. */
-export function uploadBody(d: UploadDraft, names: { trackName: string; artistName: string; albumName: string }): UploadBody {
+/** What goes to LRCLIB, with the names the person checked (timed false: the words only, no times). */
+export function uploadBody(d: UploadDraft, names: { trackName: string; artistName: string; albumName: string }, timed = true): UploadBody {
   const n = { trackName: names.trackName.trim(), artistName: names.artistName.trim(), albumName: names.albumName.trim() };
-  const lines = d.lines && d.lines.length ? d.lines : null;
+  const lines = timed && d.lines && d.lines.length ? d.lines : null;
   const body: UploadBody = { ...n, duration: Math.round(d.duration), plainLyrics: d.plain, syncedLyrics: lines ? lrcOf(lines) : null };
   if (lines && d.timing === 'word') body.lyricsfile = lyricsfileOf({ title: n.trackName, artist: n.artistName, album: n.albumName, duration: d.duration }, lines, d.plain);
   return body;

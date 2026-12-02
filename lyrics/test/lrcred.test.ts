@@ -197,6 +197,10 @@ test('the line-by-line option is an option like the others', () => {
   assert.equal(e.options.lineByLine, true);
   e.setOptions({ offsetMs: 100 });
   assert.equal(e.options.lineByLine, true);
+  // (Singers' colours: on unless turned off.)
+  assert.equal(e.options.speakerColours, true);
+  e.setOptions({ speakerColours: false });
+  assert.equal(e.options.speakerColours, false);
 });
 
 test('words the AI writes over a source\'s lyrics show as a pick, and the others stay to choose from', async () => {

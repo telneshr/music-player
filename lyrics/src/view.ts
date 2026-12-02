@@ -187,6 +187,7 @@ export class LyricsView {
   private readonly pickerMark: HTMLButtonElement;
   private readonly pickerSpeaker: HTMLButtonElement;
   private choosing = false;
+  private lastChosen = -1; // (the line clicked last while choosing: Shift+click chooses from there)
   // Marking lines timed wrong (while choosing): for which song and how many lines, each shown line's line
   // for the AI, the marks, the lines picked now, and whether the next click starts a new pick.
   // (notes: by line, for the pick they were written for; song: the note with nothing picked.)
@@ -427,7 +428,11 @@ export class LyricsView {
       if (!this.choosing) return;
       ev.stopPropagation();
       const i = this.lineAt(ev.target);
-      if (i >= 0) { if (this.marking) this.toggleMarkLine(i); else this.toggleChosen(i); }
+      if (i < 0) return;
+      if (this.marking) this.toggleMarkLine(i);
+      // (Shift+click: every line from the one clicked before to this one is chosen.)
+      else if (ev.shiftKey && this.lastChosen >= 0 && this.lastChosen !== i) { window.getSelection()?.removeAllRanges(); this.chooseRange(this.lastChosen, i); }
+      else this.toggleChosen(i);
     }, true);
     window.addEventListener('mousedown', (ev) => this.onAnyMouseDown(ev), true);
     window.addEventListener('click', (ev) => {
@@ -641,7 +646,7 @@ export class LyricsView {
       }
       if (it.fill) n.classList.add('fill');
       if (it.side) n.classList.add('side-' + it.side);
-      if (it.sc != null && it.sc >= 0 && !it.gap) {
+      if (it.sc != null && it.sc >= 0 && !it.gap && e.options.speakerColours) {
         n.style.setProperty('--hi', SINGER_COLOURS[it.sc]);
         n.style.setProperty('--fill', SINGER_COLOURS[it.sc]);
         n.style.setProperty('--lo', SINGER_COLOURS[it.sc].replace('1)', '.34)'));
@@ -918,13 +923,23 @@ export class LyricsView {
     const title = field('Title', d.trackName, 200), artist = field('Artist', d.artistName, 200), album = field('Album', d.albumName, 200);
     const n = d.plain.split('\n').filter((l) => l.trim()).length;
     const len = d.duration > 0 ? Math.floor(d.duration / 60) + ':' + String(Math.round(d.duration % 60)).padStart(2, '0') : 'unknown';
-    const how = d.timing === 'word' ? 'every word timed' : d.timing === 'line' ? 'timed by line' : 'not timed';
+    // (Timed lyrics: the timing goes too unless it's turned off, the words then going alone.)
+    const withTimes = document.createElement('input');
+    withTimes.type = 'checkbox';
+    withTimes.checked = d.timing !== 'none';
+    const timesRow = el('label', 'lmenu-check');
+    timesRow.append(withTimes, el('span', '', 'Upload the timing too'));
+    const how = () => (!withTimes.checked ? 'not timed' : d.timing === 'word' ? 'every word timed' : 'timed by line');
+    const summary = el('div', 'lmenu-note');
+    const sum = () => { summary.textContent = n + ' lines, ' + how() + ', ' + len + ' long.'; };
+    withTimes.addEventListener('change', sum);
+    sum();
     const go = this.button('lmenu-item lmenu-go', 'Upload to LRCLIB', () => {
       const names = { trackName: title.box.value, artistName: artist.box.value, albumName: album.box.value };
       if (!names.trackName.trim() || !names.artistName.trim()) { this.toast('The title and the artist are needed.', 3000); return; }
       this.closeMenu();
       this.uploading = true;
-      this.onUpload!(JSON.stringify(uploadBody(d, names)));
+      this.onUpload!(JSON.stringify(uploadBody(d, names, withTimes.checked)));
       this.toast('Uploading to LRCLIB. It first gives a small puzzle to solve, which can take a minute.', 6000);
     });
     const enter = (ev: KeyboardEvent) => { if (ev.key === 'Enter') { ev.preventDefault(); go.click(); } };
@@ -933,7 +948,8 @@ export class LyricsView {
       el('div', 'lmenu-note', (d.update ? 'LRCLIB has lyrics for this song: these go in as a new version, and it keeps the ones before. ' : '')
         + 'Everyone who uses LRCLIB will see them, and an upload can’t be taken back. Check the names match the song as it was released.'),
       title.row, artist.row, album.row,
-      el('div', 'lmenu-note', n + ' lines, ' + how + ', ' + len + ' long.'),
+      ...(d.timing !== 'none' ? [timesRow] : []),
+      summary,
       go, this.menuEntry('Cancel', () => {}),
     );
     this.menu.hidden = false;
@@ -1738,6 +1754,7 @@ export class LyricsView {
   private startChoosing(first: number) {
     this.choosing = true;
     this.chosen.clear();
+    this.lastChosen = -1;
     this.startFree(true);
     this.root.classList.add('choosing');
     this.picker.hidden = false;
@@ -1750,8 +1767,24 @@ export class LyricsView {
     if (!this.lineText(i).trim()) return;
     if (this.chosen.has(i)) this.chosen.delete(i); else this.chosen.add(i);
     this.nodes[i].classList.toggle('chosen', this.chosen.has(i));
+    this.lastChosen = i;
+    this.chosenCount();
+  }
+
+  // Every line with words from a to b (either way round) chosen.
+  private chooseRange(a: number, b: number) {
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
+      if (!this.nodes[i] || !this.lineText(i).trim()) continue;
+      this.chosen.add(i);
+      this.nodes[i].classList.add('chosen');
+    }
+    this.lastChosen = b;
+    this.chosenCount();
+  }
+
+  private chosenCount() {
     const n = this.chosen.size;
-    this.pickerCount.textContent = n === 1 ? '1 line chosen' : `${n} lines chosen`;
+    this.pickerCount.textContent = n === 1 ? '1 line chosen. Shift+click another to choose the lines between' : `${n} lines chosen`;
     this.pickerGo.disabled = this.pickerMark.disabled = this.pickerSpeaker.disabled = !n;
   }
 

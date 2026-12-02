@@ -6617,7 +6617,7 @@ ${JSON.stringify(lines)}` }] }],
     model = emptyModel2(null);
     showing = null;
     // the record behind the model
-    options = { translateTo: "English", showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false };
+    options = { translateTo: "English", showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false, speakerColours: true };
     tr = { key: "", on: null, busy: false };
     trFill = null;
     searchedAgainAt = -Infinity;
@@ -6813,6 +6813,7 @@ ${JSON.stringify(lines)}` }] }],
       if (typeof o.offsetMs === "number" && Number.isFinite(o.offsetMs)) this.options.offsetMs = o.offsetMs;
       if (typeof o.latinLetters === "boolean") this.options.latinLetters = o.latinLetters;
       if (typeof o.lineByLine === "boolean") this.options.lineByLine = o.lineByLine;
+      if (typeof o.speakerColours === "boolean") this.options.speakerColours = o.speakerColours;
       this.onChange("translation");
     }
     /** Text as it's shown: in Latin letters when that's turned on. Only ever for showing, never for looking up lyrics. */
@@ -8647,9 +8648,9 @@ ${JSON.stringify(lines)}` }] }],
     out.push("plain: " + q(plain));
     return out.join("\n") + "\n";
   }
-  function uploadBody(d, names) {
+  function uploadBody(d, names, timed2 = true) {
     const n = { trackName: names.trackName.trim(), artistName: names.artistName.trim(), albumName: names.albumName.trim() };
-    const lines = d.lines && d.lines.length ? d.lines : null;
+    const lines = timed2 && d.lines && d.lines.length ? d.lines : null;
     const body = { ...n, duration: Math.round(d.duration), plainLyrics: d.plain, syncedLyrics: lines ? lrcOf2(lines) : null };
     if (lines && d.timing === "word") body.lyricsfile = lyricsfileOf({ title: n.trackName, artist: n.artistName, album: n.albumName, duration: d.duration }, lines, d.plain);
     return body;
@@ -8792,6 +8793,8 @@ ${JSON.stringify(lines)}` }] }],
     pickerMark;
     pickerSpeaker;
     choosing = false;
+    lastChosen = -1;
+    // (the line clicked last while choosing: Shift+click chooses from there)
     // Marking lines timed wrong (while choosing): for which song and how many lines, each shown line's line
     // for the AI, the marks, the lines picked now, and whether the next click starts a new pick.
     // (notes: by line, for the pick they were written for; song: the note with nothing picked.)
@@ -9044,10 +9047,12 @@ ${JSON.stringify(lines)}` }] }],
         if (!this.choosing) return;
         ev.stopPropagation();
         const i = this.lineAt(ev.target);
-        if (i >= 0) {
-          if (this.marking) this.toggleMarkLine(i);
-          else this.toggleChosen(i);
-        }
+        if (i < 0) return;
+        if (this.marking) this.toggleMarkLine(i);
+        else if (ev.shiftKey && this.lastChosen >= 0 && this.lastChosen !== i) {
+          window.getSelection()?.removeAllRanges();
+          this.chooseRange(this.lastChosen, i);
+        } else this.toggleChosen(i);
       }, true);
       window.addEventListener("mousedown", (ev) => this.onAnyMouseDown(ev), true);
       window.addEventListener("click", (ev) => {
@@ -9271,7 +9276,7 @@ ${JSON.stringify(lines)}` }] }],
         }
         if (it.fill) n.classList.add("fill");
         if (it.side) n.classList.add("side-" + it.side);
-        if (it.sc != null && it.sc >= 0 && !it.gap) {
+        if (it.sc != null && it.sc >= 0 && !it.gap && e.options.speakerColours) {
           n.style.setProperty("--hi", SINGER_COLOURS[it.sc]);
           n.style.setProperty("--fill", SINGER_COLOURS[it.sc]);
           n.style.setProperty("--lo", SINGER_COLOURS[it.sc].replace("1)", ".34)"));
@@ -9604,7 +9609,18 @@ ${JSON.stringify(lines)}` }] }],
       const title = field("Title", d.trackName, 200), artist = field("Artist", d.artistName, 200), album = field("Album", d.albumName, 200);
       const n = d.plain.split("\n").filter((l) => l.trim()).length;
       const len = d.duration > 0 ? Math.floor(d.duration / 60) + ":" + String(Math.round(d.duration % 60)).padStart(2, "0") : "unknown";
-      const how = d.timing === "word" ? "every word timed" : d.timing === "line" ? "timed by line" : "not timed";
+      const withTimes = document.createElement("input");
+      withTimes.type = "checkbox";
+      withTimes.checked = d.timing !== "none";
+      const timesRow = el("label", "lmenu-check");
+      timesRow.append(withTimes, el("span", "", "Upload the timing too"));
+      const how = () => !withTimes.checked ? "not timed" : d.timing === "word" ? "every word timed" : "timed by line";
+      const summary = el("div", "lmenu-note");
+      const sum = () => {
+        summary.textContent = n + " lines, " + how() + ", " + len + " long.";
+      };
+      withTimes.addEventListener("change", sum);
+      sum();
       const go = this.button("lmenu-item lmenu-go", "Upload to LRCLIB", () => {
         const names = { trackName: title.box.value, artistName: artist.box.value, albumName: album.box.value };
         if (!names.trackName.trim() || !names.artistName.trim()) {
@@ -9613,7 +9629,7 @@ ${JSON.stringify(lines)}` }] }],
         }
         this.closeMenu();
         this.uploading = true;
-        this.onUpload(JSON.stringify(uploadBody(d, names)));
+        this.onUpload(JSON.stringify(uploadBody(d, names, withTimes.checked)));
         this.toast("Uploading to LRCLIB. It first gives a small puzzle to solve, which can take a minute.", 6e3);
       });
       const enter = (ev) => {
@@ -9628,7 +9644,8 @@ ${JSON.stringify(lines)}` }] }],
         title.row,
         artist.row,
         album.row,
-        el("div", "lmenu-note", n + " lines, " + how + ", " + len + " long."),
+        ...d.timing !== "none" ? [timesRow] : [],
+        summary,
         go,
         this.menuEntry("Cancel", () => {
         })
@@ -10479,6 +10496,7 @@ ${JSON.stringify(lines)}` }] }],
     startChoosing(first) {
       this.choosing = true;
       this.chosen.clear();
+      this.lastChosen = -1;
       this.startFree(true);
       this.root.classList.add("choosing");
       this.picker.hidden = false;
@@ -10491,8 +10509,22 @@ ${JSON.stringify(lines)}` }] }],
       if (this.chosen.has(i)) this.chosen.delete(i);
       else this.chosen.add(i);
       this.nodes[i].classList.toggle("chosen", this.chosen.has(i));
+      this.lastChosen = i;
+      this.chosenCount();
+    }
+    // Every line with words from a to b (either way round) chosen.
+    chooseRange(a, b) {
+      for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
+        if (!this.nodes[i] || !this.lineText(i).trim()) continue;
+        this.chosen.add(i);
+        this.nodes[i].classList.add("chosen");
+      }
+      this.lastChosen = b;
+      this.chosenCount();
+    }
+    chosenCount() {
       const n = this.chosen.size;
-      this.pickerCount.textContent = n === 1 ? "1 line chosen" : `${n} lines chosen`;
+      this.pickerCount.textContent = n === 1 ? "1 line chosen. Shift+click another to choose the lines between" : `${n} lines chosen`;
       this.pickerGo.disabled = this.pickerMark.disabled = this.pickerSpeaker.disabled = !n;
     }
     stopChoosing() {

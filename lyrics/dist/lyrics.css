@@ -363,6 +363,9 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 /* The upload's names: a label over each box. */
 .lmenu-row { display: grid; gap: 4px; margin: 4px 6px 8px; }
 .lmenu-label { padding: 0 6px; font: 600 12px/1.3 var(--font); color: #fff; opacity: .7; }
+.lmenu-check { display: flex; align-items: center; gap: 8px; margin: 4px 12px 8px; min-height: 32px; font: 600 13px/1.3 var(--font); color: #fff; cursor: pointer; }
+.lmenu-check input { width: 16px; height: 16px; margin: 0; accent-color: #ffd23f; cursor: pointer; }
+.lmenu-check input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .lmenu-field {
   box-sizing: border-box; width: 300px; max-width: calc(100vw - 40px); height: 40px; padding: 0 11px;
   border: 1px solid rgba(255, 255, 255, .16); border-radius: 10px; background: rgba(0, 0, 0, .25); color: #fff; font: 500 14px var(--font);
