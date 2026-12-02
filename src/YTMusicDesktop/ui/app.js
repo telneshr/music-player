@@ -1322,8 +1322,8 @@ function isSongOf(song, video) {
   return found(song.title) && (song.artists || []).slice(0, 1).every((a) => found(a.name));
 }
 
-// Search: the best match large on the left, everything else one under another beside it.
-function renderSearch(shelves, path, bestSong) {
+// The order a search's results are shown in: the first is the top result.
+function searchOrder(shelves, bestSong, query) {
   const found = shelves.flatMap((s) => s.items);
   // YouTube's best match can be a song's video: the song itself goes first, not the songs after it.
   const lead = bestSong && found[0] && isSongOf(bestSong, found[0]) ? [bestSong] : [];
@@ -1331,7 +1331,7 @@ function renderSearch(shelves, path, bestSong) {
   const seen = new Set();
   const once = (i) => { const key = i.id || browseIdOf(i); if (!key) return true; if (seen.has(key)) return false; seen.add(key); return true; };
   const items = songsFirst([...lead, ...found.filter((i) => !lead.some((l) => l.id === i.id))]).filter(once);
-  const words = plainWords(lastQuery);
+  const words = plainWords(query);
   // When YouTube's first pick lacks a word searched for ("Alone, Pt. II" for "Dreams Pt. 2"),
   // the first result that has them all is the top result.
   const hasAll = (i) => { const text = plainWords(i.title + ' ' + (i.subtitle || '')); return words.every((w) => text.includes(w)); };
@@ -1339,7 +1339,38 @@ function renderSearch(shelves, path, bestSong) {
     const k = items.findIndex(hasAll);
     if (k > 0) items.unshift(...items.splice(k, 1));
   }
-  const [top, ...rest] = items;
+  // A search that is just a song's name ("Fairytale") finds many songs of that name, and YouTube
+  // sometimes puts an obscure one first: the most played of them leads instead.
+  const top = items[0];
+  const sameWords = (a, b) => a.length === b.length && a.every((w, k) => w === b[k]);
+  const named = (i) => i && i.id && !i.isVideo && sameWords(plainWords(i.title), words);
+  if (words.length && top && top.id && !top.isVideo) {
+    const near = items.slice(0, SEARCH_NEAR).filter(named);
+    const most = near.reduce((a, b) => ((playsOf(b) || 0) > (playsOf(a) || 0) ? b : a), near[0]);
+    const beats = most && most !== top && (!named(top) || (playsOf(most) || 0) >= MORE_PLAYED * (playsOf(top) ?? Infinity));
+    if (beats) items.unshift(...items.splice(items.indexOf(most), 1));
+  }
+  return items;
+}
+
+// How many of the first results are looked through for the most played song of the name searched,
+// and how many times more plays it needs to go ahead of YouTube's own pick of that name.
+const SEARCH_NEAR = 10;
+const MORE_PLAYED = 5;
+
+// "243M plays" in a song's line: the count, or null when the line has none.
+function playsOf(item) {
+  const m = String(item.subtitle || '').match(/(\d+(?:[.,]\d+)*)\s*([KMB])?\s+plays?\b/i);
+  if (!m) return null;
+  // "2.3K" has a decimal point; "1,234" without a letter is a thousand and more.
+  const n = m[2] ? parseFloat(m[1].replace(',', '.')) : Number(m[1].replace(/[.,]/g, ''));
+  return n * ({ K: 1e3, M: 1e6, B: 1e9 }[(m[2] || '').toUpperCase()] || 1);
+}
+
+// Search: the best match large on the left, everything else one under another beside it.
+function renderSearch(shelves, path, bestSong) {
+  const [top, ...rest] = searchOrder(shelves, bestSong, lastQuery);
+  const words = plainWords(lastQuery);
   const isRelated = (i) => {
     const text = plainWords(i.title + ' ' + (i.subtitle || ''));
     const hits = words.filter((w) => text.includes(w)).length;

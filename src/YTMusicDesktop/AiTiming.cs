@@ -33,7 +33,9 @@ public static class AiTiming
     /// <summary>One line of the lyrics: when LRCLIB says it starts (null: not known), its words, and when
     /// the singing stops after it, if LRCLIB marks that (an empty timed line before an instrumental part).</summary>
     /// <remarks>Fix: what the person marked wrong with the line as the AI timed it before ("early": it starts
-    /// too early, "late": too late, "long": a word stays lit too long, "fast": words go too fast), and Was:
+    /// too early, "late": too late, "long": a word stays lit too long, "fast": words go too fast, "again":
+    /// nothing in particular, just heard again; dropped, the line wasn't marked at all and the whole song
+    /// was heard again, fresh: Say My Name, 2026-12-02), and Was:
     /// where that timing started it (seconds). Word: the fix is about that word of the line only (by
     /// Words), "early" / "late" then being where it starts, and Was where it started. At: where the AI's
     /// timing shown starts the line (asked again with lines marked): what the song's other lines say
@@ -61,7 +63,7 @@ public static class AiTiming
     {
         static double? Num(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
         static string[]? Fixes(JsonElement e, string name) => e.TryGetProperty(name, out var f) && f.ValueKind == JsonValueKind.Array
-            ? f.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() ?? "" : "").Where(x => x is "early" or "late" or "long" or "fast").Distinct().ToArray()
+            ? f.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() ?? "" : "").Where(x => x is "early" or "late" or "long" or "fast" or "again").Distinct().ToArray()
             : null;
         string[]? fix = Fixes(e, "fix");
         var words = e.GetProperty("words").EnumerateArray().Select(w => w.GetString() ?? "").ToArray();
