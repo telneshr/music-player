@@ -79,6 +79,7 @@ const FIX_LABELS: [string, string, string, string][] = [
   ['late', 'Starts too late', 'late', 'It lights up after the singing starts'],
   ['long', 'A word stays lit too long', 'stuck on a word', 'It sticks on a word, then rushes the rest'],
   ['fast', 'Words go too fast', 'too fast', 'They light up quicker than they’re sung'],
+  ['again', 'Just time it again', 'time again', 'Not timed, or wrong some other way: only this part of the song is heard again'],
 ];
 // Each source's own icon, shown before the credit as the lyrics wallpaper shows it: from the source's site
 // (lrc.red's is its red square, drawn here). An icon that doesn't load is left out.

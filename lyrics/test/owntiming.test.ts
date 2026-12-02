@@ -511,6 +511,9 @@ test('a note about several words of one line: each word goes with its own fix', 
   // One word only: as before (word and was).
   const one = e.aiRequest([{ item: first, fix: ['late'], word: 2 }])!.lines[0];
   assert.deepEqual([one.fix, one.word, one.wordFixes], [['late'], 2, undefined]);
+  // "Just time it again": the line goes marked, nothing wrong in particular (only it is heard again).
+  const again = e.aiRequest([{ item: first, fix: ['again'] }])!.lines[0];
+  assert.deepEqual([again.fix, again.was], [['again'], 2.1]);
 });
 
 test('the person’s own lyrics, timed by the AI, can be timed by hand: kept with them, and the AI leaves those lines', async () => {

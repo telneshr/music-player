@@ -528,6 +528,15 @@ public static class AiTiming
         return to > from ? (from, to) : null;
     }
 
+    /// <summary>The song's last EndUnheard seconds may never be heard: the page sends its sound every few
+    /// seconds, and the last of it can be lost as the song ends (YouTube's length can also run past the
+    /// sound). A stretch reaching into them needs hearing only up to there (half a second of it at least).
+    /// (MILION by Marko Kofs, 2026-12-02: heard to 4 s before the end, its last line's window reached 1.5 s
+    /// before it, so the line was never timed, and marked, it was listened for again and still not heard.)</summary>
+    public static (double from, double to) Hearable((double from, double to) w, double length) =>
+        length > 0 && w.to > length - EndUnheard ? (w.from, Math.Max(w.from + 0.5, length - EndUnheard)) : w;
+    public const double EndUnheard = 4.0;
+
     /// <summary>The person's own lyrics (no line times) asked again with lines marked: where the timing
     /// shown starts each line stands in for the line times, as LRCLIB's do, so only the marked lines'
     /// stretches are heard again (not the whole song) and the words are looked for near where they were.</summary>
@@ -568,7 +577,14 @@ public static class AiTiming
         for (int k = 0; k < lines.Count; k++)
         {
             if (Window(lines, k, length) is not var (from, to)) continue;
-            if (covered != null && !covered.Any(c => c.from <= from + 0.05 && c.to >= Math.Min(to, frames / (double)Fps) - 0.05)) continue;
+            if (covered != null)
+            {
+                // (Into the song's last seconds, it's heard as far as hearing ever gets: see Hearable.)
+                double need = Math.Min(Hearable((from, to), length).to, frames / (double)Fps);
+                var heard = covered.Where(c => c.from <= from + 0.05 && c.to >= need - 0.05).Select(c => (double?)c.to).FirstOrDefault();
+                if (heard is not double heardTo) continue;
+                to = Math.Min(to, Math.Max(need, heardTo));
+            }
             win[k] = ((int)(from * Fps), Math.Min(frames, (int)(to * Fps)));
             if (level != null && lines[k].Stop == null && to - from > 8)
             {

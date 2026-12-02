@@ -119,6 +119,8 @@ sealed class AiListen
             foreach (var (from, to) in marked) AddRange(near, (Math.Max(0, from - Around), length > 0 ? Math.Min(length, to + Around) : to + Around));
             needed = near;
         }
+        // (The song's last seconds may never come: they're needed only as far as they can be heard.)
+        needed = needed.Select(w => AiTiming.Hearable(w, length)).ToList();
         Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root), Note = NoteOf(root), Jump = some, Fresh = !auto && !some, Cloud = cloud, Model = model });
     }
 

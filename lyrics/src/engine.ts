@@ -25,7 +25,9 @@ import type { Item, Line, LrcRecord, LyricsModel, Media, Word } from './types.ts
 
 /** What can be wrong with a line the AI timed: it starts too early, too late, a word stays lit too long,
  *  words go too fast. */
-export const FIXES = ['early', 'late', 'long', 'fast'];
+// ("again": nothing in particular, it's just heard again: a line the AI left untimed, say. The app takes
+// it as a line marked with nothing wrong in particular.)
+export const FIXES = ['early', 'late', 'long', 'fast', 'again'];
 
 // A word's letters and digits only, small (commas, a stutter's hyphens and the like don't count).
 const letterKey = (w: string) => w.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');

@@ -6453,7 +6453,7 @@ ${JSON.stringify(lines)}` }] }],
   };
 
   // src/engine.ts
-  var FIXES = ["early", "late", "long", "fast"];
+  var FIXES = ["early", "late", "long", "fast", "again"];
   var letterKey = (w) => w.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   function wordNamed(words, word, pos) {
     const k = typeof word === "string" ? letterKey(word) : "";
@@ -8696,7 +8696,8 @@ ${JSON.stringify(lines)}` }] }],
     ["early", "Starts too early", "early", "It lights up before it’s sung"],
     ["late", "Starts too late", "late", "It lights up after the singing starts"],
     ["long", "A word stays lit too long", "stuck on a word", "It sticks on a word, then rushes the rest"],
-    ["fast", "Words go too fast", "too fast", "They light up quicker than they’re sung"]
+    ["fast", "Words go too fast", "too fast", "They light up quicker than they’re sung"],
+    ["again", "Just time it again", "time again", "Not timed, or wrong some other way: only this part of the song is heard again"]
   ];
   var SOURCE_ICONS = {
     lrclib: "https://lrclib.net/favicon.ico",
