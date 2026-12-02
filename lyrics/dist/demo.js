@@ -353,7 +353,7 @@
     }
     return labels.size >= 2 ? [...found] : [];
   }
-  var SECTION = /^[\[\(]?\s*(verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)\b[^\]\)]*[\]\)]?:?$/i;
+  var SECTION = /^[\[\(]?\s*(verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)(?:\b|(?=\d))[^\]\)]*[\]\)]?:?$/i;
   function core(s) {
     return norm(String(s || "").replace(/\s*[\(\[\{][^\)\]\}]*[\)\]\}]/g, " "));
   }

@@ -779,6 +779,12 @@ public static class AiTiming
             var we = new double?[n];
             // (Marked as holding a word too long: a word ends sooner, at most HeldMarked after its last letter.)
             int hold = line.AnyWrong("long") ? (int)(HeldMarked * Fps) : 3 * Fps;
+            // (The line's usual level, that quiet is measured from: up to a second into its last word at most.
+            // Its last letter can be stretched on to where the next line starts, over the silence between
+            // them, which lowered the usual level so far that an echo after the word kept it lit: U Zagrebu,
+            // 2026-12-02, each "Zagrebu" a second too long.)
+            int lastWord = Array.FindLastIndex(firstAt, x => x >= 0);
+            int usualTo = Math.Max(first, lastWord >= 0 ? Math.Min(last, firstAt[lastWord] + Fps) : last);
             for (int w = 0; w < n; w++)
             {
                 if (firstAt[w] < 0 || lastAt[w] < 0) continue;
@@ -787,14 +793,14 @@ public static class AiTiming
                 int limit = nextW >= 0 ? nextW : afterAt >= 0 ? afterAt : Math.Min(frames, f1 + 2 * Fps);
                 // (A word stretched over seconds is misplaced: look from at most a second into it.)
                 int from_ = Math.Min(lastAt[w], firstAt[w] + (line.AnyWrong("long") ? Fps / 2 : Fps));
-                int stop = Math.Min(VoiceStops(level, em, first, Math.Max(first, last), from_, limit, hold: hold), limit);
+                int stop = Math.Min(VoiceStops(level, em, first, usualTo, from_, limit, hold: hold), limit);
                 if (nextW >= 0 && stop >= nextW - 1) continue; // (it lasts until the next word: no end needed)
                 // The line's last word, still sung where the next line was put: it may go on into it while the
                 // voice does and no new word is heard yet (the next line put too early), a second at most. One
                 // voice can't sing two lines at once, so where the next line's letters are heard it ends there.
                 if (nextW < 0 && afterAt >= 0 && stop >= afterAt - 1 && level != null)
                 {
-                    int on = VoiceStops(level, em, first, Math.Max(first, last), afterAt, Math.Min(frames, afterAt + (int)(RunOn * Fps)), grace: 0);
+                    int on = VoiceStops(level, em, first, usualTo, afterAt, Math.Min(frames, afterAt + (int)(RunOn * Fps)), grace: 0);
                     if (on - afterAt >= RunOnMin * Fps) { stop = on; runOn.Add(k); }
                 }
                 we[w] = Math.Round(Math.Max(stop, firstAt[w] + 5) / (double)Fps, 2);

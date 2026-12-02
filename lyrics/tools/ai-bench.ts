@@ -4,7 +4,8 @@
    - lines fixed by hand (timed by hand, or the AI's lines fixed with the hand timer / "Adjust the timing"),
    - every line of a song whose timing they said is right ("The timing is right", t-sync).
    The AI's runs kept on this PC (ai/runs: what it heard, no sound, and the lines it was asked) are placed
-   again, fresh (marks dropped), by telnes.exe --ai-check, and each word's start is compared.
+   again, fresh (marks dropped), by telnes.exe --ai-check, and each word's start is compared; and each word's
+   end where the person gave one (where a word goes out: its own end, else the next word's start).
 
    Read with care: the truth mostly began as the AI's own timing (the person said it's right, or moved only
    some of its words), so this version of the AI scores near perfect on it by itself. What it shows:
@@ -116,7 +117,7 @@ const runName = (title: string) => { let s = [...title].filter((c) => !'<>:"/\\|
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bench-'));
 interface Score { words: number; errs: number[]; lines: number; linesOff: number }
 const blank = (): Score => ({ words: 0, errs: [], lines: 0, linesOff: 0 });
-const total = { hand: blank(), checked: blank() };
+const total = { hand: blank(), checked: blank() }, ends = { hand: blank(), checked: blank() };
 const rows: string[] = [];
 let songs = 0, missing = 0;
 for (const t of truths) {
@@ -126,7 +127,7 @@ for (const t of truths) {
   // (Fresh: what was marked wrong, and where the timing shown had each line, left out.)
   run.lines = run.lines.map((l: Record<string, unknown>) => ({ t: l.t ?? null, words: l.words, ...(l.stop != null ? { stop: l.stop } : {}) }));
   if (run.lines.length !== t.lines.length) { missing++; continue; }
-  let out: { Starts?: ((number | null)[] | null)[] };
+  let out: { Starts?: ((number | null)[] | null)[]; Ends?: ((number | null)[] | null)[] };
   if (startsDir) {
     const f = path.join(startsDir, runName(t.title) + '.starts.json');
     if (!fs.existsSync(f)) { missing++; continue; }
@@ -148,6 +149,17 @@ for (const t of truths) {
     const first = truth.findIndex((w) => w.t != null);
     if (first >= 0 && (ai[first] == null || Math.abs(ai[first]! - truth[first].t!) > 1)) s.linesOff++;
     truth.forEach((w, j) => { if (w.t != null && ai[j] != null) { s.words++; s.errs.push(Math.abs(ai[j]! - w.t)); } });
+    // Ends: the AI's end, else its next word's start, else the next line's.
+    const aiEnds = out.Ends?.[k];
+    if (!aiEnds) continue;
+    let nextLine: number | null = null;
+    for (let x = k + 1; x < out.Starts.length && nextLine == null; x++) nextLine = (out.Starts[x] || []).find((t) => t != null) ?? null;
+    const es = t.hand.has(k) ? ends.hand : ends.checked;
+    truth.forEach((w, j) => {
+      if (w.end == null || ai[j] == null) return;
+      const goes = aiEnds[j] ?? ai.slice(j + 1).find((t) => t != null) ?? nextLine;
+      if (goes != null) { es.words++; es.errs.push(Math.abs(goes - w.end)); }
+    });
   }
   for (const g of ['hand', 'checked'] as const) {
     total[g].words += song[g].words; total[g].errs.push(...song[g].errs); total[g].lines += song[g].lines; total[g].linesOff += song[g].linesOff;
@@ -167,3 +179,6 @@ console.log(`songs: ${songs} placed again (${missing} with a vouched timing but 
 if (perSong) { console.log('per song: lines fixed by hand | lines of songs said right'); rows.forEach((r) => console.log(r)); }
 console.log(line(total.hand, 'by hand'));
 console.log(line(total.checked, 'said right'));
+console.log('word ends, where the person gave one:');
+console.log(line(ends.hand, 'by hand'));
+console.log(line(ends.checked, 'said right'));

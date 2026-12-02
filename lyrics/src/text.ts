@@ -55,7 +55,8 @@ export function writtenSpeakers(texts: string[]): string[] {
   }
   return labels.size >= 2 ? [...found] : [];
 }
-export const SECTION =/^[\[\(]?\s*(verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)\b[^\]\)]*[\]\)]?:?$/i;
+// (A number may follow with no space: "[Strofa1: Iggy Biznis]".)
+export const SECTION =/^[\[\(]?\s*(verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)(?:\b|(?=\d))[^\]\)]*[\]\)]?:?$/i;
 
 // Title without anything in brackets ("Song (Some Version)" -> "song").
 export function core(s: unknown): string {
