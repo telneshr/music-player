@@ -492,7 +492,7 @@
     return n / (A.size + B.size - n) < 0.3;
   }
 
-  // node_modules/js-yaml/dist/js-yaml.mjs
+  // ../../../../../../../../Roaming/Claude/scratch-workspaces/ecb43947-6e0e-4a6e-a2f9-86230a0c4d68/6642bd8f-8b6d-4d6e-9389-b345ee4bfcd8/scratch-2026-11-02-9050b6/music-player/lyrics/node_modules/js-yaml/dist/js-yaml.mjs
   var NOT_RESOLVED = /* @__PURE__ */ Symbol("NOT_RESOLVED");
   function defineScalarTag(tagName, options) {
     return {
@@ -7372,6 +7372,18 @@ ${JSON.stringify(lines)}` }] }],
               ...start != null ? { start } : {},
               wordFixes: words.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was, ...w.end != null ? { wasEnd: w.end } : {}, ...w.start != null ? { start: w.start } : {} }))
             };
+          }
+          if (line.size && it.words && it.words.length) {
+            const texts = it.words.map((w) => w.text), n = out[q2].words.length;
+            const s = Array(n).fill(null), e = Array(n).fill(null);
+            it.words.forEach((w, f) => {
+              const j = sameWordIn(texts, f, out[q2].words);
+              if (j < 0 || s[j] != null || !Number.isFinite(w.t)) return;
+              const end = w.end ?? it.words[f + 1]?.t ?? it.end;
+              s[j] = Math.round(w.t * 100) / 100;
+              if (end != null && Number.isFinite(end) && end > w.t) e[j] = Math.round(end * 100) / 100;
+            });
+            if (s.some((x) => x != null)) out[q2] = { ...out[q2], shown: s, shownEnd: e };
           }
           const bv = bracketVoice(out[q2].words);
           const bracketsOnly = words.length > 0 && !line.size && words.every((w) => bv[w.at]) && bv.some((b, j) => !b && !!out[q2].words[j]);

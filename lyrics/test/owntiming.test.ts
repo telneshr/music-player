@@ -517,6 +517,24 @@ test('a note about several words of one line: each word goes with its own fix', 
   assert.deepEqual([again.fix, again.was], [['again'], 2.1]);
 });
 
+test('a line marked as a whole goes with where each of its words was shown, so marking it again changes it again', async () => {
+  const e = engine(new MemoryStorage());
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.8, 3.2, 3.6], null, [6.2, 6.7]], [[null, 2.6, null, null, 4.4], null, null]), true);
+  const first = e.model.items.findIndex((it) => !it.gap && it.text && /boats/.test(it.text));
+  const l = e.aiRequest([{ item: first, fix: ['long'] }])!.lines[0];
+  assert.deepEqual([l.fix, l.was, l.word, l.wordFixes], [['long'], 2.1, undefined, undefined]);
+  // (Each word's start, and where it went out: its own end, or the next word's start, or the line's end.)
+  assert.deepEqual(l.shown, [2.1, 2.5, 2.8, 3.2, 3.6]);
+  assert.deepEqual(l.shownEnd, [2.5, 2.6, 3.2, 3.6, 4.4]);
+  assert.deepEqual(e.aiRequest([{ item: first, fix: ['fast'] }])!.lines[0].shown, [2.1, 2.5, 2.8, 3.2, 3.6]);
+  // A line not marked, or marked about one word only, goes without it.
+  const one = e.aiRequest([{ item: first, fix: ['long'], word: 3 }])!.lines;
+  assert.deepEqual([one[0].shown, one[2].shown], [undefined, undefined]);
+});
+
 test('the person’s own lyrics, timed by the AI, can be timed by hand: kept with them, and the AI leaves those lines', async () => {
   const e = engine(new MemoryStorage(), null);
   e.setTrack(song);

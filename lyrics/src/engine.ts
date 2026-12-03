@@ -957,7 +957,7 @@ export class LyricsEngine implements LyricsHost {
    *  fixes: lines shown (model.items) the person marked as timed wrong, and what's wrong with each
    *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently.
    *  marking: asked for lines marked (a timing by hand may be, for those lines only). */
-  aiRequest(fixes?: { item: number; fix: string[]; word?: number; start?: number }[] | null, marking = !!(fixes && fixes.length)): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[] }[] } | null {
+  aiRequest(fixes?: { item: number; fix: string[]; word?: number; start?: number }[] | null, marking = !!(fixes && fixes.length)): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[]; shown?: (number | null)[]; shownEnd?: (number | null)[] }[] } | null {
     const key = this.key;
     if (!key || this.timing || !this.aiMayTime(key, marking)) return null;
     const base = this.aiBase(key);
@@ -979,7 +979,7 @@ export class LyricsEngine implements LyricsHost {
       return s == null ? undefined : Math.round((s + sh) * 100) / 100;
     };
     this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
-    const out: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[] }[] = lines.map((l, i) => {
+    const out: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[]; shown?: (number | null)[]; shownEnd?: (number | null)[] }[] = lines.map((l, i) => {
       if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: [] };
       let words = wordsOf(l).map((w) => (UNSUNG.test(w.trim()) ? '' : toLatin(w.trim())));
       if (reps[i] > 1) { const sung = words.slice(0, -1); words = Array.from({ length: reps[i] }, () => sung).flat(); }
@@ -1024,6 +1024,22 @@ export class LyricsEngine implements LyricsHost {
           const all = new Set([...line, ...words.flatMap((w) => [...w.fix])]);
           out[q] = { ...out[q], fix: [...all], was: lineWas, lineFix: [...line], ...(start != null ? { start } : {}),
             wordFixes: words.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was, ...(w.end != null ? { wasEnd: w.end } : {}), ...(w.start != null ? { start: w.start } : {}) })) };
+        }
+        // Marked about the line as a whole: where each of its words was shown (start, and where it went out),
+        // so "a word stays lit too long" or "words go too fast" changes the line from what was seen each
+        // time. (Without it the AI only heard the line again and could give the same timing back: Light It
+        // Up, 2026-12-03, a line marked twice that stayed as it was.)
+        if (line.size && it.words && it.words.length) {
+          const texts = it.words.map((w) => w.text), n = out[q].words.length;
+          const s: (number | null)[] = Array(n).fill(null), e: (number | null)[] = Array(n).fill(null);
+          it.words.forEach((w, f) => {
+            const j = sameWordIn(texts, f, out[q].words);
+            if (j < 0 || s[j] != null || !Number.isFinite(w.t)) return;
+            const end = w.end ?? it.words![f + 1]?.t ?? it.end;
+            s[j] = Math.round(w.t * 100) / 100;
+            if (end != null && Number.isFinite(end) && end > w.t) e[j] = Math.round(end * 100) / 100;
+          });
+          if (s.some((x) => x != null)) out[q] = { ...out[q], shown: s, shownEnd: e };
         }
         // (Only words in brackets marked: the line's other words stay where they are; see keepAiTiming.)
         const bv = bracketVoice(out[q].words);
