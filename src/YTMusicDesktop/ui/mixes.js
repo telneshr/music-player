@@ -1,0 +1,364 @@
+'use strict';
+
+// Mixed playlists: telnes' own, with songs from YouTube Music and from Spotify together, kept on this PC
+// only. telnes plays them itself, one song after another, each from where it comes from; a Spotify song
+// that can't play there (not on Spotify any more, Spotify set to play on another device, or turned off)
+// plays from YouTube Music instead, as its twin there.
+const Mixes = (() => {
+  const KEY = 'mixes';
+  // (Read again each time: another telnes window, the test copy, keeps the same storage.)
+  const all = () => {
+    const v = stored(KEY, []);
+    return Array.isArray(v) ? v.filter((m) => m && typeof m.id === 'string' && Array.isArray(m.songs)) : [];
+  };
+  const save = (list) => { store(KEY, list); changed(); };
+  const find = (id) => all().find((m) => m.id === id) || null;
+  const update = (id, fn) => {
+    const list = all(), m = list.find((x) => x.id === id);
+    if (!m) return null;
+    fn(m);
+    save(list);
+    return m;
+  };
+  const sameSong = (a, b) => !!a && !!b && a.src === b.src
+    && (a.src === 'yt' ? a.id === b.id : a.album === b.album && coreTitle(a.title) === coreTitle(b.title));
+  const songsText = (n) => (n === 1 ? '1 song' : `${n} songs`);
+  const fromText = (e) => (e.src === 'sp' ? 'Spotify' : 'YouTube Music');
+
+  function create(name, first) {
+    const list = all();
+    const m = { id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: String(name).trim().slice(0, 150), at: Date.now(), songs: first ? [first] : [] };
+    list.unshift(m);
+    save(list);
+    return m;
+  }
+
+  // ---------- the songs, as kept ----------
+  // The song playing: from Spotify by its album and title (with its twin on YouTube Music, once found).
+  function entryOfNow() {
+    const s = lastStateSeen;
+    if (!s || !s.title || !s.id) return null;
+    const base = { title: s.title, artist: s.artist || '', dur: Math.round(s.dur || 0), art: safeArt(s.art) || '' };
+    if (s.source === 'spotify') {
+      const m = /^sp:([A-Za-z0-9]{22}):/.exec(s.id);
+      if (!m) return null;
+      const twin = spotifyTwin.id === s.id ? spotifyTwin.item : null;
+      return { src: 'sp', album: m[1], ...base, yt: twin ? twin.id : '' };
+    }
+    return { src: 'yt', id: s.id, ...base };
+  }
+  // A song from a list on YouTube Music.
+  const entryOfVideo = (id, title, artist, item) => ({
+    src: 'yt', id, title: title || '', artist: artist || '',
+    dur: item ? lengthIn(item.time) || lengthIn(item.subtitle) : 0, art: item ? safeArt(item.art) || '' : '',
+  });
+
+  // ---------- in the "Add to playlist" dialog ----------
+  function fillAdd(entry) {
+    const list = $('addMixList');
+    const rows = all().map((m) => {
+      const b = make('button', 'addrow');
+      b.type = 'button';
+      const note = make('span', 't2');
+      b.append(make('span', 't1', m.name), note);
+      let added = false, askedTwice = false;
+      const already = m.songs.some((x) => sameSong(x, entry));
+      if (already) { note.append(svgIcon('playlist-check'), make('span', 'sr', 'Already in it')); b.classList.add('already'); b.title = 'Already in this playlist'; }
+      b.addEventListener('click', () => {
+        if (added) return;
+        if (already && !askedTwice) {
+          askedTwice = true;
+          note.textContent = 'Add again?';
+          $('addStatus').textContent = `This song is already in "${m.name}". Press it again to add a second copy.`;
+          return;
+        }
+        update(m.id, (x) => x.songs.push(entry));
+        added = true;
+        b.disabled = true;
+        note.textContent = 'Added';
+        b.classList.remove('already');
+        $('addStatus').textContent = `Added to "${m.name}".`;
+      });
+      return b;
+    });
+    list.replaceChildren(...(rows.length ? rows : [make('p', 'note', 'None yet. Create one below: it can hold songs from YouTube Music and Spotify.')]));
+    $('addMixName').value = '';
+    $('addMixNew').onsubmit = (e) => {
+      e.preventDefault();
+      const name = $('addMixName').value.trim();
+      if (!name) return;
+      create(name, entry);
+      $('addStatus').textContent = `Created "${name}" with this song.`;
+      fillAdd(entry);
+    };
+  }
+
+  // ---------- naming one ----------
+  function askName(title, now, done) {
+    $('mixNameHead').textContent = title;
+    $('mixName').value = now || '';
+    $('mixNameForm').onsubmit = (e) => {
+      e.preventDefault();
+      const name = $('mixName').value.trim();
+      if (!name) return;
+      $('mixNameDialog').close();
+      done(name);
+    };
+    $('mixNameDialog').showModal();
+  }
+  $('mixNameCancel').addEventListener('click', () => $('mixNameDialog').close());
+  const newMix = () => askName('New mixed playlist', '', (name) => open(create(name)));
+
+  // ---------- in the Library ----------
+  function coverOf(m) {
+    const e = m.songs.find((x) => x.art) || m.songs[0];
+    return e ? { url: e.art || '', video: e.src === 'yt' ? e.id : '' } : null;
+  }
+  function renderLibrary() {
+    const box = $('libMixes');
+    if (!box) return;
+    const list = all();
+    if (!list.length) {
+      box.replaceChildren(emptyState('No mixed playlists yet', 'Put songs from YouTube Music and Spotify in one playlist, kept in telnes.', { label: 'New mixed playlist', run: newMix }));
+      return;
+    }
+    const grid = make('div', list.length <= 2 ? 'grid few' : 'grid');
+    grid.append(...list.map((m) => {
+      const b = make('button', 'card');
+      b.type = 'button';
+      b.addEventListener('click', () => open(m));
+      const img = make('img', 'cardart');
+      img.alt = '';
+      img.loading = 'lazy';
+      const c = coverOf(m);
+      if (c && c.url) setCover(img, c.url, 480, c.video);
+      const txt = make('span', 'txt');
+      txt.append(make('span', 't1', m.name), make('span', 't2', 'Mixed · ' + songsText(m.songs.length)));
+      b.append(img, txt);
+      return b;
+    }));
+    const more = make('button', 'textbtn', 'New mixed playlist');
+    more.type = 'button';
+    more.addEventListener('click', newMix);
+    box.replaceChildren(grid, more);
+  }
+
+  // ---------- its page ----------
+  const open = (m) => openDetail({ mix: m.id, title: m.name });
+  function fill(item, scrollTo = 0) {
+    const m = find(item.mix);
+    detailItem = item;
+    $('detailBody').dataset.req = ''; // (an answer from YouTube still on its way doesn't land here)
+    $('detailCover').hidden = true;
+    $('detailFilterBox').hidden = true;
+    $('detailNone').hidden = true;
+    Downloads.showList('');
+    MotionCovers.show($('detailArt'), null);
+    switchView('detail');
+    if (!m) {
+      $('detailTitle').textContent = item.title || 'Mixed playlist';
+      $('detailSub').textContent = '';
+      $('detailArt').hidden = true;
+      $('detailBtns').hidden = true;
+      $('detailBody').replaceChildren(make('p', 'note', 'This mixed playlist was deleted.'));
+      return;
+    }
+    item.title = m.name;
+    $('detailTitle').textContent = m.name;
+    $('detailSub').textContent = `Mixed playlist · ${songsText(m.songs.length)} · kept in telnes`;
+    const c = coverOf(m);
+    $('detailArt').hidden = !(c && c.url);
+    if (c && c.url) setCover($('detailArt'), c.url, 680, c.video);
+    $('detailBtns').hidden = false;
+    $('detailPlay').hidden = $('detailShuffle').hidden = !m.songs.length;
+    $('detailPlay').onclick = () => play(m.id, 0);
+    $('detailShuffle').onclick = () => play(m.id, 0, true);
+    $('detailRename').hidden = false;
+    $('detailRename').onclick = () => askName('Rename mixed playlist', m.name, (name) => update(m.id, (x) => { x.name = name.slice(0, 150); }));
+    $('detailDelete').hidden = false;
+    $('detailDelete').title = 'Delete playlist';
+    $('detailDelete').setAttribute('aria-label', 'Delete playlist');
+    $('detailDelete').onclick = () => askConfirm({
+      title: 'Delete this mixed playlist?', text: `"${m.name}" is kept in telnes only, so it will be gone for good. The songs stay on YouTube Music and Spotify.`, yes: 'Delete playlist',
+      run: async () => ({ ok: true }), done: () => { if (run && run.id === m.id) stop(); save(all().filter((x) => x.id !== m.id)); goBack(); },
+    });
+    if (!m.songs.length) {
+      $('detailBody').replaceChildren(emptyState('No songs yet', 'Press Add to playlist on any song, from YouTube Music or Spotify, and pick this one.'));
+      return;
+    }
+    const list = make('div', 'tracks');
+    list.append(...m.songs.map((e, i) => row(m, e, i)));
+    $('detailBody').replaceChildren(list);
+    markRows();
+    if (scrollTo) $('view-detail').scrollTop = scrollTo;
+  }
+
+  function row(m, e, i) {
+    const wrap = make('div', 'trackwrap');
+    const b = make('button', 'track mixrow');
+    b.type = 'button';
+    b.dataset.mixAt = String(i);
+    b.addEventListener('click', () => play(m.id, i));
+    const img = make('img', 'thumb small');
+    img.alt = '';
+    img.loading = 'lazy';
+    if (e.art) setCover(img, e.art, 140, e.src === 'yt' ? e.id : '');
+    const txt = make('span', 'txt');
+    txt.append(make('span', 't1', e.title), make('span', 't2', e.artist));
+    b.append(make('span', 'num', String(i + 1)), img, txt, make('span', 't2 album', fromText(e)), make('span', 't2 len', e.dur ? fmt(e.dur) : ''));
+    const removeIt = () => update(m.id, (x) => { if (sameSong(x.songs[i], e)) x.songs.splice(i, 1); });
+    const move = (by) => update(m.id, (x) => {
+      const j = i + by;
+      if (j < 0 || j >= x.songs.length || !sameSong(x.songs[i], e)) return;
+      [x.songs[i], x.songs[j]] = [x.songs[j], x.songs[i]];
+    });
+    const entries = () => [
+      { label: 'Play from here', run: () => play(m.id, i) },
+      ...(i > 0 ? [{ label: 'Move up', run: () => move(-1) }] : []),
+      ...(i < m.songs.length - 1 ? [{ label: 'Move down', run: () => move(1) }] : []),
+      '-',
+      { label: 'Remove from this playlist', danger: true, run: removeIt },
+    ];
+    b.addEventListener('contextmenu', (ev) => { ev.preventDefault(); SongMenu.open(ev.clientX, ev.clientY, entries()); });
+    const actions = make('div', 'rowacts');
+    actions.append(rowAction('Remove from this playlist', REMOVE_ICON, removeIt));
+    const more = rowAction('More', MORE_ICON, () => { const r = more.getBoundingClientRect(); SongMenu.open(r.left, r.bottom + 4, entries()); });
+    actions.append(more);
+    wrap.append(b, actions);
+    return wrap;
+  }
+
+  function changed() {
+    renderLibrary();
+    if (current === 'detail' && detailItem && detailItem.mix) fill(detailItem, $('view-detail').scrollTop);
+  }
+  window.addEventListener('storage', (e) => { if (e.key === 'telnes.' + KEY) changed(); });
+
+  // ---------- playing one ----------
+  // telnes asks for each song in turn and waits to see it play. Once it plays, the mix goes on to the next
+  // song when it ends: the page moving on to a song of its own within a few seconds of the end, or stopping
+  // there. Anything else (a song picked by hand, here or on the page) ends the mix and leaves it be.
+  const START_LIMIT_MS = 15000, END_NEAR_S = 4;
+  let run = null, sending = false;
+  const mixSend = (cmd, value, id) => { sending = true; try { send(cmd, value, id); } finally { sending = false; } };
+
+  function play(id, from = 0, shuffled = false) {
+    const m = find(id);
+    if (!m || !m.songs.length) return;
+    let songs = m.songs.slice(from);
+    if (shuffled) {
+      songs = m.songs.slice();
+      for (let i = songs.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [songs[i], songs[j]] = [songs[j], songs[i]]; }
+    }
+    run = { id, name: m.name, songs, at: 0, from: shuffled ? -1 : from, seen: false, since: 0, last: null, via: '', ytId: '', fellBack: false };
+    mixSend('mix', 1);
+    start();
+  }
+
+  function start(fromYouTube = false) {
+    const e = run.songs[run.at];
+    run.seen = false; run.since = Date.now(); run.last = null; run.fellBack = fromYouTube;
+    markRows();
+    if (e.src === 'sp' && !fromYouTube) { run.via = 'sp'; run.ytId = ''; mixSend('spotifyPlay', 0, JSON.stringify({ album: e.album, track: e.track || '', title: e.title })); return; }
+    playYouTube(e);
+  }
+
+  async function playYouTube(e) {
+    const mine = run;
+    run.via = 'yt'; run.ytId = '';
+    let id = e.src === 'yt' ? e.id : e.yt || '';
+    if (!id) {
+      const twin = await youTubeTwin({ source: 'spotify', id: `sp:${e.album}:${e.title}`, title: e.title, artist: e.artist, dur: e.dur });
+      id = twin ? twin.id : '';
+    }
+    if (run !== mine || run.songs[run.at] !== e) return;
+    if (!id) { toast(`Skipped ${e.title}: it doesn't play on Spotify here, and wasn't found on YouTube Music.`); next(); return; }
+    run.ytId = id; run.since = Date.now();
+    mixSend('play', 0, JSON.stringify({ watchEndpoint: { videoId: id } }));
+  }
+
+  // (Turned off, it just plays from YouTube Music: nothing to say.)
+  const WHY = {
+    elsewhere: (t) => `Spotify is set to play on another device, so ${t} plays from YouTube Music.`,
+    notFound: (t) => `${t} wasn't found on its Spotify album, so it plays from YouTube Music.`,
+    unavailable: (t) => `Spotify can't play ${t}, so it plays from YouTube Music.`,
+    notStarted: (t) => `Spotify didn't start ${t}, so it plays from YouTube Music.`,
+  };
+  function onSpotifyPlayed(m) {
+    if (!run || run.via !== 'sp') return;
+    const e = run.songs[run.at];
+    if (m.track && !e.track) {
+      // (Its own id on Spotify, so it's found at once next time.)
+      e.track = m.track;
+      const list = all();
+      list.forEach((x) => x.songs.forEach((s) => { if (sameSong(s, e) && !s.track) s.track = m.track; }));
+      store(KEY, list);
+    }
+    if (m.ok) return;
+    const say = WHY[m.why];
+    if (say) toast(say(e.title));
+    start(true);
+  }
+
+  function onState(s) {
+    if (!run || !s) return;
+    const e = run.songs[run.at];
+    const isIt = run.via === 'yt'
+      ? !!run.ytId && s.source !== 'spotify' && s.id === run.ytId
+      : s.source === 'spotify' && String(s.id).startsWith(`sp:${e.album}:`) && coreTitle(s.title) === coreTitle(e.title);
+    if (!run.seen) {
+      if (isIt && s.playing) { run.seen = true; run.last = { pos: s.pos, dur: s.dur }; markRows(); return; }
+      if (Date.now() - run.since > START_LIMIT_MS && (run.via === 'sp' || run.ytId)) {
+        if (run.via === 'sp') { toast(`Spotify didn't start ${e.title}, so it plays from YouTube Music.`); start(true); }
+        else { toast(`${e.title} didn't start, so it was skipped.`); next(); }
+      }
+      return;
+    }
+    if (isIt) {
+      run.last = { pos: s.pos, dur: s.dur };
+      if (!s.playing && s.dur > 0 && s.pos >= s.dur - 1.5) next(); // (stopped at its end)
+      return;
+    }
+    const nearEnd = run.last && run.last.dur > 0 && run.last.pos >= run.last.dur - END_NEAR_S;
+    if (nearEnd) next(); else stop();
+  }
+
+  function next() {
+    if (!run) return;
+    if (run.at + 1 >= run.songs.length) { stop(); return; }
+    run.at++;
+    start();
+  }
+  function prev() {
+    if (!run) return;
+    if (run.last && run.last.pos > 3) { mixSend('seek', 0); return; }
+    if (run.at > 0) run.at--;
+    start();
+  }
+  function stop() {
+    if (!run) return;
+    run = null;
+    mixSend('mix', 0);
+    markRows();
+  }
+  // Next and previous, from anywhere, while a mix plays (the app sends them here).
+  function onKey(cmd) {
+    if (run) { if (cmd === 'next') next(); else prev(); return; }
+    send('mix', 0);
+    send(cmd);
+  }
+  // Something played that the mix didn't ask for: the mix ends.
+  function onPlayAsked() { if (!sending) stop(); }
+
+  function markRows() {
+    const on = run && detailItem && detailItem.mix === run.id && run.from >= 0 ? run.from + run.at : -1;
+    all_('.mixrow').forEach((r) => {
+      const now = Number(r.dataset.mixAt) === on;
+      r.classList.toggle('current', now);
+      Vis.markRow(r, now && !!run && run.seen);
+    });
+  }
+  const all_ = (sel) => [...document.querySelectorAll(sel)];
+
+  return { fill, fillAdd, entryOfNow, entryOfVideo, renderLibrary, onState, onSpotifyPlayed, onKey, onPlayAsked, get playing() { return !!run; } };
+})();

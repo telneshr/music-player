@@ -2,7 +2,11 @@
 
 const $ = (id) => document.getElementById(id);
 const all = (sel) => Array.from(document.querySelectorAll(sel));
-const send = (cmd, value, id) => window.chrome.webview.postMessage({ cmd, value, id });
+const send = (cmd, value, id) => {
+  // (A song asked for that a mixed playlist didn't ask for ends the mix.)
+  if (cmd === 'play' && typeof Mixes !== 'undefined') Mixes.onPlayAsked();
+  window.chrome.webview.postMessage({ cmd, value, id });
+};
 
 const fmt = (s) => {
   const t = Math.max(0, Math.floor(s || 0));
@@ -669,6 +673,7 @@ function applyState(s) {
   const waits = !fromSpotify && !!lastSong && s.signedIn && (!s.title || (onlyLoaded && s.id !== lastSong.id));
   const real = !!s.title && !waits;
   lastStateSeen = s;
+  if (typeof Mixes !== 'undefined') Mixes.onState(s);
   state.source = fromSpotify ? 'spotify' : 'youtube';
   document.body.classList.toggle('fromspotify', fromSpotify);
   // (Adding it to a playlist and downloading it go by its twin on YouTube Music.)
@@ -697,7 +702,7 @@ function applyState(s) {
   if (s.id !== state.id) {
     if (s.id && state.id) Motion.song();
     state.id = s.id;
-    all('.track').forEach((r) => {
+    all('.track:not(.mixrow)').forEach((r) => {
       const now = !!s.id && r.dataset.id === s.id;
       r.classList.toggle('current', now);
       Vis.markRow(r, now);
@@ -1246,7 +1251,10 @@ function trackRow(item, number, fallbackArt, options) {
   const menuOptions = removable ? { end: [{ label: 'Remove from this playlist', danger: true, run: askRemove }] } : {};
   attachMenu(row, item, menuOptions);
   const actions = make('div', 'rowacts');
-  actions.append(rowAction('Add to playlist', ADD_ICON, () => openAddDialog(item.id, item.title, (item.artists || []).map((a) => a.name).join(' ') || item.subtitle)));
+  actions.append(rowAction('Add to playlist', ADD_ICON, () => {
+    const by = (item.artists || []).map((a) => a.name).join(', ') || item.subtitle;
+    openAddDialog(item.id, item.title, by, Mixes.entryOfVideo(item.id, item.title, by, item));
+  }));
   if (removable) actions.append(rowAction('Remove from this playlist', REMOVE_ICON, askRemove));
   actions.append(menuButton(item, menuOptions));
   wrap.append(row, actions);
@@ -1347,10 +1355,21 @@ function checkList(playlistId, show) {
   if (!kept) show(asked ? 'checking' : null);
 }
 
-async function openAddDialog(videoId, title, artist) {
+// videoId: the song on YouTube Music ('' for a Spotify song not found there); entry: the song as a mixed
+// playlist keeps it (from Spotify, or with its cover and length).
+async function openAddDialog(videoId, title, artist, entry) {
   $('addSong').textContent = title || '';
   $('addStatus').textContent = '';
   $('addNewName').value = '';
+  entry = entry || (videoId ? Mixes.entryOfVideo(videoId, title, artist) : null);
+  $('addMixes').hidden = !entry;
+  if (entry) Mixes.fillAdd(entry);
+  $('addNew').hidden = !videoId;
+  if (!videoId) {
+    $('addList').replaceChildren(make('p', 'note', 'This song wasn\'t found on YouTube Music, so it can only go in a mixed playlist.'));
+    $('addDialog').showModal();
+    return;
+  }
   $('addList').replaceChildren(make('p', 'note', 'Loading your playlists…'));
   $('addNew').onsubmit = async (e) => {
     e.preventDefault();
@@ -1405,10 +1424,13 @@ $('like').addEventListener('click', () => Motion.pop($('like')));
 $('confirmNo').addEventListener('click', () => $('confirmDialog').close());
 all('[data-add]').forEach((b) => b.addEventListener('click', async () => {
   if (!state.id) return;
-  if (state.source !== 'spotify') { openAddDialog(state.id, state.title || document.querySelector('[data-title]').textContent, state.artist); return; }
+  if (state.source !== 'spotify') { openAddDialog(state.id, state.title || document.querySelector('[data-title]').textContent, state.artist, Mixes.entryOfNow()); return; }
+  // A Spotify song: its twin's on YouTube Music, and the song itself in a mixed playlist.
   const s = lastStateSeen, twin = await youTubeTwin(s);
   if (state.id !== s.id) return;
-  if (twin) openAddDialog(twin.id, state.title, state.artist); else toast(noTwinText());
+  const entry = Mixes.entryOfNow();
+  if (entry && twin) entry.yt = twin.id;
+  openAddDialog(twin ? twin.id : '', state.title, state.artist, entry);
 }));
 
 // Letters without accents, so "Ceca" finds "Čeča"; words of one letter don't count. A part's
@@ -1712,6 +1734,9 @@ function openDetail(item) {
 }
 
 function fillDetail(item, scrollTo = 0) {
+  $('detailRename').hidden = true;
+  $('detailPlay').hidden = $('detailShuffle').hidden = false;
+  if (item.mix) { Mixes.fill(item, scrollTo); return; }
   detailItem = item;
   const id = browseIdOf(item);
   $('detailArt').hidden = !safeArt(item.art) && !Covers.has(id);
@@ -1851,6 +1876,7 @@ function afterPlaylistGone() {
 let libraryLoaded = false;
 function loadLibrary() {
   libraryLoaded = true;
+  Mixes.renderLibrary();
   load({ kind: 'playlists' }, $('libPlaylists'), null, {
     library: true,
     empty: ['No playlists yet', 'Playlists you make or save on YouTube Music show up here.', { label: 'Search for music', run: () => $('q').focus() }],
@@ -2187,6 +2213,8 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'state') { applyState(m); Eq.check(m.eq); }
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
+  else if (m.type === 'spotifyPlayed') Mixes.onSpotifyPlayed(m);
+  else if (m.type === 'mix') Mixes.onKey(m.cmd);
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'motionCover') MotionCovers.answer(m);
   else if (m.type === 'startup') $('startup').checked = m.on;

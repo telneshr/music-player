@@ -520,6 +520,7 @@ public partial class MainWindow : Window
         {
             case "ready":
                 uiReady = true;
+                mixOn = false; // (a mixed playlist playing ends with the interface that played it)
                 MotionCovers.Init(dataDir);
                 if (switching) AfterSwitch();
                 UpdateOwnBar();
@@ -677,8 +678,15 @@ public partial class MainWindow : Window
                 // Only from the lyrics' "Upload to LRCLIB" button, after the person checked what goes.
                 _ = PublishLyrics(id ?? "");
                 return;
+            case "mix":
+                mixOn = value != 0;
+                return;
+            case "spotifyPlay":
+                PlayOnSpotify(id);
+                return;
             case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "shuffle" or "repeat":
                 Log("cmd " + cmd);
+                if (MixTakes(cmd)) return;
                 // Only these fields ever reach the page; about the song playing, so to the page it plays on.
                 SendToSource(JsonSerializer.Serialize(new { cmd, value, id }));
                 return;
@@ -1436,7 +1444,7 @@ public partial class MainWindow : Window
         return icon;
     }
 
-    void SendToPlayer(string cmd) => SendToSource(JsonSerializer.Serialize(new { cmd }));
+    void SendToPlayer(string cmd) { if (!MixTakes(cmd)) SendToSource(JsonSerializer.Serialize(new { cmd })); }
 
     public void ShowFromTray()
     {

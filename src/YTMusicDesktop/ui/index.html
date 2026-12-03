@@ -154,7 +154,9 @@
       <h1 class="pageh">Library</h1>
       <div class="libgrid">
         <div class="libmain">
-          <h2 class="sec first">Playlists</h2>
+          <h2 class="sec first">Mixed playlists</h2>
+          <div id="libMixes"></div>
+          <h2 class="sec">Playlists</h2>
           <div id="libPlaylists"></div>
           <button class="textbtn" id="libHidden" type="button" hidden></button>
           <div id="libAlbumsWrap" hidden>
@@ -194,6 +196,9 @@
               <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
             </button>
             <button class="ib round" id="detailCover" type="button" aria-label="Edit cover" title="Edit cover" hidden>
+              <svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>
+            </button>
+            <button class="ib round" id="detailRename" type="button" aria-label="Rename" title="Rename" hidden>
               <svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>
             </button>
             <button class="ib round danger" id="detailDelete" type="button" hidden>
@@ -673,13 +678,30 @@
 <dialog id="addDialog" class="editor small" aria-labelledby="addHead">
   <h2 class="sec first" id="addHead">Add to playlist</h2>
   <p class="t2 wrap" id="addSong"></p>
+  <h3 class="addfrom">On YouTube Music</h3>
   <div class="addlist scroll" id="addList"></div>
   <form id="addNew" class="inline addnew">
     <input id="addNewName" class="text" type="text" maxlength="150" autocomplete="off" aria-label="New private playlist name" placeholder="New private playlist">
     <button class="btn" type="submit">Create</button>
   </form>
+  <div id="addMixes">
+    <h3 class="addfrom">Mixed playlists, kept in telnes</h3>
+    <div class="addlist scroll" id="addMixList"></div>
+    <form id="addMixNew" class="inline addnew">
+      <input id="addMixName" class="text" type="text" maxlength="150" autocomplete="off" aria-label="New mixed playlist name" placeholder="New mixed playlist">
+      <button class="btn" type="submit">Create</button>
+    </form>
+  </div>
   <p class="t2 wrap" id="addStatus" role="status"></p>
   <div class="editbtns"><span class="spacer"></span><button class="btn" id="addClose" type="button">Close</button></div>
+</dialog>
+
+<dialog id="mixNameDialog" class="editor small" aria-labelledby="mixNameHead">
+  <h2 class="sec first" id="mixNameHead">New mixed playlist</h2>
+  <form id="mixNameForm">
+    <input id="mixName" class="text" type="text" maxlength="150" autocomplete="off" aria-label="Playlist name" placeholder="Name">
+    <div class="editbtns"><span class="spacer"></span><button class="btn" id="mixNameCancel" type="button">Cancel</button><button class="btn primary" type="submit">Save</button></div>
+  </form>
 </dialog>
 
 <dialog id="confirmDialog" class="editor small" aria-labelledby="confirmHead">
@@ -735,6 +757,7 @@
 <script src="motioncovers.js"></script>
 <script src="app.js"></script>
 <script src="songmenu.js"></script>
+<script src="mixes.js"></script>
 <script src="themes.js"></script>
 <script src="stats.js"></script>
 <script src="lists.js"></script>

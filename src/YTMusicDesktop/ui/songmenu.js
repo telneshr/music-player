@@ -85,7 +85,11 @@ function songEntries(item, options = {}) {
   return [
     ...top,
     { label: 'Start radio', run: () => send('play', 0, JSON.stringify({ watchEndpoint: { videoId: item.id, playlistId: 'RDAMVM' + item.id, params: 'wAEB' } })) },
-    { label: 'Add to playlist', run: () => openAddDialog(item.id, item.title) },
+    { label: 'Add to playlist', run: () => {
+      // (The song playing goes in a mixed playlist as it plays: from Spotify, a Spotify song.)
+      const by = (item.artists || []).map((a) => a.name).join(', ') || item.subtitle || '';
+      openAddDialog(item.id, item.title, by, options.current ? Mixes.entryOfNow() : Mixes.entryOfVideo(item.id, item.title, by, item));
+    } },
     Downloads.songEntry(item),
     ...(links.length ? ['-', ...links] : []),
     ...(end.length ? ['-', ...end] : []),

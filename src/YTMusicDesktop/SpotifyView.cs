@@ -114,6 +114,7 @@ public partial class MainWindow
         var root = doc.RootElement;
         var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
         if (type == "error") { Log("spotify command failed " + json); return; }
+        if (type == "played") { SpotifyPlayed(root); return; }
         if (type != "state") return;
 #if DEBUG
         if (probeDir != null) try { File.WriteAllText(Path.Combine(probeDir, "spotify-state.json"), json); } catch (IOException) { }
@@ -138,6 +139,54 @@ public partial class MainWindow
     }
 
     // Commands about the song playing go to the page it plays on.
+    // ---------- one song of a mixed playlist, played on Spotify's page (see mixes.js) ----------
+    static readonly System.Text.RegularExpressions.Regex SpotifyIdShape = new(@"\A[A-Za-z0-9]{22}\z");
+    static readonly string[] PlayedWhy = ["", "elsewhere", "notFound", "unavailable", "notStarted", "off"];
+
+    /// <summary>The interface asks for a song: by its album and title (and its own id, once known).</summary>
+    void PlayOnSpotify(string? ask)
+    {
+        string album = "", track = "", title = "";
+        try
+        {
+            using var doc = JsonDocument.Parse(ask ?? "{}");
+            var r = doc.RootElement;
+            album = r.TryGetProperty("album", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() ?? "" : "";
+            track = r.TryGetProperty("track", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() ?? "" : "";
+            title = r.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : "";
+        }
+        catch (JsonException) { }
+        if (!SpotifyIdShape.IsMatch(album) || title.Length is 0 or > 300) { TellPlayed(false, "notFound", ""); return; }
+        if (!SpotifyIdShape.IsMatch(track)) track = "";
+        if (!spotifyOn || Spotify.CoreWebView2 == null) { TellPlayed(false, "off", ""); return; }
+        Log("spotify play from a mixed playlist");
+        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "playTrack", album, track, title }));
+    }
+
+    void SpotifyPlayed(JsonElement root)
+    {
+        bool ok = root.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
+        var why = root.TryGetProperty("why", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() ?? "" : "";
+        var track = root.TryGetProperty("track", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() ?? "" : "";
+        TellPlayed(ok, Array.IndexOf(PlayedWhy, why) >= 0 ? why : "notStarted", SpotifyIdShape.IsMatch(track) ? track : "");
+    }
+
+    void TellPlayed(bool ok, string why, string track)
+    {
+        Log($"spotify play {(ok ? "started" : "not started: " + why)}");
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyPlayed", ok, why, track }));
+    }
+
+    // While a mixed playlist plays, the next and previous song are its own: the keys, Windows' controls,
+    // the mini player and the interface's buttons all go to it.
+    bool mixOn;
+    bool MixTakes(string cmd)
+    {
+        if (!mixOn || cmd is not ("next" or "prev") || !uiReady) return false;
+        Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "mix", cmd }));
+        return true;
+    }
+
     void SendToSource(string json)
     {
         if (SpotifyPlays) Spotify.CoreWebView2?.PostWebMessageAsJson(json);

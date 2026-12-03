@@ -222,6 +222,10 @@ h1, h2, p { margin: 0; }
 .addrow.already .t1 { color: var(--muted); }
 .addrow.already .t2 { color: var(--accent); }
 .addnew { margin-top: 4px; }
+.addfrom { margin: 16px 0 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+#addMixes .addlist { max-height: 200px; }
+#libMixes .textbtn { margin-top: 8px; }
+#mixName { width: 100%; margin: 12px 0 4px; }
 .errortext { color: #ff9a9a; min-height: 1em; margin-top: 8px; }
 .trackwrap { position: relative; }
 .rowacts { position: absolute; top: 50%; right: 70px; display: flex; gap: 4px; padding-left: 8px; transform: translateY(-50%); background: var(--raise); border-radius: 10px; opacity: 0; }

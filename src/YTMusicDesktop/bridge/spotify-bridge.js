@@ -190,8 +190,60 @@
     repeat: () => click('control-button-repeat'),
   };
 
+  // ---------- one song of a telnes mixed playlist ----------
+  // The song's own address isn't kept, so it's found on its album's page (by its id there, once known, else
+  // its title) and started from its row. Never while Spotify is set to play on another device (a phone),
+  // even paused: the row would start it there. It always answers, so the app can play it from YouTube
+  // Music instead.
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const otherDevice = () => {
+    const bar = $('[data-testid="now-playing-bar"]');
+    return /playing on/i.test(bar && bar.parentElement ? bar.parentElement.innerText : '');
+  };
+  const core = (t) => String(t || '').replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  let playTurn = 0;
+  const playTrack = async (c) => {
+    const turn = ++playTurn;
+    const reply = (ok, why, track) => { if (turn === playTurn) post({ type: 'played', ok, why: why || '', track: track || '' }); };
+    if (otherDevice()) return reply(false, 'elsewhere');
+    const path = '/album/' + c.album;
+    if (location.pathname !== path) {
+      history.pushState({}, '', path);
+      dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+      await wait(800); // (the album shown before goes first)
+    }
+    let rows = [];
+    for (let i = 0; i < 40 && turn === playTurn; i++) {
+      rows = location.pathname === path ? [...document.querySelectorAll('[data-testid="tracklist-row"]')] : [];
+      if (rows.length) break;
+      await wait(250);
+    }
+    if (turn !== playTurn) return;
+    const info = rows.map((r) => {
+      const a = r.querySelector('a[href*="/track/"]');
+      return { r, t: a ? a.textContent : '', id: a ? ((a.getAttribute('href').match(/track\/([A-Za-z0-9]{22})/) || [])[1] || '') : '' };
+    });
+    const hit = (c.track && info.find((x) => x.id === c.track)) || info.find((x) => x.t === c.title) || info.find((x) => core(x.t) === core(c.title));
+    if (!hit) return reply(false, 'notFound');
+    const play = [...hit.r.querySelectorAll('button')].find((b) => /^play\b/i.test(b.getAttribute('aria-label') || ''));
+    if (!play || hit.r.getAttribute('aria-disabled') === 'true') return reply(false, 'unavailable', hit.id);
+    if (otherDevice()) return reply(false, 'elsewhere');
+    play.click();
+    for (let i = 0; i < 28 && turn === playTurn; i++) {
+      await wait(250);
+      const m = navigator.mediaSession.metadata;
+      if (playsHere() && m && core(m.title) === core(hit.t)) return reply(true, '', hit.id);
+    }
+    reply(false, 'notStarted', hit.id);
+  };
+
   window.chrome.webview.addEventListener('message', (e) => {
-    const c = e.data, run = c && commands[c.cmd];
+    const c = e.data;
+    if (c && c.cmd === 'playTrack' && /^[A-Za-z0-9]{22}$/.test(c.album || '')) {
+      playTrack(c).catch((err) => post({ type: 'played', ok: false, why: 'notStarted', track: '', name: err.name }));
+      return;
+    }
+    const run = c && commands[c.cmd];
     if (!run || playsElsewhere()) return;
     try { run(c); } catch (err) { post({ type: 'error', cmd: c.cmd, name: err.name }); }
     setTimeout(sendState, 150);
