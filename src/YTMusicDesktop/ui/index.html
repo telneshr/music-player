@@ -274,11 +274,13 @@
       <div class="setpage">
         <nav class="setnav" aria-label="Settings sections">
           <h1 class="pageh">Settings</h1>
+          <span class="field setfind"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="setFind" class="text" type="search" placeholder="Find a setting" aria-label="Find a setting" autocomplete="off" spellcheck="false"></span>
+          <button type="button" data-set-go="set-play"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Playback</button>
           <button type="button" data-set-go="set-look"><svg class="ic" aria-hidden="true"><use href="#i-palette"/></svg>Appearance</button>
-          <button type="button" data-set-go="set-eq"><svg class="ic" aria-hidden="true"><use href="#i-equalizer"/></svg>Equalizer</button>
           <button type="button" data-set-go="set-vis"><svg class="ic" aria-hidden="true"><use href="#i-visualizer"/></svg>Visualizers</button>
+          <button type="button" data-set-go="set-eq"><svg class="ic" aria-hidden="true"><use href="#i-equalizer"/></svg>Equalizer</button>
           <button type="button" data-set-go="set-lyrics"><svg class="ic" aria-hidden="true"><use href="#i-lyrics"/></svg>Lyrics</button>
-          <button type="button" data-set-go="set-gemini"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Gemini</button>
+          <button type="button" data-set-go="set-ai"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z" fill="currentColor" stroke="none"/></svg>AI</button>
           <button type="button" data-set-go="set-discord"><svg class="ic" aria-hidden="true"><use href="#i-discord"/></svg>Discord</button>
           <button type="button" data-set-go="set-library"><svg class="ic" aria-hidden="true"><use href="#i-insights"/></svg>Library and stats</button>
           <button type="button" data-set-go="set-app"><svg class="ic" aria-hidden="true"><use href="#i-app"/></svg>App</button>
@@ -286,6 +288,26 @@
         </nav>
 
         <div class="setmain">
+          <p class="setnone" id="setNone" role="status" hidden></p>
+
+          <section class="setsec" id="set-play" aria-labelledby="set-play-h">
+            <h2 class="seth" id="set-play-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg></span>Playback</h2>
+            <div class="setpanel">
+              <label class="setrow">
+                <span class="settext"><span class="setname">Play from Spotify too</span><span class="setdesc">Needs Spotify Premium. Pick music on Spotify's page (in the menu, under the YouTube Music page): telnes shows the song, its lyrics and the controls. You sign in on Spotify's own page.</span></span>
+                <input class="switch" id="spotifyOn" type="checkbox">
+              </label>
+              <label class="setrow" id="spotifyFirstRow" hidden>
+                <span class="settext"><span class="setname">Play songs from Spotify when it has them</span><span class="setdesc">A song you click anywhere in telnes, Home too, plays from Spotify when Spotify has the same song: the same name, an artist in common and about the same length. Otherwise it plays from YouTube Music.</span></span>
+                <input class="switch" id="spotifyFirst" type="checkbox">
+              </label>
+              <label class="setrow">
+                <span class="settext"><span class="setname">Block ads</span><span class="setdesc" id="adblockDesc">uBlock Origin Lite, in the player. YouTube may notice and pause videos or warn about it: turn this off if it does.</span></span>
+                <input class="switch" id="adblock" type="checkbox">
+              </label>
+            </div>
+          </section>
+
           <section class="setsec" id="set-look" aria-labelledby="set-look-h">
             <h2 class="seth" id="set-look-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-palette"/></svg></span>Appearance</h2>
             <div class="setpanel">
@@ -320,6 +342,33 @@
             </div>
           </section>
 
+          <section class="setsec" id="set-vis" aria-labelledby="set-vis-h">
+            <h2 class="seth" id="set-vis-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-visualizer"/></svg></span>Visualizers</h2>
+            <div class="setpanel">
+              <div class="setrow block">
+                <span class="settext"><span class="setname" id="visStyleName">Style</span><span class="setdesc">In the Visualizer tab and in full screen. These move with the song that's playing.</span></span>
+                <div class="vispick" id="visStyle" role="radiogroup" aria-labelledby="visStyleName"></div>
+              </div>
+              <div class="setrow" id="blobPlaceRow">
+                <label class="settext" for="blobPlace"><span class="setname">Where it goes in Both</span><span class="setdesc">For Blob and Sphere, when full screen shows the lyrics and the visualizer together.</span></label>
+                <select id="blobPlace" class="text">
+                  <option value="right">Upper right corner</option>
+                  <option value="left">Upper left corner</option>
+                  <option value="middle">Behind the lyrics</option>
+                </select>
+              </div>
+              <label class="setrow">
+                <span class="settext"><span class="setname">Small visualizers</span><span class="setdesc">Little bars beside the song that's playing.</span></span>
+                <input class="switch" id="smallVis" type="checkbox">
+              </label>
+              <label class="setrow">
+                <span class="settext"><span class="setname">Songs that only have a video</span><span class="setdesc">Show the visualizer instead of the video's picture.</span></span>
+                <input class="switch" id="videoVis" type="checkbox">
+              </label>
+              <p class="setfoot">Visualizers read how loud the music is while they're on screen. Nothing is recorded or saved.</p>
+            </div>
+          </section>
+
           <section class="setsec" id="set-eq" aria-labelledby="set-eq-h">
             <h2 class="seth" id="set-eq-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-equalizer"/></svg></span>Equalizer</h2>
             <div class="setpanel">
@@ -349,33 +398,6 @@
             </div>
           </section>
 
-          <section class="setsec" id="set-vis" aria-labelledby="set-vis-h">
-            <h2 class="seth" id="set-vis-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-visualizer"/></svg></span>Visualizers</h2>
-            <div class="setpanel">
-              <div class="setrow block">
-                <span class="settext"><span class="setname" id="visStyleName">Style</span><span class="setdesc">In the Visualizer tab and in full screen. These move with the song that's playing.</span></span>
-                <div class="vispick" id="visStyle" role="radiogroup" aria-labelledby="visStyleName"></div>
-              </div>
-              <div class="setrow" id="blobPlaceRow">
-                <label class="settext" for="blobPlace"><span class="setname">Where it goes in Both</span><span class="setdesc">For Blob and Sphere, when full screen shows the lyrics and the visualizer together.</span></label>
-                <select id="blobPlace" class="text">
-                  <option value="right">Upper right corner</option>
-                  <option value="left">Upper left corner</option>
-                  <option value="middle">Behind the lyrics</option>
-                </select>
-              </div>
-              <label class="setrow">
-                <span class="settext"><span class="setname">Small visualizers</span><span class="setdesc">Little bars beside the song that's playing.</span></span>
-                <input class="switch" id="smallVis" type="checkbox">
-              </label>
-              <label class="setrow">
-                <span class="settext"><span class="setname">Songs that only have a video</span><span class="setdesc">Show the visualizer instead of the video's picture.</span></span>
-                <input class="switch" id="videoVis" type="checkbox">
-              </label>
-              <p class="setfoot">Visualizers read how loud the music is while they're on screen. Nothing is recorded or saved.</p>
-            </div>
-          </section>
-
           <section class="setsec" id="set-lyrics" aria-labelledby="set-lyrics-h">
             <h2 class="seth" id="set-lyrics-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-lyrics"/></svg></span>Lyrics</h2>
             <div class="setpanel">
@@ -391,21 +413,6 @@
                 <span class="settext"><span class="setname">Colour each singer</span><span class="setdesc">Singers you named in a song light up in a colour of their own. Off, every line lights up in the usual colour; they stay on their own sides.</span></span>
                 <input class="switch" id="speakerColours" type="checkbox">
               </label>
-              <label class="setrow">
-                <span class="settext"><span class="setname">AI word timing (in development)</span><span class="setdesc">Shows "Time the words with AI" in the lyrics' menus: the song's words get timed on this PC as it plays. It's still being worked on, so it can get words wrong.</span></span>
-                <input class="switch" id="aiDev" type="checkbox">
-              </label>
-              <label class="setrow" id="aiAutoRow" hidden>
-                <span class="settext"><span class="setname">Time the words with AI by itself</span><span class="setdesc">Songs with LRCLIB's lyrics get their words timed on this PC once they've played through. It waits while a game runs. The song's sound stays in memory and is never saved.</span></span>
-                <input class="switch" id="aiAuto" type="checkbox">
-              </label>
-              <div class="setrow" id="aiModelRow" hidden>
-                <label class="settext" for="aiModel"><span class="setname">Model that hears the words</span><span class="setdesc">MMS is quicker but knows only a to z, so č or ü are heard as c or u. Omnilingual is about three times bigger and slower, and knows them as they are. A song heard by one is heard again for the other.</span></label>
-                <select id="aiModel" class="text">
-                  <option value="mms">MMS (quicker)</option>
-                  <option value="omni">Omnilingual (bigger)</option>
-                </select>
-              </div>
               <div class="setrow">
                 <label class="settext" for="trLang"><span class="setname">Translate lyrics into</span><span class="setdesc">For the Translate button. It needs a Gemini key.</span></label>
                 <input id="trLang" class="text" type="text" autocomplete="off">
@@ -421,8 +428,27 @@
             </div>
           </section>
 
-          <section class="setsec" id="set-gemini" aria-labelledby="set-gemini-h">
-            <h2 class="seth" id="set-gemini-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg></span>Gemini</h2>
+          <section class="setsec" id="set-ai" aria-labelledby="set-ai-h">
+            <h2 class="seth" id="set-ai-h"><span class="sethic"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z" fill="currentColor" stroke="none"/></svg></span>AI</h2>
+            <p class="setlead">Optional. Lyrics, translations and everything else work without these.</p>
+            <div class="setpanel">
+              <label class="setrow">
+                <span class="settext"><span class="setname">AI word timing (in development)</span><span class="setdesc">Shows "Time the words with AI" in the lyrics' menus: the song's words get timed on this PC as it plays. It's still being worked on, so it can get words wrong.</span></span>
+                <input class="switch" id="aiDev" type="checkbox">
+              </label>
+              <label class="setrow" id="aiAutoRow" hidden>
+                <span class="settext"><span class="setname">Time the words with AI by itself</span><span class="setdesc">Songs with LRCLIB's lyrics get their words timed on this PC once they've played through. It waits while a game runs. The song's sound stays in memory and is never saved.</span></span>
+                <input class="switch" id="aiAuto" type="checkbox">
+              </label>
+              <div class="setrow" id="aiModelRow" hidden>
+                <label class="settext" for="aiModel"><span class="setname">Model that hears the words</span><span class="setdesc">MMS is quicker but knows only a to z, so č or ü are heard as c or u. Omnilingual is about three times bigger and slower, and knows them as they are. A song heard by one is heard again for the other.</span></label>
+                <select id="aiModel" class="text">
+                  <option value="mms">MMS (quicker)</option>
+                  <option value="omni">Omnilingual (bigger)</option>
+                </select>
+              </div>
+            </div>
+            <h3 class="setsubh" id="set-gemini">Gemini</h3>
             <div class="setpanel">
               <form id="keyForm" class="setrow block">
                 <label class="settext" for="geminiKey"><span class="setname">API key</span><span class="setdesc">Optional. It translates lyrics and works out messy song titles when LRCLIB can't find a match. Song titles go to Google when that happens, and lyrics only when you press Translate.</span></label>
@@ -434,20 +460,7 @@
                 <p class="setstatus" id="keyStatus" role="status"></p>
               </form>
             </div>
-          </section>
-
-          <section class="setsec" id="set-ads" aria-labelledby="set-ads-h">
-            <h2 class="seth" id="set-ads-h"><span class="sethic"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>Ads</h2>
-            <div class="setpanel">
-              <label class="setrow">
-                <span class="settext"><span class="setname">Block ads</span><span class="setdesc" id="adblockDesc">uBlock Origin Lite, in the player. YouTube may notice and pause videos or warn about it: turn this off if it does.</span></span>
-                <input class="switch" id="adblock" type="checkbox">
-              </label>
-            </div>
-          </section>
-
-          <section class="setsec" id="set-eleven" aria-labelledby="set-eleven-h">
-            <h2 class="seth" id="set-eleven-h"><span class="sethic"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M9.5 8h1.65v8H9.5zM12.8 8h1.65v8H12.8z" fill="currentColor" stroke="none"/></svg></span>ElevenLabs</h2>
+            <h3 class="setsubh" id="set-eleven">ElevenLabs</h3>
             <div class="setpanel">
               <form id="elevenForm" class="setrow block">
                 <label class="settext" for="elevenKey"><span class="setname">API key</span><span class="setdesc">Optional. With a key, the timing menu also offers “Time the words with ElevenLabs”: that song’s sound and words go to ElevenLabs, only when you pick it. The key needs Forced Alignment, and Audio Isolation to let ElevenLabs take out the vocals.</span></label>
@@ -485,11 +498,11 @@
                 </div>
                 <p class="setstatus" id="discordStatus" role="status"></p>
               </form>
-              <label class="setrow">
+              <label class="setrow" data-needs="discordOn">
                 <span class="settext"><span class="setname">Not while Spotify plays</span><span class="setdesc">Spotify shows itself on Discord when your Spotify account is connected there, so telnes stays quiet for Spotify songs.</span></span>
                 <input class="switch" id="discordSkipSpotify" type="checkbox">
               </label>
-              <div class="setrow">
+              <div class="setrow" data-needs="discordOn">
                 <label class="settext" for="discordShow"><span class="setname">In the member list</span><span class="setdesc">What shows after “Listening to” beside your name.</span></label>
                 <select id="discordShow" class="text">
                   <option value="song">The song</option>
@@ -497,7 +510,7 @@
                   <option value="app">The application's name</option>
                 </select>
               </div>
-              <label class="setrow">
+              <label class="setrow" data-needs="discordOn">
                 <span class="settext"><span class="setname">Add a Listen button</span><span class="setdesc">Others get a button that opens the song on YouTube Music, or its album on Spotify. Discord doesn't show it on your own profile.</span></span>
                 <input class="switch" id="discordButton" type="checkbox">
               </label>
@@ -528,14 +541,6 @@
               <label class="setrow">
                 <span class="settext"><span class="setname">Start with Windows</span><span class="setdesc">It starts in the tray.</span></span>
                 <input class="switch" id="startup" type="checkbox">
-              </label>
-              <label class="setrow">
-                <span class="settext"><span class="setname">Play from Spotify too</span><span class="setdesc">Needs Spotify Premium. Pick music on Spotify's page (in the menu, under the YouTube Music page): telnes shows the song, its lyrics and the controls. You sign in on Spotify's own page.</span></span>
-                <input class="switch" id="spotifyOn" type="checkbox">
-              </label>
-              <label class="setrow" id="spotifyFirstRow" hidden>
-                <span class="settext"><span class="setname">Play songs from Spotify when it has them</span><span class="setdesc">A song you click anywhere in telnes, Home too, plays from Spotify when Spotify has the same song: the same name, an artist in common and about the same length. Otherwise it plays from YouTube Music.</span></span>
-                <input class="switch" id="spotifyFirst" type="checkbox">
               </label>
               <div class="setrow">
                 <label class="settext" for="drawMode"><span class="setname">Lighter drawing during games</span><span class="setdesc">A game can keep the graphics card so busy that lyrics and the visualizer fall behind. This puts the app's screens together on the processor instead. Switching takes a second, and the music keeps playing.</span><span class="setdesc" id="drawModeNow"></span></label>

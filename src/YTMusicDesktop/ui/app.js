@@ -2334,6 +2334,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     $('discordButton').checked = !!m.button;
     if (document.activeElement !== $('discordId')) $('discordId').value = m.appId;
     $('discordStatus').textContent = m.status;
+    syncNeeds();
   }
   else if (m.type === 'actResult') {
     const done = pendingActs.get(m.reqId);
@@ -2701,11 +2702,62 @@ function markSetPart(on) {
 function partInView() {
   if (performance.now() < setPinned) return;
   const line = setView.getBoundingClientRect().top + Math.min(220, setView.clientHeight * 0.3);
-  let on = setGo[0];
-  for (const b of setGo) if ($(b.dataset.setGo).getBoundingClientRect().top <= line) on = b;
-  if (setView.scrollTop + setView.clientHeight >= setView.scrollHeight - 2) on = setGo[setGo.length - 1];
+  // (Parts left out by "Find a setting" don't count.)
+  const shown = setGo.filter((b) => !b.classList.contains('setmiss'));
+  if (!shown.length) { markSetPart(null); return; }
+  let on = shown[0];
+  for (const b of shown) if ($(b.dataset.setGo).getBoundingClientRect().top <= line) on = b;
+  if (setView.scrollTop + setView.clientHeight >= setView.scrollHeight - 2) on = shown[shown.length - 1];
   markSetPart(on);
 }
+
+// Finding a setting: the rows whose name or description has the words typed stay (all of a part whose
+// name has them); the other rows go, and parts with none left.
+const foldFind = (t) => String(t).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ');
+function findSetting() {
+  const typed = $('setFind').value.trim(), q = foldFind(typed);
+  let any = false;
+  all('#view-settings .setsec').forEach((sec) => {
+    const whole = !q || foldFind(sec.querySelector('.seth').textContent).includes(q);
+    let shown = 0;
+    sec.querySelectorAll('.setpanel').forEach((panel) => {
+      let inPanel = 0;
+      panel.querySelectorAll(':scope > .setrow, :scope > .setfoot, :scope > dl').forEach((row) => {
+        const hit = whole || foldFind(row.textContent).includes(q);
+        row.classList.toggle('setmiss', !hit);
+        if (hit && !row.hidden) inPanel++;
+      });
+      panel.classList.toggle('setmiss', !inPanel);
+      const sub = panel.previousElementSibling;
+      if (sub && sub.classList.contains('setsubh')) sub.classList.toggle('setmiss', !inPanel);
+      shown += inPanel;
+    });
+    const lead = sec.querySelector('.setlead');
+    if (lead) lead.classList.toggle('setmiss', !!q && !whole);
+    sec.classList.toggle('setmiss', !shown);
+    any = any || shown > 0;
+  });
+  setGo.forEach((b) => b.classList.toggle('setmiss', $(b.dataset.setGo).classList.contains('setmiss')));
+  $('setNone').hidden = any;
+  $('setNone').textContent = any ? '' : `No setting matches “${typed}”. Try another word, like “lyrics” or “colour”.`;
+  setView.scrollTop = 0;
+  partInView();
+}
+$('setFind').addEventListener('input', findSetting);
+$('setFind').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('setFind').value) { e.stopPropagation(); $('setFind').value = ''; findSetting(); }
+});
+
+// Options that matter only while a switch is on (data-needs names it) are dimmed while it's off.
+function syncNeeds() {
+  all('[data-needs]').forEach((row) => {
+    const off = !$(row.dataset.needs).checked;
+    row.classList.toggle('needsoff', off);
+    row.querySelectorAll('input, select, button').forEach((x) => { x.disabled = off; });
+  });
+}
+new Set(all('[data-needs]').map((r) => r.dataset.needs)).forEach((id) => $(id).addEventListener('change', syncNeeds));
+syncNeeds();
 setGo.forEach((b) => b.addEventListener('click', () => {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // The last parts are short and can't reach the top, so the pressed one stays marked while it scrolls.
