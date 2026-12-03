@@ -761,7 +761,9 @@ function applyState(s) {
   document.title = s.title ? s.title + ' · telnes' : 'telnes';
   $('heroLabel').textContent = s.playing ? 'Now playing' : s.title ? 'Pick up where you left off' : '';
 
-  const art = safeArt(s.art);
+  const isVideo = !!s.art && s.source !== 'spotify' && !!safeArt(s.art) && isVideoStill(safeArt(s.art));
+  const art = safeArt((isVideo && albumCoverOfVideo.get(s.id)) || s.art);
+  all('[data-songsfor]').forEach((b) => { b.hidden = !isVideo || !s.title; });
   if (art !== state.art) {
     state.art = art;
     showNowCover(art);
@@ -773,7 +775,7 @@ function applyState(s) {
   const motionKey = JSON.stringify([art, s.artist, s.album]);
   if (motionKey !== nowMotionKey) {
     nowMotionKey = motionKey;
-    const album = art && s.album && !isVideoStill(art) ? { artist: s.artist, album: s.album, songs: [s.title] } : null;
+    const album = art && s.album && !isVideo && !isVideoStill(art) ? { artist: s.artist, album: s.album, songs: [s.title] } : null;
     all('img.npart[data-art], img.heroart[data-art]').forEach((img) => MotionCovers.show(img, album));
   }
 
@@ -1206,7 +1208,29 @@ function card(item) {
 }
 
 // One song in an album or playlist: number, cover, title, artist, album, length.
+// Albums sometimes list a song only as its music video: playing it shows the album's cover, not the
+// video's still (remembered as the album's songs are listed).
+const albumCoverOfVideo = new Map();
+// A music video playing: the words to search its songs by (its name without "(Official Video)" and the
+// like, and without the artist where the name starts with them, "Tame Impala - Let It Happen").
+function songsQueryFor(s) {
+  let name = String(s.title || '');
+  const dash = name.indexOf(' - ');
+  if (dash > 0 && artistsOf(name.slice(0, dash)).some((a) => artistsOf(s.artist).includes(a))) name = name.slice(dash + 3);
+  name = name.replace(/\s*[([][^)\]]*[)\]]/g, '').trim() || String(s.title || '');
+  const by = String(s.artist || '').split(/\s*,\s*/)[0];
+  return (name + ' ' + by).trim();
+}
+function searchSongsFor(s) {
+  $('q').value = songsQueryFor(s);
+  searchFilter = 'songs';
+  all('.chip[data-filter]').forEach((x) => x.classList.toggle('on', x.dataset.filter === 'songs'));
+  showView('search');
+  runSearch();
+}
+
 function trackRow(item, number, fallbackArt, options) {
+  if (item.isVideo && item.id && fallbackArt && options && options.noThumbs && albumCoverOfVideo.size < 2000) albumCoverOfVideo.set(item.id, fallbackArt);
   const row = make('button', 'track');
   row.type = 'button';
   row.dataset.id = item.id || '';
@@ -1477,13 +1501,17 @@ function searchOrder(shelves, bestSong, query) {
   }
   // A search that is just a song's name ("Fairytale") finds many songs of that name, and YouTube
   // sometimes puts an obscure one first: the most played of them leads instead.
+  // (A name is the title without what's in brackets or after " - ": "Plastic Beach (feat. Mick Jones &
+  // Paul Simonon)" is named "Plastic Beach". And plays always decide: an obscure song of exactly that name
+  // went ahead of Gorillaz's when YouTube's pick had more words in its title, 2026-12-03.)
   const top = items[0];
   const sameWords = (a, b) => a.length === b.length && a.every((w, k) => w === b[k]);
-  const named = (i) => i && i.id && !i.isVideo && sameWords(plainWords(i.title), words);
+  const nameOf = (t) => plainWords(String(t).replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''));
+  const named = (i) => i && i.id && !i.isVideo && sameWords(nameOf(i.title), words);
   if (words.length && top && top.id && !top.isVideo) {
     const near = items.slice(0, SEARCH_NEAR).filter(named);
     const most = near.reduce((a, b) => ((playsOf(b) || 0) > (playsOf(a) || 0) ? b : a), near[0]);
-    const beats = most && most !== top && (!named(top) || (playsOf(most) || 0) >= MORE_PLAYED * (playsOf(top) ?? Infinity));
+    const beats = most && most !== top && (playsOf(most) || 0) > 0 && (playsOf(most) || 0) >= MORE_PLAYED * (playsOf(top) || 0);
     if (beats) items.unshift(...items.splice(items.indexOf(most), 1));
   }
   return items;
@@ -2396,6 +2424,7 @@ const runSearch = () => {
   if (query) load({ kind: 'search', query, filter: searchFilter }, $('searchBody'), null, { search: true, empty: ['No results', 'Try another spelling, or fewer words.'] });
 };
 $('searchForm').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
+all('[data-songsfor]').forEach((b) => b.addEventListener('click', () => { if (lastStateSeen) searchSongsFor(lastStateSeen); }));
 all('.chip[data-filter]').forEach((c) => c.addEventListener('click', () => {
   searchFilter = c.dataset.filter;
   all('.chip[data-filter]').forEach((x) => x.classList.toggle('on', x === c));

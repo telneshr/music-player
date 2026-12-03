@@ -931,6 +931,22 @@
     sendState();
   });
 
+  // Songs, not their music videos. Once anything plays a song's video (a video in search results, one the
+  // queue brings), YouTube Music switches to "Video" and plays every later song that has a video as its
+  // video, until it closes (Let It Happen from its album, 2026-12-03). telnes shows no video, so whenever
+  // the song playing also has a plain song version, its Song button is pressed (once per song: a person
+  // pressing Video on the page itself isn't overruled again). Songs that are only videos play as they are.
+  let songAsked = '';
+  const preferSong = () => {
+    const t = $('ytmusic-av-toggle'), p = player();
+    if (!t || t.getAttribute('is-video-playback-mode-selected') !== 'true' || !t.hasAttribute('audio-only-playback-available')) return;
+    const id = p && p.getVideoData ? p.getVideoData().video_id || '' : '';
+    const song = t.querySelector('button.song-button');
+    if (!id || id === songAsked || !song) return;
+    songAsked = id;
+    song.click();
+  };
+  setInterval(preferSong, 1000);
   setInterval(sendState, 500);
   setInterval(sendQueue, 1500);
   setInterval(sendDownloads, 1500);

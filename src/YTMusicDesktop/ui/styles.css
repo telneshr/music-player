@@ -132,6 +132,19 @@ h1, h2, p { margin: 0; }
 #queue .autoplay:hover .switch:not(:checked) { background: rgba(255, 255, 255, .28); }
 .txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .t1 { display: block; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A name with a small button after it: the name shortens (…) before the button would be pushed out. */
+.titlerow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.titlerow > .t1 { min-width: 0; }
+.songsfor {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px 0 8px; border: 0; border-radius: 999px;
+  background: rgba(255, 255, 255, .08); color: var(--text-2); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: background-color .16s cubic-bezier(.22, .8, .24, 1), color .16s cubic-bezier(.22, .8, .24, 1);
+}
+.songsfor[hidden] { display: none; }
+.songsfor .ic { width: 16px; height: 16px; }
+.songsfor:hover { background: rgba(255, 255, 255, .16); color: var(--text, #fff); }
+.songsfor:focus-visible { outline: 2px solid var(--text, #fff); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .songsfor { transition: none; } }
 .t2 { display: block; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .t2.wrap { white-space: normal; }
 /* YouTube's mark for explicit songs, at the start of the line under the title. */

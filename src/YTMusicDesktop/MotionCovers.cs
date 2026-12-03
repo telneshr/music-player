@@ -110,7 +110,8 @@ public static partial class MotionCovers
 
         foreach (var c in candidates)
         {
-            if (a.Count > 0 && Math.Abs(c.tracks - a.Count) > 1) continue;
+            // (An edition has more songs than the album Apple lists: its songs decide, not how many.)
+            if (a.Count > 0 && Math.Abs(c.tracks - a.Count) > 1 && !IsEdition(a.Album)) continue;
             using var list = await Json("https://itunes.apple.com/lookup?entity=song&country=us&id=" + c.id.ToString(CultureInfo.InvariantCulture));
             if (list == null) return null;
             var names = list.RootElement.GetProperty("results").EnumerateArray()
@@ -232,8 +233,14 @@ public static partial class MotionCovers
         s = Regex.Replace(s ?? "", @"\s+-\s+(Single|EP)\s*$", "", RegexOptions.IgnoreCase);
         s = Regex.Replace(s, @"\s*[\(\[](feat\.?|ft\.?|with|from)\b[^\)\]]*[\)\]]", "", RegexOptions.IgnoreCase);
         s = Regex.Replace(s, @"\s*[\(\[][^\)\]]*\bremaster(ed)?\b[^\)\]]*[\)\]]", "", RegexOptions.IgnoreCase);
+        // (Editions share the album's cover: "Plastic Beach (Deluxe)" on YouTube is "Plastic Beach" on Apple.)
+        s = EditionWords().Replace(s, "");
         return s.Trim();
     }
+
+    [GeneratedRegex(@"\s*(?:[\(\[][^\)\]]*\b(?:deluxe|expanded|anniversary|special|bonus\s+track|edition)\b[^\)\]]*[\)\]]|[:\-–]\s*(?:the\s+)?(?:super\s+)?deluxe(?:\s+(?:edition|version))?)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex EditionWords();
+    static bool IsEdition(string album) => EditionWords().IsMatch(album ?? "");
 
     // Lower case words without accents, so "Čeča" and "Ceca" are the same.
     internal static string Plain(string s)
