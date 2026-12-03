@@ -433,7 +433,7 @@ public partial class MainWindow : Window
                 if (!spotifyPage) ShowPage(!signedIn);
             }
             // A song started here takes over from Spotify's page; until then, this page's state isn't shown.
-            if (SpotifyPlays && root.GetProperty("playing").GetBoolean()) UseSource("youtube");
+            if (Started(ref youTubePlayed, root.GetProperty("playing").GetBoolean()) && SpotifyPlays) UseSource("youtube");
             if (SpotifyPlays) return;
             aiListen?.OnSong(root.TryGetProperty("id", out var vid) ? vid.GetString() ?? "" : "");
             OnSongState(json, root);

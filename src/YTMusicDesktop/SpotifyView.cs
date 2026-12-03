@@ -18,6 +18,16 @@ public partial class MainWindow
     bool spotifyOn, spotifySignedIn, spotifyPage;
     string source = "youtube"; // which page the song now playing comes from
     bool SpotifyPlays => source == "spotify";
+    bool youTubePlayed, spotifyPlayed; // (each page's last report: playing or not)
+
+    // A page takes over only as it starts playing, not on every report that it plays: the report sent just
+    // before it was paused for the other page would otherwise take it back.
+    static bool Started(ref bool before, bool now)
+    {
+        var started = now && !before;
+        before = now;
+        return started;
+    }
 
     string SpotifyFile => Path.Combine(dataDir, "spotify.json");
 
@@ -111,7 +121,7 @@ public partial class MainWindow
         var now = root.TryGetProperty("signedIn", out var si) && si.ValueKind == JsonValueKind.True;
         if (now != spotifySignedIn) { spotifySignedIn = now; Log("spotify signedIn " + now); }
         var playing = root.GetProperty("playing").GetBoolean();
-        if (playing && !SpotifyPlays) UseSource("spotify");
+        if (Started(ref spotifyPlayed, playing) && !SpotifyPlays) UseSource("spotify");
         if (SpotifyPlays) OnSongState(json, root);
     }
 

@@ -101,6 +101,14 @@
     const p = playPause();
     return !!p && /pause/i.test(p.getAttribute('aria-label') || '');
   };
+  // Spotify's page also shows, and controls, what plays on your other devices (a phone, Spotify's app).
+  // Only what plays here, in this page, counts as playing for the app; what plays elsewhere is left alone.
+  const playsHere = () => !!media && !media.paused;
+  const playsElsewhere = () => {
+    if (playsHere()) return false;
+    const p = playPause();
+    return !!p && /pause/i.test(p.getAttribute('aria-label') || '');
+  };
 
   // The song's own address isn't on the page, so it's known by its album and title.
   const songId = (title) => {
@@ -146,7 +154,8 @@
       title: m ? m.title : '', artist: m ? m.artist : '', album: m ? m.album : '',
       art: big ? big.src : '',
       pos: songTime(), dur: songLength(),
-      playing: isPlaying(),
+      playing: playsHere(),
+      elsewhere: playsElsewhere(),
       playerState: null,
       mediaReady: media ? media.readyState : null,
       mediaError: media && media.error ? media.error.code : null,
@@ -169,8 +178,8 @@
   };
   const click = (id) => { const b = button(id); if (b) b.click(); };
   const commands = {
-    toggle: () => { if (!act(isPlaying() ? 'pause' : 'play')) click('control-button-playpause'); },
-    pause: () => { if (isPlaying() && !act('pause')) click('control-button-playpause'); },
+    toggle: () => { if (!act(playsHere() ? 'pause' : 'play')) click('control-button-playpause'); },
+    pause: () => { if (playsHere() && !act('pause')) click('control-button-playpause'); },
     resume: () => { if (!isPlaying() && !act('play')) click('control-button-playpause'); },
     next: () => { if (!act('nexttrack')) click('control-button-skip-forward'); },
     prev: () => { if (!act('previoustrack')) click('control-button-skip-back'); },
@@ -183,7 +192,7 @@
 
   window.chrome.webview.addEventListener('message', (e) => {
     const c = e.data, run = c && commands[c.cmd];
-    if (!run) return;
+    if (!run || playsElsewhere()) return;
     try { run(c); } catch (err) { post({ type: 'error', cmd: c.cmd, name: err.name }); }
     setTimeout(sendState, 150);
   });
