@@ -27,6 +27,8 @@ public static partial class MotionCovers
     static readonly TimeSpan Gap = TimeSpan.FromSeconds(3);
     // An album without one is looked up again after this long (labels add them later, now and then).
     static readonly TimeSpan NoneFor = TimeSpan.FromDays(30);
+    // Albums found without one before the lookup got better (by a song, too) are looked up again.
+    static readonly DateTime NoneBefore = new(2026, 12, 3, 20, 0, 0, DateTimeKind.Utc);
     // After Apple says to slow down (or refuses), nothing is asked for this long.
     static readonly TimeSpan PauseFor = TimeSpan.FromMinutes(15);
     // The picture's width wanted: the smallest at least this wide (the covers show at most ~680 px).
@@ -58,7 +60,7 @@ public static partial class MotionCovers
         lock (asking)
         {
             var k = Load();
-            if (k.TryGetValue(key, out var have) && (have.Url.Length > 0 || DateTime.UtcNow - have.At < NoneFor))
+            if (k.TryGetValue(key, out var have) && (have.Url.Length > 0 || (DateTime.UtcNow - have.At < NoneFor && have.At > NoneBefore)))
                 return Task.FromResult(have.Url);
             if (asking.TryGetValue(key, out var running)) return running;
             var task = Look(a, key, log);
@@ -99,13 +101,23 @@ public static partial class MotionCovers
         if (term.Length > 200) term = term[..200];
         using var found = await Json("https://itunes.apple.com/search?entity=album&limit=15&country=us&term=" + Uri.EscapeDataString(term));
         if (found == null) return null;
-        var candidates = found.RootElement.GetProperty("results").EnumerateArray()
+        List<(long id, int tracks, int year)> Matching(JsonDocument d) => d.RootElement.GetProperty("results").EnumerateArray()
             .Where(r => r.TryGetProperty("collectionId", out _) && Plain(Bare(Str(r, "collectionName"))) == album
                 && ContainsWords(Plain(Str(r, "artistName")), artist))
             .Select(r => (id: r.GetProperty("collectionId").GetInt64(), tracks: Int(r, "trackCount"), year: YearOf(Str(r, "releaseDate"))))
             .Where(c => a.Year == 0 || c.year == 0 || Math.Abs(c.year - a.Year) <= 1)
+            .DistinctBy(c => c.id)
             .OrderBy(c => a.Count > 0 ? Math.Abs(c.tracks - a.Count) : 0)
             .Take(2).ToList();
+        var candidates = Matching(found);
+        // (Apple's album search leaves some albums out, "Currents" by Tame Impala for one: then by a song of it.)
+        if (candidates.Count == 0 && a.Songs.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)) is { } song)
+        {
+            var byTerm = (FirstArtist(a.Artist) + " " + Bare(song)).Trim();
+            if (byTerm.Length > 200) byTerm = byTerm[..200];
+            using var bySong = await Json("https://itunes.apple.com/search?entity=song&limit=15&country=us&term=" + Uri.EscapeDataString(byTerm));
+            if (bySong != null) candidates = Matching(bySong);
+        }
         if (candidates.Count == 0) { log("motion cover: not on Apple Music"); return ""; }
 
         foreach (var c in candidates)

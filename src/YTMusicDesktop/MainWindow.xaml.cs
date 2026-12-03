@@ -696,6 +696,9 @@ public partial class MainWindow : Window
             case "mix":
                 mixOn = value != 0;
                 return;
+            case "spotifyFind":
+                FindOnSpotify(id);
+                return;
             case "spotifyPlay":
                 PlayOnSpotify(id);
                 return;

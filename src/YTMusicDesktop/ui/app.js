@@ -1140,7 +1140,58 @@ function playItem(item) {
     else toast('You\'re offline, and this song isn\'t downloaded.');
     return;
   }
+  if (spotifyFirst(item, e)) return;
   send('play', 0, JSON.stringify(e));
+}
+
+// ---------- "Play songs from Spotify when it has them" (Settings > App) ----------
+// A song clicked is looked for on Spotify (its search page, read in the background); the same song
+// there (name, an artist in common, length within 3 s) plays from Spotify. Anything else, or no answer
+// in time, plays it from YouTube Music as before.
+let spotifyAsk = null, spotifyAskTurn = 0;
+const KINDS = /^(song|single|video|ep|album|playlist|episode)$/i;
+const artistOfItem = (item) => ((item.artists || []).length ? item.artists.map((a) => a.name).join(', ')
+  : String(item.subtitle || '').split(/\s*[•·]\s*/).find((p) => p && !KINDS.test(p) && !/\d/.test(p)) || '');
+function spotifyFirst(item, e) {
+  if (!stored('spotifyFirst', false) || !$('spotifyOn').checked || offline) return false;
+  const video = e.watchEndpoint && e.watchEndpoint.videoId;
+  const artist = artistOfItem(item);
+  if (!video || !item.title || item.isVideo || !artist) return false;
+  if (spotifyAsk) clearTimeout(spotifyAsk.timer);
+  if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
+  const id = 'sf' + (++spotifyAskTurn);
+  spotifyAsk = { id, item, e, artist, dur: lengthIn(item.time) || lengthIn(item.subtitle) || 0, playing: false };
+  spotifyAsk.timer = setTimeout(() => spotifyFallBack(id), 7000);
+  send('spotifyFind', 0, JSON.stringify({ q: `${coreTitleWords(item.title)} ${artist.split(/\s*,\s*/)[0]}`.slice(0, 200), id }));
+  return true;
+}
+const coreTitleWords = (t) => String(t).replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, '').trim() || String(t);
+function spotifyFallBack(id) {
+  if (!spotifyAsk || spotifyAsk.id !== id) return;
+  const e = spotifyAsk.e;
+  clearTimeout(spotifyAsk.timer);
+  spotifyAsk = null;
+  send('play', 0, JSON.stringify(e));
+}
+function onSpotifyFound(m) {
+  const a = spotifyAsk;
+  if (!a || a.id !== m.id || a.playing) return;
+  const core = coreTitle(a.item.title), mine = artistsOf(a.artist);
+  const hit = (m.found || []).find((x) => coreTitle(x.title) === core
+    && artistsOf(x.artists.join(', ')).some((n) => mine.includes(n))
+    && (!a.dur || !x.dur || Math.abs(x.dur - a.dur) <= 3));
+  if (!hit) { spotifyFallBack(a.id); return; }
+  a.playing = true;
+  clearTimeout(a.timer);
+  a.timer = setTimeout(() => spotifyFallBack(a.id), 9000);
+  send('spotifyPlay', 0, JSON.stringify({ album: hit.album, track: hit.track, title: hit.title }));
+}
+// Spotify's answer to playing it: true when it was this one's.
+function onSpotifyFirstPlayed(m) {
+  const a = spotifyAsk;
+  if (!a || !a.playing) return false;
+  if (m.ok) { clearTimeout(a.timer); spotifyAsk = null; } else spotifyFallBack(a.id);
+  return true;
 }
 
 // ---------- no internet ----------
@@ -2044,6 +2095,8 @@ $('offset').addEventListener('change', () => {
 });
 $('startup').addEventListener('change', () => send('setStartup', $('startup').checked ? 1 : 0));
 $('spotifyOn').addEventListener('change', () => send('setSpotify', $('spotifyOn').checked ? 1 : 0));
+$('spotifyFirst').checked = !!stored('spotifyFirst', false);
+$('spotifyFirst').addEventListener('change', () => store('spotifyFirst', $('spotifyFirst').checked));
 $('drawMode').addEventListener('change', () => send('setDrawMode', 0, $('drawMode').value));
 const saveDiscord = () => send('setDiscord', 0, JSON.stringify({
   enabled: $('discordOn').checked, appId: $('discordId').value.trim(),
@@ -2247,12 +2300,13 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'state') { applyState(m); Eq.check(m.eq); }
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
-  else if (m.type === 'spotifyPlayed') Mixes.onSpotifyPlayed(m);
+  else if (m.type === 'spotifyPlayed') { if (!onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
+  else if (m.type === 'spotifyFound') onSpotifyFound(m);
   else if (m.type === 'mix') Mixes.onKey(m.cmd);
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'motionCover') MotionCovers.answer(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
-  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; }
+  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = !m.on; }
   else if (m.type === 'aiDev') {
     settings.aiDev = !!m.on;
     $('aiDev').checked = settings.aiDev;

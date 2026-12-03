@@ -237,8 +237,46 @@
     reply(false, 'notStarted', hit.id);
   };
 
+  // ---------- finding a song on Spotify (for "Play from Spotify when it has the song") ----------
+  // Spotify's search page for the words, songs only; the first rows' names, artists, lengths and
+  // albums go back. Nothing is clicked here.
+  let findTurn = 0;
+  const findTrack = async (c) => {
+    const turn = ++findTurn;
+    const path = '/search/' + encodeURIComponent(c.q) + '/tracks';
+    if (location.pathname !== path) {
+      history.pushState({}, '', path);
+      dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+      await wait(600);
+    }
+    let rows = [];
+    for (let i = 0; i < 32 && turn === findTurn; i++) {
+      rows = location.pathname === path ? [...document.querySelectorAll('[data-testid="tracklist-row"]')] : [];
+      if (rows.length) break;
+      await wait(250);
+    }
+    if (turn !== findTurn) return;
+    const found = rows.slice(0, 8).map((r) => {
+      const t = r.querySelector('a[href*="/track/"]'), al = r.querySelector('a[href*="/album/"]');
+      const time = [...r.querySelectorAll('div, span')].map((x) => x.childElementCount ? '' : x.textContent.trim()).find((x) => /^\d{1,2}:\d{2}$/.test(x)) || '';
+      const [m, sec] = time.split(':').map(Number);
+      return {
+        title: t ? t.textContent : '',
+        track: t ? ((t.getAttribute('href').match(/track\/([A-Za-z0-9]{22})/) || [])[1] || '') : '',
+        album: al ? ((al.getAttribute('href').match(/album\/([A-Za-z0-9]{22})/) || [])[1] || '') : '',
+        artists: [...r.querySelectorAll('a[href*="/artist/"]')].map((a) => a.textContent),
+        dur: time ? m * 60 + sec : 0,
+      };
+    }).filter((x) => x.title && x.album);
+    post({ type: 'found', id: c.id || '', found });
+  };
+
   window.chrome.webview.addEventListener('message', (e) => {
     const c = e.data;
+    if (c && c.cmd === 'findTrack' && typeof c.q === 'string' && c.q.trim()) {
+      findTrack({ q: c.q.trim().slice(0, 200), id: String(c.id || '').slice(0, 40) }).catch(() => post({ type: 'found', id: c.id || '', found: [] }));
+      return;
+    }
     if (c && c.cmd === 'playTrack' && /^[A-Za-z0-9]{22}$/.test(c.album || '')) {
       playTrack(c).catch((err) => post({ type: 'played', ok: false, why: 'notStarted', track: '', name: err.name }));
       return;

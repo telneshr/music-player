@@ -115,6 +115,7 @@ public partial class MainWindow
         var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
         if (type == "error") { Log("spotify command failed " + json); return; }
         if (type == "played") { SpotifyPlayed(root); return; }
+        if (type == "found") { SpotifyFound(root); return; }
         if (type != "state") return;
 #if DEBUG
         if (probeDir != null) try { File.WriteAllText(Path.Combine(probeDir, "spotify-state.json"), json); } catch (IOException) { }
@@ -162,6 +163,47 @@ public partial class MainWindow
         if (!spotifyOn || Spotify.CoreWebView2 == null) { TellPlayed(false, "off", ""); return; }
         Log("spotify play from a mixed playlist");
         Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "playTrack", album, track, title }));
+    }
+
+    // ---------- finding a song on Spotify ("Play from Spotify when it has the song") ----------
+    /// <summary>The interface asks what Spotify has for these words: {q, id}. Its search page is read; nothing is played.</summary>
+    void FindOnSpotify(string? ask)
+    {
+        string q = "", id = "";
+        try
+        {
+            using var doc = JsonDocument.Parse(ask ?? "{}");
+            var r = doc.RootElement;
+            q = r.TryGetProperty("q", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() ?? "" : "";
+            id = r.TryGetProperty("id", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() ?? "" : "";
+        }
+        catch (JsonException) { }
+        if (id.Length > 40) id = "";
+        if (q.Trim().Length is 0 or > 200 || !spotifyOn || !spotifySignedIn || Spotify.CoreWebView2 == null)
+        {
+            if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyFound", id, found = Array.Empty<object>() }));
+            return;
+        }
+        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "findTrack", q, id }));
+    }
+
+    // What the page found, checked: names, ids of Spotify's shape, and lengths only.
+    void SpotifyFound(JsonElement root)
+    {
+        var id = root.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.String ? i.GetString() ?? "" : "";
+        var found = new List<object>();
+        if (root.TryGetProperty("found", out var f) && f.ValueKind == JsonValueKind.Array)
+            foreach (var x in f.EnumerateArray().Take(8))
+            {
+                string S(string n) => x.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                var title = S("title"); var album = S("album"); var track = S("track");
+                if (title.Length is 0 or > 300 || !SpotifyIdShape.IsMatch(album)) continue;
+                var artists = x.TryGetProperty("artists", out var ar) && ar.ValueKind == JsonValueKind.Array
+                    ? ar.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.String).Select(a => a.GetString() ?? "").Where(a => a.Length is > 0 and <= 200).Take(6).ToArray() : [];
+                var dur = x.TryGetProperty("dur", out var d) && d.ValueKind == JsonValueKind.Number ? Math.Clamp(d.GetDouble(), 0, 7200) : 0;
+                found.Add(new { title, album, track = SpotifyIdShape.IsMatch(track) ? track : "", artists, dur });
+            }
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyFound", id = id.Length <= 40 ? id : "", found }));
     }
 
     void SpotifyPlayed(JsonElement root)
