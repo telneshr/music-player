@@ -59,7 +59,6 @@ h1, h2, p { margin: 0; }
 .ytring { fill: none; stroke: #fff; stroke-width: 2; }
 .ytplay { fill: #fff; }
 .splogo { display: block; width: 22px; height: 22px; flex: none; }
-body.fromspotify [data-add], body.fromspotify #npDownload { display: none !important; }
 .spdisc { fill: #1ed760; }
 .sparc { fill: none; stroke: #121212; stroke-width: 3.2; stroke-linecap: round; }
 

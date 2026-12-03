@@ -459,6 +459,60 @@ function twinKey(s) {
   return best;
 }
 
+// A Spotify song's twin on YouTube Music: the same song found by searching there (the same title without
+// brackets, an artist in common, the length within 3 s), so it can be added to your YouTube Music playlists
+// and downloaded. One search per song; only names and lengths are compared.
+function fetchData(query, limitMs = 20000) {
+  return new Promise((resolve) => {
+    const reqId = nextRequest++;
+    const timer = setTimeout(() => { pending.delete(reqId); resolve({ ok: false }); }, limitMs);
+    pending.set(reqId, { onAnswer: (m) => { clearTimeout(timer); resolve(m); } });
+    send('fetch', 0, JSON.stringify({ ...query, reqId }));
+  });
+}
+// (A song found by a search has its length in the line under its name: "Artist • Album • 4:12".)
+const lengthIn = (text) => {
+  const m = String(text || '').match(/(?:^|[\s•·])(?:(\d+):)?(\d{1,2}):(\d\d)(?=$|[\s•·])/);
+  return m ? (Number(m[1] || 0) * 60 + Number(m[2])) * 60 + Number(m[3]) : 0;
+};
+const ytTwins = new Map();
+function youTubeTwin(s) {
+  if (!s || s.source !== 'spotify' || !s.id || !s.title) return Promise.resolve(null);
+  if (!ytTwins.has(s.id)) ytTwins.set(s.id, (async () => {
+    const core = coreTitle(s.title), mine = artistsOf(s.artist);
+    const m = await fetchData({ kind: 'search', query: `${s.title} ${String(s.artist).split(',')[0]}`, filter: 'songs' });
+    if (!m.ok) { ytTwins.delete(s.id); return null; } // (looked for again next time)
+    let best = null, bestOff = Infinity;
+    for (const it of m.shelves.flatMap((sh) => sh.items)) {
+      if (!it.id || it.isVideo || coreTitle(it.title) !== core) continue;
+      const names = (it.artists || []).length ? it.artists.map((a) => a.name).join(', ') : String(it.subtitle).split(/\s*[•·]\s*/)[0];
+      if (!artistsOf(names).some((a) => mine.includes(a))) continue;
+      const length = lengthIn(it.time) || lengthIn(it.subtitle);
+      const off = length && s.dur ? Math.abs(length - s.dur) : 1.5;
+      if (off > 3 || off >= bestOff) continue;
+      best = it; bestOff = off;
+    }
+    return best;
+  })());
+  return ytTwins.get(s.id);
+}
+// The twin of the Spotify song playing, once found (item: null while looking, or when there is none).
+let spotifyTwin = { id: '', item: null, looking: false };
+function lookForTwin(s) {
+  if (s.source !== 'spotify' || !s.id || !s.dur || spotifyTwin.id === s.id) return;
+  spotifyTwin = { id: s.id, item: null, looking: true };
+  youTubeTwin(s).then((item) => {
+    if (spotifyTwin.id !== s.id) return;
+    spotifyTwin = { id: s.id, item, looking: false };
+    artistLineKey = ''; // (its names now open YouTube Music's pages)
+    Downloads.refreshCurrent();
+  });
+}
+// What to say when the Spotify song playing has no twin to add or download.
+const noTwinText = () => (spotifyTwin.id === state.id && spotifyTwin.looking
+  ? 'Still looking for this song on YouTube Music. Try again in a moment.'
+  : 'This song wasn\'t found on YouTube Music, so it can\'t be added to your playlists or downloaded there.');
+
 function feedLyrics(s) {
   const api = lyricsApi();
   if (!api) return;
@@ -553,6 +607,10 @@ function seekTo(seconds) {
 // The song on screen as an item, for its menu and links.
 let queueNow = [], lastStateSeen = {};
 function currentItem() {
+  if (state.source === 'spotify') {
+    const t = spotifyTwin.id === state.id ? spotifyTwin.item : null;
+    return { id: t ? t.id : '', title: state.title, subtitle: state.artist, artists: (t && t.artists) || [], album: (t && t.album) || null, explicit: !!(t && t.explicit) };
+  }
   const q = queueNow.find((t) => t.selected && t.id === state.id);
   const saved = lastSong && lastSong.id === state.id ? lastSong : {};
   return {
@@ -612,8 +670,9 @@ function applyState(s) {
   const real = !!s.title && !waits;
   lastStateSeen = s;
   state.source = fromSpotify ? 'spotify' : 'youtube';
-  // (Adding to a playlist and downloading are YouTube's.)
   document.body.classList.toggle('fromspotify', fromSpotify);
+  // (Adding it to a playlist and downloading it go by its twin on YouTube Music.)
+  if (fromSpotify) lookForTwin(s);
   // A song from Spotify takes the place of the one waiting to continue: play then goes to Spotify.
   if (fromSpotify && resuming) { resuming = false; resumeStarted = false; send('setResume', 0, ''); }
   if (real && !fromSpotify) noteRealSong(s);
@@ -1344,8 +1403,12 @@ async function openAddDialog(videoId, title, artist) {
 $('addClose').addEventListener('click', () => $('addDialog').close());
 $('like').addEventListener('click', () => Motion.pop($('like')));
 $('confirmNo').addEventListener('click', () => $('confirmDialog').close());
-all('[data-add]').forEach((b) => b.addEventListener('click', () => {
-  if (state.id) openAddDialog(state.id, state.title || document.querySelector('[data-title]').textContent, state.artist);
+all('[data-add]').forEach((b) => b.addEventListener('click', async () => {
+  if (!state.id) return;
+  if (state.source !== 'spotify') { openAddDialog(state.id, state.title || document.querySelector('[data-title]').textContent, state.artist); return; }
+  const s = lastStateSeen, twin = await youTubeTwin(s);
+  if (state.id !== s.id) return;
+  if (twin) openAddDialog(twin.id, state.title, state.artist); else toast(noTwinText());
 }));
 
 // Letters without accents, so "Ceca" finds "Čeča"; words of one letter don't count. A part's
@@ -2578,7 +2641,7 @@ function onKey(e) {
   const key = e.key.toLowerCase();
   if (key === 'n' || key === 'p') { if (resuming) resumeNow(); else send(key === 'n' ? 'next' : 'prev'); }
   else if (key === 'l') { send('like'); Lists.likedChanged(); }
-  else if (key === 'd') { if (state.id) Downloads.pressSong(currentItem()); }
+  else if (key === 'd') { const item = currentItem(); if (item.id) Downloads.pressSong(item); else if (state.id) toast(noTwinText()); }
   else if (key === 's') document.querySelector('[data-shuffle]').click();
   else if (key === 'r') send('repeat');
   else if (key === 'f' || e.key === 'F11') { e.preventDefault(); setBigLyrics(!bigLyrics); }

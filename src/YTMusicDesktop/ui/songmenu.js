@@ -138,10 +138,16 @@ function menuButton(item, options) {
 ['barNow', 'heroOpen'].forEach((id) => {
   $(id).addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    if (state.id) SongMenu.open(e.clientX, e.clientY, songEntries(currentItem(), { current: true }));
+    openCurrentMenu(e.clientX, e.clientY);
   });
 });
 document.querySelector('.npinfo .txt').addEventListener('contextmenu', (e) => {
   e.preventDefault();
-  if (state.id) SongMenu.open(e.clientX, e.clientY, songEntries(currentItem(), { current: true }));
+  openCurrentMenu(e.clientX, e.clientY);
 });
+// (A Spotify song's menu is its twin's on YouTube Music.)
+function openCurrentMenu(x, y) {
+  if (!state.id) return;
+  const item = currentItem();
+  if (item.id) SongMenu.open(x, y, songEntries(item, { current: true })); else toast(noTwinText());
+}

@@ -112,13 +112,15 @@ const Downloads = (() => {
   }
 
   function refreshCurrent() {
-    setButton($('npDownload'), stateOfSong(state.id), {
+    // (A Spotify song: its twin on YouTube Music, once found.)
+    const id = currentItem().id;
+    setButton($('npDownload'), stateOfSong(id), {
       none: 'Download', done: 'Downloaded. Press to remove', failed: 'Download failed. Press to try again', busy: 'Downloading. Press to remove', paused: 'Download paused. Press to remove',
     });
-    $('npDownload').hidden = !state.id;
+    $('npDownload').hidden = !id;
   }
 
-  $('npDownload').addEventListener('click', () => { if (state.id) pressSong(currentItem()); });
+  $('npDownload').addEventListener('click', () => { const item = currentItem(); if (item.id) pressSong(item); });
   $('detailDownload').addEventListener('click', () => { if (shownList) pressList(shownList.id, shownList.title, shownList.count); });
 
   // ---------- the Downloads screen ----------
