@@ -41,12 +41,14 @@ export function wordNamed(words: { text: string }[] | null | undefined, word: un
   return words.findIndex((w) => letterKey(w.text) === k);
 }
 /** The same word (the n-th with its letters) among other words of the line: the AI's, for one shown. */
+// (The AI is given Cyrillic and Greek in Latin letters: compared that way.)
 export function sameWordIn(shown: string[], at: number, words: string[]): number {
-  const k = letterKey(shown[at] || '');
+  const key = (w: string) => letterKey(toLatin(w));
+  const k = key(shown[at] || '');
   if (!k) return -1;
   let n = 0;
-  for (let j = 0; j < at; j++) if (letterKey(shown[j]) === k) n++;
-  for (let j = 0; j < words.length; j++) if (letterKey(words[j]) === k && n-- === 0) return j;
+  for (let j = 0; j < at; j++) if (key(shown[j]) === k) n++;
+  for (let j = 0; j < words.length; j++) if (key(words[j]) === k && n-- === 0) return j;
   return -1;
 }
 
@@ -961,7 +963,9 @@ export class LyricsEngine implements LyricsHost {
     const base = this.aiBase(key);
     if (!base) return null;
     const lines = textLines(base), times = textLineTimes(base), sh = base.shift || 0;
-    const all = lines.join(' ').normalize('NFKD').toLowerCase().replace(/\s+/g, '');
+    // Lyrics in Cyrillic or Greek go to the AI in Latin letters, the only ones it knows (shown as they are):
+    // the Serbian upload of Igraj i pobedi, all Cyrillic, wasn't offered at all (2026-12-03).
+    const all = toLatin(lines.join(' ')).normalize('NFKD').toLowerCase().replace(/\s+/g, '');
     if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
     // A line marked to be sung more than once ("Doso ovdje x4"): its words go that many times over.
     const reps = lines.map((l) => (HEADING.test(l) ? 1 : repeatsOf(wordsOf(l))));
@@ -977,7 +981,7 @@ export class LyricsEngine implements LyricsHost {
     this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
     const out: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[] }[] = lines.map((l, i) => {
       if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: [] };
-      let words = wordsOf(l).map((w) => (UNSUNG.test(w.trim()) ? '' : w.trim()));
+      let words = wordsOf(l).map((w) => (UNSUNG.test(w.trim()) ? '' : toLatin(w.trim())));
       if (reps[i] > 1) { const sung = words.slice(0, -1); words = Array.from({ length: reps[i] }, () => sung).flat(); }
       const stop = stopOf(i);
       return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words, ...(stop != null ? { stop } : {}) };

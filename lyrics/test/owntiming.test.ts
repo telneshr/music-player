@@ -1047,3 +1047,22 @@ test('the same song from another service, named a little differently, keeps the 
   other.setTrack({ title: 'Paper Boats - Radio Edit', artist: 'Demo Band, Guest', duration: 31 });
   await until(() => other.model.kind === 'none');
 });
+
+test('lyrics in Cyrillic are timed by the AI in Latin letters, and shown as they are', async () => {
+  // (Made-up words.)
+  const cyr: LrcRecord = { ...upload, syncedLyrics: '[00:02.00]Папирни бродови плове\n[00:06.00]низ реку\n[00:09.00]', plainLyrics: 'Папирни бродови плове\nниз реку' };
+  const fetch = (async (url: string) => fakeResponse({ status: url.includes('lrclib') ? 200 : 404, body: url.includes('/search') ? [cyr] : url.includes('lrclib') ? cyr : {} })) as unknown as FetchLike;
+  const e = new LyricsEngine({ fetch, storage: new MemoryStorage(), debounceMs: 0, durationWaitMs: 0 });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.ok(req);
+  assert.deepEqual(req.lines.map((l) => l.words), [['Papirni', 'brodovi', 'plove'], ['niz', 'reku']]);
+  assert.equal(e.saveAiTiming(req.key, [[2.0, 2.6, 3.2], [6.0, 6.5]]), true);
+  const first = e.model.items.find((it) => !it.gap && it.text)!;
+  assert.equal(first.text, 'Папирни бродови плове');
+  assert.deepEqual(first.words!.map((w) => w.t), [2.0, 2.6, 3.2]);
+  // A word marked goes to the AI as the same word, in Latin letters.
+  const asked = e.aiRequest([{ item: e.model.items.indexOf(first), fix: ['late'], word: 1 }])!;
+  assert.equal(asked.lines[0].word, 1);
+});

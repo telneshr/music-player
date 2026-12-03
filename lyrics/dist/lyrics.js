@@ -6463,11 +6463,12 @@ ${JSON.stringify(lines)}` }] }],
     return words.findIndex((w) => letterKey(w.text) === k);
   }
   function sameWordIn(shown, at, words) {
-    const k = letterKey(shown[at] || "");
+    const key = (w) => letterKey(toLatin(w));
+    const k = key(shown[at] || "");
     if (!k) return -1;
     let n = 0;
-    for (let j = 0; j < at; j++) if (letterKey(shown[j]) === k) n++;
-    for (let j = 0; j < words.length; j++) if (letterKey(words[j]) === k && n-- === 0) return j;
+    for (let j = 0; j < at; j++) if (key(shown[j]) === k) n++;
+    for (let j = 0; j < words.length; j++) if (key(words[j]) === k && n-- === 0) return j;
     return -1;
   }
   var LINE_LEAD = 0.15;
@@ -7303,7 +7304,7 @@ ${JSON.stringify(lines)}` }] }],
       const base = this.aiBase(key);
       if (!base) return null;
       const lines = textLines(base), times = textLineTimes(base), sh = base.shift || 0;
-      const all = lines.join(" ").normalize("NFKD").toLowerCase().replace(/\s+/g, "");
+      const all = toLatin(lines.join(" ")).normalize("NFKD").toLowerCase().replace(/\s+/g, "");
       if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
       const reps = lines.map((l) => HEADING.test(l) ? 1 : repeatsOf(wordsOf(l)));
       const empty = base.syncedLyrics ? parseLRC(base.syncedLyrics).filter((l) => !(l.text || "").trim()).map((l) => l.t) : [];
@@ -7317,7 +7318,7 @@ ${JSON.stringify(lines)}` }] }],
       this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
       const out = lines.map((l, i) => {
         if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: [] };
-        let words = wordsOf(l).map((w) => UNSUNG.test(w.trim()) ? "" : w.trim());
+        let words = wordsOf(l).map((w) => UNSUNG.test(w.trim()) ? "" : toLatin(w.trim()));
         if (reps[i] > 1) {
           const sung = words.slice(0, -1);
           words = Array.from({ length: reps[i] }, () => sung).flat();
