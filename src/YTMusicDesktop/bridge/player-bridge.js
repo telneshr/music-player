@@ -350,14 +350,23 @@
     throw new Error('site not ready');
   };
 
+  // A search of songs is asked together with a search of everything, and the other way round: songs
+  // alone miss the artist or album searched for and the videos that show what's popular, and everything
+  // alone misses songs. The app sorts the two together (searchOrder in app.js).
+  const OTHER_SEARCH = { songs: 'all', all: 'songs' };
+  const otherSearch = (q, net) => {
+    const other = q.kind === 'search' && !q.alone && OTHER_SEARCH[q.filter];
+    if (!other) return Promise.resolve(null);
+    const req = requestFor({ ...q, filter: other });
+    return net.fetch(req[0], req[1]).then((res) => toShelves(res), () => null);
+  };
+
   // When a search of everything puts a video first, the first song for that search: it may be that
   // video's song, which YouTube ranks below its remixes here.
-  const bestSongFor = async (q, shelves, net) => {
+  const bestSongFor = (q, shelves, songs) => {
     const first = shelves[0] && shelves[0].items[0];
-    if (q.kind !== 'search' || q.filter !== 'all' || !first || !first.isVideo) return null;
-    const req = requestFor({ ...q, filter: 'songs' });
-    const res = await net.fetch(req[0], req[1]).catch(() => null);
-    return toShelves(res).flatMap((s) => s.items).find((i) => !i.isVideo) || null;
+    if (q.kind !== 'search' || q.filter !== 'all' || !first || !first.isVideo || !songs) return null;
+    return songs.flatMap((s) => s.items).find((i) => !i.isVideo) || null;
   };
 
   // YouTube treats "Pt. 2" and "Pt. II" as different words: a search naming a part also looks for
@@ -386,10 +395,13 @@
       const req = requestFor(q);
       if (!req) throw new Error('bad request');
       const net = await waitForNetwork();
+      const otherAsked = otherSearch(q, net);
       const res = await net.fetch(req[0], req[1]);
       const shelves = toShelves(res, q.kind === 'home' || q.kind === 'history');
       await addOtherSpelling(q, shelves, net);
-      post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves, header: headerOf(res), listDownload: listDownloadOf(res), bestSong: await bestSongFor(q, shelves, net) });
+      const also = await otherAsked;
+      post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves, header: headerOf(res), listDownload: listDownloadOf(res),
+        bestSong: bestSongFor(q, shelves, also), also: also || [] });
     } catch (err) {
       post({ ...reply, ok: false, shelves: [], error: err && err.name, offline: await cantReachYouTube() });
     }

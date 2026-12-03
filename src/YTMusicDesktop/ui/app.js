@@ -485,7 +485,7 @@ function youTubeTwin(s) {
   if (!s || s.source !== 'spotify' || !s.id || !s.title) return Promise.resolve(null);
   if (!ytTwins.has(s.id)) ytTwins.set(s.id, (async () => {
     const core = coreTitle(s.title), mine = artistsOf(s.artist);
-    const m = await fetchData({ kind: 'search', query: `${s.title} ${String(s.artist).split(',')[0]}`, filter: 'songs' });
+    const m = await fetchData({ kind: 'search', query: `${s.title} ${String(s.artist).split(',')[0]}`, filter: 'songs', alone: true });
     if (!m.ok) { ytTwins.delete(s.id); return null; } // (looked for again next time)
     let best = null, bestOff = Infinity;
     for (const it of m.shelves.flatMap((sh) => sh.items)) {
@@ -1098,7 +1098,7 @@ function applyData(m) {
     m.shelves = items.length ? [{ title: '', items, more: '' }] : [];
   }
   if (!m.shelves.length) req.target.replaceChildren(req.options.empty ? emptyState(...req.options.empty) : make('p', 'note', 'Nothing here.'));
-  else if (req.options.search) req.target.replaceChildren(renderSearch(m.shelves, req.path, m.bestSong));
+  else if (req.options.search) req.target.replaceChildren(renderSearch(m.shelves, req.path, m.bestSong, m.also));
   else if (req.options.home) renderHome(m.shelves, req);
   else req.target.replaceChildren(...m.shelves.map((s) => renderShelf(s, req.options, req.path)));
   if (req.after) req.after(m.shelves, !!m.editable, m.header, m.listDownload);
@@ -1541,44 +1541,141 @@ function isSongOf(song, video) {
 }
 
 // The order a search's results are shown in: the first is the top result.
-function searchOrder(shelves, bestSong, query) {
+// YouTube Music's own order is often poor for a plain name: "Fairytale" led with a song of 2K plays,
+// "Tame Impala" with a song rather than the band, "Currents" with a remix. So the results are sorted
+// here: how well each matches the words searched first, then how much it's played. `also` is the other
+// search asked beside it (everything beside songs, songs beside everything), for its artists, albums,
+// videos and plays.
+function searchOrder(shelves, bestSong, query, also = [], filter = 'songs') {
   const found = shelves.flatMap((s) => s.items);
+  const extra = also.flatMap((s) => s.items);
   // YouTube's best match can be a song's video: the song itself goes first, not the songs after it.
   const lead = bestSong && found[0] && isSongOf(bestSong, found[0]) ? [bestSong] : [];
-  // YouTube's own top card (an artist or album) comes first; an artist also listed below isn't repeated.
   const seen = new Set();
   const once = (i) => { const key = i.id || browseIdOf(i); if (!key) return true; if (seen.has(key)) return false; seen.add(key); return true; };
   const items = songsFirst([...lead, ...found.filter((i) => !lead.some((l) => l.id === i.id))]).filter(once);
+  // Songs the search of everything found that the search of songs didn't ("Say My Name" by Destiny's Child).
+  if (filter === 'songs') items.push(...extra.filter((i) => i.id && !i.isVideo).filter(once));
   const words = plainWords(query);
-  // When YouTube's first pick lacks a word searched for ("Alone, Pt. II" for "Dreams Pt. 2"),
-  // the first result that has them all is the top result.
-  const hasAll = (i) => { const text = plainWords(i.title + ' ' + (i.subtitle || '')); return words.every((w) => text.includes(w)); };
-  if (words.length && items.length && !hasAll(items[0])) {
-    const k = items.findIndex(hasAll);
-    if (k > 0) items.unshift(...items.splice(k, 1));
+  if (!words.length || !items.length) return items;
+
+  const isSong = (i) => !!i.id && !i.isVideo;
+  const artistNames = (i) => (i.artists || []).map((a) => a.name).join(' ');
+  // 0: the song's name is what was searched, maybe with its artist ("Rammstein Sonne").
+  // 1: every word is in its name, artist or album. 2: less related (kept in YouTube's order).
+  // (After " - " comes a version, "Remastered 2011"; anything else there and it's "Artist - Name".)
+  const tierOf = (i) => {
+    const name = nameOf(i.title), byName = plainWords(i.title + ' ' + artistNames(i));
+    const dash = String(i.title).match(/\s-\s(.*)$/);
+    const plain = !dash || plainWords(dash[1]).every((w) => VERSION_WORD.test(w) || words.some((q) => sameWord(q, w)));
+    if (plain && name.length && name.every((w) => words.some((q) => sameWord(q, w))) && hasWords(byName, words)) return 0;
+    return hasWords(plainWords(i.title + ' ' + (i.subtitle || '')), words) ? 1 : 2;
+  };
+  const videos = [...items, ...extra].filter((i) => i.isVideo && i.id);
+  // How much a song is played, counting its own music video's views ("Dreams pt. II": 13M plays, 137M views).
+  const popularity = (i) => Math.max(playsOf(i) || 0, viewsOf(i) || 0, ...videos.filter((v) => isVersionOf(i, v)).map((v) => viewsOf(v) || 0));
+  const scored = items.map((i, at) => ({ i, at, tier: isSong(i) ? tierOf(i) : 3, pop: isSong(i) ? popularity(i) : 0 }));
+  scored.sort((a, b) => a.tier - b.tier || (a.tier < 2 ? b.pop - a.pop : 0) || a.at - b.at);
+  // The same song twice (an album and its deluxe edition): only the first. A remix isn't the same.
+  const editions = new Set();
+  const ranked = scored.filter((s) => {
+    if (s.tier > 1) return true;
+    const key = plainWords(s.i.title).join(' ') + '|' + ((s.i.artists || [])[0] || {}).browseId;
+    if (editions.has(key)) return false;
+    editions.add(key);
+    return true;
+  });
+  const order = ranked.map((s) => s.i);
+  const best = ranked[0].tier < 2 ? ranked[0] : null;
+
+  // An artist or album named what was searched leads when the songs found are theirs ("Tame Impala",
+  // "Currents"; YouTube's own pick for "Currents" was a little-known band called Currents) or when no
+  // song is named that. A single named like its song doesn't: the song leads.
+  // Which is meant, of several of the name, goes by how much their songs found are played.
+  // (YouTube's own first is kept when none of them has a song found.)
+  const cards = [...extra, ...found].filter((i) => !i.id && /^(UC|MPRE)/.test(browseIdOf(i)) && sameWords(nameOf(i.title), words));
+  const songs = [...items, ...extra].filter((i, k, all) => isSong(i) && all.findIndex((x) => x.id === i.id) === k);
+  const byArtist = (i, ids) => (i.artists || []).some((a) => ids.includes(a.browseId));
+  const theirs = (card) => {
+    const id = browseIdOf(card), by = (card.artists || []).map((a) => a.browseId);
+    return songs.filter((i) => (id.startsWith('UC') ? byArtist(i, [id])
+      : i.album && (i.album.browseId === id || (byArtist(i, by) && sameWords(nameOf(i.album.name), nameOf(card.title))))));
+  };
+  const card = cards.map((c, at) => { const t = theirs(c); return { c, at, t, n: t.length, plays: t.reduce((n, i) => n + popularity(i), 0) }; })
+    .sort((a, b) => b.plays - a.plays || b.n - a.n || a.at - b.at)[0];
+  // (Over a song of the name, too, when the card's songs are played more and it isn't that song's single:
+  // "Random Access Memories" by Daft Punk, not a 66-play song called that.)
+  const leads = card && (card.n >= CARD_SONGS || !best || best.tier > 0 || (card.plays > best.pop && !card.t.includes(best.i)));
+  if (leads) {
+    // Its songs first under it, most played first ("Currents": The Less I Know The Better, not other
+    // songs called Currents).
+    const its = order.filter((i) => card.t.includes(i)).sort((a, b) => popularity(b) - popularity(a));
+    return [card.c, ...its, ...order.filter((i) => i !== card.c && !its.includes(i))];
   }
-  // A search that is just a song's name ("Fairytale") finds many songs of that name, and YouTube
-  // sometimes puts an obscure one first: the most played of them leads instead.
-  // (A name is the title without what's in brackets or after " - ": "Plastic Beach (feat. Mick Jones &
-  // Paul Simonon)" is named "Plastic Beach". And plays always decide: an obscure song of exactly that name
-  // went ahead of Gorillaz's when YouTube's pick had more words in its title, 2026-12-03.)
-  const top = items[0];
-  const sameWords = (a, b) => a.length === b.length && a.every((w, k) => w === b[k]);
-  const nameOf = (t) => plainWords(String(t).replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''));
-  const named = (i) => i && i.id && !i.isVideo && sameWords(nameOf(i.title), words);
-  if (words.length && top && top.id && !top.isVideo) {
-    const near = items.slice(0, SEARCH_NEAR).filter(named);
-    const most = near.reduce((a, b) => ((playsOf(b) || 0) > (playsOf(a) || 0) ? b : a), near[0]);
-    const beats = most && most !== top && (playsOf(most) || 0) > 0 && (playsOf(most) || 0) >= MORE_PLAYED * (playsOf(top) || 0);
-    if (beats) items.unshift(...items.splice(items.indexOf(most), 1));
-  }
-  return items;
+
+  // A video far more watched than any song of the name, whose song isn't on YouTube Music: Alexander
+  // Rybak's "Fairytale" is only there as videos (156M views), so the most watched of them leads. Its name
+  // must be what was searched ("Fairytale (LIVE)" in "Alexander Rybak - Fairytale (LIVE) | Norway"; not
+  // "Daft Punk - Instant Crush [Random Access Memories]").
+  const sidesOf = (v) => String(v.title).replace(/\s*\|.*$/, '').split(/\s+[-–]\s+/).map((s) => plainWords(s.replace(/\s*[([][^)\]]*[)\]]/g, '')));
+  const named = videos.filter((v) => sidesOf(v).some((s) => sameWords(s, words)) && !order.some((i) => isSong(i) && tierOf(i) < 2 && isVersionOf(i, v)));
+  const top = named.sort((a, b) => (viewsOf(b) || 0) - (viewsOf(a) || 0))[0];
+  if (!top) return order;
+  // Its other uploads count with it ("fairytale - alexander rybak (slowed + reverb)"): the artist is
+  // the side of "Artist - Name" that isn't the name searched.
+  const sides = sidesOf(top);
+  const by = sides.length > 1 ? sides.find((s) => s.length && !sameWords(s, words)) : null;
+  const watched = (by ? named.filter((v) => hasWords(plainWords(v.title + ' ' + (v.subtitle || '')), by)) : [top]).reduce((n, v) => n + (viewsOf(v) || 0), 0);
+  if (watched >= MORE_WATCHED * (best ? best.pop : 0)) return [top, ...order.filter((i) => i !== top)];
+  return order;
 }
 
-// How many of the first results are looked through for the most played song of the name searched,
-// and how many times more plays it needs to go ahead of YouTube's own pick of that name.
-const SEARCH_NEAR = 10;
-const MORE_PLAYED = 5;
+// Words after " - " in a song's title that only say which version it is.
+const VERSION_WORD = /^(remaster(ed)?|version|edit|mix|remix|live|mono|stereo|acoustic|demo|single|radio|bonus|track|deluxe|edition|original|extended|instrumental|from|feat|ft|\d{4}s?)$/;
+
+// How many of the songs found must be an artist's or album's for it to lead over a song of the name.
+const CARD_SONGS = 3;
+// How many times more views a video (with its other uploads) needs than the most played song of the
+// name to lead.
+const MORE_WATCHED = 2;
+
+// A song's name: its title without what's in brackets or after " - " ("Plastic Beach (feat. Mick Jones &
+// Paul Simonon)" is named "Plastic Beach").
+const nameOf = (t) => plainWords(String(t).replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''));
+const sameWords = (a, b) => a.length === b.length && a.every((w) => b.some((x) => sameWord(w, x)));
+
+// Two words the same, allowing one wrong letter in a long word ("rapsody") and an unfinished last word.
+function sameWord(a, b) {
+  if (a === b) return true;
+  if (a.length < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, wrong = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++wrong > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else { i++; j++; }
+  }
+  return wrong + (a.length - i) + (b.length - j) <= 1;
+}
+const hasWords = (textWords, words) => words.every((w) => textWords.some((t) => sameWord(w, t)));
+
+// Is this song what the video is of? Its name and first artist are in the video's own text.
+function isVersionOf(song, video) {
+  if (!(song.artists || []).length) return false;
+  const text = plainWords(video.title + ' ' + (video.subtitle || ''));
+  // ("Bohemian Rhapsody (Live In Sheffield / 2005)" isn't the Live Aid video: only "feat." may be missing.)
+  const own = plainWords(String(song.title).replace(/\s*[([](feat|ft|with)\b[^)\]]*[)\]]/gi, '').replace(/\s+-\s+.*$/, ''));
+  return hasWords(text, own) && (song.artists || []).slice(0, 1).every((a) => hasWords(text, plainWords(a.name)));
+}
+
+// "156M views" in an item's line: the count, or null when the line has none.
+function viewsOf(item) {
+  const m = String(item.subtitle || '').match(/(\d+(?:[.,]\d+)*)\s*([KMB])?\s+views?\b/i);
+  if (!m) return null;
+  const n = m[2] ? parseFloat(m[1].replace(',', '.')) : Number(m[1].replace(/[.,]/g, ''));
+  return n * ({ K: 1e3, M: 1e6, B: 1e9 }[(m[2] || '').toUpperCase()] || 1);
+}
 
 // "243M plays" in a song's line: the count, or null when the line has none.
 function playsOf(item) {
@@ -1590,12 +1687,12 @@ function playsOf(item) {
 }
 
 // Search: the best match large on the left, everything else one under another beside it.
-function renderSearch(shelves, path, bestSong) {
-  const [top, ...rest] = searchOrder(shelves, bestSong, lastQuery);
+function renderSearch(shelves, path, bestSong, also) {
+  const [top, ...rest] = searchOrder(shelves, bestSong, lastQuery, also, searchFilter);
   const words = plainWords(lastQuery);
   const isRelated = (i) => {
     const text = plainWords(i.title + ' ' + (i.subtitle || ''));
-    const hits = words.filter((w) => text.includes(w)).length;
+    const hits = words.filter((w) => text.some((t) => sameWord(w, t))).length;
     return hits >= Math.ceil(words.length / 2);
   };
   const layout = make('div', 'searchlay');
