@@ -764,6 +764,13 @@ function applyState(s) {
   const isVideo = !!s.art && s.source !== 'spotify' && !!safeArt(s.art) && isVideoStill(safeArt(s.art));
   const art = safeArt((isVideo && albumCoverOfVideo.get(s.id)) || s.art);
   all('[data-songsfor]').forEach((b) => { b.hidden = !isVideo || !s.title; });
+  // Spotify's DJ (s.dj: 1 playing, 2 talking).
+  const dj = s.source === 'spotify' && s.title ? Number(s.dj) || 0 : 0;
+  all('[data-dj]').forEach((b) => {
+    b.hidden = !dj;
+    b.classList.toggle('talking', dj === 2);
+    b.title = dj === 2 ? 'Spotify’s DJ is talking' : 'Spotify’s DJ is playing';
+  });
   if (art !== state.art) {
     state.art = art;
     showNowCover(art);

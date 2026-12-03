@@ -141,6 +141,18 @@ h1, h2, p { margin: 0; }
   transition: background-color .16s cubic-bezier(.22, .8, .24, 1), color .16s cubic-bezier(.22, .8, .24, 1);
 }
 .songsfor[hidden] { display: none; }
+/* Spotify's DJ is playing: a small pill by the song's name; three dots move while the DJ talks. */
+.djmark { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 20px; margin-right: 8px; padding: 0 8px; border-radius: 999px; vertical-align: 2px;
+  font-size: 12px; font-weight: 800; line-height: 1; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.titlerow > .djmark { margin-right: 0; }
+.djmark[hidden] { display: none; }
+.djdots { display: none; gap: 2px; }
+.djmark.talking .djdots { display: inline-flex; }
+.djdots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: djtalk 0.9s cubic-bezier(.22, .8, .24, 1) infinite; }
+.djdots i:nth-child(2) { animation-delay: .15s; }
+.djdots i:nth-child(3) { animation-delay: .3s; }
+@keyframes djtalk { 0%, 100% { opacity: .35; transform: scale(.7); } 40% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .djdots i { animation: none; } }
 .songsfor .ic { width: 16px; height: 16px; }
 .songsfor:hover { background: rgba(255, 255, 255, .16); color: var(--text, #fff); }
 .songsfor:focus-visible { outline: 2px solid var(--text, #fff); outline-offset: 2px; }

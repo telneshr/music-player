@@ -140,6 +140,19 @@
     return true;
   };
 
+  // Spotify's DJ: while it plays, a round unnamed button sits just before Lyrics in the bar, with the
+  // DJ's logo (a moving picture instead while the DJ talks). 0: no DJ, 1: the DJ, 2: the DJ talking.
+  const DJ_LOGO = 'M7.813 14.497';
+  const djState = () => {
+    const bar = $('[data-testid="now-playing-bar"]');
+    if (!bar) return 0;
+    if (bar.querySelector(`button svg path[d^="${DJ_LOGO}"]`)) return 1;
+    const buttons = [...bar.querySelectorAll('button')];
+    const lyrics = buttons.findIndex((b) => b.getAttribute('data-testid') === 'lyrics-button');
+    const b = lyrics > 0 ? buttons[lyrics - 1] : null;
+    return b && !b.getAttribute('aria-label') && !b.getAttribute('data-testid') && b.style.background ? 2 : 0;
+  };
+
   const sendState = () => {
     const m = ms && ms.metadata, art = (m && m.artwork) || [];
     const big = art.reduce((a, b) => ((parseInt(b.sizes, 10) || 0) > (parseInt(a && a.sizes, 10) || 0) ? b : a), null);
@@ -161,6 +174,7 @@
       mediaError: media && media.error ? media.error.code : null,
       volume: media ? Math.round(media.volume * 100) : 100,
       liked: liked(),
+      dj: djState(),
       eq: '',
       at: Date.now(),
       // (For checking the timing: both clocks the time can come from.)
