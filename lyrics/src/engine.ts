@@ -813,6 +813,50 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('timing');
     return '';
   }
+  /** Moves the picked word's start or end by `by` seconds (to fine-tune it once marked), keeping the word
+      picked. Returns a problem to show, or ''. The same limits as marking it: a start stays between the
+      words around it (of its voice) and before its own end; an end stays after its start and before the
+      next word of the line. A word with no end of its own ends where the next word starts: that's moved. */
+  nudgeWord(which: 'start' | 'end', by: number): string {
+    const s = this.timing;
+    if (!s || s.word < 0) return 'Click a word first.';
+    const i = s.line, j = s.word, st = s.starts[i][j];
+    if (st == null) return 'Mark where the word starts first.';
+    const round = (t: number) => Math.round(t * 1000) / 1000;
+    if (which === 'start') {
+      const to = round(Math.max(0, st + by)), en = s.ends[i][j];
+      if (en != null && to > en - 0.05) return `That’s past where this word ends (${clockOf(en)}). Move its end first.`;
+      return this.markStart(to);
+    }
+    const [, next] = this.aroundWord(i, j);
+    const sameLine = next != null && next.i === i ? next : null;
+    const from = s.ends[i][j] ?? (sameLine ? sameLine.t : null);
+    if (from == null) return 'Mark where the word ends first.';
+    const to = round(from + by);
+    if (to < st + 0.05) return `That’s before this word starts (${clockOf(st)}). Move its start first.`;
+    if (sameLine != null && to > sameLine.t) return `That’s after “${s.words[i][sameLine.j].trim()}” starts (${clockOf(sameLine.t)}${this.whoseStart(i, sameLine.j)}). Click that word and move its start first.`;
+    s.ends[i][j] = to;
+    s.touched[i] = true;
+    s.changed = true;
+    this.onChange('timing');
+    return '';
+  }
+  /** Picks the word before or after the picked one, across lines (skipping lines with no words). */
+  stepWord(dir: -1 | 1): boolean {
+    const s = this.timing;
+    if (!s) return false;
+    let i = s.line < 0 ? 0 : s.line, j = s.word + dir;
+    if (s.line < 0 || s.word < 0) j = 0;
+    while (i >= 0 && i < s.words.length && (j < 0 || j >= s.words[i].length)) {
+      i += dir;
+      if (i >= 0 && i < s.words.length) j = dir > 0 ? 0 : s.words[i].length - 1;
+    }
+    if (i < 0 || i >= s.words.length) return false;
+    s.line = i;
+    s.word = j;
+    this.onChange('timing');
+    return true;
+  }
   /** Forgets the picked word's start and end. */
   clearWord(): void {
     const s = this.timing;

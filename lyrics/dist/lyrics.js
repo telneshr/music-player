@@ -492,7 +492,7 @@
     return n / (A.size + B.size - n) < 0.3;
   }
 
-  // ../../../../../../../../Roaming/Claude/scratch-workspaces/ecb43947-6e0e-4a6e-a2f9-86230a0c4d68/6642bd8f-8b6d-4d6e-9389-b345ee4bfcd8/scratch-2026-11-02-9050b6/music-player/lyrics/node_modules/js-yaml/dist/js-yaml.mjs
+  // node_modules/js-yaml/dist/js-yaml.mjs
   var NOT_RESOLVED = /* @__PURE__ */ Symbol("NOT_RESOLVED");
   function defineScalarTag(tagName, options) {
     return {
@@ -7139,6 +7139,50 @@ ${JSON.stringify(lines)}` }] }],
       this.onChange("timing");
       return "";
     }
+    /** Moves the picked word's start or end by `by` seconds (to fine-tune it once marked), keeping the word
+        picked. Returns a problem to show, or ''. The same limits as marking it: a start stays between the
+        words around it (of its voice) and before its own end; an end stays after its start and before the
+        next word of the line. A word with no end of its own ends where the next word starts: that's moved. */
+    nudgeWord(which, by) {
+      const s = this.timing;
+      if (!s || s.word < 0) return "Click a word first.";
+      const i = s.line, j = s.word, st = s.starts[i][j];
+      if (st == null) return "Mark where the word starts first.";
+      const round = (t) => Math.round(t * 1e3) / 1e3;
+      if (which === "start") {
+        const to2 = round(Math.max(0, st + by)), en = s.ends[i][j];
+        if (en != null && to2 > en - 0.05) return `That’s past where this word ends (${clockOf(en)}). Move its end first.`;
+        return this.markStart(to2);
+      }
+      const [, next] = this.aroundWord(i, j);
+      const sameLine3 = next != null && next.i === i ? next : null;
+      const from = s.ends[i][j] ?? (sameLine3 ? sameLine3.t : null);
+      if (from == null) return "Mark where the word ends first.";
+      const to = round(from + by);
+      if (to < st + 0.05) return `That’s before this word starts (${clockOf(st)}). Move its start first.`;
+      if (sameLine3 != null && to > sameLine3.t) return `That’s after “${s.words[i][sameLine3.j].trim()}” starts (${clockOf(sameLine3.t)}${this.whoseStart(i, sameLine3.j)}). Click that word and move its start first.`;
+      s.ends[i][j] = to;
+      s.touched[i] = true;
+      s.changed = true;
+      this.onChange("timing");
+      return "";
+    }
+    /** Picks the word before or after the picked one, across lines (skipping lines with no words). */
+    stepWord(dir) {
+      const s = this.timing;
+      if (!s) return false;
+      let i = s.line < 0 ? 0 : s.line, j = s.word + dir;
+      if (s.line < 0 || s.word < 0) j = 0;
+      while (i >= 0 && i < s.words.length && (j < 0 || j >= s.words[i].length)) {
+        i += dir;
+        if (i >= 0 && i < s.words.length) j = dir > 0 ? 0 : s.words[i].length - 1;
+      }
+      if (i < 0 || i >= s.words.length) return false;
+      s.line = i;
+      s.word = j;
+      this.onChange("timing");
+      return true;
+    }
     /** Forgets the picked word's start and end. */
     clearWord() {
       const s = this.timing;
@@ -8906,6 +8950,12 @@ ${JSON.stringify(lines)}` }] }],
     timingPos;
     timingCount;
     timingSave;
+    timingKeys;
+    timingKeysBtn;
+    timingNudges = [];
+    timingStepBtns = [];
+    // How far − and + (and [ ]) move a word's start or end, in seconds.
+    timingStep = 0.05;
     timingFor = null;
     timingRows = [];
     timingWords = [];
@@ -8914,6 +8964,8 @@ ${JSON.stringify(lines)}` }] }],
     timingTicker = 0;
     // → plays this far and then pauses (0: not doing that).
     previewUntil = 0;
+    // (Until then the song may still report where it was before a seek: not a reason to stop yet.)
+    previewFrom = 0;
     // ("Search again" pressed in the menu, for this song: it opens again by itself once every source has answered.)
     reopenFor = "";
     /** Whenever a break's bars start or stop moving with the music, so the host can send the levels more often meanwhile. */
@@ -9063,19 +9115,86 @@ ${JSON.stringify(lines)}` }] }],
       this.timingEnd.title = "The word ends where the song is now";
       const clear = this.button("ltiming-clear", "Clear", () => this.engine.clearWord());
       clear.title = "Forget this word’s start and end";
-      this.timingPop.append(this.timingStart, this.timingEnd, clear);
+      const nudge = (which, dir) => {
+        const b = this.button("ltiming-nudge", dir < 0 ? "−" : "+", () => this.nudgeTiming(which, dir));
+        b.setAttribute("aria-label", `${which === "start" ? "Start" : "End"} ${dir < 0 ? "earlier" : "later"}`);
+        b.title = `Move the ${which} ${dir < 0 ? "earlier" : "later"} (${which === "start" ? dir < 0 ? "[" : "]" : dir < 0 ? "Shift [" : "Shift ]"})`;
+        this.timingNudges.push(b);
+        return b;
+      };
+      const startGroup = el("div", "ltiming-group"), endGroup = el("div", "ltiming-group");
+      startGroup.append(nudge("start", -1), this.timingStart, nudge("start", 1));
+      endGroup.append(nudge("end", -1), this.timingEnd, nudge("end", 1));
+      const marks = el("div", "ltiming-row");
+      marks.append(startGroup, endGroup, clear);
+      const steps = el("div", "ltiming-row ltiming-steps");
+      steps.appendChild(el("span", "ltiming-steplabel", "Move by"));
+      try {
+        const v = Number(localStorage.getItem("lyrics.timingStep"));
+        if ([0.01, 0.05, 0.1, 0.25].includes(v)) this.timingStep = v;
+      } catch {
+      }
+      for (const v of [0.01, 0.05, 0.1, 0.25]) {
+        const b = this.button("ltiming-step", v + " s", () => {
+          this.timingStep = v;
+          try {
+            localStorage.setItem("lyrics.timingStep", String(v));
+          } catch {
+          }
+          this.placeTimingPop();
+        });
+        b.dataset.step = String(v);
+        this.timingStepBtns.push(b);
+        steps.appendChild(b);
+      }
+      this.timingPop.append(marks, steps);
       this.timingPos = el("span", "ltiming-pos");
       this.timingCount = el("span", "ltiming-count");
       this.timingSave = this.button("ltiming-save", "Save", () => this.saveTiming());
-      const keys = el("span", "ltiming-keys");
-      for (const [k, what] of [["←", "back 5 s"], ["→", "play 5 s"], ["Shift →", "on 5 s"], [",", "back 0.5 s"], [".", "play 0.5 s"], ["Shift , .", "same, 0.1 s"], ["Space", "play or pause"]]) {
-        const one = el("span", "ltiming-key");
-        one.append(el("kbd", "", k), document.createTextNode(" " + what));
-        keys.appendChild(one);
+      this.timingKeys = el("div", "ltiming-keys");
+      this.timingKeys.id = "ltiming-keys";
+      const keyGroups = [
+        ["Listen", [
+          [["Space"], "Play or pause"],
+          [["→"], "Play the next 5 s"],
+          [["←"], "Back 5 s"],
+          [["Shift", "←"], "Back 30 s"],
+          [["Shift", "→"], "Ahead 5 s"],
+          [["."], "Play the next 0.5 s"],
+          [[","], "Back 0.5 s"],
+          [["Shift", ", ."], "The same by 0.1 s"]
+        ]],
+        ["Mark the word", [[["S"], "It starts here"], [["E"], "It ends here"], [["↑", "↓"], "Word before or after"]]],
+        ["Fine-tune", [[["[", "]"], "Start earlier or later"], [["Shift", "[ ]"], "End earlier or later"]]]
+      ];
+      for (const [head2, rows] of keyGroups) {
+        this.timingKeys.appendChild(el("div", "ltiming-keyhead", head2));
+        for (const [ks, what] of rows) {
+          const k = el("span", "ltiming-keycaps");
+          ks.forEach((x) => k.appendChild(el("kbd", "", x)));
+          this.timingKeys.append(k, el("span", "ltiming-keywhat", what));
+        }
       }
+      let keysOpen = true;
+      try {
+        keysOpen = localStorage.getItem("lyrics.timingKeys") !== "0";
+      } catch {
+      }
+      this.timingKeys.hidden = !keysOpen;
+      this.timingKeysBtn = this.button("ltiming-keysbtn", "Keys", () => {
+        this.timingKeys.hidden = !this.timingKeys.hidden;
+        this.timingKeysBtn.setAttribute("aria-expanded", String(!this.timingKeys.hidden));
+        try {
+          localStorage.setItem("lyrics.timingKeys", this.timingKeys.hidden ? "0" : "1");
+        } catch {
+        }
+      });
+      this.timingKeysBtn.setAttribute("aria-controls", "ltiming-keys");
+      this.timingKeysBtn.setAttribute("aria-expanded", String(keysOpen));
+      this.timingKeysBtn.title = "Show or hide the keys";
       const bar = el("div", "ltiming-bar");
-      bar.append(this.timingPos, this.timingCount, keys, this.timingSave, this.button("", "Close", () => this.cancelTiming()));
-      this.timingBox.append(this.timingHint, this.timingLines, bar);
+      bar.append(this.timingPos, this.timingCount, el("span", "ltiming-spacer"), this.timingKeysBtn, this.timingSave, this.button("", "Close", () => this.cancelTiming()));
+      this.timingBox.append(this.timingHint, this.timingLines, this.timingKeys, bar);
       this.timingBox.addEventListener("mousedown", (ev) => {
         if (ev.target.closest("button")) ev.preventDefault();
       });
@@ -10148,6 +10267,29 @@ ${JSON.stringify(lines)}` }] }],
       const n = p ? "" : this.engine.takeTimingNote();
       if (p || n) this.toast(p || n, 7e3);
     }
+    // Moves the picked word's start or end by the step, then plays that bit: from the new start, or up to
+    // the new end, so the change is heard at once.
+    nudgeTiming(which, dir) {
+      const p = this.engine.nudgeWord(which, dir * this.timingStep);
+      const n = p ? "" : this.engine.takeTimingNote();
+      if (p || n) {
+        this.toast(p || n, 7e3);
+        if (p) return;
+      }
+      const s = this.engine.timing;
+      if (!s || s.word < 0) return;
+      const st = s.starts[s.line][s.word], en = s.ends[s.line][s.word];
+      if (which === "start" && st != null) this.playBit(st, 0.8);
+      else if (which === "end" && en != null) this.playBit(Math.max(st ?? 0, en - 0.8), en - Math.max(st ?? 0, en - 0.8));
+    }
+    playBit(from, seconds2) {
+      this.seekTo(from);
+      this.previewUntil = from + seconds2;
+      this.previewLand = null;
+      this.previewSeen = false;
+      this.previewFrom = performance.now() + 300;
+      if (this.onPlaying) this.onPlaying(true);
+    }
     saveTiming() {
       if (this.engine.saveTiming()) this.toast("Timing saved. It shows for this song from now on.");
     }
@@ -10197,6 +10339,25 @@ ${JSON.stringify(lines)}` }] }],
         if (!ev.repeat) this.cancelTiming();
         return true;
       }
+      if (ev.code === "BracketLeft" || ev.code === "BracketRight") {
+        this.nudgeTiming(ev.shiftKey ? "end" : "start", ev.code === "BracketLeft" ? -1 : 1);
+        return true;
+      }
+      if (ev.code === "KeyS" && !ev.shiftKey) {
+        if (!ev.repeat) this.markTiming("start");
+        return true;
+      }
+      if (ev.code === "KeyE" && !ev.shiftKey) {
+        if (!ev.repeat) this.markTiming("end");
+        return true;
+      }
+      if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
+        if (this.engine.stepWord(ev.key === "ArrowUp" ? -1 : 1)) {
+          const s = this.engine.timing, st = s.starts[s.line][s.word];
+          if (st != null) this.seekTo(Math.max(0, st - 0.5));
+        }
+        return true;
+      }
       return false;
     }
     // →: plays from here for a few seconds, then pauses (and with .: lands exactly where the step ends,
@@ -10215,7 +10376,7 @@ ${JSON.stringify(lines)}` }] }],
       if (this.previewUntil) {
         if (playing) this.previewSeen = true;
         else if (this.previewSeen) this.previewUntil = 0;
-        if (playing && pos >= this.previewUntil) {
+        if (playing && pos >= this.previewUntil && performance.now() >= this.previewFrom) {
           this.previewUntil = 0;
           if (this.onPlaying) this.onPlaying(false);
           if (this.previewLand != null) this.seekTo(this.previewLand);
@@ -10282,7 +10443,7 @@ ${JSON.stringify(lines)}` }] }],
       const { done, total } = this.engine.timingProgress();
       this.timingCount.textContent = `${done} of ${total} words timed`;
       this.timingSave.disabled = !this.engine.canSaveTiming();
-      this.timingHint.textContent = s.line < 0 ? "Pick a line to time" : s.word < 0 ? "Click a word in it" : "Find where the word starts and press Start, then where it ends and press End";
+      this.timingHint.textContent = s.line < 0 ? "Pick a line to time" : s.word < 0 ? "Click a word in it" : "Find where the word starts and press Start, then where it ends and press End. − and + fine-tune them";
       this.placeTimingPop();
       this.tickTiming();
       if (s.line >= 0 && s.line !== this.timingCentered) {
@@ -10305,6 +10466,12 @@ ${JSON.stringify(lines)}` }] }],
       this.timingStart.classList.toggle("next", st == null || !marked);
       this.timingEnd.classList.toggle("next", st != null && marked && en == null);
       this.timingEnd.disabled = st == null;
+      for (const b of this.timingNudges) b.disabled = st == null;
+      for (const b of this.timingStepBtns) {
+        const on = Number(b.dataset.step) === this.timingStep;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-pressed", String(on));
+      }
       if (pop.parentNode !== this.timingLines) this.timingLines.appendChild(pop);
       const box = this.timingLines.getBoundingClientRect(), r = w.getBoundingClientRect();
       const half = pop.offsetWidth / 2, x = r.left + r.width / 2 - box.left;

@@ -259,6 +259,12 @@ export class LyricsView {
   private readonly timingPos: HTMLElement;
   private readonly timingCount: HTMLElement;
   private readonly timingSave: HTMLButtonElement;
+  private readonly timingKeys: HTMLElement;
+  private readonly timingKeysBtn: HTMLButtonElement;
+  private readonly timingNudges: HTMLButtonElement[] = [];
+  private readonly timingStepBtns: HTMLButtonElement[] = [];
+  // How far − and + (and [ ]) move a word's start or end, in seconds.
+  private timingStep = 0.05;
   private timingFor: unknown = null;
   private timingRows: HTMLElement[] = [];
   private timingWords: HTMLElement[][] = [];
@@ -267,6 +273,8 @@ export class LyricsView {
   private timingTicker = 0;
   // → plays this far and then pauses (0: not doing that).
   private previewUntil = 0;
+  // (Until then the song may still report where it was before a seek: not a reason to stop yet.)
+  private previewFrom = 0;
   // ("Search again" pressed in the menu, for this song: it opens again by itself once every source has answered.)
   private reopenFor = '';
   /** Whenever a break's bars start or stop moving with the music, so the host can send the levels more often meanwhile. */
@@ -404,19 +412,67 @@ export class LyricsView {
     this.timingEnd.title = 'The word ends where the song is now';
     const clear = this.button('ltiming-clear', 'Clear', () => this.engine.clearWord());
     clear.title = 'Forget this word’s start and end';
-    this.timingPop.append(this.timingStart, this.timingEnd, clear);
+    // − and + beside Start and End move them by the step chosen under them, and play that bit.
+    const nudge = (which: 'start' | 'end', dir: -1 | 1) => {
+      const b = this.button('ltiming-nudge', dir < 0 ? '−' : '+', () => this.nudgeTiming(which, dir));
+      b.setAttribute('aria-label', `${which === 'start' ? 'Start' : 'End'} ${dir < 0 ? 'earlier' : 'later'}`);
+      b.title = `Move the ${which} ${dir < 0 ? 'earlier' : 'later'} (${which === 'start' ? (dir < 0 ? '[' : ']') : (dir < 0 ? 'Shift [' : 'Shift ]')})`;
+      this.timingNudges.push(b);
+      return b;
+    };
+    const startGroup = el('div', 'ltiming-group'), endGroup = el('div', 'ltiming-group');
+    startGroup.append(nudge('start', -1), this.timingStart, nudge('start', 1));
+    endGroup.append(nudge('end', -1), this.timingEnd, nudge('end', 1));
+    const marks = el('div', 'ltiming-row');
+    marks.append(startGroup, endGroup, clear);
+    const steps = el('div', 'ltiming-row ltiming-steps');
+    steps.appendChild(el('span', 'ltiming-steplabel', 'Move by'));
+    try { const v = Number(localStorage.getItem('lyrics.timingStep')); if ([0.01, 0.05, 0.1, 0.25].includes(v)) this.timingStep = v; } catch { /* (no storage) */ }
+    for (const v of [0.01, 0.05, 0.1, 0.25]) {
+      const b = this.button('ltiming-step', v + ' s', () => {
+        this.timingStep = v;
+        try { localStorage.setItem('lyrics.timingStep', String(v)); } catch { /* (no storage) */ }
+        this.placeTimingPop();
+      });
+      b.dataset.step = String(v);
+      this.timingStepBtns.push(b);
+      steps.appendChild(b);
+    }
+    this.timingPop.append(marks, steps);
     this.timingPos = el('span', 'ltiming-pos');
     this.timingCount = el('span', 'ltiming-count');
     this.timingSave = this.button('ltiming-save', 'Save', () => this.saveTiming());
-    const keys = el('span', 'ltiming-keys');
-    for (const [k, what] of [['←', 'back 5 s'], ['→', 'play 5 s'], ['Shift →', 'on 5 s'], [',', 'back 0.5 s'], ['.', 'play 0.5 s'], ['Shift , .', 'same, 0.1 s'], ['Space', 'play or pause']]) {
-      const one = el('span', 'ltiming-key');
-      one.append(el('kbd', '', k), document.createTextNode(' ' + what));
-      keys.appendChild(one);
+    // The keys, in a sheet of their own over the bar (open at first, then as it was left).
+    this.timingKeys = el('div', 'ltiming-keys');
+    this.timingKeys.id = 'ltiming-keys';
+    const keyGroups: [string, [string[], string][]][] = [
+      ['Listen', [[['Space'], 'Play or pause'], [['→'], 'Play the next 5 s'], [['←'], 'Back 5 s'], [['Shift', '←'], 'Back 30 s'], [['Shift', '→'], 'Ahead 5 s'],
+        [['.'], 'Play the next 0.5 s'], [[','], 'Back 0.5 s'], [['Shift', ', .'], 'The same by 0.1 s']]],
+      ['Mark the word', [[['S'], 'It starts here'], [['E'], 'It ends here'], [['↑', '↓'], 'Word before or after']]],
+      ['Fine-tune', [[['[', ']'], 'Start earlier or later'], [['Shift', '[ ]'], 'End earlier or later']]],
+    ];
+    for (const [head, rows] of keyGroups) {
+      this.timingKeys.appendChild(el('div', 'ltiming-keyhead', head));
+      for (const [ks, what] of rows) {
+        const k = el('span', 'ltiming-keycaps');
+        ks.forEach((x) => k.appendChild(el('kbd', '', x)));
+        this.timingKeys.append(k, el('span', 'ltiming-keywhat', what));
+      }
     }
+    let keysOpen = true;
+    try { keysOpen = localStorage.getItem('lyrics.timingKeys') !== '0'; } catch { /* (no storage) */ }
+    this.timingKeys.hidden = !keysOpen;
+    this.timingKeysBtn = this.button('ltiming-keysbtn', 'Keys', () => {
+      this.timingKeys.hidden = !this.timingKeys.hidden;
+      this.timingKeysBtn.setAttribute('aria-expanded', String(!this.timingKeys.hidden));
+      try { localStorage.setItem('lyrics.timingKeys', this.timingKeys.hidden ? '0' : '1'); } catch { /* (no storage) */ }
+    });
+    this.timingKeysBtn.setAttribute('aria-controls', 'ltiming-keys');
+    this.timingKeysBtn.setAttribute('aria-expanded', String(keysOpen));
+    this.timingKeysBtn.title = 'Show or hide the keys';
     const bar = el('div', 'ltiming-bar');
-    bar.append(this.timingPos, this.timingCount, keys, this.timingSave, this.button('', 'Close', () => this.cancelTiming()));
-    this.timingBox.append(this.timingHint, this.timingLines, bar);
+    bar.append(this.timingPos, this.timingCount, el('span', 'ltiming-spacer'), this.timingKeysBtn, this.timingSave, this.button('', 'Close', () => this.cancelTiming()));
+    this.timingBox.append(this.timingHint, this.timingLines, this.timingKeys, bar);
     // A click on a word or button doesn't keep the keyboard there, so Space stays play and pause
     // instead of pressing it again. (Tab still reaches them.)
     this.timingBox.addEventListener('mousedown', (ev) => { if ((ev.target as Element).closest('button')) ev.preventDefault(); });
@@ -1374,6 +1430,26 @@ export class LyricsView {
     const n = p ? '' : this.engine.takeTimingNote();
     if (p || n) this.toast(p || n, 7000);
   }
+  // Moves the picked word's start or end by the step, then plays that bit: from the new start, or up to
+  // the new end, so the change is heard at once.
+  private nudgeTiming(which: 'start' | 'end', dir: -1 | 1) {
+    const p = this.engine.nudgeWord(which, dir * this.timingStep);
+    const n = p ? '' : this.engine.takeTimingNote();
+    if (p || n) { this.toast(p || n, 7000); if (p) return; }
+    const s = this.engine.timing;
+    if (!s || s.word < 0) return;
+    const st = s.starts[s.line][s.word], en = s.ends[s.line][s.word];
+    if (which === 'start' && st != null) this.playBit(st, 0.8);
+    else if (which === 'end' && en != null) this.playBit(Math.max(st ?? 0, en - 0.8), en - Math.max(st ?? 0, en - 0.8));
+  }
+  private playBit(from: number, seconds: number) {
+    this.seekTo(from);
+    this.previewUntil = from + seconds;
+    this.previewLand = null;
+    this.previewSeen = false;
+    this.previewFrom = performance.now() + 300;
+    if (this.onPlaying) this.onPlaying(true);
+  }
   private saveTiming() {
     if (this.engine.saveTiming()) this.toast('Timing saved. It shows for this song from now on.');
   }
@@ -1422,6 +1498,20 @@ export class LyricsView {
       if (!ev.repeat) this.cancelTiming();
       return true;
     }
+    // [ ]: the picked word's start earlier or later by the step; with Shift, its end.
+    if (ev.code === 'BracketLeft' || ev.code === 'BracketRight') {
+      this.nudgeTiming(ev.shiftKey ? 'end' : 'start', ev.code === 'BracketLeft' ? -1 : 1);
+      return true;
+    }
+    if (ev.code === 'KeyS' && !ev.shiftKey) { if (!ev.repeat) this.markTiming('start'); return true; }
+    if (ev.code === 'KeyE' && !ev.shiftKey) { if (!ev.repeat) this.markTiming('end'); return true; }
+    if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
+      if (this.engine.stepWord(ev.key === 'ArrowUp' ? -1 : 1)) {
+        const s = this.engine.timing!, st = s.starts[s.line][s.word];
+        if (st != null) this.seekTo(Math.max(0, st - 0.5));
+      }
+      return true;
+    }
     return false;
   }
   // →: plays from here for a few seconds, then pauses (and with .: lands exactly where the step ends,
@@ -1440,7 +1530,7 @@ export class LyricsView {
     if (this.previewUntil) {
       if (playing) this.previewSeen = true;
       else if (this.previewSeen) this.previewUntil = 0;
-      if (playing && pos >= this.previewUntil) {
+      if (playing && pos >= this.previewUntil && performance.now() >= this.previewFrom) {
         this.previewUntil = 0;
         if (this.onPlaying) this.onPlaying(false);
         if (this.previewLand != null) this.seekTo(this.previewLand);
@@ -1504,7 +1594,7 @@ export class LyricsView {
     this.timingSave.disabled = !this.engine.canSaveTiming();
     this.timingHint.textContent = s.line < 0 ? 'Pick a line to time'
       : s.word < 0 ? 'Click a word in it'
-        : 'Find where the word starts and press Start, then where it ends and press End';
+        : 'Find where the word starts and press Start, then where it ends and press End. − and + fine-tune them';
     this.placeTimingPop();
     this.tickTiming();
     // The picked line in the middle. Only this list scrolls: scrollIntoView would also scroll the app's window.
@@ -1526,6 +1616,12 @@ export class LyricsView {
     this.timingStart.classList.toggle('next', st == null || !marked);
     this.timingEnd.classList.toggle('next', st != null && marked && en == null);
     this.timingEnd.disabled = st == null;
+    for (const b of this.timingNudges) b.disabled = st == null;
+    for (const b of this.timingStepBtns) {
+      const on = Number(b.dataset.step) === this.timingStep;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
     if (pop.parentNode !== this.timingLines) this.timingLines.appendChild(pop);
     const box = this.timingLines.getBoundingClientRect(), r = w.getBoundingClientRect();
     const half = pop.offsetWidth / 2, x = r.left + r.width / 2 - box.left;
