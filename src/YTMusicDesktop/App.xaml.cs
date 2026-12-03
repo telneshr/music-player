@@ -28,6 +28,12 @@ public partial class App : Application
             Shutdown(MotionCovers.RunCheck(e.Args.Skip(motionCheck + 1).ToArray()));
             return;
         }
+        var ownCheck = Array.IndexOf(e.Args, "--own-sound-check");
+        if (ownCheck >= 0)
+        {
+            Shutdown(OwnSound.RunCheck(e.Args.Skip(ownCheck + 1).ToArray()));
+            return;
+        }
         var aiWrite = Array.IndexOf(e.Args, "--ai-write");
         if (aiWrite >= 0)
         {

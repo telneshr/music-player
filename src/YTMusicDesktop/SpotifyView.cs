@@ -133,6 +133,7 @@ public partial class MainWindow
         Log("source " + which);
         var before = source;
         source = which;
+        UpdateOwnSound();
         var pause = JsonSerializer.Serialize(new { cmd = "pause" });
         if (before == "spotify") Spotify.CoreWebView2?.PostWebMessageAsJson(pause);
         else Player.CoreWebView2?.PostWebMessageAsJson(pause);

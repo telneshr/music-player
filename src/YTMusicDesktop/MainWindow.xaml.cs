@@ -56,6 +56,16 @@ public partial class MainWindow : Window
     string lastState = "", lastLine = "", repeatMode = "NONE";
     bool shuffled;
     DiscordPresence? discord;
+    // The visualizers' levels from telnes' own sound while Spotify plays (see OwnSound.cs).
+    OwnSound? ownSound;
+    int visFps;
+    void UpdateOwnSound()
+    {
+        int want = SpotifyPlays ? visFps : 0;
+        if (want == 0 && ownSound == null) return;
+        ownSound ??= new OwnSound(json => Dispatcher.BeginInvoke(() => { if (uiReady && SpotifyPlays) Ui.CoreWebView2?.PostWebMessageAsJson(json); }), Log);
+        ownSound.Set(want);
+    }
     // SkipSpotify: nothing while Spotify plays (it shows itself on Discord when the account is connected
     // there). Show: what follows "Listening to" in the member list. Button: others get one that opens the song.
     record DiscordSettings(bool Enabled, string AppId, bool SkipSpotify = false, string Show = "song", bool Button = false);
@@ -697,6 +707,7 @@ public partial class MainWindow : Window
                 return;
             case "jump" or "fetch" or "play" or "audio" or "vis" or "act" or "jumpAuto" or "autoplay" or "eq":
                 Log("cmd " + cmd);
+                if (cmd == "vis") { visFps = (int)Math.Round(value); UpdateOwnSound(); }
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
                 return;
         }
@@ -1506,6 +1517,7 @@ public partial class MainWindow : Window
     {
         quitting = true;
         discord?.Dispose();
+        ownSound?.Dispose();
         mini?.CloseForGood();
         tray.Visible = false;
         tray.Dispose();

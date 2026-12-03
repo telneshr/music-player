@@ -53,6 +53,10 @@ sealed class AiListen
         /// <summary>Asked again with nothing marked: heard again, not from what was heard before (which
         /// would give the very same timing).</summary>
         public bool Fresh;
+        /// <summary>Lines marked "Just time it again": their stretches are heard again (what was heard
+        /// before would give the same timing), then put in place of the old in what was kept (Base).</summary>
+        public bool Again;
+        public Kept? Base;
         /// <summary>Timed by ElevenLabs instead (the person's pick for this song): what is sent to it.</summary>
         public AiCloud.Send? Cloud;
         /// <summary>The model that hears the letters (the person's pick in Settings, see AiTiming.Mms).</summary>
@@ -119,6 +123,7 @@ sealed class AiListen
             : c.GetString() switch { "vocals" => AiCloud.Send.Vocals, "song" => AiCloud.Send.Song, "isolated" => AiCloud.Send.Isolated, _ => null };
         if (cloud != null) marked.Clear();
         bool some = marked.Count > 0;
+        bool again = some && lines.Any(x => x.AnyWrong("again"));
         if (some)
         {
             var near = new List<(double from, double to)>();
@@ -127,7 +132,7 @@ sealed class AiListen
         }
         // (The song's last seconds may never come: they're needed only as far as they can be heard.)
         needed = needed.Select(w => AiTiming.Hearable(w, length)).ToList();
-        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root), Note = NoteOf(root), Jump = some, Fresh = !auto && !some, Cloud = cloud, Model = model });
+        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root), Note = NoteOf(root), Jump = some, Fresh = !auto && !some, Again = again, Cloud = cloud, Model = model });
     }
 
     /// <summary>The interface asks for a song's words to be written down (it has no lyrics):
@@ -170,7 +175,9 @@ sealed class AiListen
                 log($"ai: line {i + 1} marked {string.Join("+", fx)}{(l.Was is double w ? $" from {w:0.00}" : "")}{(l.Start is double s ? $" to {s:0.00}" : "")}"
                     + string.Concat((l.WordFixes ?? []).Select(x => $", word {x.Word + 1} {string.Join("+", x.Fix)} from {x.Was:0.00}{(x.Start is double xs ? $" to {xs:0.00}" : "")}"))
                     + (l.WordFixes == null && l.Word is int lw ? $" (word {lw + 1})" : ""));
-        if (k != null && k.Video == want.Video && want.Needed.All(w => Covers(k.Heard, w, want.Jump)) && (want.Lines != null || k.Voice.Samples.Length > 0))
+        // (Lines marked to be timed again: heard again, and what was heard before is kept to put them in.)
+        if (want.Again && k != null && k.Video == want.Video) { want.Base = k; log("ai: lines marked to time again, so they're heard again"); }
+        else if (k != null && k.Video == want.Video && want.Needed.All(w => Covers(k.Heard, w, want.Jump)) && (want.Lines != null || k.Voice.Samples.Length > 0))
         {
             log($"ai: {(want.Lines == null ? "writing" : "timing")} again from what was heard");
             Say(want.Key, "working", want.Auto);
@@ -316,6 +323,33 @@ sealed class AiListen
         log("ai: forgot what it heard of a song");
     }
 
+    // What was heard before, with the stretches just heard again put in place of the old (the same
+    // song, model and length; otherwise only what was just heard).
+    static (AiTiming.Voice, List<(double from, double to)>) Merge(Kept old, AiTiming.Voice now, List<(double from, double to)> heardNow)
+    {
+        var o = old.Voice;
+        int T = now.Letters.GetLength(0), V = now.Letters.GetLength(1);
+        if (o.Model != now.Model || o.Separated != now.Separated || o.Letters.GetLength(0) != T || o.Letters.GetLength(1) != V || o.Level.Length != now.Level.Length)
+            return (now, heardNow);
+        var letters = (float[,])o.Letters.Clone();
+        var level = (float[])o.Level.Clone();
+        var samples = o.Samples.Length == now.Samples.Length ? (float[])o.Samples.Clone() : now.Samples;
+        foreach (var (from, to) in heardNow)
+        {
+            for (int t = Math.Max(0, (int)(from / 0.02)); t < Math.Min(T, (int)Math.Ceiling(to / 0.02)); t++)
+            {
+                for (int v = 0; v < V; v++) letters[t, v] = now.Letters[t, v];
+                if (t < level.Length) level[t] = now.Level[t];
+            }
+            if (samples != now.Samples)
+                Array.Copy(now.Samples, Math.Max(0, (int)(from * 16000)), samples, Math.Max(0, (int)(from * 16000)),
+                    Math.Max(0, Math.Min(samples.Length, (int)(to * 16000)) - Math.Max(0, (int)(from * 16000))));
+        }
+        var heard = old.Heard.ToList();
+        foreach (var h in heardNow) AddRange(heard, h);
+        return (new AiTiming.Voice { Samples = samples, Letters = letters, Level = level, Separated = now.Separated, Device = now.Device, Model = now.Model }, heard);
+    }
+
     // Hears the song (from the job's sound) or uses what was kept of it, then does what's wanted.
     async Task Run(Ask_ want, Kept? k, Job? j)
     {
@@ -343,7 +377,9 @@ sealed class AiListen
                     songWav = AiCloud.Wav(mono, j.Rate);
                 }
                 j.L = []; j.R = []; // (the sound goes now: only what the AI heard in it is kept)
-                k = kept = new Kept(want.Video, voice, j.Heard.ToList(), DateTime.Now);
+                var heardNow = j.Heard.ToList();
+                if (want.Base is { } b && b.Video == want.Video) (voice, heardNow) = Merge(b, voice, heardNow);
+                k = kept = new Kept(want.Video, voice, heardNow, DateTime.Now);
                 try { Heard.Save(want.Video, voice, k.Heard); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                 var mine = k;
                 _ = Task.Delay(KeptFor).ContinueWith(_ => { if (kept == mine) kept = null; });
