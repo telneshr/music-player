@@ -164,6 +164,7 @@ let lyricsTrack = null;
 let audioWanted = false;
 let wordTrack = ''; // the LRCLIB upload shown, when it is timed word by word (see the Word Synced label)
 let wordUnison = ''; // or its page on Unison
+let wordLrcRed = ''; // or the song's page on lrc.red (its ISRC)
 const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
 
 // Sets up the lyrics view once per page it loads. The view can finish loading before this script
@@ -733,8 +734,9 @@ function applyState(s) {
   const credit = found ? lyrics.credit : null;
   setText($('wordFlag'), credit && credit.timing === 'syllable' ? 'Syllable Synced' : 'Word Synced');
   wordUnison = credit && !credit.api ? `song/${credit.video}?variantId=${credit.id}` : '';
+  wordLrcRed = credit && /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(String(credit.lrcred || '')) ? String(credit.lrcred) : '';
   wordTrack = found && /^[1-9]\d{0,11}$/.test(String(lyrics.trackId)) ? String(lyrics.trackId) : '';
-  const source = wordUnison ? 'Unison' : wordTrack ? 'LRCLIB' : '';
+  const source = wordUnison ? 'Unison' : wordLrcRed ? 'lrc.red' : wordTrack ? 'LRCLIB' : '';
   $('wordLink').hidden = !source;
   $('wordLink').title = `Open these lyrics on ${source}`;
   $('wordLink').setAttribute('aria-label', $('wordLink').title + ', in your browser');
@@ -2015,8 +2017,11 @@ $('offset').addEventListener('change', () => {
 $('startup').addEventListener('change', () => send('setStartup', $('startup').checked ? 1 : 0));
 $('spotifyOn').addEventListener('change', () => send('setSpotify', $('spotifyOn').checked ? 1 : 0));
 $('drawMode').addEventListener('change', () => send('setDrawMode', 0, $('drawMode').value));
-const saveDiscord = () => send('setDiscord', 0, JSON.stringify({ enabled: $('discordOn').checked, appId: $('discordId').value.trim() }));
-$('discordOn').addEventListener('change', saveDiscord);
+const saveDiscord = () => send('setDiscord', 0, JSON.stringify({
+  enabled: $('discordOn').checked, appId: $('discordId').value.trim(),
+  skipSpotify: $('discordSkipSpotify').checked, show: $('discordShow').value, button: $('discordButton').checked,
+}));
+for (const id of ['discordOn', 'discordSkipSpotify', 'discordShow', 'discordButton']) $(id).addEventListener('change', saveDiscord);
 $('discordForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const id = $('discordId').value.trim();
@@ -2027,6 +2032,7 @@ $('discordForm').addEventListener('submit', (e) => {
 $('discordPortal').addEventListener('click', () => send('openDiscordPortal'));
 function openLyricsPage() {
   if (wordUnison) openUnisonPage(wordUnison);
+  else if (wordLrcRed) send('openLrcRed', 0, wordLrcRed);
   else if (wordTrack) send('openLrclib', 0, wordTrack);
 }
 $('wordLink').addEventListener('click', openLyricsPage);
@@ -2241,6 +2247,9 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'restorePlace') restorePlace(m.place);
   else if (m.type === 'discord') {
     $('discordOn').checked = m.enabled;
+    $('discordSkipSpotify').checked = !!m.skipSpotify;
+    $('discordShow').value = m.show || 'song';
+    $('discordButton').checked = !!m.button;
     if (document.activeElement !== $('discordId')) $('discordId').value = m.appId;
     $('discordStatus').textContent = m.status;
   }

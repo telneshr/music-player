@@ -10,7 +10,7 @@ namespace YTMusicDesktop;
 // starting and closing at any time.
 public sealed class DiscordPresence : IDisposable
 {
-    public record Song(string Title, string Artist, string Album, string Art, bool Playing, double Position, double Duration);
+    public record Song(string Title, string Artist, string Album, string Art, bool Playing, double Position, double Duration, string Link = "", bool FromSpotify = false);
 
     const int OpHandshake = 0, OpFrame = 1, OpClose = 2;
     const int MinSendGapMs = 5000, RetryConnectMs = 15000, LongestWaitMs = 300000;
@@ -23,6 +23,10 @@ public sealed class DiscordPresence : IDisposable
     readonly string? workedFile;
     bool enabled;
     string appId = "";
+    // What the member list says after "Listening to": "song", "artist" or "app" (the application's name);
+    // and whether others get a button that opens the song.
+    string show = "song";
+    bool button;
     Song? song;
     string status = "";
 
@@ -45,11 +49,13 @@ public sealed class DiscordPresence : IDisposable
         _ = Task.Run(Run);
     }
 
-    public void Configure(bool enabled, string appId)
+    public void Configure(bool enabled, string appId, string show = "song", bool button = false)
     {
         lock (gate)
         {
             this.enabled = enabled;
+            this.show = show is "artist" or "app" ? show : "song";
+            this.button = button;
             if (this.appId != appId) { refusals = 0; nextConnect = DateTime.MinValue; }
             this.appId = appId;
         }
@@ -86,8 +92,8 @@ public sealed class DiscordPresence : IDisposable
 
     async Task Step()
     {
-        bool on; string id; Song? current;
-        lock (gate) { on = enabled; id = appId; current = song; }
+        bool on; string id; Song? current; string shows; bool withButton;
+        lock (gate) { on = enabled; id = appId; current = song; shows = show; withButton = button; }
 
         if (!on || id.Length == 0)
         {
@@ -104,10 +110,11 @@ public sealed class DiscordPresence : IDisposable
         }
 
         var (key, start) = Describe(current);
+        if (key.Length > 0) key += "\n" + shows + "\n" + withButton;
         var moved = current is { Playing: true } && Math.Abs(start - sentStart) > 3000;
         if (key == sentKey && !moved) return;
         if ((DateTime.UtcNow - lastSend).TotalMilliseconds < MinSendGapMs) return;
-        await SendActivity(current, start);
+        await SendActivity(current, start, shows, withButton);
         sentKey = key; sentStart = start; lastSend = DateTime.UtcNow;
     }
 
@@ -115,7 +122,7 @@ public sealed class DiscordPresence : IDisposable
     {
         if (s == null || !s.Playing || s.Title.Length == 0) return ("", 0);
         var start = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (long)(s.Position * 1000);
-        return (string.Join('\n', s.Title, s.Artist, s.Album, s.Art), start);
+        return (string.Join('\n', s.Title, s.Artist, s.Album, s.Art, s.Link), start);
     }
 
     async Task<bool> Connect(string id)
@@ -206,21 +213,27 @@ public sealed class DiscordPresence : IDisposable
         }
     }
 
-    Task SendActivity(Song? s, long start)
+    Task SendActivity(Song? s, long start, string shows, bool withButton)
     {
         object? activity = null;
         if (s is { Playing: true } && s.Title.Length > 0)
         {
             var useArt = s.Art.StartsWith("https://", StringComparison.Ordinal) && s.Art.Length <= 256;
+            var link = withButton && s.Link.StartsWith("https://", StringComparison.Ordinal) && s.Link.Length <= 512 ? s.Link : "";
+            // (Spotify's page doesn't give the song's own address: its button opens the album.)
+            var label = s.FromSpotify ? "Album on Spotify" : "Listen on YouTube Music";
             activity = new
             {
                 type = 2, // "Listening to"
+                // (After "Listening to" in the member list: 0 the application's name, 1 state, 2 details.)
+                status_display_type = shows == "app" ? 0 : shows == "artist" ? 1 : 2,
                 details = Fit(s.Title),
                 state = Fit(s.Artist.Length > 0 ? s.Artist : "Unknown artist"),
                 timestamps = s.Duration > 0 ? (object)new { start, end = start + (long)(s.Duration * 1000) } : new { start },
                 assets = useArt
                     ? new { large_image = s.Art, large_text = Fit(s.Album.Length > 0 ? s.Album : s.Title) }
                     : null,
+                buttons = link.Length > 0 ? new[] { new { label, url = link } } : null,
             };
         }
         var json = JsonSerializer.Serialize(new
@@ -228,7 +241,7 @@ public sealed class DiscordPresence : IDisposable
             cmd = "SET_ACTIVITY",
             args = new { pid = Environment.ProcessId, activity },
             nonce = Guid.NewGuid().ToString(),
-        }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.Never });
+        }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
         return Write(pipe!, OpFrame, json);
     }
 

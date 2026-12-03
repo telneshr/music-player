@@ -56,7 +56,9 @@ public partial class MainWindow : Window
     string lastState = "", lastLine = "", repeatMode = "NONE";
     bool shuffled;
     DiscordPresence? discord;
-    record DiscordSettings(bool Enabled, string AppId);
+    // SkipSpotify: nothing while Spotify plays (it shows itself on Discord when the account is connected
+    // there). Show: what follows "Listening to" in the member list. Button: others get one that opens the song.
+    record DiscordSettings(bool Enabled, string AppId, bool SkipSpotify = false, string Show = "song", bool Button = false);
     DiscordSettings discordSettings = new(false, "");
     DateTime lastStateLog = DateTime.MinValue;
 
@@ -499,10 +501,13 @@ public partial class MainWindow : Window
         mini?.Post(lastState);
         repeatMode = root.TryGetProperty("repeat", out var rm) ? rm.GetString() ?? "NONE" : "NONE";
         shuffled = root.TryGetProperty("shuffle", out var sh) && sh.ValueKind == JsonValueKind.True;
-        discord?.SetSong(new DiscordPresence.Song(
+        var fromSpotify = root.TryGetProperty("source", out var srcEl) && srcEl.ValueKind == JsonValueKind.String && srcEl.GetString() == "spotify";
+        var songIdNow = root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String ? idEl.GetString() ?? "" : "";
+        discord?.SetSong(fromSpotify && discordSettings.SkipSpotify ? null : new DiscordPresence.Song(
             root.GetProperty("title").GetString() ?? "", root.GetProperty("artist").GetString() ?? "",
             root.GetProperty("album").GetString() ?? "", root.GetProperty("art").GetString() ?? "",
-            root.GetProperty("playing").GetBoolean(), root.GetProperty("pos").GetDouble(), root.GetProperty("dur").GetDouble()));
+            root.GetProperty("playing").GetBoolean(), root.GetProperty("pos").GetDouble(), root.GetProperty("dur").GetDouble(),
+            SongLink(songIdNow, fromSpotify), fromSpotify));
         lastFromPage["state"] = json;
         if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(json);
     }
@@ -1247,21 +1252,37 @@ public partial class MainWindow : Window
         try { discordSettings = JsonSerializer.Deserialize<DiscordSettings>(File.ReadAllText(DiscordFile)) ?? discordSettings; }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
         discord = new DiscordPresence((_) => Dispatcher.BeginInvoke(SendDiscord), Path.Combine(dataDir, "discord-worked.txt"));
-        discord.Configure(discordSettings.Enabled, discordSettings.AppId);
+        discord.Configure(discordSettings.Enabled, discordSettings.AppId, discordSettings.Show, discordSettings.Button);
+    }
+
+    // Where a song can be opened by others: a YouTube Music song itself, a Spotify song's album (its id there:
+    // "sp:<album>:<title>", see spotify-bridge.js).
+    static string SongLink(string id, bool fromSpotify)
+    {
+        if (fromSpotify)
+            return id.Length > 25 && id.StartsWith("sp:", StringComparison.Ordinal) && id[25] == ':' && id.AsSpan(3, 22).ToString().All(char.IsAsciiLetterOrDigit)
+                ? "https://open.spotify.com/album/" + id.Substring(3, 22) : "";
+        return id.Length == 11 && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? "https://music.youtube.com/watch?v=" + id : "";
     }
 
     void SaveDiscord(string? json)
     {
         if (string.IsNullOrEmpty(json)) return;
         using var doc = JsonDocument.Parse(json);
-        var enabled = doc.RootElement.GetProperty("enabled").GetBoolean();
-        var appId = (doc.RootElement.GetProperty("appId").GetString() ?? "").Trim();
+        var r = doc.RootElement;
+        var enabled = r.GetProperty("enabled").GetBoolean();
+        var appId = (r.GetProperty("appId").GetString() ?? "").Trim();
+        var skipSpotify = r.TryGetProperty("skipSpotify", out var ss) ? ss.ValueKind == JsonValueKind.True : discordSettings.SkipSpotify;
+        var show = r.TryGetProperty("show", out var sh) && sh.GetString() is "song" or "artist" or "app" ? sh.GetString()! : discordSettings.Show;
+        var button = r.TryGetProperty("button", out var bt) ? bt.ValueKind == JsonValueKind.True : discordSettings.Button;
         // Application IDs are long numbers. Anything else would only be refused by Discord.
         if (appId.Length > 0 && !(appId.Length is >= 15 and <= 25 && appId.All(char.IsAsciiDigit))) appId = discordSettings.AppId;
-        discordSettings = new DiscordSettings(enabled, appId);
+        discordSettings = new DiscordSettings(enabled, appId, skipSpotify, show, button);
         try { File.WriteAllText(DiscordFile, JsonSerializer.Serialize(discordSettings)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("discord save failed " + e.GetType().Name); }
-        discord?.Configure(enabled, appId);
+        discord?.Configure(enabled, appId, show, button);
+        // (Turned off for Spotify while it plays: cleared now, not at the next song.)
+        if (skipSpotify && SpotifyPlays) discord?.SetSong(null);
     }
 
     void SendDiscord()
@@ -1270,6 +1291,7 @@ public partial class MainWindow : Window
         Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
         {
             type = "discord", enabled = discordSettings.Enabled, appId = discordSettings.AppId, status = discord?.Status ?? "",
+            skipSpotify = discordSettings.SkipSpotify, show = discordSettings.Show, button = discordSettings.Button,
         }));
     }
 

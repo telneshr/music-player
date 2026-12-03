@@ -485,6 +485,22 @@
                 </div>
                 <p class="setstatus" id="discordStatus" role="status"></p>
               </form>
+              <label class="setrow">
+                <span class="settext"><span class="setname">Not while Spotify plays</span><span class="setdesc">Spotify shows itself on Discord when your Spotify account is connected there, so telnes stays quiet for Spotify songs.</span></span>
+                <input class="switch" id="discordSkipSpotify" type="checkbox">
+              </label>
+              <div class="setrow">
+                <label class="settext" for="discordShow"><span class="setname">In the member list</span><span class="setdesc">What shows after “Listening to” beside your name.</span></label>
+                <select id="discordShow" class="text">
+                  <option value="song">The song</option>
+                  <option value="artist">The artist</option>
+                  <option value="app">The application's name</option>
+                </select>
+              </div>
+              <label class="setrow">
+                <span class="settext"><span class="setname">Add a Listen button</span><span class="setdesc">Others get a button that opens the song on YouTube Music, or its album on Spotify. Discord doesn't show it on your own profile.</span></span>
+                <input class="switch" id="discordButton" type="checkbox">
+              </label>
             </div>
           </section>
 
