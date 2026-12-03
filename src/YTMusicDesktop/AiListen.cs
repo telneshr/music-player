@@ -163,6 +163,12 @@ sealed class AiListen
             _ = Task.Delay(KeptFor).ContinueWith(_ => { if (kept == mine) kept = null; });
         }
         log($"ai: asked, {want.Needed.Count} stretch(es) wanted{(want.Jump ? " (lines marked)" : "")}, kept: {(k == null ? "none" : k.Video != want.Video ? "another song" : k.Heard.Count + " stretch(es) heard")}");
+        // What was asked of each line marked: numbers and the names of the fixes only, never words.
+        for (int i = 0; i < want.Lines.Count; i++)
+            if (want.Lines[i] is { Fix: { Length: > 0 } fx } l)
+                log($"ai: line {i + 1} marked {string.Join("+", fx)}{(l.Was is double w ? $" from {w:0.00}" : "")}{(l.Start is double s ? $" to {s:0.00}" : "")}"
+                    + string.Concat((l.WordFixes ?? []).Select(x => $", word {x.Word + 1} {string.Join("+", x.Fix)} from {x.Was:0.00}{(x.Start is double xs ? $" to {xs:0.00}" : "")}"))
+                    + (l.WordFixes == null && l.Word is int lw ? $" (word {lw + 1})" : ""));
         if (k != null && k.Video == want.Video && want.Needed.All(w => Covers(k.Heard, w, want.Jump)) && (want.Lines != null || k.Voice.Samples.Length > 0))
         {
             log($"ai: {(want.Lines == null ? "writing" : "timing")} again from what was heard");

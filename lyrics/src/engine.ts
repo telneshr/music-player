@@ -222,7 +222,19 @@ function mergeAnswer(lines: string[], starts: ((number | null)[] | null)[], ends
     if (onlyMarked && !marked.has(i) && !near.has(i) && old![i]) return old![i];
     return fresh(i) ?? (old && (oldAi || !marked.has(i)) ? old[i] : null);
   };
-  const inOrder = (ls: OwnTiming['lines']) => { let last = -Infinity; for (const l of ls) for (const w of l || []) { if (w.t == null) continue; if (w.t < last) return false; last = w.t; } return true; };
+  // (Words in brackets left out: a second voice, sung over the line's others. Counted, brackets moved under
+  // the line took every line from the AI's answer, undoing lines fixed before: Say My Name, 2026-12-03.)
+  const voices = lines.map((l) => bracketVoice(wordsOf(l)));
+  const inOrder = (ls: OwnTiming['lines']) => {
+    let last = -Infinity;
+    for (let i = 0; i < ls.length; i++) for (let j = 0; j < (ls[i] || []).length; j++) {
+      const w = ls[i]![j];
+      if (w.t == null || voices[i][j]) continue;
+      if (w.t < last) return false;
+      last = w.t;
+    }
+    return true;
+  };
   let picked = lines.map((_, i) => pick(i, new Set()));
   if (onlyMarked && !inOrder(picked)) {
     const near = new Set<number>();
@@ -2049,6 +2061,10 @@ export class LyricsEngine implements LyricsHost {
     const fixes = new Map<string, { item: number; fix: string[]; word?: number; start?: number }>();
     // A time a note gives ("2:08", "2:08.5"): where that starts, in the song.
     const timeOf = (s: unknown) => { const m = String(s ?? '').trim().match(/^(\d{1,2}):([0-5]?\d(?:\.\d+)?)$/); const t = m ? Number(m[1]) * 60 + Number(m[2]) : NaN; return Number.isFinite(t) ? Math.round(t * 100) / 100 : undefined; };
+    // Only when a note gives one: Gemini sees the lines' starts to the second only, and a time it made up
+    // for "the brackets start too late" (none in the note) went over the fix, the words moving to it, later
+    // than they were (Say My Name, 2026-12-03).
+    const noteTimes = notes.some((n) => /\d:[0-5]\d/.test(n.text));
     // ...and with no other fix, it says which way: earlier ("late": shown after it's sung) or later.
     const way = (fx: string[], start: number | undefined, was: number) => (fx.length || start == null || Math.abs(start - was) < 0.1 ? fx : [start < was ? 'late' : 'early']);
     const add = (i: number, w: number, fx: string[], start?: number) => {
@@ -2065,7 +2081,7 @@ export class LyricsEngine implements LyricsHost {
       if (i < 0 || of[i] == null) continue;
       const fx = [...new Set((Array.isArray(f.fix) ? f.fix : []).map(String).filter((x: string) => FIXES.includes(x)))] as string[];
       if (fx.includes('early') && fx.includes('late')) fx.splice(fx.indexOf('late'), 1);
-      const start = timeOf(f.at), ws = items[i].words, w = wordNamed(ws, f.word, f.pos);
+      const start = noteTimes ? timeOf(f.at) : undefined, ws = items[i].words, w = wordNamed(ws, f.word, f.pos);
       // About the line's words in brackets (a second voice): a fix on each of them, the time on each group's
       // first word; one group when a word of it is named, else all of them. The line's other words stay.
       if (f.brackets && ws && ws.length) {

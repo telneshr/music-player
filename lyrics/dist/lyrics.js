@@ -6551,10 +6551,12 @@ ${JSON.stringify(lines)}` }] }],
       if (onlyMarked && !marked.has(i) && !near.has(i) && old[i]) return old[i];
       return fresh(i) ?? (old && (oldAi || !marked.has(i)) ? old[i] : null);
     };
+    const voices = lines.map((l) => bracketVoice(wordsOf(l)));
     const inOrder = (ls) => {
       let last = -Infinity;
-      for (const l of ls) for (const w of l || []) {
-        if (w.t == null) continue;
+      for (let i = 0; i < ls.length; i++) for (let j = 0; j < (ls[i] || []).length; j++) {
+        const w = ls[i][j];
+        if (w.t == null || voices[i][j]) continue;
         if (w.t < last) return false;
         last = w.t;
       }
@@ -8527,6 +8529,7 @@ ${JSON.stringify(lines)}` }] }],
         const t = m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
         return Number.isFinite(t) ? Math.round(t * 100) / 100 : void 0;
       };
+      const noteTimes = notes.some((n) => /\d:[0-5]\d/.test(n.text));
       const way = (fx, start, was) => fx.length || start == null || Math.abs(start - was) < 0.1 ? fx : [start < was ? "late" : "early"];
       const add = (i, w, fx, start) => {
         const k = i + ":" + w, had = fixes.get(k);
@@ -8539,7 +8542,7 @@ ${JSON.stringify(lines)}` }] }],
         if (i < 0 || of[i] == null) continue;
         const fx = [...new Set((Array.isArray(f.fix) ? f.fix : []).map(String).filter((x) => FIXES.includes(x)))];
         if (fx.includes("early") && fx.includes("late")) fx.splice(fx.indexOf("late"), 1);
-        const start = timeOf(f.at), ws = items[i].words, w = wordNamed(ws, f.word, f.pos);
+        const start = noteTimes ? timeOf(f.at) : void 0, ws = items[i].words, w = wordNamed(ws, f.word, f.pos);
         if (f.brackets && ws && ws.length) {
           const br = bracketVoice(ws.map((x) => x.text)), groups = [];
           br.forEach((b, j) => {
