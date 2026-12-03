@@ -1,0 +1,192 @@
+// Runs inside the hidden open.spotify.com page, and only there (never on Spotify's or Google's sign-in pages).
+// Reports what is playing to the app, in the same shape as player-bridge.js, and carries out its commands.
+// Spotify's page gives its parts scrambled names that change often, so this reads what the page itself
+// hands the browser (the standard media controls: the song, its place, play/pause/skip/seek) and uses the
+// page's buttons, found by their test labels, only for what the browser isn't told (like, shuffle, repeat).
+(() => {
+  if (window.top !== window || location.origin !== 'https://open.spotify.com') return;
+
+  const post = (o) => window.chrome.webview.postMessage(o);
+  const $ = (s) => document.querySelector(s);
+
+  // ---------- what the page hands the browser (this runs before the page's own scripts) ----------
+  // Spotify gives the browser its play, pause and skip, but not where the song is: that comes from the
+  // element the sound plays from (never put on the page), checked against the page's own progress bar.
+  const handlers = {};
+  const ms = navigator.mediaSession;
+  if (ms) {
+    const setHandler = ms.setActionHandler.bind(ms);
+    ms.setActionHandler = (action, fn) => { handlers[action] = fn || null; return setHandler(action, fn); };
+  }
+  // The element the sound plays from is never put on the page, and the page starts it with the browser's
+  // own functions taken from blank frames it makes. So those frames get the same watch as this page, as
+  // soon as they exist: which element is started (the page also plays silent looping videos, the moving
+  // pictures some songs have, and those don't count).
+  let media = null;
+  const watched = new WeakSet();
+  const watch = (w) => {
+    try {
+      if (!w || watched.has(w) || !w.HTMLMediaElement) return;
+      watched.add(w);
+      const P = w.HTMLMediaElement.prototype, play = P.play;
+      P.play = function (...args) {
+        if (!this.loop && !this.muted && !this.isConnected) media = this;
+        return play.apply(this, args);
+      };
+    } catch { /* (another site's frame) */ }
+  };
+  watch(window);
+  const frameWindow = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');
+  Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+    ...frameWindow, get() { const w = frameWindow.get.call(this); watch(w); return w; },
+  });
+  const frameDocument = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentDocument');
+  Object.defineProperty(HTMLIFrameElement.prototype, 'contentDocument', {
+    ...frameDocument, get() { watch(frameWindow.get.call(this)); return frameDocument.get.call(this); },
+  });
+  // (A frame can also be reached as window[0] once it's on the page: watched right as it's put there.)
+  const watchFrames = (node) => {
+    if (!node || node.nodeType !== 1) return;
+    if (node.tagName === 'IFRAME') watch(frameWindow.get.call(node));
+    else if (node.querySelectorAll) node.querySelectorAll('iframe').forEach((f) => watch(frameWindow.get.call(f)));
+  };
+  for (const [P, name] of [[Node.prototype, 'appendChild'], [Node.prototype, 'insertBefore'], [Node.prototype, 'replaceChild'],
+    [Element.prototype, 'append'], [Element.prototype, 'prepend'], [Element.prototype, 'after'], [Element.prototype, 'before']]) {
+    const f = P[name];
+    P[name] = function (...args) { const r = f.apply(this, args); args.forEach(watchFrames); return r; };
+  }
+
+  // ---------- the page's own controls, by their test labels (and, without one, their role) ----------
+  const button = (id) => $(`[data-testid="${id}"]`);
+  const controls = () => $('[data-testid="player-controls"]');
+  const nowPlaying = () => $('[data-testid="now-playing-widget-v2"]') || $('[data-testid="now-playing-widget"]');
+  const playPause = () => button('control-button-playpause');
+  // The progress bar's slider counts milliseconds (it moves in whole seconds).
+  const bar = () => $('[data-testid="playback-progressbar"] input[type="range"]');
+  const shuffleButton = () => {
+    const c = controls();
+    return c && [...c.querySelectorAll('button')].find((b) => /shuffle/i.test(b.getAttribute('aria-label') || ''));
+  };
+  // The tick beside the song: checked when it's in your Liked Songs (or a playlist of yours).
+  const likeButton = () => {
+    const w = nowPlaying();
+    return w && [...w.querySelectorAll('button[aria-checked]')].find((b) => b.getAttribute('data-testid') !== 'cover-art-button');
+  };
+
+  // The bar is redrawn only while the page is drawn, so it stops while the window is hidden: its time
+  // runs on by the clock from when it last moved.
+  let barSeen = { v: null, at: 0 };
+  const barTime = () => {
+    const b = bar();
+    if (!b) return null;
+    const v = Number(b.value) / 1000, now = performance.now();
+    // (While paused nothing runs on: the clock starts from when it plays again.)
+    if (v !== barSeen.v || !isPlaying()) barSeen = { v, at: now };
+    return Math.min(songLength() || Infinity, v + (now - barSeen.at) / 1000);
+  };
+  const songLength = () => {
+    const b = bar(), max = b ? Number(b.max) / 1000 : 0;
+    return max > 0 ? max : media && isFinite(media.duration) ? media.duration : 0;
+  };
+  const mediaTime = () => (media && isFinite(media.currentTime) ? media.currentTime : null);
+  // The element's clock is exact. The bar's says when the element is the wrong one (far off, just after
+  // the bar moved), and stands in without one.
+  const songTime = () => {
+    const m = mediaTime(), b = barTime();
+    if (m != null && (b == null || Math.abs(m - b) < 4 || performance.now() - barSeen.at > 3000)) return m;
+    return b ?? 0;
+  };
+  const isPlaying = () => {
+    if (media) return !media.paused;
+    const p = playPause();
+    return !!p && /pause/i.test(p.getAttribute('aria-label') || '');
+  };
+
+  // The song's own address isn't on the page, so it's known by its album and title.
+  const songId = (title) => {
+    const w = nowPlaying(), a = w && w.querySelector('a[href*="/album/"]');
+    const m = a && a.getAttribute('href').match(/\/album\/([A-Za-z0-9]{22})/);
+    return m && title ? `sp:${m[1]}:${title}` : '';
+  };
+  const signedIn = () => !button('login-button') && !!(button('user-widget-link') || button('user-widget-avatar'));
+  // Off: "Enable repeat"; the whole list: "Enable repeat one"; this song: "Disable repeat".
+  const repeatMode = () => {
+    const b = button('control-button-repeat'), label = (b && b.getAttribute('aria-label')) || '';
+    if (!b || b.getAttribute('aria-checked') === 'false') return 'NONE';
+    return /disable/i.test(label) ? 'ONE' : 'ALL';
+  };
+  const shuffleOn = () => {
+    const b = shuffleButton();
+    return !!b && (b.getAttribute('aria-checked') === 'true' || /^disable/i.test(b.getAttribute('aria-label') || ''));
+  };
+  const liked = () => { const b = likeButton(); return !!b && b.getAttribute('aria-checked') === 'true'; };
+
+  // Moves the progress bar's slider the way a person would, which the page answers by seeking.
+  const seekTo = (seconds) => {
+    const b = bar();
+    if (!b) return false;
+    const at = Math.round(Math.min(Number(b.max), Math.max(0, seconds * 1000)));
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(b, String(at));
+    b.dispatchEvent(new Event('input', { bubbles: true }));
+    b.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  };
+
+  const sendState = () => {
+    const m = ms && ms.metadata, art = (m && m.artwork) || [];
+    const big = art.reduce((a, b) => ((parseInt(b.sizes, 10) || 0) > (parseInt(a && a.sizes, 10) || 0) ? b : a), null);
+    post({
+      type: 'state',
+      source: 'spotify',
+      id: songId(m ? m.title : ''),
+      playlistId: '',
+      repeat: repeatMode(), repeatLabel: '',
+      shuffle: shuffleOn(),
+      signedIn: signedIn(),
+      title: m ? m.title : '', artist: m ? m.artist : '', album: m ? m.album : '',
+      art: big ? big.src : '',
+      pos: songTime(), dur: songLength(),
+      playing: isPlaying(),
+      playerState: null,
+      mediaReady: media ? media.readyState : null,
+      mediaError: media && media.error ? media.error.code : null,
+      volume: media ? Math.round(media.volume * 100) : 100,
+      liked: liked(),
+      eq: '',
+      at: Date.now(),
+      // (For checking the timing: both clocks the time can come from.)
+      barTime: barTime(), mediaTime: mediaTime(),
+      can: Object.keys(handlers).filter((k) => handlers[k]),
+    });
+  };
+
+  // ---------- commands from the app ----------
+  const act = (name, details) => {
+    const fn = handlers[name];
+    if (!fn) return false;
+    fn({ action: name, ...details });
+    return true;
+  };
+  const click = (id) => { const b = button(id); if (b) b.click(); };
+  const commands = {
+    toggle: () => { if (!act(isPlaying() ? 'pause' : 'play')) click('control-button-playpause'); },
+    pause: () => { if (isPlaying() && !act('pause')) click('control-button-playpause'); },
+    resume: () => { if (!isPlaying() && !act('play')) click('control-button-playpause'); },
+    next: () => { if (!act('nexttrack')) click('control-button-skip-forward'); },
+    prev: () => { if (!act('previoustrack')) click('control-button-skip-back'); },
+    seek: (c) => { if (Number.isFinite(c.value) && c.value >= 0 && !act('seekto', { seekTime: c.value, fastSeek: false })) seekTo(c.value); },
+    volume: (c) => { if (media && Number.isFinite(c.value)) media.volume = Math.min(1, Math.max(0, c.value / 100)); },
+    like: () => { const b = likeButton(); if (b) b.click(); },
+    shuffle: () => { const b = shuffleButton(); if (b) b.click(); },
+    repeat: () => click('control-button-repeat'),
+  };
+
+  window.chrome.webview.addEventListener('message', (e) => {
+    const c = e.data, run = c && commands[c.cmd];
+    if (!run) return;
+    try { run(c); } catch (err) { post({ type: 'error', cmd: c.cmd, name: err.name }); }
+    setTimeout(sendState, 150);
+  });
+
+  setInterval(sendState, 500);
+})();

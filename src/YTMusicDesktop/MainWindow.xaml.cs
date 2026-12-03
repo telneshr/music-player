@@ -75,7 +75,14 @@ public partial class MainWindow : Window
         MakeTaskbarButtons();
 #if DEBUG
         probeDir = Environment.GetCommandLineArgs().SkipWhile(a => a != "--probe").Skip(1).FirstOrDefault();
-        if (probeDir != null)
+        if (probeDir != null && Environment.GetCommandLineArgs().Contains("--visible"))
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            WindowState = WindowState.Normal;
+            Width = 1200; Height = 800;
+            Title = "telnes (test copy)";
+        }
+        else if (probeDir != null)
         {
             ShowActivated = false;
             ShowInTaskbar = false;
@@ -135,6 +142,7 @@ public partial class MainWindow : Window
         var moving = File.Exists(MovedFile) ? null : await ReadOldUiData(env);
         await StartUi(moving);
         player.Navigate(Home);
+        await StartSpotify(env);
         ShowPage(true);
 #if DEBUG
         if (GfxTest != null) { signedIn = true; ShowPage(false); }
@@ -193,7 +201,7 @@ public partial class MainWindow : Window
         controls.PlaybackPositionChangeRequested += (_, e) =>
         {
             var value = e.RequestedPlaybackPosition.TotalSeconds;
-            Dispatcher.BeginInvoke(() => Player.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "seek", value })));
+            Dispatcher.BeginInvoke(() => SendToSource(JsonSerializer.Serialize(new { cmd = "seek", value })));
         };
     }
 
@@ -351,26 +359,18 @@ public partial class MainWindow : Window
     }
 
     // ---------- which view is on screen ----------
-    void ShowPage(bool open)
+    void ShowPage(bool open, bool spotify = false)
     {
         pageOpen = open;
+        spotifyPage = open && spotify && spotifyOn;
         // Sign-in needs the page; without an account there is nothing for the interface to show.
-        var mustSignIn = !signedIn;
+        var mustSignIn = !signedIn && !spotifyPage;
         PageBack.Visibility = open && !mustSignIn ? Visibility.Visible : Visibility.Collapsed;
-        // The page moves off-screen rather than being hidden, so it keeps running like a visible page.
-        if (open)
-        {
-            Player.ClearValue(WidthProperty);
-            Player.HorizontalAlignment = HorizontalAlignment.Stretch;
-            Player.Margin = new Thickness(0);
-        }
-        else
-        {
-            var width = Math.Max(ActualWidth, 800);
-            Player.Width = width;
-            Player.HorizontalAlignment = HorizontalAlignment.Left;
-            Player.Margin = new Thickness(-(width + 200), 0, 0, 0);
-        }
+        YouTubeMark.Visibility = spotifyPage ? Visibility.Collapsed : Visibility.Visible;
+        SpotifyMark.Visibility = spotifyPage ? Visibility.Visible : Visibility.Collapsed;
+        // The pages move off-screen rather than being hidden, so they keep running like visible pages.
+        Place(Player, open && !spotifyPage);
+        if (spotifyOn) Place(Spotify, spotifyPage);
         // (While the interface starts again, it stays hidden until it's ready: see LightDrawing.cs.)
         Ui.Visibility = open || switching ? Visibility.Hidden : Visibility.Visible;
         // Keys must reach what's on screen, not the page that just moved away. Only if the app is
@@ -384,7 +384,7 @@ public partial class MainWindow : Window
     // Esc on the official page returns to the interface; while signing in there's nothing to return to.
     void OnPreviewKey(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Escape || !pageOpen || !signedIn) return;
+        if (e.Key != Key.Escape || !pageOpen || (!signedIn && !spotifyPage)) return;
         e.Handled = true;
         ShowPage(false);
     }
@@ -422,8 +422,6 @@ public partial class MainWindow : Window
 
         if (type == "state")
         {
-            if (!stateKnown) { stateKnown = true; UpdateOwnBar(); }
-            aiListen?.OnSong(root.TryGetProperty("id", out var vid) ? vid.GetString() ?? "" : "");
             var now = root.GetProperty("signedIn").GetBoolean();
 #if DEBUG
             if (GfxTest != null) now = true; // (the interface must show, though nobody is signed in there)
@@ -432,27 +430,14 @@ public partial class MainWindow : Window
             {
                 Log("signedIn " + now);
                 signedIn = now;
-                ShowPage(!signedIn);
+                if (!spotifyPage) ShowPage(!signedIn);
             }
-            if (testLog && (DateTime.UtcNow - lastStateLog).TotalSeconds >= 5)
-            {
-                lastStateLog = DateTime.UtcNow;
-                Log("state " + json);
-            }
-            // Until something starts, Windows and the mini player show the song waiting to continue.
-            var waiting = resumeSong != null;
-            var shown = waiting ? resumeSong!.RootElement : root;
-            hasSong = shown.GetProperty("title").GetString() is { Length: > 0 };
-            UpdateMediaControls(shown);
-            UpdateTaskbarButtons(shown.GetProperty("playing").GetBoolean());
-            lastState = waiting ? shown.GetRawText() : json;
-            mini?.Post(lastState);
-            repeatMode = root.TryGetProperty("repeat", out var rm) ? rm.GetString() ?? "NONE" : "NONE";
-            shuffled = root.TryGetProperty("shuffle", out var sh) && sh.ValueKind == JsonValueKind.True;
-            discord?.SetSong(new DiscordPresence.Song(
-                root.GetProperty("title").GetString() ?? "", root.GetProperty("artist").GetString() ?? "",
-                root.GetProperty("album").GetString() ?? "", root.GetProperty("art").GetString() ?? "",
-                root.GetProperty("playing").GetBoolean(), root.GetProperty("pos").GetDouble(), root.GetProperty("dur").GetDouble()));
+            // A song started here takes over from Spotify's page; until then, this page's state isn't shown.
+            if (SpotifyPlays && root.GetProperty("playing").GetBoolean()) UseSource("youtube");
+            if (SpotifyPlays) return;
+            aiListen?.OnSong(root.TryGetProperty("id", out var vid) ? vid.GetString() ?? "" : "");
+            OnSongState(json, root);
+            return;
         }
         else if (type == "queue")
         {
@@ -491,7 +476,34 @@ public partial class MainWindow : Window
         }
         else return;
 
-        if (type is "state" or "queue" or "downloads") lastFromPage[type] = json;
+        if (type is "queue" or "downloads") lastFromPage[type] = json;
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(json);
+    }
+
+    // What is playing, from whichever page plays it: to Windows, the mini player, Discord and the interface.
+    void OnSongState(string json, JsonElement root)
+    {
+        if (!stateKnown) { stateKnown = true; UpdateOwnBar(); }
+        if (testLog && (DateTime.UtcNow - lastStateLog).TotalSeconds >= 5)
+        {
+            lastStateLog = DateTime.UtcNow;
+            Log("state " + json);
+        }
+        // Until something starts, Windows and the mini player show the song waiting to continue.
+        var waiting = resumeSong != null && !SpotifyPlays;
+        var shown = waiting ? resumeSong!.RootElement : root;
+        hasSong = shown.GetProperty("title").GetString() is { Length: > 0 };
+        UpdateMediaControls(shown);
+        UpdateTaskbarButtons(shown.GetProperty("playing").GetBoolean());
+        lastState = waiting ? shown.GetRawText() : json;
+        mini?.Post(lastState);
+        repeatMode = root.TryGetProperty("repeat", out var rm) ? rm.GetString() ?? "NONE" : "NONE";
+        shuffled = root.TryGetProperty("shuffle", out var sh) && sh.ValueKind == JsonValueKind.True;
+        discord?.SetSong(new DiscordPresence.Song(
+            root.GetProperty("title").GetString() ?? "", root.GetProperty("artist").GetString() ?? "",
+            root.GetProperty("album").GetString() ?? "", root.GetProperty("art").GetString() ?? "",
+            root.GetProperty("playing").GetBoolean(), root.GetProperty("pos").GetDouble(), root.GetProperty("dur").GetDouble()));
+        lastFromPage["state"] = json;
         if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(json);
     }
 
@@ -515,6 +527,7 @@ public partial class MainWindow : Window
                 SendElevenKey();
                 SendAdblock();
                 SendStartup();
+                SendSpotify();
                 SendAiDev();
                 SendDiscord();
                 SendDrawMode();
@@ -611,6 +624,9 @@ public partial class MainWindow : Window
                 SetStartup(value != 0);
                 SendStartup();
                 return;
+            case "setSpotify":
+                _ = SetSpotify(value != 0);
+                return;
             case "setKey":
                 SaveGeminiKey(id);
                 SendGeminiKey();
@@ -626,6 +642,9 @@ public partial class MainWindow : Window
                 return;
             case "showPage":
                 ShowPage(true);
+                return;
+            case "showSpotify":
+                ShowPage(true, true);
                 return;
             case "setResume":
                 resumeSong?.Dispose();
@@ -658,9 +677,13 @@ public partial class MainWindow : Window
                 // Only from the lyrics' "Upload to LRCLIB" button, after the person checked what goes.
                 _ = PublishLyrics(id ?? "");
                 return;
-            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "jump" or "fetch" or "play" or "shuffle" or "repeat" or "audio" or "vis" or "act" or "jumpAuto" or "autoplay" or "eq":
+            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "shuffle" or "repeat":
                 Log("cmd " + cmd);
-                // Only these fields ever reach the page.
+                // Only these fields ever reach the page; about the song playing, so to the page it plays on.
+                SendToSource(JsonSerializer.Serialize(new { cmd, value, id }));
+                return;
+            case "jump" or "fetch" or "play" or "audio" or "vis" or "act" or "jumpAuto" or "autoplay" or "eq":
+                Log("cmd " + cmd);
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
                 return;
         }
@@ -1012,7 +1035,7 @@ public partial class MainWindow : Window
                 return;
             case "seek":
                 Log("mini cmd " + cmd);
-                Player.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id = (string?)null }));
+                SendToSource(JsonSerializer.Serialize(new { cmd, value, id = (string?)null }));
                 return;
         }
     }
@@ -1023,7 +1046,7 @@ public partial class MainWindow : Window
     void PlayerCommand(string cmd)
     {
         // Only the interface knows where the waiting song left off, so it starts it.
-        if (resumeSong != null && uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "resumeNow" }));
+        if (resumeSong != null && uiReady && !SpotifyPlays) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "resumeNow" }));
         else SendToPlayer(cmd);
     }
 
@@ -1123,6 +1146,7 @@ public partial class MainWindow : Window
     async Task RunProbe(string dir)
     {
         Player.CoreWebView2.IsMuted = true;
+        if (Spotify.CoreWebView2 != null && !Environment.GetCommandLineArgs().Contains("--visible")) Spotify.CoreWebView2.IsMuted = true;
         Directory.CreateDirectory(dir);
         while (true)
         {
@@ -1130,7 +1154,8 @@ public partial class MainWindow : Window
             {
                 var script = File.ReadAllText(file);
                 File.Delete(file);
-                var target = Path.GetFileName(file).StartsWith("player") ? Player : Ui;
+                var name = Path.GetFileName(file);
+                var target = name.StartsWith("player") ? Player : name.StartsWith("spotify") ? Spotify : Ui;
                 string result;
                 try
                 {
@@ -1144,7 +1169,14 @@ public partial class MainWindow : Window
             {
                 File.Delete(file);
                 using var picture = File.Create(Path.ChangeExtension(file, ".png"));
-                await Ui.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, picture);
+                var view = Path.GetFileName(file).StartsWith("spotify") ? Spotify : Ui;
+                await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, picture);
+            }
+            foreach (var file in Directory.GetFiles(dir, "*.page"))
+            {
+                var which = File.ReadAllText(file).Trim();
+                File.Delete(file);
+                ShowPage(which != "ui", which == "spotify");
             }
             await Task.Delay(250);
         }
@@ -1404,7 +1436,7 @@ public partial class MainWindow : Window
         return icon;
     }
 
-    void SendToPlayer(string cmd) => Player.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd }));
+    void SendToPlayer(string cmd) => SendToSource(JsonSerializer.Serialize(new { cmd }));
 
     public void ShowFromTray()
     {

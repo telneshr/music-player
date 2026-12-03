@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src https://mvod.itunes.apple.com; script-src 'self'; style-src 'self'; font-src 'self'; frame-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://*.ytimg.com https://*.ggpht.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src https://mvod.itunes.apple.com; script-src 'self'; style-src 'self'; font-src 'self'; frame-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://*.ytimg.com https://*.ggpht.com https://i.scdn.co">
 <title>telnes</title>
 <link rel="stylesheet" href="fonts/cover-fonts.css">
 <link rel="stylesheet" href="styles.css">
@@ -108,6 +108,9 @@
       <div class="menuline" role="separator"></div>
       <button class="menuitem navitem" id="openPage" role="menuitem" type="button">
         <svg class="ytlogo" viewBox="0 0 48 48" aria-hidden="true"><circle class="ytdisc" cx="24" cy="24" r="24"/><circle class="ytring" cx="24" cy="24" r="12.500"/><path class="ytplay" d="M20.500 17.500L31 24l-10.500 6.500z"/></svg>YouTube Music page
+      </button>
+      <button class="menuitem navitem" id="openSpotify" role="menuitem" type="button" hidden>
+        <svg class="splogo" viewBox="0 0 48 48" aria-hidden="true"><circle class="spdisc" cx="24" cy="24" r="24"/><path class="sparc" d="M13 19q11-3.5 22 1.5"/><path class="sparc" d="M14.5 25q9.500-3 18 1.200" stroke-width="2.700"/><path class="sparc" d="M16 30.600q8-2.200 14.500 1" stroke-width="2.200"/></svg>Spotify page
       </button>
     </div>
   </nav>
@@ -504,6 +507,10 @@
               <label class="setrow">
                 <span class="settext"><span class="setname">Start with Windows</span><span class="setdesc">It starts in the tray.</span></span>
                 <input class="switch" id="startup" type="checkbox">
+              </label>
+              <label class="setrow">
+                <span class="settext"><span class="setname">Play from Spotify too</span><span class="setdesc">Needs Spotify Premium. Pick music on Spotify's page (in the menu, under the YouTube Music page): telnes shows the song, its lyrics and the controls. You sign in on Spotify's own page.</span></span>
+                <input class="switch" id="spotifyOn" type="checkbox">
               </label>
               <div class="setrow">
                 <label class="settext" for="drawMode"><span class="setname">Lighter drawing during games</span><span class="setdesc">A game can keep the graphics card so busy that lyrics and the visualizer fall behind. This puts the app's screens together on the processor instead. Switching takes a second, and the music keeps playing.</span><span class="setdesc" id="drawModeNow"></span></label>

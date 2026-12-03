@@ -1002,3 +1002,20 @@ test('the AIâ€™s timing adjusted, then fixed with the hand timer: still the AIâ€
   assert.equal(e.ownTimingMade(req.key), 'ai');
   assert.equal(e.handFixedLines(), 2); // (the line adjusted, and the one timed by hand)
 });
+
+test('the same song from another service, named a little differently, keeps the lyrics and timing made for it', async () => {
+  const storage = new MemoryStorage();
+  const e = engine(storage, null);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'none');
+  assert.equal(e.saveYourWords('Paper boats on the river\ndrift away'), true);
+  // Spotify's names for it: the guest among the artists, the edit in the title.
+  const twin = engine(storage, null);
+  twin.setTrack({ title: 'Paper Boats - Radio Edit', artist: 'Demo Band, Guest', duration: 31, key: 'demo band|paper boats' });
+  await until(() => twin.model.kind === 'plain');
+  assert.equal(twin.yourWordsText(), 'Paper boats on the river\ndrift away');
+  // Without the name it's kept under, it's a song of its own.
+  const other = engine(storage, null);
+  other.setTrack({ title: 'Paper Boats - Radio Edit', artist: 'Demo Band, Guest', duration: 31 });
+  await until(() => other.model.kind === 'none');
+});

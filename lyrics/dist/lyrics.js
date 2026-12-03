@@ -6481,6 +6481,7 @@ ${JSON.stringify(lines)}` }] }],
   var useful = (text, tr) => text && tr && !sameLine(text, tr) ? tr : "";
   var textItemsOf = (m) => m.kind === "plain" ? m.plain : m.items.filter((it) => !it.gap);
   var trackKey = (artist, title) => (artist + "|" + title).toLowerCase();
+  var keyOf = (track, artist, title) => track && typeof track.key === "string" && track.key.includes("|") ? track.key.toLowerCase() : trackKey(artist, title);
   var shortHash = (text) => {
     let h = 5381;
     for (let i = 0; i < text.length; i++) h = h * 33 + text.charCodeAt(i) >>> 0;
@@ -6692,7 +6693,7 @@ ${JSON.stringify(lines)}` }] }],
         this.endTrack();
         return;
       }
-      const key = trackKey(artist, title);
+      const key = keyOf(track, artist, title);
       if (key === this.key) {
         if (album) this.media.album = album;
         if (videoId) this.media.videoId = videoId;
@@ -6749,7 +6750,7 @@ ${JSON.stringify(lines)}` }] }],
     setUpcoming(track) {
       const title = cleanText(track && track.title);
       const artist = cleanText(track && track.artist);
-      const key = title ? trackKey(artist, title) : "";
+      const key = title ? keyOf(track, artist, title) : "";
       if (key === (this.upcoming ? this.upcoming.key : "")) return;
       if (this.prep && this.prep.key !== this.key) this.cancelPrep();
       this.upcoming = key && key !== this.key ? { key, title, artist, album: cleanText(track && track.album), duration: track && Number(track.duration) > 0 ? Number(track.duration) : 0, videoId: videoIdOf(track) } : null;

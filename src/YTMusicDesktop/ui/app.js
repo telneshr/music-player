@@ -9,11 +9,11 @@ const fmt = (s) => {
   return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
 };
 
-// YouTube's images only; the page's security policy enforces the same list.
+// YouTube's images and Spotify's covers only; the page's security policy enforces the same list.
 const safeArt = (url) => {
   try {
     const u = new URL(url);
-    return u.protocol === 'https:' && /(^|\.)(googleusercontent\.com|ytimg\.com|ggpht\.com)$/.test(u.hostname) ? u.href : '';
+    return u.protocol === 'https:' && /(^|\.)(googleusercontent\.com|ytimg\.com|ggpht\.com)$|^i\.scdn\.co$/.test(u.hostname) ? u.href : '';
   } catch { return ''; }
 };
 
@@ -249,7 +249,7 @@ function wireAi(api) {
   // (Its timing deleted: a run still going for the song stops, what the AI heard of it goes (so asked
   // again, it listens again), and the automatic timing leaves it.)
   api.view.onAiForget = (key) => { aiAskedFor.add(key); if (aiJobs.has(key)) send('aiStop', 0, key); if (state.id) send('aiForget', 0, state.id); };
-  api.view.onAiWrite = on ? (req) => { if (state.id) aiJob(req.key, 'write'); if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint, known: req.known || '', title: state.title || '' })); } : null;
+  api.view.onAiWrite = on ? (req) => { if (!aiHearsIt(true)) return; if (state.id) aiJob(req.key, 'write'); if (state.id) send('aiWrite', 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, hint: req.hint, known: req.known || '', title: state.title || '' })); } : null;
   if (api.view.aiChanged) api.view.aiChanged();
 }
 
@@ -273,8 +273,13 @@ function aiJobState(key, st) {
   } else aiJobs.delete(key);
   showAiChip();
 }
+function aiHearsIt(say) {
+  if (state.source !== 'spotify') return true;
+  if (say) toast('The AI times songs played from YouTube Music. Play this one there, and its timing shows here too.');
+  return false;
+}
 function askAi(req, auto) {
-  if (!state.id) return;
+  if (!state.id || !aiHearsIt(!auto)) return;
   aiAskedFor.add(req.key);
   aiJob(req.key, 'time');
   send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines, title: state.title || '', ...(req.note ? { note: req.note } : {}), model: settings.aiModel, ...(req.cloud ? { cloud: settings.elevenSend } : {}) }));
@@ -424,14 +429,45 @@ const latinLinks = (links) => ({
   album: links.album ? { ...links.album, name: latinName(links.album.name) } : null,
 });
 
+// A song from Spotify keeps the lyrics and timing made for it on YouTube Music, where its names are often
+// written a little differently: "feat." in the title or among the artists, "- Radio Edit" or "[Radio Edit]".
+// Same title (without what's in brackets or after " - "), an artist in common and, when known, about the
+// same length. Only the names the lyrics are kept under are read, never the lyrics.
+const foldName = (s) => String(s).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const coreTitle = (t) => foldName(String(t).replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''));
+const artistsOf = (a) => String(a).split(/\s*(?:,|&|\+|\bx\b|\bfeat\.?|\bft\.?|\bwith\b|\band\b)\s*/i).map(foldName).filter(Boolean);
+const twins = new Map();
+function twinKey(s) {
+  const own = (s.artist + '|' + s.title).toLowerCase(), ask = own + '|' + Math.round(s.dur || 0);
+  if (twins.has(ask)) return twins.get(ask);
+  const core = coreTitle(s.title), mine = artistsOf(s.artist);
+  let best = null, bestOff = Infinity;
+  for (let i = 0; i < localStorage.length; i++) {
+    const m = /(?:^|:)(yourwords|mytiming):(.*)$/.exec(localStorage.key(i) || '');
+    if (!m) continue;
+    const song = m[2];
+    if (song === own) { best = null; break; } // (it has its own)
+    const at = song.indexOf('|');
+    if (at < 0 || coreTitle(song.slice(at + 1)) !== core || !artistsOf(song.slice(0, at)).some((a) => mine.includes(a))) continue;
+    let length = 0;
+    try { const e = JSON.parse(localStorage.getItem(localStorage.key(i))); length = Number((e && e.r && e.r.duration) || 0); } catch { /* (kept some other way) */ }
+    const off = length && s.dur ? Math.abs(length - s.dur) : 1.5;
+    if (off > 3 || off >= bestOff) continue;
+    best = song; bestOff = off;
+  }
+  twins.set(ask, best);
+  return best;
+}
+
 function feedLyrics(s) {
   const api = lyricsApi();
   if (!api) return;
   // The length decides between uploads, so a length that arrives late counts as a change.
-  const key = s.title ? JSON.stringify([s.title, s.artist, Math.round(s.dur)]) : '';
+  const key = s.title ? JSON.stringify([s.title, s.artist, Math.round(s.dur), s.source]) : '';
   if (key !== lyricsTrack) {
     lyricsTrack = key;
-    api.setTrack(s.title ? { title: s.title, artist: s.artist, album: s.album, duration: s.dur, videoId: s.id } : null);
+    const twin = s.source === 'spotify' && s.title ? twinKey(s) : null;
+    api.setTrack(s.title ? { title: s.title, artist: s.artist, album: s.album, duration: s.dur, ...(s.source === 'spotify' ? {} : { videoId: s.id }), ...(twin ? { key: twin } : {}) } : null);
     tellUpcomingSong();
   }
   if (s.title) api.setPlayback({ position: s.pos, playing: s.playing, at: Date.now() });
@@ -571,10 +607,16 @@ function applyState(s) {
   // YouTube's own pick when the page opens can be a different song from the one last played here.
   // Only something actually started replaces the song waiting to continue.
   const onlyLoaded = !s.playing && (s.playerState === -1 || s.playerState === 5);
-  const waits = !!lastSong && s.signedIn && (!s.title || (onlyLoaded && s.id !== lastSong.id));
+  const fromSpotify = s.source === 'spotify';
+  const waits = !fromSpotify && !!lastSong && s.signedIn && (!s.title || (onlyLoaded && s.id !== lastSong.id));
   const real = !!s.title && !waits;
   lastStateSeen = s;
-  if (real) noteRealSong(s);
+  state.source = fromSpotify ? 'spotify' : 'youtube';
+  // (Adding to a playlist and downloading are YouTube's.)
+  document.body.classList.toggle('fromspotify', fromSpotify);
+  // A song from Spotify takes the place of the one waiting to continue: play then goes to Spotify.
+  if (fromSpotify && resuming) { resuming = false; resumeStarted = false; send('setResume', 0, ''); }
+  if (real && !fromSpotify) noteRealSong(s);
   else if (waits) {
     if (!resuming) announceResume(s);
     resuming = true;
@@ -1882,6 +1924,7 @@ $('offset').addEventListener('change', () => {
   applyLyricsOptions();
 });
 $('startup').addEventListener('change', () => send('setStartup', $('startup').checked ? 1 : 0));
+$('spotifyOn').addEventListener('change', () => send('setSpotify', $('spotifyOn').checked ? 1 : 0));
 $('drawMode').addEventListener('change', () => send('setDrawMode', 0, $('drawMode').value));
 const saveDiscord = () => send('setDiscord', 0, JSON.stringify({ enabled: $('discordOn').checked, appId: $('discordId').value.trim() }));
 $('discordOn').addEventListener('change', saveDiscord);
@@ -2084,6 +2127,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'motionCover') MotionCovers.answer(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
+  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; }
   else if (m.type === 'aiDev') {
     settings.aiDev = !!m.on;
     $('aiDev').checked = settings.aiDev;
@@ -2203,6 +2247,7 @@ setInterval(() => {
   send('miniLine', 0, JSON.stringify(message));
 }, 150);
 $('openPage').addEventListener('click', () => { setNavMenu(false); send('showPage'); });
+$('openSpotify').addEventListener('click', () => { setNavMenu(false); send('showSpotify'); });
 $('barNow').addEventListener('click', () => showView('playing'));
 $('heroOpen').addEventListener('click', () => showView('playing'));
 $('detailArt').addEventListener('load', refreshAmbient);

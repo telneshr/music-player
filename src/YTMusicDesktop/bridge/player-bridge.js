@@ -905,6 +905,8 @@
     act: (c) => runAction(JSON.parse(c.id)),
     play: (c) => playEndpoint(JSON.parse(c.id)),
     toggle: () => { const p = player(), v = video(); if (v && v.paused) p.playVideo(); else p.pauseVideo(); },
+    // (When a song starts on Spotify's page.)
+    pause: () => { const v = video(); if (v && !v.paused) player().pauseVideo(); },
     next: () => player().nextVideo(),
     prev: () => player().previousVideo(),
     seek: (c) => player().seekTo(c.value, true),

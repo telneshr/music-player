@@ -11,7 +11,7 @@ const fmt = (s) => {
 const safeArt = (url) => {
   try {
     const u = new URL(url);
-    return u.protocol === 'https:' && /(^|\.)(googleusercontent\.com|ytimg\.com|ggpht\.com)$/.test(u.hostname) ? u.href : '';
+    return u.protocol === 'https:' && /(^|\.)(googleusercontent\.com|ytimg\.com|ggpht\.com)$|^i\.scdn\.co$/.test(u.hostname) ? u.href : '';
   } catch { return ''; }
 };
 

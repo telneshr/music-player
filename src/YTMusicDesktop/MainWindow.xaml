@@ -11,10 +11,16 @@
 
         <!-- Shown only while the YouTube page itself is on screen. -->
         <StackPanel x:Name="PageBack" Grid.Column="0" Width="92" Visibility="Collapsed" Background="#121212">
-            <Grid Width="48" Height="48" Margin="0,22,0,14" ToolTip="YouTube Music">
+            <Grid x:Name="YouTubeMark" Width="48" Height="48" Margin="0,22,0,14" ToolTip="YouTube Music">
                 <Ellipse Fill="#FF0033" />
                 <Ellipse Width="26" Height="26" Stroke="White" StrokeThickness="2" />
                 <Path Data="M 20.5,17.5 L 31,24 L 20.5,30.5 Z" Fill="White" />
+            </Grid>
+            <Grid x:Name="SpotifyMark" Width="48" Height="48" Margin="0,22,0,14" ToolTip="Spotify" Visibility="Collapsed">
+                <Ellipse Fill="#1ED760" />
+                <Path Data="M 13,19 Q 24,15.5 35,20.5" Stroke="#121212" StrokeThickness="3.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <Path Data="M 14.5,25 Q 24,22 32.5,26.2" Stroke="#121212" StrokeThickness="2.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <Path Data="M 16,30.6 Q 24,28.4 30.5,31.6" Stroke="#121212" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
             </Grid>
             <Button Content="Go back" Click="OnBackClick" Cursor="Hand" Width="72" Height="40"
                     Foreground="#111111" FontWeight="Bold" FontSize="12">
@@ -34,6 +40,7 @@
         </StackPanel>
 
         <wv2:WebView2 x:Name="Player" Grid.Column="1" />
+        <wv2:WebView2 x:Name="Spotify" Grid.Column="1" Visibility="Collapsed" />
         <wv2:WebView2 x:Name="Ui" Grid.Column="0" Grid.ColumnSpan="2" Visibility="Hidden" />
     </Grid>
 </Window>

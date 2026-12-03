@@ -9,6 +9,9 @@ export interface TrackInfo {
   duration?: number;
   /** The YouTube video, for lyrics kept per video (Unison). */
   videoId?: string;
+  /** The name it's kept under, when not its own ("artist|title", lower case): the same song from another
+   *  service, whose names are written a little differently, keeps the lyrics and timing made for it. */
+  key?: string;
 }
 
 /** Where playback is. Call on play, pause, seek, and every now and then while playing

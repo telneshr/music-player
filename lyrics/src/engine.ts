@@ -81,6 +81,8 @@ type TextItem = { text?: string; tr?: string; aiTr?: string };
 const useful = (text: string | undefined, tr: string | undefined): string => (text && tr && !sameLine(text, tr) ? tr : '');
 const textItemsOf = (m: LyricsModel): TextItem[] => (m.kind === 'plain' ? m.plain : m.items.filter((it) => !it.gap));
 const trackKey = (artist: string, title: string) => (artist + '|' + title).toLowerCase();
+const keyOf = (track: TrackInfo | null | undefined, artist: string, title: string) =>
+  (track && typeof track.key === 'string' && track.key.includes('|') ? track.key.toLowerCase() : trackKey(artist, title));
 const shortHash = (text: string) => { let h = 5381; for (let i = 0; i < text.length; i++) h = (h * 33 + text.charCodeAt(i)) >>> 0; return h.toString(36); };
 
 export type ChangeKind = 'lyrics' | 'status' | 'translation' | 'track' | 'choices' | 'timing';
@@ -359,7 +361,7 @@ export class LyricsEngine implements LyricsHost {
     const duration = track && Number(track.duration) > 0 ? Number(track.duration) : 0;
     const videoId = videoIdOf(track);
     if (!title) { this.endTrack(); return; }
-    const key = trackKey(artist, title);
+    const key = keyOf(track, artist, title);
     if (key === this.key) {
       // The same song: perhaps its album or length arrived.
       if (album) this.media.album = album;
@@ -421,7 +423,7 @@ export class LyricsEngine implements LyricsHost {
   setUpcoming(track: TrackInfo | null): void {
     const title = cleanText(track && track.title);
     const artist = cleanText(track && track.artist);
-    const key = title ? trackKey(artist, title) : '';
+    const key = title ? keyOf(track, artist, title) : '';
     if (key === (this.upcoming ? this.upcoming.key : '')) return;
     if (this.prep && this.prep.key !== this.key) this.cancelPrep();
     this.upcoming = key && key !== this.key
