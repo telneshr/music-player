@@ -598,6 +598,9 @@ public partial class MainWindow : Window
             case "motionCoverFailed":
                 if (MotionCovers.Read(id ?? "") is { } failed) MotionCovers.Forget(failed.Artist, failed.Album);
                 return;
+            case "motionCoverStill":
+                if (MotionCovers.Read(id ?? "") is { } still) MotionCovers.KeepStill(still.Artist, still.Album);
+                return;
             case "openBetterLyrics":
                 OpenInBrowser(new Uri("https://betterlyrics.org"));
                 return;

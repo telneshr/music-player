@@ -75,10 +75,53 @@ const MotionCovers = (() => {
     video.remove();
   }
 
+  // Some albums' "animated" covers are a still, softer than YouTube's picture, that jumps a little every
+  // few seconds (Tomahawk Technique, 2026-12-04): that reads as the cover flickering. The first time one
+  // plays its frames are compared, tiny ones; a clip that hardly moves but then jumps is dropped for the
+  // still, and the app remembers the album has none. Real animations move all along, cuts or not.
+  const CHECK_SIZE = 24, JUMP = 5, JUMP_TIMES = 12, CHECK_AFTER = 30;
+  function stillWithJumps(change, changes) {
+    if (changes.length < CHECK_AFTER || change <= JUMP) return false;
+    const s = [...changes].sort((x, y) => x - y);
+    return change > JUMP_TIMES * Math.max(s[s.length >> 1], 0.05);
+  }
+  function check(video, img, a) {
+    if (!video.requestVideoFrameCallback || !video.crossOrigin) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = CHECK_SIZE;
+    const g = canvas.getContext('2d', { willReadFrequently: true });
+    const changes = [];
+    let prev = null, last = -1;
+    const frame = (now, meta) => {
+      if (img.motion !== video) return;
+      let d;
+      try { g.drawImage(video, 0, 0, CHECK_SIZE, CHECK_SIZE); d = g.getImageData(0, 0, CHECK_SIZE, CHECK_SIZE).data; } catch { return; }
+      const looped = meta.mediaTime < last;
+      if (prev) {
+        let diff = 0;
+        for (let i = 0; i < d.length; i += 4) diff += Math.abs(d[i] - prev[i]) + Math.abs(d[i + 1] - prev[i + 1]) + Math.abs(d[i + 2] - prev[i + 2]);
+        const change = diff / (d.length / 4) / 3;
+        if (stillWithJumps(change, changes)) { drop(keyOf(a), a); return; }
+        changes.push(change);
+      }
+      prev = d; last = meta.mediaTime;
+      if (!looped) video.requestVideoFrameCallback(frame); // once round is enough
+    };
+    video.requestVideoFrameCallback(frame);
+  }
+  function drop(key, a) {
+    answers.set(key, '');
+    [...shown].forEach((img) => { if (img.motionKey === key) clear(img); });
+    send('motionCoverStill', 0, JSON.stringify(a));
+  }
+
   function attach(img, url, a) {
     if (img.motion && img.motion.dataset.url === url) return;
     clear(img);
     const video = document.createElement('video');
+    // Apple's videos allow it, and the frames can then be compared (above). If one ever doesn't, it plays
+    // without (see the error below).
+    if (img.motionPlain !== url) video.crossOrigin = 'anonymous';
     video.muted = true;
     video.loop = true;
     video.playsInline = true;
@@ -96,6 +139,7 @@ const MotionCovers = (() => {
     });
     video.addEventListener('error', () => {
       if (img.motion !== video) return;
+      if (video.crossOrigin) { img.motionPlain = url; clear(img); attach(img, url, a); return; }
       clear(img);
       answers.set(keyOf(a), '');
       send('motionCoverFailed', 0, JSON.stringify(a));
@@ -106,6 +150,7 @@ const MotionCovers = (() => {
     shown.add(img);
     img.after(video);
     video.src = url;
+    check(video, img, a);
     seen.observe(video);
     seen.observe(img);
   }

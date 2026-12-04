@@ -76,6 +76,15 @@ public static partial class MotionCovers
         lock (asking) { if (Load().Remove(Key(artist, album))) Save(); }
     }
 
+    /// <summary>The interface found the album's video hardly moves but jumps (a still that flickers):
+    /// kept as having none, and looked up again only when other albums without one are.</summary>
+    public static void KeepStill(string artist, string album)
+    {
+        var key = Key(artist, album);
+        if (key.Length < 3) return;
+        lock (asking) { Load()[key] = new Kept("", DateTime.UtcNow); Save(); }
+    }
+
     static async Task<string?> Look(Ask a, string key, Action<string> log)
     {
         string? url = null;
