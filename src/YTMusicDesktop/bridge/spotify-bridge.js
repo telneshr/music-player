@@ -267,11 +267,8 @@
     return /playing on/i.test(bar && bar.parentElement ? bar.parentElement.innerText : '');
   };
   const core = (t) => String(t || '').replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  let playTurn = 0;
-  const playTrack = async (c) => {
-    const turn = ++playTurn;
-    const reply = (ok, why, track) => { if (turn === playTurn) post({ type: 'played', ok, why: why || '', track: track || '' }); };
-    if (otherDevice()) return reply(false, 'elsewhere');
+  // The song's row on its album's page; null when another ask came after (`still()` false).
+  const albumRow = async (c, still) => {
     const path = '/album/' + c.album;
     if (location.pathname !== path) {
       history.pushState({}, '', path);
@@ -279,17 +276,27 @@
       await wait(800); // (the album shown before goes first)
     }
     let rows = [];
-    for (let i = 0; i < 40 && turn === playTurn; i++) {
+    for (let i = 0; i < 40 && still(); i++) {
       rows = location.pathname === path ? [...document.querySelectorAll('[data-testid="tracklist-row"]')] : [];
       if (rows.length) break;
       await wait(250);
     }
-    if (turn !== playTurn) return;
+    if (!still()) return null;
     const info = rows.map((r) => {
       const a = r.querySelector('a[href*="/track/"]');
       return { r, t: a ? a.textContent : '', id: a ? ((a.getAttribute('href').match(/track\/([A-Za-z0-9]{22})/) || [])[1] || '') : '' };
     });
-    const hit = (c.track && info.find((x) => x.id === c.track)) || info.find((x) => x.t === c.title) || info.find((x) => core(x.t) === core(c.title));
+    return { hit: (c.track && info.find((x) => x.id === c.track)) || info.find((x) => x.t === c.title) || info.find((x) => core(x.t) === core(c.title)) };
+  };
+
+  let playTurn = 0;
+  const playTrack = async (c) => {
+    const turn = ++playTurn;
+    const reply = (ok, why, track) => { if (turn === playTurn) post({ type: 'played', ok, why: why || '', track: track || '' }); };
+    if (otherDevice()) return reply(false, 'elsewhere');
+    const found = await albumRow(c, () => turn === playTurn);
+    if (!found) return;
+    const hit = found.hit;
     if (!hit) return reply(false, 'notFound');
     const play = [...hit.r.querySelectorAll('button')].find((b) => /^play\b/i.test(b.getAttribute('aria-label') || ''));
     if (!play || hit.r.getAttribute('aria-disabled') === 'true') return reply(false, 'unavailable', hit.id);
@@ -301,6 +308,46 @@
       if (playsHere() && m && core(m.title) === core(hit.t)) return reply(true, '', hit.id);
     }
     reply(false, 'notStarted', hit.id);
+  };
+
+  // ---------- "Play next" / "Add to queue" while Spotify plays ----------
+  // From the song's row on its album page: its "More options" menu, then "Add to queue" (Spotify's page
+  // has no "play next"; songs added this way play before the rest of what's playing, in the order
+  // added). Not while Spotify plays on another device: that would change the phone's queue.
+  const queueChain = [];
+  let queueBusy = false;
+  const queueTrack = async (c) => {
+    const reply = (ok, why) => post({ type: 'queued', id: c.id, ok, why: why || '' });
+    if (otherDevice()) return reply(false, 'elsewhere');
+    const found = await albumRow(c, () => true);
+    const hit = found && found.hit;
+    if (!hit) return reply(false, 'notFound');
+    if (hit.r.getAttribute('aria-disabled') === 'true') return reply(false, 'unavailable');
+    const more = hit.r.querySelector('[data-testid="more-button"]');
+    if (!more) return reply(false, 'noMenu');
+    more.click();
+    let item = null;
+    for (let i = 0; i < 12 && !item; i++) {
+      await wait(150);
+      const menu = $('#context-menu');
+      item = menu && [...menu.querySelectorAll('[role="menuitem"]')].find((x) => /^add to queue$/i.test((x.innerText || '').trim()));
+    }
+    if (!item || otherDevice()) {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+      return reply(false, item ? 'elsewhere' : 'noMenu');
+    }
+    (item.querySelector('button') || item).click();
+    reply(true);
+  };
+  // One at a time, in the order asked, as they share the page.
+  const runQueue = async () => {
+    if (queueBusy) return;
+    queueBusy = true;
+    while (queueChain.length) {
+      const c = queueChain.shift();
+      try { await queueTrack(c); } catch (err) { post({ type: 'queued', id: c.id, ok: false, why: 'notFound' }); }
+    }
+    queueBusy = false;
   };
 
   // ---------- finding a song on Spotify (for "Play from Spotify when it has the song") ----------
@@ -341,6 +388,11 @@
     const c = e.data;
     if (c && c.cmd === 'findTrack' && typeof c.q === 'string' && c.q.trim()) {
       findTrack({ q: c.q.trim().slice(0, 200), id: String(c.id || '').slice(0, 40) }).catch(() => post({ type: 'found', id: c.id || '', found: [] }));
+      return;
+    }
+    if (c && c.cmd === 'queueTrack' && /^[A-Za-z0-9]{22}$/.test(c.album || '') && queueChain.length < 20) {
+      queueChain.push({ album: c.album, track: String(c.track || ''), title: String(c.title || ''), id: String(c.id || '').slice(0, 40) });
+      runQueue();
       return;
     }
     if (c && c.cmd === 'playTrack' && /^[A-Za-z0-9]{22}$/.test(c.album || '')) {

@@ -1240,6 +1240,45 @@ function onSpotifyFirstPlayed(m) {
   return true;
 }
 
+// ---------- "Play next" / "Add to queue" while Spotify plays ----------
+// YouTube Music's queue would start the song there at once (nothing plays there), so the same song is
+// looked for on Spotify (as above) and added to Spotify's own queue instead.
+const spotifyQueueAsks = new Map();
+let spotifyQueueTurn = 0;
+function addToSpotifyQueue(item, next) {
+  const artist = artistOfItem(item);
+  if (!item.title || !artist) { toast(`Spotify is playing, and ${item.title || 'this'} can't be looked for there.`); return; }
+  const id = 'sq' + (++spotifyQueueTurn);
+  const ask = { item, artist, next, dur: lengthIn(item.time) || lengthIn(item.subtitle) || 0 };
+  ask.timer = setTimeout(() => spotifyQueueDone(id, false, 'noAnswer'), 20000);
+  spotifyQueueAsks.set(id, ask);
+  toast(`Adding to Spotify's queue: ${item.title}`, true);
+  send('spotifyFind', 0, JSON.stringify({ q: `${coreTitleWords(item.title)} ${artist.split(/\s*,\s*/)[0]}`.slice(0, 200), id }));
+}
+// True when the answer was for one of these.
+function onSpotifyQueueFound(m) {
+  const a = spotifyQueueAsks.get(m.id);
+  if (!a) return false;
+  const core = coreTitle(a.item.title), mine = artistsOf(a.artist);
+  const hit = (m.found || []).find((x) => coreTitle(x.title) === core
+    && artistsOf(x.artists.join(', ')).some((n) => mine.includes(n))
+    && (!a.dur || !x.dur || Math.abs(x.dur - a.dur) <= 3));
+  if (!hit) spotifyQueueDone(m.id, false, 'notOnSpotify');
+  else send('spotifyQueue', 0, JSON.stringify({ album: hit.album, track: hit.track, title: hit.title, id: m.id }));
+  return true;
+}
+function spotifyQueueDone(id, ok, why) {
+  const a = spotifyQueueAsks.get(id);
+  if (!a) return;
+  clearTimeout(a.timer);
+  spotifyQueueAsks.delete(id);
+  const title = a.item.title;
+  toast(ok ? `Added to Spotify's queue: ${title}`
+    : why === 'notOnSpotify' ? `Spotify doesn't have ${title}, so it can't go in its queue.`
+    : why === 'elsewhere' ? `Spotify is playing on another device, so ${title} wasn't added.`
+    : `Could not add ${title} to Spotify's queue. Try again in a moment.`);
+}
+
 // ---------- no internet ----------
 const OFFLINE_CHECK_MS = 30000;
 let offline = false, offlineTimer = 0, offlineShown = false;
@@ -2444,7 +2483,8 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'spotifyPlayed') { if (!onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
-  else if (m.type === 'spotifyFound') onSpotifyFound(m);
+  else if (m.type === 'spotifyFound') { if (!onSpotifyQueueFound(m)) onSpotifyFound(m); }
+  else if (m.type === 'spotifyQueued') spotifyQueueDone(m.id, m.ok, m.why);
   else if (m.type === 'mix') Mixes.onKey(m.cmd);
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'motionCover') MotionCovers.answer(m);

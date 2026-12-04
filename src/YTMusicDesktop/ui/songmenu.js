@@ -60,7 +60,13 @@ function toast(message, stay) {
 // YouTube has to answer first, which can take a while on a bad line, so it says so at once. The page
 // gives up by itself after 20 seconds; this limit is for a page that can't answer at all.
 const QUEUE_ANSWER_LIMIT_MS = 25000;
-async function addToQueue(target, next, title) {
+async function addToQueue(target, next, title, item) {
+  // While Spotify plays, YouTube Music's queue would start the song there at once.
+  if (state.source === 'spotify') {
+    if (item) addToSpotifyQueue(item, next);
+    else toast(`Spotify is playing, so a whole playlist can't be added to its queue. Play it to switch to YouTube Music.`);
+    return;
+  }
   toast(next ? `Adding to play next: ${title}` : `Adding to queue: ${title}`, true);
   const r = await Promise.race([
     act({ kind: 'queueAdd', next, ...target }),
@@ -77,8 +83,8 @@ const goToEntries = (item) => [
 // For any song; `options` adds what only makes sense in one place.
 function songEntries(item, options = {}) {
   const top = options.top || (options.current ? [] : [
-    { label: 'Play next', run: () => addToQueue({ videoId: item.id }, true, item.title) },
-    { label: 'Add to queue', run: () => addToQueue({ videoId: item.id }, false, item.title) },
+    { label: 'Play next', run: () => addToQueue({ videoId: item.id }, true, item.title, item) },
+    { label: 'Add to queue', run: () => addToQueue({ videoId: item.id }, false, item.title, item) },
   ]);
   const links = goToEntries(item);
   const end = options.end || [];

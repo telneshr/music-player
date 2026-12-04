@@ -118,6 +118,7 @@ public partial class MainWindow
         if (type == "error") { Log("spotify command failed " + json); return; }
         if (type == "played") { SpotifyPlayed(root); return; }
         if (type == "found") { SpotifyFound(root); return; }
+        if (type == "queued") { SpotifyQueued(root); return; }
         if (type == "queue")
         {
             spotifyQueue = json;
@@ -213,6 +214,43 @@ public partial class MainWindow
                 found.Add(new { title, album, track = SpotifyIdShape.IsMatch(track) ? track : "", artists, dur });
             }
         if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyFound", id = id.Length <= 40 ? id : "", found }));
+    }
+
+    // ---------- "Play next" / "Add to queue" while Spotify plays ----------
+    static readonly string[] QueuedWhy = ["", "elsewhere", "notFound", "unavailable", "noMenu", "off"];
+
+    /// <summary>The interface asks to add a song to Spotify's queue: its album, title and own id, as found on Spotify.</summary>
+    void QueueOnSpotify(string? ask)
+    {
+        string album = "", track = "", title = "", id = "";
+        try
+        {
+            using var doc = JsonDocument.Parse(ask ?? "{}");
+            var r = doc.RootElement;
+            string S(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            album = S("album"); track = S("track"); title = S("title"); id = S("id");
+        }
+        catch (JsonException) { }
+        if (id.Length > 40) id = "";
+        if (!SpotifyIdShape.IsMatch(album) || title.Length is 0 or > 300) { TellQueued(id, false, "notFound"); return; }
+        if (!SpotifyIdShape.IsMatch(track)) track = "";
+        if (!spotifyOn || Spotify.CoreWebView2 == null) { TellQueued(id, false, "off"); return; }
+        Log("spotify add to queue");
+        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "queueTrack", album, track, title, id }));
+    }
+
+    void SpotifyQueued(JsonElement root)
+    {
+        bool ok = root.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
+        var why = root.TryGetProperty("why", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() ?? "" : "";
+        var id = root.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.String ? i.GetString() ?? "" : "";
+        TellQueued(id.Length <= 40 ? id : "", ok, Array.IndexOf(QueuedWhy, why) >= 0 ? why : "notFound");
+    }
+
+    void TellQueued(string id, bool ok, string why)
+    {
+        Log($"spotify queue {(ok ? "added" : "not added: " + why)}");
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyQueued", id, ok, why }));
     }
 
     void SpotifyPlayed(JsonElement root)

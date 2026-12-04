@@ -708,6 +708,9 @@ public partial class MainWindow : Window
             case "spotifyPlay":
                 PlayOnSpotify(id);
                 return;
+            case "spotifyQueue":
+                QueueOnSpotify(id);
+                return;
             case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "shuffle" or "repeat":
                 Log("cmd " + cmd);
                 if (MixTakes(cmd)) return;
