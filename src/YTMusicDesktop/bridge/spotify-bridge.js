@@ -183,6 +183,57 @@
     });
   };
 
+  // ---------- Up next: what Spotify's own queue panel lists ----------
+  // The panel is opened on this hidden page (once, and again if it closes) and read as it changes: the
+  // song playing, then what's next. Its rows have no song addresses, so a song is known by its place and
+  // title. (The DJ has no queue: the panel says so and lists nothing.)
+  const queuePanel = () => $('aside[aria-label="Queue"]');
+  let queueOpenedAt = 0;
+  const openQueue = () => {
+    if (queuePanel() || Date.now() - queueOpenedAt < 10000 || !signedIn()) return;
+    const b = button('control-button-queue');
+    if (!b) return;
+    queueOpenedAt = Date.now();
+    b.click();
+  };
+  const QUEUE_MAX = 100;
+  const NOT_TITLE = /^(music video|video|e|•|·)$/i;
+  const queueRows = () => {
+    const panel = queuePanel();
+    return panel ? [...panel.querySelectorAll('[role="treegrid"] [role="row"]')].slice(0, QUEUE_MAX) : [];
+  };
+  const rowTitle = (r) => (r.innerText.split('\n').map((x) => x.trim()).find((x) => x && !NOT_TITLE.test(x)) || '').slice(0, 300);
+  const queueId = (i, title) => `spq:${i}:${title}`;
+  const queueSongs = () => {
+    const now = ms && ms.metadata ? ms.metadata.title : '';
+    return queueRows().map((r, i) => {
+      const title = rowTitle(r), img = r.querySelector('img');
+      const lines = r.innerText.split('\n').map((x) => x.trim());
+      return {
+        id: queueId(i, title), index: i, title,
+        artist: [...r.querySelectorAll('a[href*="/artist/"]')].map((a) => a.textContent.trim()).filter(Boolean).join(', '),
+        art: img && /^https:\/\/i\.scdn\.co\//.test(img.src) ? img.src : '',
+        time: '', explicit: lines.includes('E'), selected: i === 0 && !!now && title === now, spotify: true,
+      };
+    }).filter((t) => t.title);
+  };
+  let lastQueue = '';
+  const sendQueue = () => {
+    openQueue();
+    const items = queueSongs();
+    const s = JSON.stringify(items);
+    if (s === lastQueue) return;
+    lastQueue = s;
+    post({ type: 'queue', source: 'spotify', items, autoplay: { on: false, shown: false, items: [] } });
+  };
+  // A song in Up next pressed: its row's own play button, if it's still the same song in that place.
+  const jumpTo = (index, id) => {
+    const r = queueRows()[index];
+    if (!r || queueId(index, rowTitle(r)) !== id) return;
+    const b = r.querySelector('[data-testid="play-button"]');
+    if (b) b.click();
+  };
+
   // ---------- commands from the app ----------
   const act = (name, details) => {
     const fn = handlers[name];
@@ -202,6 +253,7 @@
     like: () => { const b = likeButton(); if (b) b.click(); },
     shuffle: () => { const b = shuffleButton(); if (b) b.click(); },
     repeat: () => click('control-button-repeat'),
+    jump: (c) => jumpTo(Number(c.value), String(c.id || '')),
   };
 
   // ---------- one song of a telnes mixed playlist ----------
@@ -302,4 +354,5 @@
   });
 
   setInterval(sendState, 500);
+  setInterval(sendQueue, 1000);
 })();

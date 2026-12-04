@@ -17,6 +17,8 @@ public partial class MainWindow
 
     bool spotifyOn, spotifySignedIn, spotifyPage;
     string source = "youtube"; // which page the song now playing comes from
+    // Each page's Up next, kept so the one shown follows whichever page plays.
+    string? spotifyQueue, youTubeQueue;
     bool SpotifyPlays => source == "spotify";
     bool youTubePlayed, spotifyPlayed; // (each page's last report: playing or not)
 
@@ -116,6 +118,12 @@ public partial class MainWindow
         if (type == "error") { Log("spotify command failed " + json); return; }
         if (type == "played") { SpotifyPlayed(root); return; }
         if (type == "found") { SpotifyFound(root); return; }
+        if (type == "queue")
+        {
+            spotifyQueue = json;
+            if (SpotifyPlays) ShowQueue(json);
+            return;
+        }
         if (type != "state") return;
 #if DEBUG
         if (probeDir != null) try { File.WriteAllText(Path.Combine(probeDir, "spotify-state.json"), json); } catch (IOException) { }
@@ -135,6 +143,7 @@ public partial class MainWindow
         var before = source;
         source = which;
         UpdateOwnSound();
+        if ((which == "spotify" ? spotifyQueue : youTubeQueue) is { } queue) ShowQueue(queue);
         var pause = JsonSerializer.Serialize(new { cmd = "pause" });
         if (before == "spotify") Spotify.CoreWebView2?.PostWebMessageAsJson(pause);
         else Player.CoreWebView2?.PostWebMessageAsJson(pause);
@@ -228,6 +237,12 @@ public partial class MainWindow
         if (!mixOn || cmd is not ("next" or "prev") || !uiReady) return false;
         Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "mix", cmd }));
         return true;
+    }
+
+    void ShowQueue(string json)
+    {
+        lastFromPage["queue"] = json;
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(json);
     }
 
     void SendToSource(string json)

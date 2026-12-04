@@ -454,6 +454,9 @@ public partial class MainWindow : Window
         else if (type == "queue")
         {
             Log("queue length " + root.GetProperty("items").GetArrayLength());
+            // While Spotify plays, Up next is Spotify's; this one shows again when YouTube Music plays.
+            youTubeQueue = json;
+            if (SpotifyPlays) return;
         }
         else if (type == "data")
         {
@@ -711,6 +714,8 @@ public partial class MainWindow : Window
             case "jump" or "fetch" or "play" or "audio" or "vis" or "act" or "jumpAuto" or "autoplay" or "eq":
                 Log("cmd " + cmd);
                 if (cmd == "vis") { visFps = (int)Math.Round(value); UpdateOwnSound(); }
+                // A song pressed in Up next is in the queue of the page playing.
+                if (cmd == "jump" && SpotifyPlays) { Spotify.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id })); return; }
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
                 return;
         }

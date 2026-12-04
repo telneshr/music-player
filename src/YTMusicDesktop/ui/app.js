@@ -283,7 +283,37 @@ function aiHearsIt(say) {
   if (say) toast('The AI times songs played from YouTube Music. Play this one there, and its timing shows here too.');
   return false;
 }
+// "Time with AI" while Spotify plays: the AI listens to YouTube Music's page, so the song moves there (its
+// YouTube Music twin, from the same moment) and the timing starts once it plays there.
+const AI_SWITCH_MS = 25000;
+let aiSwitch = null; // { video, pos, seeked, until }
+async function aiOnYouTube() {
+  const s = lastStateSeen;
+  const twin = await youTubeTwin(s);
+  if (!twin || !twin.endpoint || !twin.endpoint.watchEndpoint) {
+    toast('This song wasn\'t found on YouTube Music, so the AI can\'t listen to it.');
+    return;
+  }
+  if (state.id !== s.id) return; // (another song started meanwhile)
+  aiSwitch = { video: twin.id, pos: Math.max(0, Number(s.pos) || 0), seeked: false, until: Date.now() + AI_SWITCH_MS };
+  toast('Playing this from YouTube Music, so the AI can listen to it.');
+  send('play', 0, JSON.stringify({ watchEndpoint: twin.endpoint.watchEndpoint }));
+}
+// Called with each state: once the twin plays, back to the same moment, then the timing is asked for
+// (when its lyrics are there).
+function aiSwitchCheck(s) {
+  const w = aiSwitch;
+  if (!w) return;
+  if (Date.now() > w.until) { aiSwitch = null; return; }
+  if (s.source === 'spotify' || s.id !== w.video || !s.playing) return;
+  if (!w.seeked) { w.seeked = true; if (w.pos > 3) send('seek', w.pos); return; }
+  const api = lyricsApi(), req = api && api.engine.aiRequest();
+  if (!req) return;
+  aiSwitch = null;
+  askAi(req, false);
+}
 function askAi(req, auto) {
+  if (!auto && state.source === 'spotify') { aiOnYouTube(); return; }
   if (!state.id || !aiHearsIt(!auto)) return;
   aiAskedFor.add(req.key);
   aiJob(req.key, 'time');
@@ -419,7 +449,7 @@ function tellUpcomingSong() {
   api.engine.setUpcoming(next ? {
     title: next.title, artist: next.artist, album: next.album ? next.album.name : '',
     duration: clock ? (Number(clock[1] || 0) * 60 + Number(clock[2])) * 60 + Number(clock[3]) : 0,
-    videoId: next.id,
+    ...(next.spotify ? {} : { videoId: next.id }),
   } : null);
 }
 
@@ -667,6 +697,7 @@ let artistLineKey = '';
 const reportAge = (s) => (s.playing && s.at > 0 && parkedAt == null ? Math.max(0, Math.min(3, (Date.now() - s.at) / 1000)) : 0);
 
 function applyState(s) {
+  aiSwitchCheck(s);
   // YouTube's own pick when the page opens can be a different song from the one last played here.
   // Only something actually started replaces the song waiting to continue.
   const onlyLoaded = !s.playing && (s.playerState === -1 || s.playerState === 5);
@@ -906,8 +937,16 @@ async function queueAct(query, failure, success) {
 }
 
 function queueRow(t, at) {
-  const item = { id: t.id, title: latinName(t.title), subtitle: latinName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
+  // (A Spotify row's id is only its place in Spotify's queue, so the song menus, which act on YouTube, don't get it.)
+  const item = { id: t.spotify ? '' : t.id, title: latinName(t.title), subtitle: latinName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
   const wrap = make('div', 'queuerow');
+  // Spotify's queue (read from its page) can only be played from: moving and removing are YouTube's.
+  if (t.spotify) {
+    const own = songRow(item, () => { if (!t.selected) send('jump', t.index, t.id); }, t.selected ? { current: true } : {});
+    if (t.selected) { own.classList.add('current'); Vis.markRow(own, true); }
+    wrap.append(own);
+    return wrap;
+  }
   const row = songRow(item, () => send('jump', t.index, t.id), t.selected ? { current: true } : {
     top: [
       { label: 'Play next', run: () => queueAct({ kind: 'queueMove', index: t.index, videoId: t.id, to: t.index > at ? at + 1 : at }, 'Could not move this song.', `Playing next: ${item.title}`) },
