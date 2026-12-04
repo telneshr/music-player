@@ -22,10 +22,18 @@ const MotionCovers = (() => {
     send('motionCover', 0, JSON.stringify(a));
   }
 
+  // When Apple couldn't be asked (it said to slow down, or didn't answer), nothing is remembered and the
+  // pictures still wanting that album ask again after a while. (Remembering it as "none" kept Plastic
+  // Beach's moving cover away until telnes restarted, 2026-12-04.)
+  const AGAIN_MS = 2 * 60 * 1000;
   function answer(m) {
     const key = m.artist + '\n' + m.album;
     const url = typeof m.url === 'string' && /^https:\/\/mvod\.itunes\.apple\.com\//.test(m.url) ? m.url : '';
-    answers.set(key, url);
+    if (m.unknown) {
+      setTimeout(() => pictures.forEach((img) => {
+        if (img.isConnected && img.motionWant === key && !img.motion) show(img, img.motionAsk);
+      }), AGAIN_MS);
+    } else answers.set(key, url);
     (waiting.get(key) || []).forEach((then) => then(url));
     waiting.delete(key);
   }

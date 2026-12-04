@@ -720,7 +720,7 @@ public partial class MainWindow : Window
     async Task SendMotionCover(MotionCovers.Ask ask)
     {
         var url = await MotionCovers.Find(ask, Log);
-        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "motionCover", artist = ask.Artist, album = ask.Album, url }));
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "motionCover", artist = ask.Artist, album = ask.Album, url = url ?? "", unknown = url == null }));
     }
 
     // ---------- lyrics from the Better Lyrics API ----------

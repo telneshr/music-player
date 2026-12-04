@@ -37,7 +37,7 @@ public static partial class MotionCovers
 
     static readonly HttpClient http = CreateHttp();
     static readonly SemaphoreSlim one = new(1, 1);
-    static readonly Dictionary<string, Task<string>> asking = new();
+    static readonly Dictionary<string, Task<string?>> asking = new();
     static Dictionary<string, Kept>? kept;
     static DateTime lastAsk = DateTime.MinValue, pausedUntil = DateTime.MinValue;
     static string file = "";
@@ -52,16 +52,17 @@ public static partial class MotionCovers
 
     public static void Init(string dataDir) => file = Path.Combine(dataDir, "motion-covers.json");
 
-    /// <summary>The video's address for this album, or "" when it has none or can't be matched.</summary>
-    public static Task<string> Find(Ask a, Action<string> log)
+    /// <summary>The video's address for this album, "" when it has none or can't be matched, or null
+    /// when that isn't known this time (Apple unreachable, or asked to slow down).</summary>
+    public static Task<string?> Find(Ask a, Action<string> log)
     {
         var key = Key(a.Artist, a.Album);
-        if (key.Length < 3) return Task.FromResult("");
+        if (key.Length < 3) return Task.FromResult<string?>("");
         lock (asking)
         {
             var k = Load();
             if (k.TryGetValue(key, out var have) && (have.Url.Length > 0 || (DateTime.UtcNow - have.At < NoneFor && have.At > NoneBefore)))
-                return Task.FromResult(have.Url);
+                return Task.FromResult<string?>(have.Url);
             if (asking.TryGetValue(key, out var running)) return running;
             var task = Look(a, key, log);
             asking[key] = task;
@@ -75,7 +76,7 @@ public static partial class MotionCovers
         lock (asking) { if (Load().Remove(Key(artist, album))) Save(); }
     }
 
-    static async Task<string> Look(Ask a, string key, Action<string> log)
+    static async Task<string?> Look(Ask a, string key, Action<string> log)
     {
         string? url = null;
         try { url = await MatchAlbum(a, log); }
@@ -89,7 +90,7 @@ public static partial class MotionCovers
             // Not known (Apple unreachable or asked to slow down): nothing is kept, so it's asked again later.
             if (url != null) { Load()[key] = new Kept(url, DateTime.UtcNow); Save(); }
         }
-        return url ?? "";
+        return url;
     }
 
     // null: no answer this time; "": the album has none, or isn't on Apple Music the same.
@@ -307,7 +308,7 @@ public static partial class MotionCovers
         var a = new Ask(args[1], args[2], args[3].Split('|'), args.Length > 4 ? int.Parse(args[4], CultureInfo.InvariantCulture) : 0,
             args.Length > 5 ? int.Parse(args[5], CultureInfo.InvariantCulture) : 0);
         var url = Task.Run(() => Find(a, lines.Add)).GetAwaiter().GetResult();
-        lines.Add(url.Length > 0 ? url : "(none)");
+        lines.Add(url == null ? "(not known this time)" : url.Length > 0 ? url : "(none)");
         File.WriteAllLines(args[0], lines);
         return 0;
     }
