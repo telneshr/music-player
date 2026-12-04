@@ -377,6 +377,7 @@ function onAiMessage(m) {
   aiBackDone(m.key, m.type === 'aiStatus' ? m.state : 'done');
   if (m.type === 'aiTimed') {
     const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends);
+    if (kept) twins.clear(); // (a Spotify song may have a twin now: see twinKey)
     // (ElevenLabs was asked: who timed it, or why it didn't, and that the AI here did instead.)
     if (kept && !m.auto && (m.by === 'elevenlabs' || m.cloudError)) {
       const song = aiSong(m.key), when = now ? 'They show now.' : 'They show the next time it plays.';
@@ -501,10 +502,15 @@ const latinLinks = (links) => ({
 const foldName = (s) => String(s).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const coreTitle = (t) => foldName(String(t).replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''));
 const artistsOf = (a) => String(a).split(/\s*(?:,|&|\+|\bx\b|\bfeat\.?|\bft\.?|\bwith\b|\band\b)\s*/i).map(foldName).filter(Boolean);
-const twins = new Map();
+// A twin found is remembered; "none" only for a few seconds, as one can come at any time: the AI times a
+// Spotify song on its YouTube Music twin, under the twin's names (remembered as none from before, the
+// timing didn't show though the toast said it did: Mešaj mala, 2026-12-04).
+const twins = new Map(); // ask → { key, at }
+const TWIN_NONE_MS = 5000;
 function twinKey(s) {
   const own = (s.artist + '|' + s.title).toLowerCase(), ask = own + '|' + Math.round(s.dur || 0);
-  if (twins.has(ask)) return twins.get(ask);
+  const had = twins.get(ask);
+  if (had && (had.key || Date.now() - had.at < TWIN_NONE_MS)) return had.key;
   const core = coreTitle(s.title), mine = artistsOf(s.artist);
   let best = null, bestOff = Infinity;
   for (let i = 0; i < localStorage.length; i++) {
@@ -520,7 +526,7 @@ function twinKey(s) {
     if (off > 3 || off >= bestOff) continue;
     best = song; bestOff = off;
   }
-  twins.set(ask, best);
+  twins.set(ask, { key: best, at: Date.now() });
   return best;
 }
 

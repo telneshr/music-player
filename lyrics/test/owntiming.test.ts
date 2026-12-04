@@ -1084,3 +1084,20 @@ test('lyrics in Cyrillic are timed by the AI in Latin letters, and shown as they
   const asked = e.aiRequest([{ item: e.model.items.indexOf(first), fix: ['late'], word: 1 }])!;
   assert.equal(asked.lines[0].word, 1);
 });
+
+test('the AI’s timing kept once another song is on clears a source picked before, so it shows the next time', async () => {
+  const storage = new MemoryStorage();
+  const store = (x: LyricsEngine) => (x as unknown as { store: { set(k: string, v: unknown): void; get(k: string): unknown } }).store;
+  const e = engine(storage);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  store(e).set('pick|' + req.key, { at: Date.now(), r: (e as unknown as { showing: LrcRecord }).showing, k: 'lrclib:1' }); // (a source picked)
+  e.setTrack({ ...song, title: 'Another Song' });
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]]), true);
+  assert.equal(store(e).get('pick|' + req.key), null);
+  const again = engine(storage);
+  again.setTrack(song);
+  await until(() => again.model.kind === 'synced' && !!again.model.mine);
+  assert.equal(again.model.items.find((it) => it.words)!.words![0].t, 2.1);
+});
