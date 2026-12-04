@@ -130,12 +130,34 @@ sealed class OwnSound : IDisposable
 
     // ---------- Windows' process loopback ----------
 
+    // Windows' "this process and the ones it started" stopped taking in the web view's audio process
+    // (2026-12-04: telnes' tree heard nothing while its AudioService child played), so that process is
+    // heard by itself; telnes' tree only when none is found. It's looked for again every 2 s, as the web
+    // view can start a new one.
+    const int LookAgainMs = 2000;
+
     void Capture()
+    {
+        while (running && !failed)
+        {
+            var services = AudioServices(target);
+            var pid = services.Count > 0 ? services[0] : target;
+            CaptureFrom(pid, () =>
+            {
+                var now = AudioServices(target);
+                return now.Count > 0 ? now[0] : target;
+            });
+        }
+        running = false;
+    }
+
+    // Hears this process until it's no longer the one wanted (`wanted()`, asked every 2 s) or off.
+    void CaptureFrom(uint pid, Func<uint> wanted)
     {
         IAudioClient? client = null;
         try
         {
-            client = Activate(target);
+            client = Activate(pid);
             var format = new WaveFormatEx { Tag = 3, Channels = 2, Rate = Rate, BytesPerSecond = Rate * 8, BlockAlign = 8, Bits = 32, Size = 0 };
             const uint Loopback = 0x00020000, EventCallback = 0x00040000, AutoConvert = 0x80000000, GoodQuality = 0x08000000;
             client.Initialize(0, Loopback | EventCallback | AutoConvert | GoodQuality, 2_000_000, 0, ref format, IntPtr.Zero);
@@ -145,11 +167,17 @@ sealed class OwnSound : IDisposable
             client.GetService(ref iid, out var service);
             var capture = (IAudioCaptureClient)service;
             client.Start();
-            log("own sound: hearing telnes for the visualizer");
+            log(pid == target ? "own sound: hearing telnes for the visualizer" : "own sound: hearing telnes' audio process for the visualizer");
             var buffer = new float[4096];
+            var looked = Environment.TickCount64;
             while (running)
             {
                 ready.WaitOne(100);
+                if (Environment.TickCount64 - looked > LookAgainMs)
+                {
+                    looked = Environment.TickCount64;
+                    if (wanted() != pid) break;
+                }
                 while (running && capture.GetNextPacketSize(out var size) == 0 && size > 0)
                 {
                     capture.GetBuffer(out var data, out var frames, out var flags, out _, out _);
@@ -166,15 +194,109 @@ sealed class OwnSound : IDisposable
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or EntryPointNotFoundException or TimeoutException or DllNotFoundException)
         {
-            failed = true; // (an older Windows: the visualizer stays as it was with Spotify)
+            // (An older Windows: the visualizer stays as it was with Spotify. An audio process that just
+            // ended: looked for again in a moment.)
+            if (pid == target) failed = true; else Thread.Sleep(1000);
             log("own sound: not available (" + ex.GetType().Name + " " + ex.HResult.ToString("X8") + ")");
         }
         finally
         {
             if (client != null) Marshal.ReleaseComObject(client);
-            running = false;
         }
     }
+
+    // ---------- finding the web view's audio process ----------
+
+    /// <summary>The web view audio processes started (at any depth) by this process, oldest first.</summary>
+    static List<uint> AudioServices(uint root)
+    {
+        var found = new List<uint>();
+        var parentOf = new Dictionary<uint, uint>();
+        var names = new Dictionary<uint, string>();
+        var snap = CreateToolhelp32Snapshot(2 /* processes */, 0);
+        if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return found;
+        try
+        {
+            var e = new ProcessEntry { Size = (uint)Marshal.SizeOf<ProcessEntry>() };
+            for (bool ok = Process32FirstW(snap, ref e); ok; ok = Process32NextW(snap, ref e))
+            {
+                parentOf[e.Pid] = e.ParentPid;
+                names[e.Pid] = e.Exe ?? "";
+            }
+        }
+        finally { CloseHandle(snap); }
+        bool Below(uint pid)
+        {
+            for (int depth = 0; depth < 6 && parentOf.TryGetValue(pid, out var up) && up != 0 && up != pid; depth++, pid = up)
+                if (up == root) return true;
+            return false;
+        }
+        foreach (var (pid, name) in names)
+            if (name.Equals("msedgewebview2.exe", StringComparison.OrdinalIgnoreCase) && Below(pid) && IsAudio(pid))
+                found.Add(pid);
+        found.Sort();
+        return found;
+    }
+
+    // (What each process is doesn't change: asked once per process.)
+    static readonly Dictionary<uint, bool> audioKind = [];
+    static bool IsAudio(uint pid)
+    {
+        lock (audioKind)
+        {
+            if (audioKind.TryGetValue(pid, out var known)) return known;
+            if (CommandLineOf(pid) is not { } line) return false;
+            if (audioKind.Count > 500) audioKind.Clear();
+            return audioKind[pid] = line.Contains("AudioService", StringComparison.Ordinal);
+        }
+    }
+
+    static string? CommandLineOf(uint pid)
+    {
+        var h = OpenProcess(0x1000 /* query limited information */, false, pid);
+        if (h == IntPtr.Zero) return null;
+        try
+        {
+            int size = 4096;
+            for (int tries = 0; tries < 2; tries++)
+            {
+                var buffer = Marshal.AllocHGlobal(size);
+                try
+                {
+                    int status = NtQueryInformationProcess(h, 60 /* command line */, buffer, size, out var need);
+                    if (status == 0)
+                    {
+                        var length = (ushort)Marshal.ReadInt16(buffer);
+                        var text = Marshal.ReadIntPtr(buffer, IntPtr.Size);
+                        return text == IntPtr.Zero ? "" : Marshal.PtrToStringUni(text, length / 2);
+                    }
+                    if (need <= size || need > 1 << 20) return null;
+                    size = need;
+                }
+                finally { Marshal.FreeHGlobal(buffer); }
+            }
+            return null;
+        }
+        finally { CloseHandle(h); }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct ProcessEntry
+    {
+        public uint Size, Usage, Pid;
+        public IntPtr HeapId;
+        public uint ModuleId, Threads, ParentPid;
+        public int PriorityBase;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Exe;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr snap, ref ProcessEntry e);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr snap, ref ProcessEntry e);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int cls, IntPtr info, int size, out int need);
 
     static IAudioClient Activate(uint pid)
     {
