@@ -7670,7 +7670,11 @@ ${JSON.stringify(lines)}` }] }],
       const file = formatTiming(f);
       this.noteSame(key, !!e && e.file === file);
       this.store.set(this.timingKey(key), { at: this.now(), file, r });
-      if (key !== this.key || this.timing || !this.aiMayTime(key)) return true;
+      if (key !== this.key) {
+        this.store.remove(this.pickKey(key));
+        return true;
+      }
+      if (this.timing || !this.aiMayTime(key)) return true;
       this.store.remove(this.pickKey(key));
       this.ownPick = false;
       this.reoffer();
@@ -8076,7 +8080,11 @@ ${JSON.stringify(lines)}` }] }],
       const r = { ...applied, id: "your-words", mine: void 0, yourWords: true };
       const stillHand = [...hand].filter(keep);
       this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed: timed2, r, ...stillHand.length ? { hand: stillHand } : {} });
-      if (key !== this.key || this.timing || !(this.showing && this.showing.yourWords)) return true;
+      if (key !== this.key) {
+        this.store.remove(this.pickKey(key));
+        return true;
+      }
+      if (this.timing || !(this.showing && this.showing.yourWords)) return true;
       this.showing = r;
       this.model = this.build(r);
       this.markCurrent();
