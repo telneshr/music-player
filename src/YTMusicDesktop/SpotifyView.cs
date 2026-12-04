@@ -211,7 +211,8 @@ public partial class MainWindow
                 var artists = x.TryGetProperty("artists", out var ar) && ar.ValueKind == JsonValueKind.Array
                     ? ar.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.String).Select(a => a.GetString() ?? "").Where(a => a.Length is > 0 and <= 200).Take(6).ToArray() : [];
                 var dur = x.TryGetProperty("dur", out var d) && d.ValueKind == JsonValueKind.Number ? Math.Clamp(d.GetDouble(), 0, 7200) : 0;
-                found.Add(new { title, album, track = SpotifyIdShape.IsMatch(track) ? track : "", artists, dur });
+                var albumName = S("albumName");
+                found.Add(new { title, album, albumName = albumName.Length <= 300 ? albumName : "", track = SpotifyIdShape.IsMatch(track) ? track : "", artists, dur });
             }
         if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyFound", id = id.Length <= 40 ? id : "", found }));
     }

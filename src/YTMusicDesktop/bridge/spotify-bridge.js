@@ -270,15 +270,20 @@
   // The song's row on its album's page; null when another ask came after (`still()` false).
   const albumRow = async (c, still) => {
     const path = '/album/' + c.album;
+    const listed = () => [...document.querySelectorAll('[data-testid="tracklist-row"]')];
+    const sign = (rows) => rows.slice(0, 8).map((r) => { const a = r.querySelector('a[href*="/track/"]'); return a ? a.getAttribute('href') : ''; }).join(' ');
+    let old = '';
     if (location.pathname !== path) {
+      old = sign(listed()); // (the rows shown before stay a while: a search's, another album's)
       history.pushState({}, '', path);
       dispatchEvent(new PopStateEvent('popstate', { state: {} }));
-      await wait(800); // (the album shown before goes first)
+      await wait(800);
     }
     let rows = [];
     for (let i = 0; i < 40 && still(); i++) {
-      rows = location.pathname === path ? [...document.querySelectorAll('[data-testid="tracklist-row"]')] : [];
-      if (rows.length) break;
+      rows = location.pathname === path ? listed() : [];
+      if (rows.length && (!old || sign(rows) !== old)) break;
+      rows = [];
       await wait(250);
     }
     if (!still()) return null;
@@ -359,15 +364,22 @@
   const findTrack = async (c) => {
     const turn = ++findTurn;
     const path = '/search/' + encodeURIComponent(c.q) + '/tracks';
+    // The page keeps showing the rows before (another search's, an album's) for a while after the address
+    // changes, so only rows that differ from those count (2026-12-04: a search read the last one's songs).
+    const listed = () => [...document.querySelectorAll('[data-testid="tracklist-row"]')];
+    const sign = (rows) => rows.slice(0, 8).map((r) => { const a = r.querySelector('a[href*="/track/"]'); return a ? a.getAttribute('href') : ''; }).join(' ');
+    let old = '';
     if (location.pathname !== path) {
+      old = sign(listed());
       history.pushState({}, '', path);
       dispatchEvent(new PopStateEvent('popstate', { state: {} }));
       await wait(600);
     }
     let rows = [];
-    for (let i = 0; i < 32 && turn === findTurn; i++) {
-      rows = location.pathname === path ? [...document.querySelectorAll('[data-testid="tracklist-row"]')] : [];
-      if (rows.length) break;
+    for (let i = 0; i < 40 && turn === findTurn; i++) {
+      rows = location.pathname === path ? listed() : [];
+      if (rows.length && (!old || sign(rows) !== old)) break;
+      rows = [];
       await wait(250);
     }
     if (turn !== findTurn) return;
@@ -379,6 +391,7 @@
         title: t ? t.textContent : '',
         track: t ? ((t.getAttribute('href').match(/track\/([A-Za-z0-9]{22})/) || [])[1] || '') : '',
         album: al ? ((al.getAttribute('href').match(/album\/([A-Za-z0-9]{22})/) || [])[1] || '') : '',
+        albumName: al ? al.textContent.slice(0, 300) : '',
         artists: [...r.querySelectorAll('a[href*="/artist/"]')].map((a) => a.textContent),
         dur: time ? m * 60 + sec : 0,
       };

@@ -1219,13 +1219,25 @@ function spotifyFallBack(id) {
   spotifyAsk = null;
   send('play', 0, JSON.stringify(e));
 }
+// The same song on Spotify: name, an artist in common, length within 3 s. Spotify often lists a reissue
+// or a collection first ("Beat It" from "Thriller 25 Super Deluxe Edition" before "Thriller", 2026-12-04),
+// which has another cover and no animated one, so the song's own album wins when it's there.
+const albumWords = (t) => String(t || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const albumOfItem = (item) => (item.album && item.album.name)
+  || (current === 'detail' && detailItem && /^MPRE/.test(browseIdOf(detailItem)) ? detailItem.title : '');
+function spotifyHit(found, item, artist, dur) {
+  const core = coreTitle(item.title), mine = artistsOf(artist);
+  const same = (found || []).filter((x) => coreTitle(x.title) === core
+    && artistsOf(x.artists.join(', ')).some((n) => mine.includes(n))
+    && (!dur || !x.dur || Math.abs(x.dur - dur) <= 3));
+  const album = albumWords(albumOfItem(item)), bare = albumWords(coreTitle(albumOfItem(item)));
+  return (album && (same.find((x) => albumWords(x.albumName) === album)
+    || same.find((x) => albumWords(coreTitle(x.albumName || '')) === bare))) || same[0];
+}
 function onSpotifyFound(m) {
   const a = spotifyAsk;
   if (!a || a.id !== m.id || a.playing) return;
-  const core = coreTitle(a.item.title), mine = artistsOf(a.artist);
-  const hit = (m.found || []).find((x) => coreTitle(x.title) === core
-    && artistsOf(x.artists.join(', ')).some((n) => mine.includes(n))
-    && (!a.dur || !x.dur || Math.abs(x.dur - a.dur) <= 3));
+  const hit = spotifyHit(m.found, a.item, a.artist, a.dur);
   if (!hit) { spotifyFallBack(a.id); return; }
   a.playing = true;
   clearTimeout(a.timer);
@@ -1259,10 +1271,7 @@ function addToSpotifyQueue(item, next) {
 function onSpotifyQueueFound(m) {
   const a = spotifyQueueAsks.get(m.id);
   if (!a) return false;
-  const core = coreTitle(a.item.title), mine = artistsOf(a.artist);
-  const hit = (m.found || []).find((x) => coreTitle(x.title) === core
-    && artistsOf(x.artists.join(', ')).some((n) => mine.includes(n))
-    && (!a.dur || !x.dur || Math.abs(x.dur - a.dur) <= 3));
+  const hit = spotifyHit(m.found, a.item, a.artist, a.dur);
   if (!hit) spotifyQueueDone(m.id, false, 'notOnSpotify');
   else send('spotifyQueue', 0, JSON.stringify({ album: hit.album, track: hit.track, title: hit.title, id: m.id }));
   return true;
