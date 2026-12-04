@@ -327,10 +327,12 @@
     if (!more) return reply(false, 'noMenu');
     more.click();
     let item = null;
-    for (let i = 0; i < 12 && !item; i++) {
+    for (let i = 0; i < 20 && !item; i++) {
       await wait(150);
-      const menu = $('#context-menu');
-      item = menu && [...menu.querySelectorAll('[role="menuitem"]')].find((x) => /^add to queue$/i.test((x.innerText || '').trim()));
+      // (Its first line: the item holds more than its name. Spotify's own document, as the
+      // menu can open in its own layer.)
+      const menu = document.querySelector('#context-menu');
+      item = menu && [...menu.querySelectorAll('[role="menuitem"]')].find((x) => /^add to queue$/i.test((x.innerText || x.textContent || '').trim().split('\n')[0].trim()));
     }
     if (!item || otherDevice()) {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
