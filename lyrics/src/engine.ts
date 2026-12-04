@@ -941,6 +941,17 @@ export class LyricsEngine implements LyricsHost {
     if (!e || !parseTiming(e.file)) return null;
     return { name: [this.media.artist, this.media.title].filter(Boolean).join(' - ') || 'timing', text: e.file };
   }
+  /** What goes to telnes.de for this song (the app sends it; it waits there to be approved): the song's
+   *  names and the timing made by hand here, times only. Null when there's no such timing. */
+  telnesDeDraft(): string | null {
+    const key = this.key, asked = this.asked;
+    const e = key ? this.store.get<OwnTimingEntry>(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
+    if (!asked || !f || f.made === 'ai' || !(f.lrclib > 0)) return null;
+    return JSON.stringify({
+      key: cacheKeyOf(asked.artist, asked.title), title: this.media.title || asked.title, artists: this.media.artist || asked.artist,
+      album: this.media.album || '', lrclib: f.lrclib, timing: e!.file, source: 'telnes-sync',
+    });
+  }
   /** Can a timing be fetched from telnes.de (LRCLIB has the song's text, and there's no timing by hand)? */
   canGetSharedTiming(): boolean { return !!this.key && !this.timing && !!this.timingBase() && this.ownTimingMade(this.key) !== 'hand'; }
   /** Fetches telnes.de's timing for the LRCLIB upload, and keeps and shows it as this song's own timing,

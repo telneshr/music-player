@@ -545,6 +545,7 @@ public partial class MainWindow : Window
                 SendGeminiKey();
                 SendMistralKey();
                 SendElevenKey();
+                Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "telnesDeKey", has = TelnesDe.ReadKey(dataDir, Log) != null }));
                 SendAdblock();
                 SendStartup();
                 SendSpotify();
@@ -703,6 +704,10 @@ public partial class MainWindow : Window
             case "lrclibPublish":
                 // Only from the lyrics' "Upload to LRCLIB" button, after the person checked what goes.
                 _ = PublishLyrics(id ?? "");
+                return;
+            case "telnesDeSend":
+                // Only from the lyrics' "Send to telnes.de" (times only); it waits there to be approved.
+                _ = SendToTelnesDe(id ?? "");
                 return;
             case "mix":
                 mixOn = value != 0;
@@ -954,6 +959,12 @@ public partial class MainWindow : Window
         if (uiReady) Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "publishResult", ok, wait }));
         // (Kept, and looked for on LRCLIB, so it can be opened there afterwards: see LrclibUploads.)
         if (ok && sentBody != null) { LrclibUploads.Uploaded(sentBody); SendUploads(); }
+    }
+
+    async Task SendToTelnesDe(string json)
+    {
+        var ok = await TelnesDe.Send(dataDir, json, Log);
+        if (uiReady) Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "telnesDeResult", ok }));
     }
 
     // The person's uploads to LRCLIB, for the settings (names and numbers only).

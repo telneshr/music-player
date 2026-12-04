@@ -7436,6 +7436,22 @@ ${JSON.stringify(lines)}` }] }],
       if (!e || !parseTiming(e.file)) return null;
       return { name: [this.media.artist, this.media.title].filter(Boolean).join(" - ") || "timing", text: e.file };
     }
+    /** What goes to telnes.de for this song (the app sends it; it waits there to be approved): the song's
+     *  names and the timing made by hand here, times only. Null when there's no such timing. */
+    telnesDeDraft() {
+      const key = this.key, asked = this.asked;
+      const e = key ? this.store.get(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
+      if (!asked || !f || f.made === "ai" || !(f.lrclib > 0)) return null;
+      return JSON.stringify({
+        key: cacheKeyOf(asked.artist, asked.title),
+        title: this.media.title || asked.title,
+        artists: this.media.artist || asked.artist,
+        album: this.media.album || "",
+        lrclib: f.lrclib,
+        timing: e.file,
+        source: "telnes-sync"
+      });
+    }
     /** Can a timing be fetched from telnes.de (LRCLIB has the song's text, and there's no timing by hand)? */
     canGetSharedTiming() {
       return !!this.key && !this.timing && !!this.timingBase() && this.ownTimingMade(this.key) !== "hand";
@@ -9142,6 +9158,12 @@ ${JSON.stringify(lines)}` }] }],
     /** Uploads lyrics to LRCLIB (the app does it): what LRCLIB's publish takes, as JSON. */
     onUpload = null;
     uploading = false;
+    /** Set by the host when it holds telnes.de's write key: sends a song's timing there (engine.telnesDeDraft). */
+    onTelnesDe = null;
+    /** The app's answer after sending to telnes.de. */
+    telnesDeSent(ok) {
+      this.toast(ok ? "Sent to telnes.de. It shows there once you approve it on telnes.de/admin." : "Couldn’t send it to telnes.de. Try again later.", 4e3);
+    }
     /** Set by the host: plays (true) or pauses (false) the song. */
     onPlaying = null;
     // Timing the words by hand (see engine.startTiming): pick a line, click a word, mark Start and End.
@@ -10074,6 +10096,10 @@ ${JSON.stringify(lines)}` }] }],
         e.canGetSharedTiming() ? this.menuEntry("Get timing from telnes.de", () => void this.getSharedTiming()) : null,
         mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
         this.onUpload && e.uploadDraft() ? this.menuEntry("Upload to LRCLIB…", () => this.openUpload(near())) : null,
+        this.onTelnesDe && e.telnesDeDraft() ? this.menuEntry("Send to telnes.de", () => {
+          const d = e.telnesDeDraft();
+          if (d && this.onTelnesDe) this.onTelnesDe(d);
+        }) : null,
         mine ? this.menuEntry(byAi ? "Delete the AI’s timing" : "Delete your timing", () => this.deleteTiming(byAi, () => e.deleteOwnTiming())) : null,
         yours && yours.timed ? this.menuEntry("Delete the AI’s timing", () => this.deleteTiming(true, () => e.deleteYourTiming())) : null,
         local && local.checked ? this.menuEntry("Mark the timing as not checked", () => e.checkLocalSync(false)) : null

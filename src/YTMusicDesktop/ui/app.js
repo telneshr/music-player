@@ -149,6 +149,7 @@ const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON
 
 const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, elevenSend: stored('elevenSend', 'vocals'), aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false) };
 let elevenKeySet = false; // (whether an ElevenLabs key is saved: the key itself stays with the app)
+let telnesDeKeySet = false; // (whether telnes.de's write key is saved: it stays with the app too)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '', mistralKey = '';
 
@@ -225,6 +226,8 @@ function setUpLyricsView() {
     wireAi(api);
     // (Only after the person checked the names and pressed "Upload to LRCLIB" in the lyrics.)
     api.view.onUpload = (body) => send('lrclibPublish', 0, body);
+    // (Only with the site's write key saved: the app holds it and sends.)
+    api.view.onTelnesDe = telnesDeKeySet ? (body) => send('telnesDeSend', 0, body) : null;
     // Timing words by hand plays a few seconds at a time, and pauses to step through them. The player only
     // toggles, and says what it's doing a moment later: what was asked last counts until then.
     let askedPlaying = false, askedAt = -Infinity;
@@ -2625,6 +2628,15 @@ window.chrome.webview.addEventListener('message', (e) => {
       : m.version ? 'uBlock Origin Lite ' + m.version + ', kept up to date by itself. YouTube may notice and pause videos or warn about it: turn this off if it does.'
       : m.fetching ? 'Getting uBlock Origin Lite from its release page…'
       : 'uBlock Origin Lite isn’t working yet: it’s fetched when there’s internet, and tried again on the next start.';
+  }
+  else if (m.type === 'telnesDeKey') {
+    telnesDeKeySet = !!m.has;
+    const api = lyricsApi();
+    if (api) api.view.onTelnesDe = telnesDeKeySet ? (body) => send('telnesDeSend', 0, body) : null;
+  }
+  else if (m.type === 'telnesDeResult') {
+    const api = lyricsApi();
+    if (api && api.view.telnesDeSent) api.view.telnesDeSent(!!m.ok);
   }
   else if (m.type === 'elevenKey') {
     elevenKeySet = !!m.has;

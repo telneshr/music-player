@@ -57,6 +57,12 @@ test('get timing from telnes.de: asked by the LRCLIB id with the app key, then s
   assert.equal(e.ownTimingMade(e.key), 'hand');
   // Kept as the song's own timing: the menu entry goes (a timing by hand isn't replaced).
   assert.equal(e.canGetSharedTiming(), false);
+  // And it can be sent back: names and times only, no words.
+  const d = JSON.parse(e.telnesDeDraft()!);
+  assert.equal(d.key, 'demo band|paper boats');
+  assert.equal(d.lrclib, 123456);
+  assert.equal(d.source, 'telnes-sync');
+  for (const x of ['river', 'drift', 'Chorus']) assert.equal(JSON.stringify(d).includes(x), false);
 });
 
 test('nothing on telnes.de, a different text, or no answer: nothing changes', async () => {

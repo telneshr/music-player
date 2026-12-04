@@ -247,6 +247,12 @@ export class LyricsView {
   /** Uploads lyrics to LRCLIB (the app does it): what LRCLIB's publish takes, as JSON. */
   onUpload: ((body: string) => void) | null = null;
   private uploading = false;
+  /** Set by the host when it holds telnes.de's write key: sends a song's timing there (engine.telnesDeDraft). */
+  onTelnesDe: ((body: string) => void) | null = null;
+  /** The app's answer after sending to telnes.de. */
+  telnesDeSent(ok: boolean): void {
+    this.toast(ok ? 'Sent to telnes.de. It shows there once you approve it on telnes.de/admin.' : 'Couldn’t send it to telnes.de. Try again later.', 4000);
+  }
   /** Set by the host: plays (true) or pauses (false) the song. */
   onPlaying: ((playing: boolean) => void) | null = null;
   // Timing the words by hand (see engine.startTiming): pick a line, click a word, mark Start and End.
@@ -1057,6 +1063,7 @@ export class LyricsView {
       e.canGetSharedTiming() ? this.menuEntry('Get timing from telnes.de', () => void this.getSharedTiming()) : null,
       mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
       this.onUpload && e.uploadDraft() ? this.menuEntry('Upload to LRCLIB…', () => this.openUpload(near())) : null,
+      this.onTelnesDe && e.telnesDeDraft() ? this.menuEntry('Send to telnes.de', () => { const d = e.telnesDeDraft(); if (d && this.onTelnesDe) this.onTelnesDe(d); }) : null,
       mine ? this.menuEntry(byAi ? 'Delete the AI’s timing' : 'Delete your timing', () => this.deleteTiming(byAi, () => e.deleteOwnTiming())) : null,
       yours && yours.timed ? this.menuEntry('Delete the AI’s timing', () => this.deleteTiming(true, () => e.deleteYourTiming())) : null,
       local && local.checked ? this.menuEntry('Mark the timing as not checked', () => e.checkLocalSync(false)) : null,
