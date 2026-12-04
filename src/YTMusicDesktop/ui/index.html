@@ -460,6 +460,22 @@
                 <p class="setstatus" id="keyStatus" role="status"></p>
               </form>
             </div>
+            <h3 class="setsubh" id="set-mistral">Mistral</h3>
+            <div class="setpanel">
+              <form id="mistralForm" class="setrow block">
+                <label class="settext" for="mistralKey"><span class="setname">API key</span><span class="setdesc">Optional. Mistral does the same as Gemini: translating, explaining lines, reading your timing notes and working out messy titles. With both keys, the other one answers when the first can't. Free-plan Mistral keys stop working for this on 1 January 2027.</span></label>
+                <div class="setform">
+                  <span class="field"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><input id="mistralKey" class="text" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"></span>
+                  <button class="btn primary" type="submit">Save</button>
+                  <button class="btn" id="mistralRemove" type="button" hidden>Remove</button>
+                </div>
+                <p class="setstatus" id="mistralStatus" role="status"></p>
+              </form>
+              <label class="setrow" id="mistralFirstRow" hidden>
+                <span class="settext"><span class="setname">Ask Mistral first</span><span class="setdesc">Off: Gemini answers, and Mistral only when Gemini can't (busy, or out of its free allowance). On: Mistral answers first, using its credit.</span></span>
+                <input class="switch" id="mistralFirst" type="checkbox">
+              </label>
+            </div>
             <h3 class="setsubh" id="set-eleven">ElevenLabs</h3>
             <div class="setpanel">
               <form id="elevenForm" class="setrow block">

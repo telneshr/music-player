@@ -18,6 +18,14 @@ export const TR_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', '
 // (Gemini 4 Argon has no free allowance: on 2026-11-05 Google answered "limit: 0" for it.)
 export const EXPLAIN_MODELS = ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
+// Mistral (a second key, optional): the same questions, asked in its own words. Small first where
+// Gemini's Lite models go first, Medium first where the fuller ones do.
+const MISTRAL_ENDPOINT = 'https://api.mistral.ai/v1/chat/completions';
+export const MISTRAL_SMALL_FIRST = ['mistral-small-latest', 'mistral-medium-latest'];
+export const MISTRAL_BIG_FIRST = ['mistral-medium-latest', 'mistral-small-latest'];
+// A key Mistral rejects, or one with no credit left (402: also every free plan's key from 2027-01-01),
+// rests this long before it's tried again.
+const MISTRAL_KEY_REST_MS = 10 * 60 * 1000, MISTRAL_PAY_REST_MS = 60 * 60 * 1000;
 // How long one model may take. A whole song's translation is long; the others are short answers.
 const NAME_LIMIT_MS = 15000, TRANSLATE_LIMIT_MS = 45000, EXPLAIN_LIMIT_MS = 20000;
 // An overloaded model usually stays that way for a good while.
@@ -28,8 +36,29 @@ const DAY_LIMIT_REST_MS = 60 * 60 * 1000, MINUTE_LIMIT_REST_MS = 60 * 1000;
 
 export interface Candidate { t: string; a: string; ai?: boolean }
 
+/** Gemini's answer schema (OBJECT, ARRAY…, propertyOrdering) as JSON Schema, for Mistral. */
+export function toJsonSchema(s: any): any {
+  if (!s || typeof s !== 'object') return s;
+  if (Array.isArray(s)) return s.map(toJsonSchema);
+  const out: any = {};
+  for (const [k, v] of Object.entries(s)) {
+    if (k === 'propertyOrdering' || k === 'nullable') continue;
+    if (k === 'type' && typeof v === 'string') out.type = v.toLowerCase();
+    else if (k === 'properties' && v && typeof v === 'object') out.properties = Object.fromEntries(Object.entries(v).map(([n, x]) => [n, toJsonSchema(x)]));
+    else if (k === 'items') out.items = toJsonSchema(v);
+    else out[k] = v;
+  }
+  if (s.nullable && typeof out.type === 'string') out.type = [out.type, 'null'];
+  return out;
+}
+
 export class Gemini {
   private key = '';
+  private mistralKey = '';
+  /** Mistral is asked first (with both keys); else it's asked only when Gemini can't answer. */
+  mistralFirst = false;
+  private mistralRestUntil = 0;
+  private mistralProblem = '';
   private model: string | null = null;
   private cooldownUntil = 0;
   problem = '';
@@ -53,11 +82,88 @@ export class Gemini {
     if (k === this.key) return;
     this.key = k; this.cooldownUntil = 0; this.model = null; this.problem = '';
   }
-  get enabled(): boolean { return !!this.key; }
+  /** Mistral's key, the same way. */
+  setMistralKey(key: string | null | undefined): void {
+    const k = String(key || '').trim();
+    if (k === this.mistralKey) return;
+    this.mistralKey = k; this.mistralRestUntil = 0; this.mistralProblem = '';
+  }
+  get enabled(): boolean { return !!this.key || !!this.mistralKey; }
+  get hasMistral(): boolean { return !!this.mistralKey; }
+
+  // Whichever key comes first answers; when it can't (no key, rejected, busy, out of credit), the other.
+  private async call(body: any, models: string[], limitMs: number, signal?: AbortSignal): Promise<{ data?: any; model?: string; problem?: string }> {
+    if (!this.enabled) return { problem: 'No Gemini key' };
+    const order = this.mistralKey && (this.mistralFirst || !this.key) ? ['mistral', 'gemini'] : ['gemini', 'mistral'];
+    let first: { problem?: string } | null = null;
+    for (const p of order) {
+      if (p === 'gemini' ? !this.key : !this.mistralKey) continue;
+      const r = p === 'gemini' ? await this.callGemini(body, models, limitMs, signal) : await this.callMistral(body, models, limitMs, signal);
+      if (!r.problem) { this.problem = ''; return r; }
+      first ??= r;
+    }
+    return { problem: (this.problem = (first && first.problem) || 'No answer') };
+  }
+
+  private async callMistral(body: any, models: string[], limitMs: number, signal?: AbortSignal): Promise<{ data?: any; problem?: string }> {
+    if (this.now() < this.mistralRestUntil) return { problem: this.mistralProblem || 'Mistral is resting' };
+    const g = (body && body.generationConfig) || {};
+    const text = ((body && body.contents) || []).flatMap((c: any) => c.parts || []).map((p: any) => p.text || '').join('\n');
+    // (An answer that isn't an object goes in one: {"items": …}.)
+    let schema = g.responseSchema ? toJsonSchema(g.responseSchema) : null;
+    const wrapped = !!schema && schema.type !== 'object';
+    if (wrapped) schema = { type: 'object', properties: { items: schema }, required: ['items'] };
+    const list = /lite/.test(models[0] || '') ? MISTRAL_SMALL_FIRST : MISTRAL_BIG_FIRST;
+    let limited = false, busy = false;
+    for (const m of list) {
+      const ctl = new AbortController();
+      let tooSlow = false;
+      const timer = setTimeout(() => { tooSlow = true; ctl.abort(); }, this.modelLimitMs ?? limitMs);
+      const passOn = () => ctl.abort();
+      signal?.addEventListener('abort', passOn);
+      try {
+        const res = await this.fetchFn(MISTRAL_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + this.mistralKey },
+          body: JSON.stringify({
+            model: m, messages: [{ role: 'user', content: text }],
+            temperature: typeof g.temperature === 'number' ? g.temperature : 0.2,
+            max_tokens: Math.min(Number(g.maxOutputTokens) || 4096, 32768),
+            response_format: schema ? { type: 'json_schema', json_schema: { name: 'answer', schema, strict: false } } : { type: 'json_object' },
+          }),
+          signal: ctl.signal,
+        });
+        if (res.status === 401 || res.status === 403) { this.mistralRestUntil = this.now() + MISTRAL_KEY_REST_MS; return { problem: (this.mistralProblem = 'Mistral key rejected') }; }
+        if (res.status === 402) { this.mistralRestUntil = this.now() + MISTRAL_PAY_REST_MS; return { problem: (this.mistralProblem = 'Mistral needs credit (its free plan has no API use from 2027)') }; }
+        if (res.status === 429) { limited = true; continue; }
+        if (res.status >= 500) { busy = true; continue; }
+        if (!res.ok) continue; // (a model this key can't use: the next one)
+        let j;
+        try { j = await res.json(); } catch (e) { if (tooSlow || (signal && signal.aborted)) throw e; return { problem: 'Mistral answer unreadable' }; }
+        try {
+          const c = j.choices?.[0]?.message?.content;
+          // (Its answer: text, or pieces of it, a model that thinks first putting its thoughts apart.)
+          const said = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x: any) => x && x.type === 'text').map((x: any) => x.text || '').join('') : '';
+          const data = JSON.parse(said);
+          this.mistralProblem = '';
+          return { data: wrapped ? data.items : data };
+        } catch { return { problem: 'Mistral answer unreadable' }; }
+      } catch (e) {
+        if (signal && signal.aborted) throw e;
+        if (!tooSlow) return { problem: (this.mistralProblem = 'Mistral unreachable') };
+        busy = true;
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', passOn);
+      }
+    }
+    if (limited) { this.mistralRestUntil = this.now() + 60000; return { problem: (this.mistralProblem = 'Mistral rate limit, try again in a minute') }; }
+    return { problem: (this.mistralProblem = busy ? 'Mistral is overloaded, try again in a moment' : 'No Mistral model available') };
+  }
 
   // An overloaded model can take over a minute just to say so, so each gets a time limit, and one
   // that was just overloaded goes to the back of the line for a while.
-  private async call(body: unknown, models: string[], limitMs: number, signal?: AbortSignal): Promise<{ data?: any; model?: string; problem?: string }> {
+  private async callGemini(body: unknown, models: string[], limitMs: number, signal?: AbortSignal): Promise<{ data?: any; model?: string; problem?: string }> {
     if (!this.key) return { problem: 'No Gemini key' };
     if (this.now() < this.cooldownUntil) return { problem: this.problem || 'Gemini is resting' };
     let limited = false, busy = false;
@@ -109,7 +215,7 @@ export class Gemini {
 
   /** Titles like "Artist - Song (Official Video)": up to 3 likely songs, best first. */
   async identify(meta: { title: string; artist: string; album: string }, signal?: AbortSignal): Promise<Candidate[]> {
-    if (!this.key || this.now() < this.cooldownUntil) return [];
+    if (!this.enabled) return [];
     const ck = 'ai:' + norm(meta.artist) + '|' + norm(meta.title);
     const cached = this.store.get<{ list: Candidate[] }>(ck);
     if (cached && Array.isArray(cached.list)) return cached.list;

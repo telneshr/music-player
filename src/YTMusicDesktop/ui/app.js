@@ -147,10 +147,10 @@ const stored = (key, fallback) => {
 };
 const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, elevenSend: stored('elevenSend', 'vocals'), aiModel: stored('aiModel', 'mms') };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, elevenSend: stored('elevenSend', 'vocals'), aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false) };
 let elevenKeySet = false; // (whether an ElevenLabs key is saved: the key itself stays with the app)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
-let geminiKey = '';
+let geminiKey = '', mistralKey = '';
 
 function applyLyricsOptions() {
   const api = lyricsApi();
@@ -198,6 +198,7 @@ function setUpLyricsView() {
   const api = lyricsApi();
   if (api) {
     api.setGeminiKey(geminiKey);
+    if (api.setMistralKey) api.setMistralKey(mistralKey, settings.mistralFirst);
     applyLyricsOptions();
     api.view.onSeek = (seconds) => {
       state.pos = seconds; state.at = performance.now();
@@ -2250,6 +2251,28 @@ $('keyForm').addEventListener('submit', (e) => {
 });
 $('keyRemove').addEventListener('click', () => send('setKey', 0, ''));
 
+function showMistralStatus() {
+  $('mistralRemove').hidden = !mistralKey;
+  $('mistralFirstRow').hidden = !mistralKey;
+  $('mistralKey').placeholder = mistralKey ? 'Saved. Type a new key to replace it.' : 'Paste your Mistral API key';
+  $('mistralStatus').textContent = mistralKey ? 'Key saved and encrypted on this PC.' : 'No key saved.';
+}
+$('mistralForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const key = $('mistralKey').value.trim();
+  if (!key) return;
+  $('mistralKey').value = '';
+  send('setMistralKey', 0, key);
+});
+$('mistralRemove').addEventListener('click', () => send('setMistralKey', 0, ''));
+$('mistralFirst').checked = settings.mistralFirst;
+$('mistralFirst').addEventListener('change', () => {
+  settings.mistralFirst = $('mistralFirst').checked;
+  store('mistralFirst', settings.mistralFirst);
+  const api = lyricsApi();
+  if (api && api.setMistralKey) api.setMistralKey(mistralKey, settings.mistralFirst);
+});
+
 function showElevenStatus() {
   $('elevenRemove').hidden = !elevenKeySet;
   $('elevenKey').placeholder = elevenKeySet ? 'Saved. Type a new key to replace it.' : 'Paste your ElevenLabs API key';
@@ -2589,6 +2612,12 @@ window.chrome.webview.addEventListener('message', (e) => {
     showElevenStatus();
     const api = lyricsApi();
     if (api) api.view.cloudTiming = settings.aiDev && elevenKeySet;
+  }
+  else if (m.type === 'mistralKey') {
+    mistralKey = m.key || '';
+    const api = lyricsApi();
+    if (api && api.setMistralKey) api.setMistralKey(mistralKey, settings.mistralFirst);
+    showMistralStatus();
   }
   else if (m.type === 'geminiKey') {
     geminiKey = m.key || '';

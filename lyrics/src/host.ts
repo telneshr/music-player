@@ -46,6 +46,8 @@ export interface LyricsHost {
   setPlayback(playback: PlaybackInfo): void;
   /** The Gemini API key (for translations and messy titles), kept in memory only. '' or null: none. */
   setGeminiKey(key: string | null): void;
+  /** Mistral's API key, the same way (asked first when `first`, else when Gemini can't answer). */
+  setMistralKey?(key: string | null, first?: boolean): void;
   setOptions(options: LyricsOptions): void;
   /** Same as the Translate button: show or hide the translation. */
   toggleTranslation(): Promise<void>;
@@ -57,5 +59,6 @@ export type HostMessage =
   | { type: 'setTrack'; track: TrackInfo | null }
   | { type: 'setPlayback'; playback: PlaybackInfo }
   | { type: 'setGeminiKey'; key: string | null }
+  | { type: 'setMistralKey'; key: string | null; first?: boolean }
   | { type: 'setOptions'; options: LyricsOptions }
   | { type: 'toggleTranslation' };

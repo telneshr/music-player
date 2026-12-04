@@ -730,7 +730,7 @@ test('notes on the AI timing are read by Gemini: only lines shown, fixes it know
   const first = e.model.items.findIndex((it) => !it.gap && it.text && /boats/.test(it.text));
   const last = e.model.items.findIndex((it) => !it.gap && it.text && /drift/.test(it.text));
   // No key: not read.
-  assert.deepEqual(await e.readTimingNotes([], [{ items: [first], text: 'a note' }]), { problem: 'No Gemini key' });
+  assert.deepEqual(await e.readTimingNotes([], [{ items: [first], text: 'a note' }]), { problem: 'No Gemini or Mistral key' });
   e.setGeminiKey('test-key');
   reply = {
     fixes: [{ line: 1, fix: ['late', 'nonsense'] }, { line: 7, fix: ['early'] }],

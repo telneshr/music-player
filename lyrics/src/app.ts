@@ -23,6 +23,7 @@ export function createLyricsApp(root: HTMLElement, opts: Omit<EngineOptions, 'on
     setTrack: (t) => engine.setTrack(t),
     setPlayback: (p) => engine.setPlayback(p),
     setGeminiKey: (k) => engine.setGeminiKey(k),
+    setMistralKey: (k, first) => engine.setMistralKey(k, first),
     setOptions: (o) => engine.setOptions(o),
     toggleTranslation: () => engine.toggleTranslation(),
   };
@@ -37,6 +38,7 @@ export function handleHostMessage(host: LyricsHost, data: unknown): void {
     case 'setTrack': host.setTrack(m.track); break;
     case 'setPlayback': host.setPlayback(m.playback); break;
     case 'setGeminiKey': host.setGeminiKey(m.key); break;
+    case 'setMistralKey': host.setMistralKey?.(m.key, m.first); break;
     case 'setOptions': host.setOptions(m.options); break;
     case 'toggleTranslation': void host.toggleTranslation(); break;
   }

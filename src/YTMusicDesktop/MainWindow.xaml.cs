@@ -543,6 +543,7 @@ public partial class MainWindow : Window
                 if (switching) AfterSwitch();
                 UpdateOwnBar();
                 SendGeminiKey();
+                SendMistralKey();
                 SendElevenKey();
                 SendAdblock();
                 SendStartup();
@@ -657,6 +658,10 @@ public partial class MainWindow : Window
                 try { if (value == 1) File.Delete(AdblockOffFile); else File.WriteAllText(AdblockOffFile, ""); }
                 catch (Exception x) when (x is IOException or UnauthorizedAccessException) { Log("ad blocker setting " + x.GetType().Name); }
                 _ = Dispatcher.BeginInvoke(async () => { await ApplyAdblock(); SendAdblock(); await UpdateAdblock(); });
+                return;
+            case "setMistralKey":
+                SaveMistralKey(id);
+                SendMistralKey();
                 return;
             case "setElevenKey":
                 SaveElevenKey(id);
@@ -1421,6 +1426,32 @@ public partial class MainWindow : Window
 
     void SendAdblock() =>
         Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "adblock", on = !File.Exists(AdblockOffFile), version = adblockVersion?.ToString(), fetching = adblockFetching }));
+
+    // Mistral's key (the same help as Gemini's, in the lyrics view): kept encrypted the same way, never logged.
+    string MistralKeyFile => Path.Combine(dataDir, "mistral.key");
+
+    void SaveMistralKey(string? key)
+    {
+        try
+        {
+            key = key?.Trim();
+            if (string.IsNullOrEmpty(key)) { File.Delete(MistralKeyFile); return; }
+            if (key.Length > 200) return;
+            File.WriteAllBytes(MistralKeyFile, ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { Log("key save failed " + e.GetType().Name); }
+    }
+
+    void SendMistralKey()
+    {
+        var key = "";
+        try
+        {
+            if (File.Exists(MistralKeyFile)) key = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(MistralKeyFile), null, DataProtectionScope.CurrentUser));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { Log("key read failed " + e.GetType().Name); }
+        Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "mistralKey", key }));
+    }
 
     // ElevenLabs' key (word timing by ElevenLabs, when picked for a song): kept encrypted like Gemini's, and
     // never sent to the interface, which is only told whether there is one.

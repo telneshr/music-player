@@ -500,6 +500,13 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('translation');
   }
 
+  /** Mistral's key (the same help as Gemini's), and whether it's asked first. */
+  setMistralKey(key: string | null, first = false): void {
+    this.gemini.setMistralKey(key);
+    this.gemini.mistralFirst = !!first;
+    this.onChange('translation');
+  }
+
   setOptions(o: LyricsOptions): void {
     if (!o) return;
     if (typeof o.translateTo === 'string' && o.translateTo.trim()) this.options.translateTo = o.translateTo.trim();
@@ -2095,7 +2102,7 @@ export class LyricsEngine implements LyricsHost {
     { fixes: { item: number; fix: string[]; word?: number; start?: number }[]; speakers: { items: number[]; name: string }[]; summary: string; unread: number[] } | { problem: string }> {
     const key = this.key, items = this.model.items;
     if (!key || this.model.kind !== 'synced') return { problem: 'No lyrics shown' };
-    if (!this.gemini.enabled) return { problem: 'No Gemini key' };
+    if (!this.gemini.enabled) return { problem: 'No Gemini or Mistral key' };
     const of = this.aiLinesOfItems(), markOf = new Map(marks.map((m) => [m.item, m.fix.filter((f) => FIXES.includes(f))]));
     // The lines as shown, numbered from 1, a music break between parts.
     const nums: number[] = [], numOf = new Map<number, number>(), rows: string[] = [];
@@ -2113,7 +2120,7 @@ export class LyricsEngine implements LyricsHost {
     });
     if (!about.length) return { problem: 'No notes' };
     let timer: ReturnType<typeof setTimeout> | 0 = 0;
-    const late = new Promise<{ problem: string }>((resolve) => { timer = setTimeout(() => resolve({ problem: 'Gemini didn’t answer' }), NOTES_LIMIT_MS); });
+    const late = new Promise<{ problem: string }>((resolve) => { timer = setTimeout(() => resolve({ problem: 'The AI didn’t answer' }), NOTES_LIMIT_MS); });
     const out = await Promise.race([this.gemini.readNotes(rows, about, this.media), late]);
     if (timer) clearTimeout(timer);
     if ('problem' in out) return out;
@@ -2205,7 +2212,7 @@ export class LyricsEngine implements LyricsHost {
     if (saved && saved.text) return { text: saved.text };
     const whole = [...new Set(this.textItems().map((it) => it.text).filter(Boolean) as string[])];
     let timer: ReturnType<typeof setTimeout> | 0 = 0;
-    const late = new Promise<{ problem: string }>((resolve) => { timer = setTimeout(() => resolve({ problem: 'Gemini didn’t answer. Try again in a moment.' }), EXPLAIN_LIMIT_MS); });
+    const late = new Promise<{ problem: string }>((resolve) => { timer = setTimeout(() => resolve({ problem: 'The AI didn’t answer. Try again in a moment.' }), EXPLAIN_LIMIT_MS); });
     const out = await Promise.race([this.gemini.explain(lines, whole, lang, this.media), late]);
     if (timer) clearTimeout(timer);
     if ('text' in out) this.store.set(ck, { text: out.text, at: this.now() });

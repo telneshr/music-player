@@ -1285,8 +1285,8 @@ export class LyricsView {
     };
     if (!notes.length) { time(marks); return; }
     if (!e.gemini.enabled) {
-      if (marks.length) { time(marks); this.toast('Timing again with your marks. Your notes weren’t read: that needs a Gemini key (in Settings).', 6000); }
-      else this.toast('Your notes need a Gemini key to be read (in Settings).', 5000);
+      if (marks.length) { time(marks); this.toast('Timing again with your marks. Your notes weren’t read: that needs a Gemini or Mistral key (in Settings).', 6000); }
+      else this.toast('Your notes need a Gemini or Mistral key to be read (in Settings).', 5000);
       return;
     }
     const key = e.key;
@@ -1929,7 +1929,7 @@ export class LyricsView {
   private explainLines(indexes: number[]) {
     const lines = indexes.map((i) => this.lineText(i)).filter((l) => l.trim());
     if (!lines.length) return;
-    if (!this.engine.gemini.enabled) { this.toast('Add a Gemini key in Settings to explain lyrics.'); return; }
+    if (!this.engine.gemini.enabled) { this.toast('Add a Gemini or Mistral key in Settings to explain lyrics.'); return; }
     const turn = ++this.explTurn, song = this.explSong = this.engine.key;
     this.explLines.replaceChildren(...lines.map((l) => el('div', '', this.engine.shown(l))));
     this.explText.textContent = 'Asking Gemini…';
