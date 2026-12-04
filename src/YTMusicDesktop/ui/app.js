@@ -810,7 +810,7 @@ function applyState(s) {
     Vis.setCover(art);
   }
   // The album's animated cover, if it has one (not over a music video's still, which isn't the album's).
-  const motionKey = JSON.stringify([art, s.artist, s.album]);
+  const motionKey = JSON.stringify([art, s.artist, s.album, s.title]);
   if (motionKey !== nowMotionKey) {
     nowMotionKey = motionKey;
     const album = art && s.album && !isVideo && !isVideoStill(art) ? { artist: s.artist, album: s.album, songs: [s.title] } : null;

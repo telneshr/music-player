@@ -27,8 +27,9 @@ public static partial class MotionCovers
     static readonly TimeSpan Gap = TimeSpan.FromSeconds(3);
     // An album without one is looked up again after this long (labels add them later, now and then).
     static readonly TimeSpan NoneFor = TimeSpan.FromDays(30);
-    // Albums found without one before the lookup got better (by a song, too) are looked up again.
-    static readonly DateTime NoneBefore = new(2026, 12, 3, 20, 0, 0, DateTimeKind.Utc);
+    // Albums found without one before the lookup got better are looked up again (2026-12-04: by the
+    // song playing, on its first album; "7" and Thriller 25 were saved as none that day).
+    static readonly DateTime NoneBefore = new(2026, 12, 4, 16, 30, 0, DateTimeKind.Utc);
     // After Apple says to slow down (or refuses), nothing is asked for this long.
     static readonly TimeSpan PauseFor = TimeSpan.FromMinutes(15);
     // The picture's width wanted: the smallest at least this wide (the covers show at most ~680 px).
@@ -54,41 +55,104 @@ public static partial class MotionCovers
 
     /// <summary>The video's address for this album, "" when it has none or can't be matched, or null
     /// when that isn't known this time (Apple unreachable, or asked to slow down).</summary>
-    public static Task<string?> Find(Ask a, Action<string> log)
+    /// <remarks>For the song playing (one song, no count) on an album without one, the song's own first
+    /// album's is looked for: "Beat It" on "HIStory" (not on Apple) or "Thriller 25 Super Deluxe Edition"
+    /// (named otherwise there) gets "Thriller"'s (2026-12-04). Kept by song, as a collection's songs come
+    /// from different albums; never for an album's page, which shows that album.</remarks>
+    public static async Task<string?> Find(Ask a, Action<string> log)
     {
-        var key = Key(a.Artist, a.Album);
-        if (key.Length < 3) return Task.FromResult<string?>("");
+        var url = await Cached(Key(a.Artist, a.Album), () => MatchAlbum(a, log), log);
+        if (url != "" || !IsSongAsk(a)) return url;
+        return await Cached(SongKey(a), () => MatchSong(a, log), log);
+    }
+
+    /// <summary>Whether the interface asked for the song playing (its album, its one song), not an album page.</summary>
+    public static bool IsSongAsk(Ask a) => a.Songs.Length == 1 && a.Count == 0;
+    static string SongKey(Ask a) => "song|" + Key(a.Artist, a.Songs[0]);
+
+    static Task<string?> Cached(string key, Func<Task<string?>> look, Action<string> log)
+    {
+        if (key.Length < 3 || key.EndsWith('|')) return Task.FromResult<string?>("");
         lock (asking)
         {
             var k = Load();
             if (k.TryGetValue(key, out var have) && (have.Url.Length > 0 || (DateTime.UtcNow - have.At < NoneFor && have.At > NoneBefore)))
                 return Task.FromResult<string?>(have.Url);
             if (asking.TryGetValue(key, out var running)) return running;
-            var task = Look(a, key, log);
+            var task = Look(look, key, log);
             asking[key] = task;
             return task;
         }
     }
 
+    // Which kept entry gave the interface its video: the album's, else the song's.
+    static string? FoundUnder(Ask a)
+    {
+        var album = Key(a.Artist, a.Album);
+        if (Load().TryGetValue(album, out var have) && have.Url.Length > 0) return album;
+        return IsSongAsk(a) ? SongKey(a) : null;
+    }
+
     /// <summary>The interface couldn't play it: looked up afresh next time.</summary>
-    public static void Forget(string artist, string album)
+    public static void Forget(Ask a)
     {
-        lock (asking) { if (Load().Remove(Key(artist, album))) Save(); }
+        lock (asking) { if (FoundUnder(a) is { } key && Load().Remove(key)) Save(); }
     }
 
-    /// <summary>The interface found the album's video hardly moves but jumps (a still that flickers):
-    /// kept as having none, and looked up again only when other albums without one are.</summary>
-    public static void KeepStill(string artist, string album)
+    /// <summary>The interface found the video hardly moves but jumps (a still that flickers): kept as
+    /// none, and looked up again only when others without one are.</summary>
+    public static void KeepStill(Ask a)
     {
-        var key = Key(artist, album);
-        if (key.Length < 3) return;
-        lock (asking) { Load()[key] = new Kept("", DateTime.UtcNow); Save(); }
+        lock (asking) { if (FoundUnder(a) is { } key && key.Length >= 3) { Load()[key] = new Kept("", DateTime.UtcNow); Save(); } }
     }
 
-    static async Task<string?> Look(Ask a, string key, Action<string> log)
+    // The song's first album on Apple (the earliest out, by the same artist, this one too under another
+    // name; not a collection of various artists), and that album's video. Albums go before singles, which
+    // come out first but rarely have one ("Goodbye" before "7"). At most three albums' pages are asked.
+    static async Task<string?> MatchSong(Ask a, Action<string> log)
+    {
+        var song = Plain(Bare(a.Songs[0]));
+        var artist = Plain(FirstArtist(a.Artist));
+        if (song.Length == 0) return "";
+        var term = (FirstArtist(a.Artist) + " " + Bare(a.Songs[0])).Trim();
+        if (term.Length > 200) term = term[..200];
+        using var found = await Json("https://itunes.apple.com/search?entity=song&limit=25&country=us&term=" + Uri.EscapeDataString(term));
+        if (found == null) return null;
+        var albums = found.RootElement.GetProperty("results").EnumerateArray()
+            .Where(r => Str(r, "wrapperType") == "track" && r.TryGetProperty("collectionId", out _)
+                && Plain(Bare(Str(r, "trackName"))) == song
+                && ContainsWords(Plain(Str(r, "artistName")), artist)
+                && !Plain(Str(r, "collectionArtistName")).Contains("various", StringComparison.Ordinal))
+            .Select(r => (id: r.GetProperty("collectionId").GetInt64(), date: Str(r, "releaseDate"), single: Int(r, "trackCount") is > 0 and < 5))
+            .Where(c => c.date.Length >= 10)
+            .OrderBy(c => c.single).ThenBy(c => c.date, StringComparer.Ordinal)
+            .Select(c => c.id).Distinct().Take(3).ToList();
+        if (albums.Count == 0) { log("motion cover: song not on Apple Music"); return ""; }
+        foreach (var id in albums)
+        {
+            var video = await AlbumVideo(id, log);
+            if (video != "") return video;
+        }
+        return "";
+    }
+
+    // The album page's video, "" for none, null when Apple didn't answer.
+    static async Task<string?> AlbumVideo(long id, Action<string> log)
+    {
+        var page = await Text("https://music.apple.com/us/album/" + id.ToString(CultureInfo.InvariantCulture), paced: true);
+        if (page == null) return null;
+        var at = page.IndexOf("\"motionDetailSquare\"", StringComparison.Ordinal);
+        var m = at < 0 ? System.Text.RegularExpressions.Match.Empty : VideoLink().Match(page, at, Math.Min(4000, page.Length - at));
+        if (!m.Success) { log("motion cover: none for this album"); return ""; }
+        var video = await PlayableOf(Regex.Unescape(m.Groups[1].Value));
+        log(video == null ? "motion cover: no answer" : video.Length > 0 ? "motion cover: found" : "motion cover: no playable kind");
+        return video;
+    }
+
+    static async Task<string?> Look(Func<Task<string?>> look, string key, Action<string> log)
     {
         string? url = null;
-        try { url = await MatchAlbum(a, log); }
+        try { url = await look(); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or IOException or UriFormatException)
         {
             log("motion cover: " + e.GetType().Name);
@@ -140,14 +204,7 @@ public static partial class MotionCovers
                 .Where(r => Str(r, "wrapperType") == "track").Select(r => Plain(Bare(Str(r, "trackName")))).ToList();
             if (!SameSongs(a.Songs, names)) continue;
 
-            var page = await Text("https://music.apple.com/us/album/" + c.id.ToString(CultureInfo.InvariantCulture), paced: true);
-            if (page == null) return null;
-            var at = page.IndexOf("\"motionDetailSquare\"", StringComparison.Ordinal);
-            var m = at < 0 ? System.Text.RegularExpressions.Match.Empty : VideoLink().Match(page, at, Math.Min(4000, page.Length - at));
-            if (!m.Success) { log("motion cover: none for this album"); return ""; }
-            var video = await PlayableOf(Regex.Unescape(m.Groups[1].Value));
-            log(video == null ? "motion cover: no answer" : video.Length > 0 ? "motion cover: found" : "motion cover: no playable kind");
-            return video;
+            return await AlbumVideo(c.id, log);
         }
         log("motion cover: no matching album");
         return "";

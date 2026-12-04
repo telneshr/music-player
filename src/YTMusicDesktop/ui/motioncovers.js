@@ -12,7 +12,11 @@ const MotionCovers = (() => {
   const pictures = new Set(); // every picture asked about (a handful), to show again when turned back on
   let on = true, light = false;
 
-  const keyOf = (a) => a.artist + '\n' + a.album;
+  // The song playing (one song, no count) is asked by song as well: on an album without one, the app
+  // looks for its song's first album's (MotionCovers.cs), which differs from song to song.
+  const songOf = (a) => (a.songs && a.songs.length === 1 && !a.count ? String(a.songs[0]) : '');
+  const keyOf = (a) => a.artist + '\n' + a.album + (songOf(a) ? '\n' + songOf(a) : '');
+  const albumPart = (key) => key.split('\n').slice(0, 2).join('\n');
 
   function ask(a, then) {
     const key = keyOf(a);
@@ -27,7 +31,7 @@ const MotionCovers = (() => {
   // Beach's moving cover away until telnes restarted, 2026-12-04.)
   const AGAIN_MS = 2 * 60 * 1000;
   function answer(m) {
-    const key = m.artist + '\n' + m.album;
+    const key = m.artist + '\n' + m.album + (m.song ? '\n' + m.song : '');
     const url = typeof m.url === 'string' && /^https:\/\/mvod\.itunes\.apple\.com\//.test(m.url) ? m.url : '';
     if (m.unknown) {
       setTimeout(() => pictures.forEach((img) => {
@@ -163,7 +167,8 @@ const MotionCovers = (() => {
     pictures.add(img);
     if (!key || !on) { clear(img); return; }
     if (img.motion && img.motionKey === key) return;
-    clear(img);
+    // The next song of the same album keeps the video while it's asked (the same, mostly: no restart).
+    if (!img.motionKey || albumPart(img.motionKey) !== albumPart(key)) clear(img);
     ask(a, (url) => {
       if (img.motionWant !== key || !on) return;
       if (!url) { clear(img); return; }

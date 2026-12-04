@@ -596,10 +596,10 @@ public partial class MainWindow : Window
                 if (MotionCovers.Read(id ?? "") is { } ask) _ = SendMotionCover(ask);
                 return;
             case "motionCoverFailed":
-                if (MotionCovers.Read(id ?? "") is { } failed) MotionCovers.Forget(failed.Artist, failed.Album);
+                if (MotionCovers.Read(id ?? "") is { } failed) MotionCovers.Forget(failed);
                 return;
             case "motionCoverStill":
-                if (MotionCovers.Read(id ?? "") is { } still) MotionCovers.KeepStill(still.Artist, still.Album);
+                if (MotionCovers.Read(id ?? "") is { } still) MotionCovers.KeepStill(still);
                 return;
             case "openBetterLyrics":
                 OpenInBrowser(new Uri("https://betterlyrics.org"));
@@ -731,7 +731,7 @@ public partial class MainWindow : Window
     async Task SendMotionCover(MotionCovers.Ask ask)
     {
         var url = await MotionCovers.Find(ask, Log);
-        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "motionCover", artist = ask.Artist, album = ask.Album, url = url ?? "", unknown = url == null }));
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "motionCover", artist = ask.Artist, album = ask.Album, song = MotionCovers.IsSongAsk(ask) ? ask.Songs[0] : "", url = url ?? "", unknown = url == null }));
     }
 
     // ---------- lyrics from the Better Lyrics API ----------
