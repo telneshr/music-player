@@ -1,0 +1,75 @@
+/* Timings from telnes.de: used only for exactly the words LRCLIB has. All lines are made up. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { formatTiming, textCheck, textLines, type OwnTiming } from '../src/owntiming.ts';
+import { checkShared, TELNES_DE } from '../src/telnesde.ts';
+import { MemoryStorage } from '../src/cache.ts';
+import { LyricsEngine } from '../src/engine.ts';
+import { fakeResponse } from '../demo/fake-lrclib.ts';
+import type { FetchLike } from '../src/lrclib.ts';
+import type { LrcRecord } from '../src/types.ts';
+
+const upload: LrcRecord = {
+  id: 123456, trackName: 'Paper Boats', artistName: 'Demo Band', duration: 30,
+  syncedLyrics: '[00:02.00]Paper boats on the river\n[00:05.00][Chorus]\n[00:06.00]drift  away\n[00:09.00]',
+  plainLyrics: 'Paper boats on the river\n[Chorus]\ndrift away',
+};
+const w = (t: number | null, end: number | null = null) => ({ t, end });
+const timing = (o: Partial<OwnTiming> = {}): OwnTiming => ({
+  song: 'Paper Boats', artist: 'Demo Band', length: 30, lrclib: 123456, check: textCheck(textLines(upload)),
+  lines: [[w(2, 2.4), w(2.4), w(null), w(3.1, 3.4), w(3.4, 4.5)], null, [w(6), w(6.6)]], ...o,
+});
+const song = { title: 'Paper Boats', artist: 'Demo Band', album: '', duration: 30, videoId: 'abcdefghijk' };
+const until = async (cond: () => boolean) => { const t0 = Date.now(); while (!cond()) { if (Date.now() - t0 > 4000) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 10)); } };
+
+function engine(site: { status: number; body?: string }, asked: { url: string; key: string | undefined }[] = []) {
+  const fetch = (async (url: string, init?: { headers?: Record<string, string> }) => {
+    if (url.startsWith(TELNES_DE)) {
+      asked.push({ url, key: init?.headers?.['X-Telnes-Key'] });
+      return { status: site.status, ok: site.status === 200, headers: { get: () => null }, json: async () => ({}), text: async () => site.body ?? '' };
+    }
+    if (url.includes('lrclib')) return fakeResponse({ status: 200, body: url.includes('/search') ? [upload] : upload });
+    return fakeResponse({ status: 404, body: {} });
+  }) as unknown as FetchLike;
+  return new LyricsEngine({ fetch, storage: new MemoryStorage(), debounceMs: 0, durationWaitMs: 0 });
+}
+
+test('a shared timing is used only for the same upload and exactly its words', () => {
+  assert.ok(typeof checkShared(upload, formatTiming(timing())) === 'object');
+  assert.equal(checkShared(upload, formatTiming(timing({ lrclib: 999 }))), 'mismatch');
+  // Same number of words per line but changed text: used for one's own file, not for one from the site.
+  assert.equal(checkShared(upload, formatTiming(timing({ check: '00000000' }))), 'mismatch');
+  assert.equal(checkShared(upload, 'not a timing file'), 'failed');
+});
+
+test('get timing from telnes.de: asked by the LRCLIB id with the app key, then shown and kept', async () => {
+  const asked: { url: string; key: string | undefined }[] = [];
+  const e = engine({ status: 200, body: formatTiming(timing()) }, asked);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  assert.equal(e.canGetSharedTiming(), true);
+  assert.equal(await e.getSharedTiming(), 'ok');
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].url, TELNES_DE + '/api/timing/123456');
+  assert.ok(asked[0].key && asked[0].key.length > 10);
+  assert.equal(e.model.mine, 123456);
+  assert.equal(e.model.hasWords, true);
+  assert.equal(e.ownTimingMade(e.key), 'hand');
+  // Kept as the song's own timing: the menu entry goes (a timing by hand isn't replaced).
+  assert.equal(e.canGetSharedTiming(), false);
+});
+
+test('nothing on telnes.de, a different text, or no answer: nothing changes', async () => {
+  for (const [site, said] of [
+    [{ status: 404 }, 'none'],
+    [{ status: 200, body: formatTiming(timing({ check: 'abcdef12' })) }, 'mismatch'],
+    [{ status: 500 }, 'failed'],
+  ] as const) {
+    const e = engine(site);
+    e.setTrack(song);
+    await until(() => e.model.kind === 'synced');
+    assert.equal(await e.getSharedTiming(), said);
+    assert.equal(e.model.mine, undefined);
+    assert.equal(e.ownTimingMade(e.key), null);
+  }
+});

@@ -7,6 +7,7 @@ import { Amll } from './amll.ts';
 import { FIRST_AMLL, FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics, rankOf } from './unison.ts';
 import { asLineTimed } from './timing.ts';
 import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming, type WordTime } from './owntiming.ts';
+import { sharedTiming } from './telnesde.ts';
 import { toLyricsfile } from './unison.ts';
 import { parseLRC, parseLyricsfile } from './parse.ts';
 import type { UploadDraft } from './publish.ts';
@@ -340,8 +341,10 @@ export class LyricsEngine implements LyricsHost {
   private readonly onChange: (what: ChangeKind) => void;
   private readonly onNotice: (msg: string) => void;
   private readonly debounceMs: number;
+  private readonly fetchFn: FetchLike;
 
   constructor(o: EngineOptions = {}) {
+    this.fetchFn = o.fetch || ((url, init) => globalThis.fetch(url, init as RequestInit) as any);
     this.now = o.now || (() => Date.now());
     this.perfNow = o.perfNow || (() => performance.now());
     this.onChange = o.onChange || (() => {});
@@ -937,6 +940,29 @@ export class LyricsEngine implements LyricsHost {
     const e = this.key ? this.store.get<OwnTimingEntry>(this.timingKey(this.key)) : null;
     if (!e || !parseTiming(e.file)) return null;
     return { name: [this.media.artist, this.media.title].filter(Boolean).join(' - ') || 'timing', text: e.file };
+  }
+  /** Can a timing be fetched from telnes.de (LRCLIB has the song's text, and there's no timing by hand)? */
+  canGetSharedTiming(): boolean { return !!this.key && !this.timing && !!this.timingBase() && this.ownTimingMade(this.key) !== 'hand'; }
+  /** Fetches telnes.de's timing for the LRCLIB upload, and keeps and shows it as this song's own timing,
+   *  only if it was made for exactly the words LRCLIB has. */
+  async getSharedTiming(): Promise<'ok' | 'none' | 'mismatch' | 'failed'> {
+    const key = this.key, base = this.timingBase();
+    if (!key || !base || !this.canGetSharedTiming()) return 'none';
+    const got = await sharedTiming(this.fetchFn, base);
+    if (typeof got === 'string') return got;
+    if (this.key !== key || this.timing) return 'failed';
+    const r = applyTiming(base, got.f);
+    if (!r) return 'mismatch';
+    this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(got.f), r } satisfies OwnTimingEntry);
+    this.store.remove(this.pickKey(key)); // (a pick made before would hide it)
+    this.ownPick = false;
+    this.reoffer();
+    this.picker.stop();
+    this.showing = r;
+    this.model = this.build(r);
+    this.applyCachedTr();
+    this.onChange('lyrics');
+    return 'ok';
   }
   /* ---------- timing the words by AI, on this PC (the app's AiTiming) ---------- */
 

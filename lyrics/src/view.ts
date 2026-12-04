@@ -1054,6 +1054,7 @@ export class LyricsView {
       this.onAiTime && e.aiRequest() ? this.menuEntry(again ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
       this.onAiTime && this.cloudTiming && e.aiRequest() ? this.menuEntry(again ? 'Time the words with ElevenLabs again' : 'Time the words with ElevenLabs', () => this.aiTime(true)) : null,
       e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again yourself' : 'Time the words yourself', () => this.startTiming(item)) : null,
+      e.canGetSharedTiming() ? this.menuEntry('Get timing from telnes.de', () => void this.getSharedTiming()) : null,
       mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
       this.onUpload && e.uploadDraft() ? this.menuEntry('Upload to LRCLIB…', () => this.openUpload(near())) : null,
       mine ? this.menuEntry(byAi ? 'Delete the AI’s timing' : 'Delete your timing', () => this.deleteTiming(byAi, () => e.deleteOwnTiming())) : null,
@@ -1484,6 +1485,15 @@ export class LyricsView {
     }
     this.previewUntil = 0;
     this.engine.stopTiming();
+  }
+  private async getSharedTiming() {
+    const said = {
+      ok: 'Timing from telnes.de loaded. It shows for this song from now on.',
+      none: 'telnes.de has no timing for these lyrics yet.',
+      mismatch: 'telnes.de’s timing is for a different version of these lyrics, so it wasn’t used.',
+      failed: 'Couldn’t get the timing from telnes.de. Try again later.',
+    };
+    this.toast(said[await this.engine.getSharedTiming()]);
   }
   private exportTiming() {
     const f = this.engine.ownTimingFile();

@@ -4734,6 +4734,39 @@ ${exception.mark.snippet}`;
     };
   }
 
+  // src/telnesde.ts
+  var TELNES_DE = "https://telnes-de.telnes-plan-worker.workers.dev";
+  var READ_KEY = "5ykdNBnFk2jttPqpBfqD5WoDJ-GGN76w";
+  var TIMEOUT_MS4 = 1e4;
+  async function sharedTiming(fetchFn, base, signal) {
+    const id = Number(base.id);
+    if (!(id > 0)) return "none";
+    const ctl = new AbortController();
+    const stop = () => ctl.abort();
+    const t = setTimeout(stop, TIMEOUT_MS4);
+    if (signal) signal.addEventListener("abort", stop, { once: true });
+    let text;
+    try {
+      const res = await fetchFn(`${TELNES_DE}/api/timing/${id}`, { headers: { "X-Telnes-Key": READ_KEY }, signal: ctl.signal });
+      if (res.status === 404) return "none";
+      if (!res.ok) return "failed";
+      text = await res.text();
+    } catch {
+      return "failed";
+    } finally {
+      clearTimeout(t);
+      if (signal) signal.removeEventListener("abort", stop);
+    }
+    return checkShared(base, text);
+  }
+  function checkShared(base, text) {
+    const f = parseTiming(text);
+    if (!f) return "failed";
+    const lines = textLines(base);
+    if (f.lrclib !== Number(base.id) || f.check !== textCheck(lines) || f.lines.length !== lines.length) return "mismatch";
+    return { f };
+  }
+
   // src/cache.ts
   var MemoryStorage = class {
     m = /* @__PURE__ */ new Map();
@@ -6777,7 +6810,9 @@ ${JSON.stringify(lines)}` }] }],
     onChange;
     onNotice;
     debounceMs;
+    fetchFn;
     constructor(o = {}) {
+      this.fetchFn = o.fetch || ((url, init) => globalThis.fetch(url, init));
       this.now = o.now || (() => Date.now());
       this.perfNow = o.perfNow || (() => performance.now());
       this.onChange = o.onChange || (() => {
@@ -7400,6 +7435,31 @@ ${JSON.stringify(lines)}` }] }],
       const e = this.key ? this.store.get(this.timingKey(this.key)) : null;
       if (!e || !parseTiming(e.file)) return null;
       return { name: [this.media.artist, this.media.title].filter(Boolean).join(" - ") || "timing", text: e.file };
+    }
+    /** Can a timing be fetched from telnes.de (LRCLIB has the song's text, and there's no timing by hand)? */
+    canGetSharedTiming() {
+      return !!this.key && !this.timing && !!this.timingBase() && this.ownTimingMade(this.key) !== "hand";
+    }
+    /** Fetches telnes.de's timing for the LRCLIB upload, and keeps and shows it as this song's own timing,
+     *  only if it was made for exactly the words LRCLIB has. */
+    async getSharedTiming() {
+      const key = this.key, base = this.timingBase();
+      if (!key || !base || !this.canGetSharedTiming()) return "none";
+      const got = await sharedTiming(this.fetchFn, base);
+      if (typeof got === "string") return got;
+      if (this.key !== key || this.timing) return "failed";
+      const r = applyTiming(base, got.f);
+      if (!r) return "mismatch";
+      this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(got.f), r });
+      this.store.remove(this.pickKey(key));
+      this.ownPick = false;
+      this.reoffer();
+      this.picker.stop();
+      this.showing = r;
+      this.model = this.build(r);
+      this.applyCachedTr();
+      this.onChange("lyrics");
+      return "ok";
     }
     /* ---------- timing the words by AI, on this PC (the app's AiTiming) ---------- */
     /** Whether this song's own timing was made by hand or by the AI (null: there's none). */
@@ -10011,6 +10071,7 @@ ${JSON.stringify(lines)}` }] }],
         this.onAiTime && e.aiRequest() ? this.menuEntry(again ? "Time the words with AI again" : "Time the words with AI", () => this.aiTime()) : null,
         this.onAiTime && this.cloudTiming && e.aiRequest() ? this.menuEntry(again ? "Time the words with ElevenLabs again" : "Time the words with ElevenLabs", () => this.aiTime(true)) : null,
         e.canTimeWords() ? this.menuEntry(mine ? "Time the words again yourself" : "Time the words yourself", () => this.startTiming(item)) : null,
+        e.canGetSharedTiming() ? this.menuEntry("Get timing from telnes.de", () => void this.getSharedTiming()) : null,
         mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
         this.onUpload && e.uploadDraft() ? this.menuEntry("Upload to LRCLIB…", () => this.openUpload(near())) : null,
         mine ? this.menuEntry(byAi ? "Delete the AI’s timing" : "Delete your timing", () => this.deleteTiming(byAi, () => e.deleteOwnTiming())) : null,
@@ -10476,6 +10537,15 @@ ${JSON.stringify(lines)}` }] }],
       }
       this.previewUntil = 0;
       this.engine.stopTiming();
+    }
+    async getSharedTiming() {
+      const said = {
+        ok: "Timing from telnes.de loaded. It shows for this song from now on.",
+        none: "telnes.de has no timing for these lyrics yet.",
+        mismatch: "telnes.de’s timing is for a different version of these lyrics, so it wasn’t used.",
+        failed: "Couldn’t get the timing from telnes.de. Try again later."
+      };
+      this.toast(said[await this.engine.getSharedTiming()]);
     }
     exportTiming() {
       const f = this.engine.ownTimingFile();

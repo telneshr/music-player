@@ -1,0 +1,47 @@
+/* Word timings from telnes.de, the user's own site (its code: Documents\telnes\telnes-de). It keeps
+   only the times (a "telnes timing 2" file, see owntiming.ts) for an LRCLIB upload, by its id, never
+   lyrics: the words come from LRCLIB here. A timing is used only when it was made for exactly the
+   words LRCLIB has now (the same upload and the same text check). */
+import { parseTiming, textCheck, textLines, type OwnTiming } from './owntiming.ts';
+import type { FetchLike } from './lrclib.ts';
+import type { LrcRecord } from './types.ts';
+
+/** Where telnes.de's API answers (Cloudflare's address until telnes.de itself points there). */
+export const TELNES_DE = 'https://telnes-de.telnes-plan-worker.workers.dev';
+/** Lets telnes read (it ships in the app, so it keeps out passers-by, not the determined). */
+const READ_KEY = '5ykdNBnFk2jttPqpBfqD5WoDJ-GGN76w';
+const TIMEOUT_MS = 10000;
+
+export type SharedTiming = { f: OwnTiming } | 'none' | 'mismatch' | 'failed';
+
+/** The timing telnes.de has for this LRCLIB upload, checked against the upload's words. */
+export async function sharedTiming(fetchFn: FetchLike, base: LrcRecord, signal?: AbortSignal): Promise<SharedTiming> {
+  const id = Number(base.id);
+  if (!(id > 0)) return 'none';
+  const ctl = new AbortController();
+  const stop = () => ctl.abort();
+  const t = setTimeout(stop, TIMEOUT_MS);
+  if (signal) signal.addEventListener('abort', stop, { once: true });
+  let text: string;
+  try {
+    const res = await fetchFn(`${TELNES_DE}/api/timing/${id}`, { headers: { 'X-Telnes-Key': READ_KEY }, signal: ctl.signal });
+    if (res.status === 404) return 'none';
+    if (!res.ok) return 'failed';
+    text = await res.text();
+  } catch {
+    return 'failed';
+  } finally {
+    clearTimeout(t);
+    if (signal) signal.removeEventListener('abort', stop);
+  }
+  return checkShared(base, text);
+}
+
+/** A timing file for this upload, if it was made for exactly its words now. */
+export function checkShared(base: LrcRecord, text: string): SharedTiming {
+  const f = parseTiming(text);
+  if (!f) return 'failed';
+  const lines = textLines(base);
+  if (f.lrclib !== Number(base.id) || f.check !== textCheck(lines) || f.lines.length !== lines.length) return 'mismatch';
+  return { f };
+}
