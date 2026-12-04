@@ -286,8 +286,8 @@ function aiHearsIt(say) {
 // "Time with AI" while Spotify plays: the AI listens to YouTube Music's page, so the song moves there (its
 // YouTube Music twin, from the same moment) and the timing starts once it plays there.
 const AI_SWITCH_MS = 25000;
-let aiSwitch = null; // { video, pos, seeked, until }
-async function aiOnYouTube() {
+let aiSwitch = null; // { video, pos, seeked, until, fixes, note, from }
+async function aiOnYouTube(req) {
   const s = lastStateSeen;
   const twin = await youTubeTwin(s);
   if (!twin || !twin.endpoint || !twin.endpoint.watchEndpoint) {
@@ -295,7 +295,10 @@ async function aiOnYouTube() {
     return;
   }
   if (state.id !== s.id) return; // (another song started meanwhile)
-  aiSwitch = { video: twin.id, pos: Math.max(0, Number(s.pos) || 0), seeked: false, until: Date.now() + AI_SWITCH_MS };
+  // (The lines marked and the note go with it: asked again there, they're marked again. Without them only
+  // the whole song was asked for, heard again from the start: 2026-12-04, a word marked held too long.)
+  aiSwitch = { video: twin.id, pos: Math.max(0, Number(s.pos) || 0), seeked: false, until: Date.now() + AI_SWITCH_MS,
+    fixes: req && req.fixes && req.fixes.length ? req.fixes : null, note: (req && req.note) || '', from: s.title || '' };
   toast('Playing this from YouTube Music, so the AI can listen to it.');
   send('play', 0, JSON.stringify({ watchEndpoint: twin.endpoint.watchEndpoint }));
 }
@@ -307,13 +310,38 @@ function aiSwitchCheck(s) {
   if (Date.now() > w.until) { aiSwitch = null; return; }
   if (s.source === 'spotify' || s.id !== w.video || !s.playing) return;
   if (!w.seeked) { w.seeked = true; if (w.pos > 3) send('seek', w.pos); return; }
-  const api = lyricsApi(), req = api && api.engine.aiRequest();
-  if (!req) return;
+  const api = lyricsApi(), made = api && api.engine.aiRequest(w.fixes);
+  if (!made) return;
+  const req = { ...made, ...(w.fixes ? { fixes: w.fixes } : {}), ...(w.note ? { note: w.note } : {}) };
   aiSwitch = null;
+  aiBack = { key: req.key, video: w.video, from: w.from, pos: w.pos, dur: 0, ended: false };
   askAi(req, false);
 }
+// Once the AI has heard what it needs, the song goes back to Spotify: at the same moment while the
+// YouTube Music twin still plays, or to Spotify's next song when the twin played to its end. Not when
+// another song was picked meanwhile, Spotify was played again, or the timing was stopped.
+let aiBack = null; // { key, video, from, pos, dur, ended }
+function aiBackFollow(s) {
+  const b = aiBack;
+  if (!b || s.source === 'spotify') { if (b && s.source === 'spotify' && s.playing) aiBack = null; return; }
+  if (s.id === b.video) { b.pos = Number(s.pos) || 0; b.dur = Number(s.dur) || b.dur; b.ended = false; return; }
+  if (!s.id) return;
+  // Another song: the twin's end (the page went on by itself) or one picked.
+  if (!b.ended && b.dur > 0 && b.pos >= b.dur - 4) { b.ended = true; b.video = ''; return; }
+  if (!b.ended) aiBack = null;
+}
+function aiBackDone(key, st) {
+  const b = aiBack;
+  if (!b || b.key !== key || /^listening/.test(st)) return; // ('working': all heard, the rest is on this PC)
+  aiBack = null;
+  if (st === 'stopped' || state.source === 'spotify' || !$('spotifyOn').checked) return;
+  const here = !b.ended && state.id === b.video;
+  if (!here && !b.ended) return;
+  send('spotifyBack', 0, JSON.stringify({ title: b.from, at: here ? Math.max(0, Number(lastStateSeen && lastStateSeen.pos) || b.pos) : -1 }));
+  toast(here ? 'The AI heard what it needed, so the song goes on from Spotify.' : 'The AI heard the song, so Spotify plays on.');
+}
 function askAi(req, auto) {
-  if (!auto && state.source === 'spotify') { aiOnYouTube(); return; }
+  if (!auto && state.source === 'spotify') { aiOnYouTube(req); return; }
   if (!state.id || !aiHearsIt(!auto)) return;
   aiAskedFor.add(req.key);
   aiJob(req.key, 'time');
@@ -345,6 +373,7 @@ function onAiMessage(m) {
   const api = lyricsApi();
   const now = !!api && api.engine.key === m.key;
   aiJobState(m.key, m.type === 'aiStatus' ? m.state : 'done');
+  aiBackDone(m.key, m.type === 'aiStatus' ? m.state : 'done');
   if (m.type === 'aiTimed') {
     const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends);
     // (ElevenLabs was asked: who timed it, or why it didn't, and that the AI here did instead.)
@@ -698,6 +727,7 @@ const reportAge = (s) => (s.playing && s.at > 0 && parkedAt == null ? Math.max(0
 
 function applyState(s) {
   aiSwitchCheck(s);
+  aiBackFollow(s);
   // YouTube's own pick when the page opens can be a different song from the one last played here.
   // Only something actually started replaces the song waiting to continue.
   const onlyLoaded = !s.playing && (s.playerState === -1 || s.playerState === 5);

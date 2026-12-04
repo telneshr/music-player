@@ -254,6 +254,18 @@
     shuffle: () => { const b = shuffleButton(); if (b) b.click(); },
     repeat: () => click('control-button-repeat'),
     jump: (c) => jumpTo(Number(c.value), String(c.id || '')),
+    // Back from YouTube Music (the AI listened there): the same song at that moment, if it's still the one
+    // here; else, or when it was over, the next one.
+    aiBack: (c) => {
+      const m = ms && ms.metadata, same = m && c.title && core(m.title) === core(String(c.title));
+      if (same && Number.isFinite(c.value) && c.value >= 0) {
+        if (!act('seekto', { seekTime: c.value, fastSeek: false })) seekTo(c.value);
+        setTimeout(() => { if (!isPlaying() && !act('play')) click('control-button-playpause'); }, 300);
+      } else {
+        if (!act('nexttrack')) click('control-button-skip-forward');
+        setTimeout(() => { if (!isPlaying() && !act('play')) click('control-button-playpause'); }, 800);
+      }
+    },
   };
 
   // ---------- one song of a telnes mixed playlist ----------

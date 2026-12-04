@@ -237,7 +237,7 @@ export class LyricsView {
   onSaveTiming: ((name: string, text: string) => void) | null = null;
   /** Set by the host when it can time words by AI: given what engine.aiRequest() says, it listens to the
    *  song and hands back the starts (engine.saveAiTiming). */
-  onAiTime: ((req: NonNullable<ReturnType<LyricsEngine['aiRequest']>> & { note?: string; cloud?: boolean }) => void) | null = null;
+  onAiTime: ((req: NonNullable<ReturnType<LyricsEngine['aiRequest']>> & { note?: string; cloud?: boolean; fixes?: { item: number; fix: string[]; word?: number; start?: number }[] }) => void) | null = null;
   /** Set by the host: an ElevenLabs key is saved, so the timing menu also offers timing by ElevenLabs. */
   cloudTiming = false;
   /** Set by the host: the AI's timing of this song was deleted (it stops timing it, if it still is). */
@@ -459,6 +459,7 @@ export class LyricsView {
         this.timingKeys.append(k, el('span', 'ltiming-keywhat', what));
       }
     }
+    this.useLayoutLabels();
     let keysOpen = true;
     try { keysOpen = localStorage.getItem('lyrics.timingKeys') !== '0'; } catch { /* (no storage) */ }
     this.timingKeys.hidden = !keysOpen;
@@ -1276,7 +1277,8 @@ export class LyricsView {
     this.stopChoosing();
     const time = (fixes: { item: number; fix: string[]; word?: number; start?: number }[]) => {
       const req = e.aiRequest(fixes);
-      if (req && this.onAiTime) this.onAiTime(noteText ? { ...req, note: noteText } : req);
+      // (The marks go too: asked again elsewhere (a Spotify song moves to YouTube Music first), they're made again.)
+      if (req && this.onAiTime) this.onAiTime({ ...req, fixes, ...(noteText ? { note: noteText } : {}) });
       // (Never nothing at all: say it couldn't be asked.)
       if (!req && fixes.length) this.toast('The AI couldn’t be asked to time these lines again. To fix them yourself, right-click a line and choose “Adjust the timing…”.', 8000);
       return !!req;
@@ -1307,6 +1309,25 @@ export class LyricsView {
     const at = out.unread.map((i) => e.model.items[i]).filter(Boolean).map((it) => Math.floor(it.t / 60) + ':' + String(Math.floor(it.t % 60)).padStart(2, '0'));
     const left = at.length ? ` Your notes on the line${at.length > 1 ? 's' : ''} at ${at.slice(0, 6).join(', ')}${at.length > 6 ? '…' : ''} asked for something the AI can’t do (it can only move lines or words, or slow them down): fix ${at.length > 1 ? 'those' : 'that'} with “Adjust the timing…”.` : '';
     this.toast(said + (timed ? ' Timing again…' : out.speakers.length ? '' : ' Nothing to change.') + left, left ? 12000 : 7000);
+  }
+
+  // The keys for fine-tuning are the two right of P, wherever they are: [ and ] on an English keyboard,
+  // Ü and + on a German one (which has no keys of their own for brackets). Their names are shown as this
+  // keyboard has them.
+  private useLayoutLabels() {
+    const show = (l: string, r: string) => {
+      if (l === '[' && r === ']') return;
+      const swap = (t: string) => t.replace('[', l).replace(']', r);
+      this.timingKeys.querySelectorAll('kbd').forEach((k) => { if (/[[\]]/.test(k.textContent || '')) k.textContent = swap(k.textContent || ''); });
+      this.timingNudges.forEach((b) => { b.title = swap(b.title); });
+    };
+    const kb = (navigator as unknown as { keyboard?: { getLayoutMap?: () => Promise<Map<string, string>> } }).keyboard;
+    const guess = () => { if (/^de(-|$)/i.test(navigator.language || '')) show('Ü', '+'); };
+    if (!kb || !kb.getLayoutMap) { guess(); return; }
+    kb.getLayoutMap().then((map) => {
+      const l = map.get('BracketLeft'), r = map.get('BracketRight');
+      if (l && r) show(l.toUpperCase(), r.toUpperCase()); else guess();
+    }).catch(guess);
   }
 
   /* ---------- adjusting a line's word timing by hand ---------- */
@@ -1498,7 +1519,8 @@ export class LyricsView {
       if (!ev.repeat) this.cancelTiming();
       return true;
     }
-    // [ ]: the picked word's start earlier or later by the step; with Shift, its end.
+    // [ ] (Ü + on a German keyboard: the same two keys): the picked word's start earlier or later by the
+    // step; with Shift, its end.
     if (ev.code === 'BracketLeft' || ev.code === 'BracketRight') {
       this.nudgeTiming(ev.shiftKey ? 'end' : 'start', ev.code === 'BracketLeft' ? -1 : 1);
       return true;

@@ -150,6 +150,25 @@ public partial class MainWindow
         else Player.CoreWebView2?.PostWebMessageAsJson(pause);
     }
 
+    /// <summary>The AI has heard the YouTube Music twin of a Spotify song: Spotify's page plays on, at that
+    /// moment (at: seconds) if it still holds that song (title), else its next song (at: -1).</summary>
+    void SpotifyBack(string? ask)
+    {
+        if (!spotifyOn || SpotifyPlays) return;
+        string title = ""; double at = -1;
+        try
+        {
+            using var doc = JsonDocument.Parse(ask ?? "{}");
+            var r = doc.RootElement;
+            if (r.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String) title = t.GetString() ?? "";
+            if (r.TryGetProperty("at", out var a) && a.ValueKind == JsonValueKind.Number) at = a.GetDouble();
+        }
+        catch (JsonException) { return; }
+        if (title.Length > 300 || at > 7200) return;
+        Log("spotify back " + (at >= 0 ? "at the same moment" : "to the next song"));
+        Spotify.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "aiBack", title, value = Math.Round(at, 2) }));
+    }
+
     // Commands about the song playing go to the page it plays on.
     // ---------- one song of a mixed playlist, played on Spotify's page (see mixes.js) ----------
     static readonly System.Text.RegularExpressions.Regex SpotifyIdShape = new(@"\A[A-Za-z0-9]{22}\z");

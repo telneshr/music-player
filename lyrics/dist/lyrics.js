@@ -9175,6 +9175,7 @@ ${JSON.stringify(lines)}` }] }],
           this.timingKeys.append(k, el("span", "ltiming-keywhat", what));
         }
       }
+      this.useLayoutLabels();
       let keysOpen = true;
       try {
         keysOpen = localStorage.getItem("lyrics.timingKeys") !== "0";
@@ -10103,7 +10104,7 @@ ${JSON.stringify(lines)}` }] }],
       this.stopChoosing();
       const time = (fixes) => {
         const req = e.aiRequest(fixes);
-        if (req && this.onAiTime) this.onAiTime(noteText ? { ...req, note: noteText } : req);
+        if (req && this.onAiTime) this.onAiTime({ ...req, fixes, ...noteText ? { note: noteText } : {} });
         if (!req && fixes.length) this.toast("The AI couldn’t be asked to time these lines again. To fix them yourself, right-click a line and choose “Adjust the timing…”.", 8e3);
         return !!req;
       };
@@ -10138,6 +10139,34 @@ ${JSON.stringify(lines)}` }] }],
       const at = out.unread.map((i) => e.model.items[i]).filter(Boolean).map((it) => Math.floor(it.t / 60) + ":" + String(Math.floor(it.t % 60)).padStart(2, "0"));
       const left = at.length ? ` Your notes on the line${at.length > 1 ? "s" : ""} at ${at.slice(0, 6).join(", ")}${at.length > 6 ? "…" : ""} asked for something the AI can’t do (it can only move lines or words, or slow them down): fix ${at.length > 1 ? "those" : "that"} with “Adjust the timing…”.` : "";
       this.toast(said + (timed2 ? " Timing again…" : out.speakers.length ? "" : " Nothing to change.") + left, left ? 12e3 : 7e3);
+    }
+    // The keys for fine-tuning are the two right of P, wherever they are: [ and ] on an English keyboard,
+    // Ü and + on a German one (which has no keys of their own for brackets). Their names are shown as this
+    // keyboard has them.
+    useLayoutLabels() {
+      const show = (l, r) => {
+        if (l === "[" && r === "]") return;
+        const swap = (t) => t.replace("[", l).replace("]", r);
+        this.timingKeys.querySelectorAll("kbd").forEach((k) => {
+          if (/[[\]]/.test(k.textContent || "")) k.textContent = swap(k.textContent || "");
+        });
+        this.timingNudges.forEach((b) => {
+          b.title = swap(b.title);
+        });
+      };
+      const kb = navigator.keyboard;
+      const guess = () => {
+        if (/^de(-|$)/i.test(navigator.language || "")) show("Ü", "+");
+      };
+      if (!kb || !kb.getLayoutMap) {
+        guess();
+        return;
+      }
+      kb.getLayoutMap().then((map) => {
+        const l = map.get("BracketLeft"), r = map.get("BracketRight");
+        if (l && r) show(l.toUpperCase(), r.toUpperCase());
+        else guess();
+      }).catch(guess);
     }
     /* ---------- adjusting a line's word timing by hand ---------- */
     startAdjust(item) {
