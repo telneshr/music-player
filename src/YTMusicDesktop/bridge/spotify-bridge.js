@@ -204,6 +204,9 @@
   };
   const rowTitle = (r) => (r.innerText.split('\n').map((x) => x.trim()).find((x) => x && !NOT_TITLE.test(x)) || '').slice(0, 300);
   const queueId = (i, title) => `spq:${i}:${title}`;
+  // Spotify's queue shows 64 px covers (ab67616d00004851...); the same picture at 300 px is the same
+  // address with 00001e02, which Up next needs to look sharp (blurry covers, 2026-12-05).
+  const sharper = (src) => src.replace(/^(https:\/\/i\.scdn\.co\/image\/ab67616d0000)(?:4851|1e02)/, '$1' + '1e02');
   const queueSongs = () => {
     const now = ms && ms.metadata ? ms.metadata.title : '';
     return queueRows().map((r, i) => {
@@ -212,7 +215,7 @@
       return {
         id: queueId(i, title), index: i, title,
         artist: [...r.querySelectorAll('a[href*="/artist/"]')].map((a) => a.textContent.trim()).filter(Boolean).join(', '),
-        art: img && /^https:\/\/i\.scdn\.co\//.test(img.src) ? img.src : '',
+        art: img && /^https:\/\/i\.scdn\.co\//.test(img.src) ? sharper(img.src) : '',
         time: '', explicit: lines.includes('E'), selected: i === 0 && !!now && title === now, spotify: true,
       };
     }).filter((t) => t.title);
