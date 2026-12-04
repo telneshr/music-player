@@ -1703,8 +1703,19 @@ function searchOrder(shelves, bestSong, query, also = [], filter = 'songs') {
     editions.add(key);
     return true;
   });
-  const order = ranked.map((s) => s.i);
+  let order = ranked.map((s) => s.i);
   const best = ranked[0].tier < 2 ? ranked[0] : null;
+
+  // Words from the lyrics ("la lalalalal tonight we party"): no song is named with them, and YouTube found
+  // the song by its words. The songs whose own video it found too go first (YouTube's order among
+  // them) and aren't "less related": On The Floor, there as its official video, had gone under songs
+  // that merely share "tonight" and "party" (2026-12-04).
+  if (!best && words.length >= 3) {
+    // (Its name without what's in brackets: "On The Floor (Radio Edit)" is the song of "On The Floor (Official Music Video)".)
+    const sungIn = (i, v) => { const t = plainWords(v.title + ' ' + (v.subtitle || '')), a = (i.artists || [])[0]; return !!a && nameOf(i.title).length > 0 && hasWords(t, nameOf(i.title)) && hasWords(t, plainWords(a.name)); };
+    const sung = order.filter((i) => isSong(i) && videos.some((v) => sungIn(i, v)));
+    if (sung.length) { order = [...sung, ...order.filter((i) => !sung.includes(i))]; order.sung = new Set(sung); }
+  }
 
   // An artist or album named what was searched leads when the songs found are theirs ("Tame Impala",
   // "Currents"; YouTube's own pick for "Currents" was a little-known band called Currents) or when no
@@ -1806,9 +1817,11 @@ function playsOf(item) {
 
 // Search: the best match large on the left, everything else one under another beside it.
 function renderSearch(shelves, path, bestSong, also) {
-  const [top, ...rest] = searchOrder(shelves, bestSong, lastQuery, also, searchFilter);
+  const ordered = searchOrder(shelves, bestSong, lastQuery, also, searchFilter);
+  const [top, ...rest] = ordered;
   const words = plainWords(lastQuery);
   const isRelated = (i) => {
+    if (ordered.sung && ordered.sung.has(i)) return true; // (found by its lyrics)
     const text = plainWords(i.title + ' ' + (i.subtitle || ''));
     const hits = words.filter((w) => text.some((t) => sameWord(w, t))).length;
     return hits >= Math.ceil(words.length / 2);
