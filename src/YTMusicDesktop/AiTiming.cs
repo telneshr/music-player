@@ -533,8 +533,21 @@ public static class AiTiming
             var plain = c switch { 'đ' or 'ð' => "d", 'ß' => "ss", 'æ' => "ae", 'œ' => "oe", 'ø' => "o", 'ł' => "l", 'þ' => "th", 'ı' => "i", _ => c.ToString() };
             foreach (var d in plain.Normalize(NormalizationForm.FormD)) if (vocab.TryGetValue(d, out var j) && j > 3) ids.Add(j);
         }
-        return ids.ToArray();
+        // A letter written three times or more in a row is one sound held ("Iiiiiiiii", "ooooh"): the model
+        // hears it as one letter, and fourteen asked for had to be found in one long note, which put the
+        // word and the words around it off (Roll with the Wind, 2026-12-04). Two stay two ("see", "all").
+        var one = new List<int>(ids.Count);
+        for (int i = 0; i < ids.Count; i++)
+        {
+            int run = 1;
+            while (i + run < ids.Count && ids[i + run] == ids[i]) run++;
+            if (run >= 3) { one.Add(ids[i]); i += run - 1; } else one.Add(ids[i]);
+        }
+        return one.ToArray();
     }
+
+    // How many letters a word is written with (a held "Iiiiiiii" is long, though heard as one letter).
+    static int Written(string word) => word.Count(char.IsLetter);
 
     /// <summary>Where a line's words are looked for: from half a second before its LRCLIB time to half a
     /// second after the next line's (at most 15 s), and not past the song's end (<paramref name="length"/>,
@@ -869,7 +882,11 @@ public static class AiTiming
                 int limit = nextW >= 0 ? nextW : afterAt >= 0 ? afterAt : Math.Min(frames, f1 + 2 * Fps);
                 // (A word stretched over seconds is misplaced: look from at most a second into it.)
                 int from_ = Math.Min(lastAt[w], firstAt[w] + (line.AnyWrong("long") ? Fps / 2 : Fps));
-                int stop = Math.Min(VoiceStops(level, em, first, usualTo, from_, limit, hold: hold), limit);
+                // (Its own last letter heard on is the word still sung, a note held ("Iiiiii"), not a new sound:
+                // Roll with the Wind, 2026-12-04, a lone "I" held two seconds went out after 0.2 s.)
+                int same = lastTok[w] >= 0 ? tok[lastTok[w]] : -1;
+                bool vowel = line.Words[w].LastOrDefault(char.IsLetter) is char lc && "aeiouyáéíóúàèìòùäöüåæøœ".Contains(char.ToLowerInvariant(lc));
+                int stop = Math.Min(VoiceStops(level, em, first, usualTo, from_, limit, hold: hold, same: same, breath: vowel && !line.AnyWrong("long")), limit);
                 if (nextW >= 0 && stop >= nextW - 1) continue; // (it lasts until the next word: no end needed)
                 // The line's last word, still sung where the next line was put: it may go on into it while the
                 // voice does and no new word is heard yet (the next line put too early), a second at most. One
@@ -896,7 +913,7 @@ public static class AiTiming
                 // theirs, as long as a word that long is sung.)
                 if (lastAt[p] >= 0 && starts[p] is double sp)
                 {
-                    double longest = Math.Max(BracketWordMin, BracketPerLetter * Letters(line.Words[p], vocab).Length);
+                    double longest = Math.Max(BracketWordMin, BracketPerLetter * Math.Max(Letters(line.Words[p], vocab).Length, Written(line.Words[p])));
                     double pEnd = Math.Max(sp + MinWord, Math.Min(lastAt[p] / (double)Fps + BracketAfter, sp + longest));
                     (unheard[k] ??= []).Add((p, a, b, pEnd, f1 / (double)Fps));
                 }
@@ -1283,7 +1300,8 @@ public static class AiTiming
     const double RunOn = 1.0, EarlyLead = 0.25;
     const double RunOnMin = 0.2; // (less than this: it ends where the next line starts, as other words do)
 
-    static int VoiceStops(float[]? level, float[,] em, int lineFirst, int lineLast, int last, int limit, int grace = 6, int hold = 3 * Fps)
+    // same: the word's own last letter, which heard on is the word still sung (a held note), not a new sound.
+    static int VoiceStops(float[]? level, float[,] em, int lineFirst, int lineLast, int last, int limit, int grace = 6, int hold = 3 * Fps, int same = -1, bool breath = false)
     {
         int V = em.GetLength(1), frames = em.GetLength(0);
         int max = Math.Min(Math.Min(limit, frames), last + (level == null ? Math.Min(hold, (int)(0.3 * Fps)) : hold));
@@ -1301,13 +1319,46 @@ public static class AiTiming
             if (f >= last + grace)
             {
                 float m = float.NegativeInfinity;
-                for (int v = 4; v < V; v++) m = Math.Max(m, em[f, v]);
+                for (int v = 4; v < V; v++) if (v != same) m = Math.Max(m, em[f, v]);
                 if (m > NewSound) return f - below;
             }
-            if (level != null && level[f] < quiet) { if (++below >= 3) return f - 2; }
+            if (level != null && level[f] < quiet)
+            {
+                if (++below < 3) continue;
+                // (A breath in a held note: the same letter heard again soon after, nothing else between, and
+                // it's the same word still sung.)
+                if (breath && HeldOn(level, em, f + 1, Math.Min(max, f + (int)(BreathIn * Fps)), max, quiet) is int back) { f = back; below = 0; continue; }
+                return f - 2;
+            }
             else below = 0;
         }
         return f - below;
+    }
+
+    // How long a breath in a held note may be.
+    const double BreathIn = 0.6;
+
+    // A word ending in a vowel, a breath, and the voice back strong with no new letter for a while: the vowel
+    // held on (a sung "I" is "ah-ee", which the model hardly hears as a letter at all: Roll with the Wind,
+    // 2026-12-04, an "I" held two seconds after a breath went out at the breath). Where the voice is back,
+    // or null.
+    const double HeldAfter = 0.3;
+    static int? HeldOn(float[] level, float[,] em, int from, int to, int max, float quiet)
+    {
+        int V = em.GetLength(1), T = Math.Min(level.Length, em.GetLength(0));
+        bool Letter(int g) { for (int v = 4; v < V; v++) if (em[g, v] > -0.92f) return true; return false; }
+        to = Math.Min(to, T);
+        for (int g = from; g < to; g++)
+        {
+            if (Letter(g)) return null;
+            if (level[g] < quiet * 2) continue;
+            int until = Math.Min(Math.Min(max, T), g + (int)(HeldAfter * Fps));
+            if (until - g < (int)(HeldAfter * Fps)) return null;
+            int loud = 0;
+            for (int h = g; h < until; h++) { if (Letter(h)) return null; if (level[h] >= quiet) loud++; }
+            return loud * 10 >= (until - g) * 9 ? g : null;
+        }
+        return null;
     }
 
     // Lyrics with no line times: all their letters placed in order through the whole of what was heard,
