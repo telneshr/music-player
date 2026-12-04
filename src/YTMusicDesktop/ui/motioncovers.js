@@ -83,11 +83,26 @@ const MotionCovers = (() => {
   // few seconds (Tomahawk Technique, 2026-12-04): that reads as the cover flickering. The first time one
   // plays its frames are compared, tiny ones; a clip that hardly moves but then jumps is dropped for the
   // still, and the app remembers the album has none. Real animations move all along, cuts or not.
-  const CHECK_SIZE = 24, JUMP = 5, JUMP_TIMES = 12, CHECK_AFTER = 30;
-  function stillWithJumps(change, changes) {
+  // A still: nine frames in ten hardly change (STILL_P90; Tomahawk 0.39, real animations 1.5 to 5),
+  // and a jump is one frame alone, the next calm again. A real cut or real motion isn't that: THINK
+  // LATER cuts once in an animation that moves all along, and THE E.N.D. starts calm, then moves fast
+  // for frames on end; both were dropped as stills by the first check (2026-12-04).
+  const CHECK_SIZE = 24, JUMP = 5, JUMP_TIMES = 12, CHECK_AFTER = 30, STILL_P90 = 1;
+  function stillJump(change, changes) {
     if (changes.length < CHECK_AFTER || change <= JUMP) return false;
     const s = [...changes].sort((x, y) => x - y);
-    return change > JUMP_TIMES * Math.max(s[s.length >> 1], 0.05);
+    return s[Math.floor(s.length * 0.9)] < STILL_P90 && change > JUMP_TIMES * Math.max(s[s.length >> 1], 0.05);
+  }
+  // The same over a whole list of changes: the frame where a still's jump is known, or -1. (For checks.)
+  function flickerAt(list) {
+    const changes = [];
+    let jump = false;
+    for (let i = 0; i < list.length; i++) {
+      if (jump) { if (list[i] <= JUMP) return i; jump = false; }
+      if (stillJump(list[i], changes)) jump = true;
+      changes.push(list[i]);
+    }
+    return -1;
   }
   function check(video, img, a) {
     if (!video.requestVideoFrameCallback || !video.crossOrigin) return;
@@ -95,7 +110,7 @@ const MotionCovers = (() => {
     canvas.width = canvas.height = CHECK_SIZE;
     const g = canvas.getContext('2d', { willReadFrequently: true });
     const changes = [];
-    let prev = null, last = -1;
+    let prev = null, last = -1, jump = false;
     const frame = (now, meta) => {
       if (img.motion !== video) return;
       let d;
@@ -105,7 +120,8 @@ const MotionCovers = (() => {
         let diff = 0;
         for (let i = 0; i < d.length; i += 4) diff += Math.abs(d[i] - prev[i]) + Math.abs(d[i + 1] - prev[i + 1]) + Math.abs(d[i + 2] - prev[i + 2]);
         const change = diff / (d.length / 4) / 3;
-        if (stillWithJumps(change, changes)) { drop(keyOf(a), a); return; }
+        if (jump) { if (change <= JUMP) { drop(keyOf(a), a); return; } jump = false; }
+        if (stillJump(change, changes)) jump = true;
         changes.push(change);
       }
       prev = d; last = meta.mediaTime;
@@ -181,7 +197,7 @@ const MotionCovers = (() => {
   calm.addEventListener('change', playAll);
 
   return {
-    show, answer,
+    show, answer, flickerAt,
     setOn(v) {
       on = !!v;
       if (!on) [...shown].forEach(clear);

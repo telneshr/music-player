@@ -28,8 +28,9 @@ public static partial class MotionCovers
     // An album without one is looked up again after this long (labels add them later, now and then).
     static readonly TimeSpan NoneFor = TimeSpan.FromDays(30);
     // Albums found without one before the lookup got better are looked up again (2026-12-04: by the
-    // song playing, on its first album; "7" and Thriller 25 were saved as none that day).
-    static readonly DateTime NoneBefore = new(2026, 12, 4, 16, 30, 0, DateTimeKind.Utc);
+    // song playing, on its first album; "7" and Thriller 25 were saved as none that day; and at 19:35, as
+    // the still check had taken real animations with a cut or a fast start for stills: THINK LATER, THE E.N.D.).
+    static readonly DateTime NoneBefore = new(2026, 12, 4, 19, 35, 0, DateTimeKind.Utc);
     // After Apple says to slow down (or refuses), nothing is asked for this long.
     static readonly TimeSpan PauseFor = TimeSpan.FromMinutes(15);
     // The picture's width wanted: the smallest at least this wide (the covers show at most ~680 px).
