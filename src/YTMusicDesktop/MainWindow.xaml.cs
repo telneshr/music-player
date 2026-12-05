@@ -116,6 +116,8 @@ public partial class MainWindow : Window
         // The page starts songs because of clicks made in the interface, which it cannot see.
         // The app reports to Windows' media controls itself (see StartMediaControls), not the page.
         var hadData = Directory.Exists(Path.Combine(dataDir, "WebView2"));
+        // Cleanup: the removed ElevenLabs feature's stored key (and the plain-text key file once used for testing).
+        try { File.Delete(Path.Combine(dataDir, "elevenlabs.key")); File.Delete(Path.Combine(AiTiming.ModelsDir, "elevenlabs key.txt")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         baseArgs = "--autoplay-policy=no-user-gesture-required --disable-features=HardwareMediaKeyHandling"
             + " --disable-background-timer-throttling --disable-renderer-backgrounding";
 #if DEBUG
@@ -408,8 +410,7 @@ public partial class MainWindow : Window
         json => Dispatcher.BeginInvoke(() => Player.CoreWebView2?.PostWebMessageAsJson(json)),
         line => Dispatcher.BeginInvoke(() => Log(line)),
         () => gamePid != 0 || AiListen.FullScreenNow(),
-        act => Dispatcher.BeginInvoke(act),
-        ReadElevenKey);
+        act => Dispatcher.BeginInvoke(act));
 
     // ---------- messages between the two views ----------
     void OnPlayerMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -544,7 +545,6 @@ public partial class MainWindow : Window
                 UpdateOwnBar();
                 SendGeminiKey();
                 SendMistralKey();
-                SendElevenKey();
                 Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "telnesDeKey", has = TelnesDe.ReadKey(dataDir, Log) != null }));
                 SendAdblock();
                 SendStartup();
@@ -663,10 +663,6 @@ public partial class MainWindow : Window
             case "setMistralKey":
                 SaveMistralKey(id);
                 SendMistralKey();
-                return;
-            case "setElevenKey":
-                SaveElevenKey(id);
-                SendElevenKey();
                 return;
             case "showPage":
                 ShowPage(true);
@@ -1463,36 +1459,6 @@ public partial class MainWindow : Window
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { Log("key read failed " + e.GetType().Name); }
         Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "mistralKey", key }));
     }
-
-    // ElevenLabs' key (word timing by ElevenLabs, when picked for a song): kept encrypted like Gemini's, and
-    // never sent to the interface, which is only told whether there is one.
-    string ElevenKeyFile => Path.Combine(dataDir, "elevenlabs.key");
-
-    void SaveElevenKey(string? key)
-    {
-        try
-        {
-            key = key?.Trim();
-            if (string.IsNullOrEmpty(key)) { File.Delete(ElevenKeyFile); return; }
-            File.WriteAllBytes(ElevenKeyFile, ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { Log("key save failed " + e.GetType().Name); }
-    }
-
-    string? ReadElevenKey()
-    {
-        try
-        {
-            // (A key put in a text file in the AI folder for the first test is taken in, then that file goes.)
-            var plain = Path.Combine(AiTiming.ModelsDir, "elevenlabs key.txt");
-            if (File.Exists(plain)) { if (!File.Exists(ElevenKeyFile)) SaveElevenKey(File.ReadAllText(plain)); File.Delete(plain); }
-            return File.Exists(ElevenKeyFile) ? Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(ElevenKeyFile), null, DataProtectionScope.CurrentUser)) : null;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { Log("key read failed " + e.GetType().Name); return null; }
-    }
-
-    void SendElevenKey() =>
-        Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "elevenKey", has = !string.IsNullOrEmpty(ReadElevenKey()) }));
 
     void SendGeminiKey()
     {

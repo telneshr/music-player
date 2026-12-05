@@ -57,8 +57,6 @@ sealed class AiListen
         /// before would give the same timing), then put in place of the old in what was kept (Base).</summary>
         public bool Again;
         public Kept? Base;
-        /// <summary>Timed by ElevenLabs instead (the person's pick for this song): what is sent to it.</summary>
-        public AiCloud.Send? Cloud;
         /// <summary>The model that hears the letters (the person's pick in Settings, see AiTiming.Mms).</summary>
         public string Model = AiTiming.Mms;
     }
@@ -75,11 +73,9 @@ sealed class AiListen
 
     sealed record Kept(string Video, AiTiming.Voice Voice, List<(double from, double to)> Heard, DateTime At);
 
-    readonly Func<string?> elevenKey;
-
-    public AiListen(Action<string> toUi, Action<string> toPlayer, Action<string> log, Func<bool> gameRunning, Action<Action> toUiThread, Func<string?> elevenKey)
+    public AiListen(Action<string> toUi, Action<string> toPlayer, Action<string> log, Func<bool> gameRunning, Action<Action> toUiThread)
     {
-        this.toUi = toUi; this.toPlayer = toPlayer; this.log = log; this.gameRunning = gameRunning; this.toUiThread = toUiThread; this.elevenKey = elevenKey;
+        this.toUi = toUi; this.toPlayer = toPlayer; this.log = log; this.gameRunning = gameRunning; this.toUiThread = toUiThread;
     }
 
     void Say(string key, string state, bool auto) => toUi(JsonSerializer.Serialize(new { type = "aiStatus", key, state, auto }));
@@ -118,10 +114,6 @@ sealed class AiListen
         // may find a line a second or so off LRCLIB's time); the other lines keep their timing.
         var marked = auto ? [] : Enumerable.Range(0, lines.Count).Where(k => lines[k].Fix != null)
             .Select(k => AiTiming.Window(lines, k, length)).OfType<(double from, double to)>().ToList();
-        // (Timed by ElevenLabs: the whole song is heard again, fresh, and sent; lines marked don't matter to it.)
-        AiCloud.Send? cloud = auto || !root.TryGetProperty("cloud", out var c) || c.ValueKind != JsonValueKind.String ? null
-            : c.GetString() switch { "vocals" => AiCloud.Send.Vocals, "song" => AiCloud.Send.Song, "isolated" => AiCloud.Send.Isolated, _ => null };
-        if (cloud != null) marked.Clear();
         bool some = marked.Count > 0;
         bool again = some && lines.Any(x => x.AnyWrong("again"));
         if (some)
@@ -132,7 +124,7 @@ sealed class AiListen
         }
         // (The song's last seconds may never come: they're needed only as far as they can be heard.)
         needed = needed.Select(w => AiTiming.Hearable(w, length)).ToList();
-        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root), Note = NoteOf(root), Jump = some, Fresh = !auto && !some, Again = again, Cloud = cloud, Model = model });
+        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root), Note = NoteOf(root), Jump = some, Fresh = !auto && !some, Again = again, Model = model });
     }
 
     /// <summary>The interface asks for a song's words to be written down (it has no lyrics):
@@ -361,7 +353,6 @@ sealed class AiListen
             if (want.Auto) while (gameRunning() && !want.Stopped) await Task.Delay(TimeSpan.FromSeconds(20));
             if (want.Stopped) return;
             var seconds = new Dictionary<string, double>();
-            byte[]? songWav = null; // (the whole song, mono: only to send to ElevenLabs, when that's asked)
             if (k == null)
             {
                 // Nothing heard (the sound off): no use timing silence.
@@ -370,12 +361,6 @@ sealed class AiListen
                     for (long i = (long)(from * j.Rate); i < Math.Min(j.L.Length, (long)(to * j.Rate)); i += 7) { sum += j.L[i] * j.L[i] + j.R[i] * j.R[i]; count += 2; }
                 if (count == 0 || Math.Sqrt(sum / count) < 1e-4) { Say(want.Key, "silent", want.Auto); return; }
                 var voice = AiTiming.Listen(j.L, j.R, j.Rate, true, seconds, model: want.Model);
-                if (want.Cloud is AiCloud.Send.Song or AiCloud.Send.Isolated)
-                {
-                    var mono = new float[j.L.Length];
-                    for (int i = 0; i < mono.Length; i++) mono[i] = (j.L[i] + j.R[i]) * 0.5f;
-                    songWav = AiCloud.Wav(mono, j.Rate);
-                }
                 j.L = []; j.R = []; // (the sound goes now: only what the AI heard in it is kept)
                 var heardNow = j.Heard.ToList();
                 if (want.Base is { } b && b.Video == want.Video) (voice, heardNow) = Merge(b, voice, heardNow);
@@ -388,22 +373,6 @@ sealed class AiListen
             if (want.Stopped) return;
             if (want.Lines == null) { await WriteWords(want, k, seconds); return; }
             var res = AiTiming.Place(k.Voice, want.Lines, heard, want.Length, seconds);
-            // ElevenLabs, when picked for this song: its timing replaces the AI's; when it fails, the AI's stays
-            // and the person is told why.
-            string by = "ai"; string? cloudError = null;
-            if (want.Cloud is AiCloud.Send send && !want.Stopped)
-            {
-                if (elevenKey() is not { Length: > 0 } ek) cloudError = "No ElevenLabs key is saved.";
-                else try
-                {
-                    var starts = await AiCloud.Time(ek, send, k.Voice.Samples, () => (songWav ?? [], songWav != null), want.Lines.Select(l => l.Words).ToList(), CancellationToken.None);
-                    res = res with { Starts = starts, Ends = starts.Select(l => l?.Select(_ => (double?)null).ToArray()).ToArray() };
-                    by = "elevenlabs";
-                    log($"ai: timed by ElevenLabs, sent {send}");
-                }
-                catch (AiCloud.CloudException x) { cloudError = x.Message; log("ai: ElevenLabs didn't time it"); }
-            }
-            songWav = null;
             // (A run by Omnilingual is kept apart from MMS's of the same song, to compare them.)
             var runTitle = k.Voice.Model == AiTiming.Omni && want.Title.Length > 0 ? want.Title + " (Omnilingual)" : want.Title;
             if (AiPicture.Wanted) try
@@ -419,7 +388,7 @@ sealed class AiListen
             bool partly = want.Needed.Any(w => !Covers(heard, w, want.Jump));
             log($"ai timed by {k.Voice.Model} on {res.Device}, vocals {(res.Separated ? "separated" : "not separated")}, " + string.Join(", ", res.Seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s")));
             log($"ai: {res.Starts.Count(s => s != null)} of {want.Lines.Count} lines timed, heard in {heard.Count} stretch(es)"); // (counts only)
-            toUi(JsonSerializer.Serialize(new { type = "aiTimed", key = want.Key, auto = want.Auto, partly, starts = res.Starts, ends = res.Ends, by, cloudError }));
+            toUi(JsonSerializer.Serialize(new { type = "aiTimed", key = want.Key, auto = want.Auto, partly, starts = res.Starts, ends = res.Ends }));
         }
         catch (Exception e)
         {

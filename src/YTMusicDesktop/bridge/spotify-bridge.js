@@ -91,9 +91,12 @@
   const mediaTime = () => (media && isFinite(media.currentTime) ? media.currentTime : null);
   // The element's clock is exact. The bar's says when the element is the wrong one (far off, just after
   // the bar moved), and stands in without one.
+  // Just after a seek from the app, the bar still shows where it was for a moment: then the element's clock
+  // is the one (clicking a lyric line jumped back to the old place for a beat, 2026-12-05).
+  let seekedAt = -1e9;
   const songTime = () => {
     const m = mediaTime(), b = barTime();
-    if (m != null && (b == null || Math.abs(m - b) < 4 || performance.now() - barSeen.at > 3000)) return m;
+    if (m != null && (performance.now() - seekedAt < 5000 || b == null || Math.abs(m - b) < 4 || performance.now() - barSeen.at > 3000)) return m;
     return b ?? 0;
   };
   const isPlaying = () => {
@@ -245,13 +248,14 @@
     return true;
   };
   const click = (id) => { const b = button(id); if (b) b.click(); };
+  const seekHere = (v) => { seekedAt = performance.now(); if (!act('seekto', { seekTime: v, fastSeek: false })) seekTo(v); };
   const commands = {
     toggle: () => { if (!act(playsHere() ? 'pause' : 'play')) click('control-button-playpause'); },
     pause: () => { if (playsHere() && !act('pause')) click('control-button-playpause'); },
     resume: () => { if (!isPlaying() && !act('play')) click('control-button-playpause'); },
     next: () => { if (!act('nexttrack')) click('control-button-skip-forward'); },
     prev: () => { if (!act('previoustrack')) click('control-button-skip-back'); },
-    seek: (c) => { if (Number.isFinite(c.value) && c.value >= 0 && !act('seekto', { seekTime: c.value, fastSeek: false })) seekTo(c.value); },
+    seek: (c) => { if (Number.isFinite(c.value) && c.value >= 0) seekHere(c.value); },
     volume: (c) => { if (media && Number.isFinite(c.value)) media.volume = Math.min(1, Math.max(0, c.value / 100)); },
     like: () => { const b = likeButton(); if (b) b.click(); },
     shuffle: () => { const b = shuffleButton(); if (b) b.click(); },
@@ -262,7 +266,7 @@
     aiBack: (c) => {
       const m = ms && ms.metadata, same = m && c.title && core(m.title) === core(String(c.title));
       if (same && Number.isFinite(c.value) && c.value >= 0) {
-        if (!act('seekto', { seekTime: c.value, fastSeek: false })) seekTo(c.value);
+        seekHere(c.value);
         setTimeout(() => { if (!isPlaying() && !act('play')) click('control-button-playpause'); }, 300);
       } else {
         if (!act('nexttrack')) click('control-button-skip-forward');

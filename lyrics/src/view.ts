@@ -106,7 +106,6 @@ const MENU_ICONS: [RegExp, string][] = [
   [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
   [/^Explain/, '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'],
   [/^Choose more/, '<path d="M4 7l2 2 3-3M4 15l2 2 3-3M13 8h7M13 16h7"/>'],
-  [/with ElevenLabs/, '<path d="M10.35 8v8M13.65 8v8" stroke-width="1.65" stroke-linecap="butt"/>'],
   [/with AI|^Write the words/, '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 15.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>'],
   [/timed wrong/, '<circle cx="12" cy="13" r="8"/><path d="M12 9.5v4M12 16.5h.01M9 2h6"/>'],
   [/yourself/,'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>'],
@@ -237,9 +236,7 @@ export class LyricsView {
   onSaveTiming: ((name: string, text: string) => void) | null = null;
   /** Set by the host when it can time words by AI: given what engine.aiRequest() says, it listens to the
    *  song and hands back the starts (engine.saveAiTiming). */
-  onAiTime: ((req: NonNullable<ReturnType<LyricsEngine['aiRequest']>> & { note?: string; cloud?: boolean; fixes?: { item: number; fix: string[]; word?: number; start?: number }[] }) => void) | null = null;
-  /** Set by the host: an ElevenLabs key is saved, so the timing menu also offers timing by ElevenLabs. */
-  cloudTiming = false;
+  onAiTime: ((req: NonNullable<ReturnType<LyricsEngine['aiRequest']>> & { note?: string; fixes?: { item: number; fix: string[]; word?: number; start?: number }[] }) => void) | null = null;
   /** Set by the host: the AI's timing of this song was deleted (it stops timing it, if it still is). */
   onAiForget: ((key: string) => void) | null = null;
   /** Set by the host: asks the AI to write a song's words down (no source has lyrics for it), with a hint. */
@@ -1058,7 +1055,6 @@ export class LyricsView {
     return [
       local && !local.checked ? this.menuEntry('The timing is right', () => { e.checkLocalSync(true); this.toast('Timing checked: t-sync', 2500); }) : null,
       this.onAiTime && e.aiRequest() ? this.menuEntry(again ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
-      this.onAiTime && this.cloudTiming && e.aiRequest() ? this.menuEntry(again ? 'Time the words with ElevenLabs again' : 'Time the words with ElevenLabs', () => this.aiTime(true)) : null,
       e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again yourself' : 'Time the words yourself', () => this.startTiming(item)) : null,
       e.canGetSharedTiming() ? this.menuEntry('Get timing from telnes.de', () => void this.getSharedTiming()) : null,
       mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
@@ -1168,10 +1164,10 @@ export class LyricsView {
     this.toast(byAi ? 'The AI’s timing is deleted, with what it heard of the song. It won’t time this song again unless you ask it.' : 'Your timing is deleted.', byAi ? 6000 : 3000);
   }
 
-  private aiTime(cloud = false) {
+  private aiTime() {
     const req = this.engine.aiRequest();
     if (!req || !this.onAiTime) return;
-    this.onAiTime(cloud ? { ...req, cloud } : req);
+    this.onAiTime(req);
   }
 
   // Marking lines the AI timed wrong: a mode like choosing lines, with its own bar at the bottom. Click

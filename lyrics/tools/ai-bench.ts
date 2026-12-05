@@ -17,8 +17,8 @@
 
    Prints numbers and song titles only, never lyrics.
 
-   --starts dir scores another service's word starts instead (<title>.starts.json, as tools/cloud-align.ts
-   writes them), --storage dir reads a copy of the app's storage (taken before songs were timed again).
+   --starts dir scores another service's word starts instead (<title>.starts.json files:
+   word starts per song), --storage dir reads a copy of the app's storage (taken before songs were timed again).
 
    node tools/ai-bench.ts [--exe path\to\telnes.exe] [--runs dir] [--starts dir] [--storage dir] [--songs]
 */

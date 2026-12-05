@@ -30,6 +30,7 @@ const MotionCovers = (() => {
   // pictures still wanting that album ask again after a while. (Remembering it as "none" kept Plastic
   // Beach's moving cover away until telnes restarted, 2026-12-04.)
   const AGAIN_MS = 2 * 60 * 1000;
+  const failedOnce = new Set(); // albums whose video failed to load once (see attach)
   function answer(m) {
     const key = m.artist + '\n' + m.album + (m.song ? '\n' + m.song : '');
     const url = typeof m.url === 'string' && /^https:\/\/mvod\.itunes\.apple\.com\//.test(m.url) ? m.url : '';
@@ -161,8 +162,15 @@ const MotionCovers = (() => {
       if (img.motion !== video) return;
       if (video.crossOrigin) { img.motionPlain = url; clear(img); attach(img, url, a); return; }
       clear(img);
-      answers.set(keyOf(a), '');
       send('motionCoverFailed', 0, JSON.stringify(a));
+      // A video that didn't load once (the network, Apple's server) is tried once more after a while,
+      // found anew; a second failure leaves the still until telnes starts again. (Remembered as none at
+      // once, a cover that had played stayed away for the rest of the day, 2026-12-05.)
+      const key = keyOf(a);
+      if (failedOnce.has(key)) { answers.set(key, ''); return; }
+      failedOnce.add(key);
+      answers.delete(key);
+      setTimeout(() => { if (img.isConnected && img.motionWant === key && !img.motion) show(img, img.motionAsk); }, AGAIN_MS);
     });
     video.watch = new MutationObserver(() => mirror(img, video));
     video.watch.observe(img, { attributes: true, attributeFilter: ['class', 'hidden'] });

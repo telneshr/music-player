@@ -1,5 +1,30 @@
 'use strict';
 
+// Top artists show the artist's own picture (from their YouTube Music page), not their most played
+// album's cover. Kept for 30 days; asked one at a time, only for the artists shown.
+const ARTIST_PIC_DAYS = 30;
+function artistPics() {
+  try { return JSON.parse(localStorage.getItem('artistPics') || '{}') || {}; } catch { return {}; }
+}
+let artistPicsAsking = false;
+async function fetchArtistPics(top, list) {
+  if (artistPicsAsking) return;
+  artistPicsAsking = true;
+  try {
+    const pics = artistPics(), now = Date.now();
+    for (let i = 0; i < top.length; i++) {
+      const a = top[i], had = a.browseId && pics[a.browseId];
+      if (!a.browseId || (had && now - had.at < ARTIST_PIC_DAYS * 864e5)) continue;
+      const m = await fetchData({ kind: 'browse', browseId: a.browseId });
+      const art = m && m.header && safeArt(m.header.art);
+      pics[a.browseId] = { art: art || '', at: now };
+      localStorage.setItem('artistPics', JSON.stringify(pics));
+      const img = art && list.isConnected && list.children[i] && list.children[i].querySelector('.thumb');
+      if (img) setCover(img, art, 120);
+    }
+  } finally { artistPicsAsking = false; }
+}
+
 // What you listened to, counted here and kept only in this app's storage on this PC.
 const Stats = (() => {
   const MAX_SONGS = 3000, KEEP_DAYS = 90, SAVE_EVERY = 30000;
@@ -178,15 +203,20 @@ const Stats = (() => {
     const left = make('div', 'statcol');
     left.append(chart(sum.bars), make('h2', 'sec', 'Top artists'));
     const artists = make('div', 'statlist');
-    artists.append(...sum.artists.slice(0, 8).map((a) => {
-      const item = { title: a.name, subtitle: timeText(a.s), art: a.art };
+    const pics = artistPics();
+    const top = sum.artists.slice(0, 8);
+    artists.append(...top.map((a) => {
+      const pic = a.browseId && pics[a.browseId];
+      const item = { title: a.name, subtitle: timeText(a.s), art: (pic && pic.art) || a.art };
       const row = songRow(item, () => {
         if (a.browseId) openArtist(linkItem({ name: a.name, browseId: a.browseId }));
         else { showView('search'); $('q').value = a.name; runSearch(); }
       });
+      row.classList.add('artistrow');
       return row;
     }));
     left.append(artists);
+    fetchArtistPics(top, artists);
     const right = make('div', 'statcol');
     right.append(make('h2', 'sec first', 'Top songs'));
     const songs = make('div', 'statlist');

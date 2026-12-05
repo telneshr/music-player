@@ -147,8 +147,7 @@ const stored = (key, fallback) => {
 };
 const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, elevenSend: stored('elevenSend', 'vocals'), aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false) };
-let elevenKeySet = false; // (whether an ElevenLabs key is saved: the key itself stays with the app)
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false) };
 let telnesDeKeySet = false; // (whether telnes.de's write key is saved: it stays with the app too)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '', mistralKey = '';
@@ -254,7 +253,6 @@ function setUpLyricsView() {
 function wireAi(api) {
   const on = settings.aiDev;
   api.view.onAiTime = on ? (req) => askAi(req, false) : null;
-  api.view.cloudTiming = on && elevenKeySet;
   // (Its timing deleted: a run still going for the song stops, what the AI heard of it goes (so asked
   // again, it listens again), and the automatic timing leaves it.)
   api.view.onAiForget = (key) => { aiAskedFor.add(key); if (aiJobs.has(key)) send('aiStop', 0, key); if (state.id) send('aiForget', 0, state.id); };
@@ -349,7 +347,7 @@ function askAi(req, auto) {
   if (!state.id || !aiHearsIt(!auto)) return;
   aiAskedFor.add(req.key);
   aiJob(req.key, 'time');
-  send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines, title: state.title || '', ...(req.note ? { note: req.note } : {}), model: settings.aiModel, ...(req.cloud ? { cloud: settings.elevenSend } : {}) }));
+  send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines, title: state.title || '', ...(req.note ? { note: req.note } : {}), model: settings.aiModel }));
 }
 function aiAutoCheck() {
   const api = lyricsApi();
@@ -381,13 +379,6 @@ function onAiMessage(m) {
   if (m.type === 'aiTimed') {
     const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends);
     if (kept) twins.clear(); // (a Spotify song may have a twin now: see twinKey)
-    // (ElevenLabs was asked: who timed it, or why it didn't, and that the AI here did instead.)
-    if (kept && !m.auto && (m.by === 'elevenlabs' || m.cloudError)) {
-      const song = aiSong(m.key), when = now ? 'They show now.' : 'They show the next time it plays.';
-      api.view.toast(m.by === 'elevenlabs' ? 'Words timed by ElevenLabs for ' + song + '. ' + when
-        : 'ElevenLabs didn’t time ' + song + ': ' + m.cloudError + ' The AI on this PC timed it instead. ' + when, m.cloudError ? 9000 : 6000);
-      return;
-    }
     // (Never nothing at all when asked: an answer that couldn't be kept is said.)
     if (!kept && !m.auto && api) { api.view.toast('The AI timed ' + aiSong(m.key) + ' again, but its timing couldn’t be kept: the lyrics shown for it changed meanwhile. Try again with the song on.', 8000); return; }
     const same = kept && api.engine.aiSameAsBefore ? api.engine.aiSameAsBefore(m.key) : false;
@@ -2295,22 +2286,7 @@ $('mistralFirst').addEventListener('change', () => {
   if (api && api.setMistralKey) api.setMistralKey(mistralKey, settings.mistralFirst);
 });
 
-function showElevenStatus() {
-  $('elevenRemove').hidden = !elevenKeySet;
-  $('elevenKey').placeholder = elevenKeySet ? 'Saved. Type a new key to replace it.' : 'Paste your ElevenLabs API key';
-  $('elevenStatus').textContent = elevenKeySet ? 'Key saved and encrypted on this PC.' : 'No key saved.';
-}
-$('elevenForm').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const key = $('elevenKey').value.trim();
-  if (!key) return;
-  $('elevenKey').value = '';
-  send('setElevenKey', 0, key);
-});
-$('elevenRemove').addEventListener('click', () => send('setElevenKey', 0, ''));
 $('adblock').addEventListener('change', () => send('setAdblock', $('adblock').checked ? 1 : 0, ''));
-$('elevenSend').value = settings.elevenSend;
-$('elevenSend').addEventListener('change', () => { settings.elevenSend = $('elevenSend').value; store('elevenSend', settings.elevenSend); });
 
 $('trLang').value = settings.translateTo;
 $('showTr').checked = settings.showTranslations;
@@ -2638,12 +2614,6 @@ window.chrome.webview.addEventListener('message', (e) => {
     const api = lyricsApi();
     if (api && api.view.telnesDeSent) api.view.telnesDeSent(!!m.ok);
   }
-  else if (m.type === 'elevenKey') {
-    elevenKeySet = !!m.has;
-    showElevenStatus();
-    const api = lyricsApi();
-    if (api) api.view.cloudTiming = settings.aiDev && elevenKeySet;
-  }
   else if (m.type === 'mistralKey') {
     mistralKey = m.key || '';
     const api = lyricsApi();
@@ -2768,13 +2738,19 @@ all('.chip[data-filter]').forEach((c) => c.addEventListener('click', () => {
   runSearch();
 }));
 
+// A drag ends in a seek even when the mouse is let go outside the bar or the window (a fast pull to the
+// start overshoots it, and the browser then never says "change": the drag did nothing, 2026-12-05).
 all('[data-seek]').forEach((input) => {
-  input.addEventListener('input', () => { state.seeking = true; });
-  input.addEventListener('change', () => {
+  const commit = () => {
+    if (!state.seeking) return;
     const value = Number(input.value);
     state.seeking = false; state.pos = value; state.at = performance.now();
     seekTo(value);
-  });
+  };
+  input.addEventListener('pointerdown', (e) => { try { input.setPointerCapture(e.pointerId); } catch { /* (no capture) */ } });
+  input.addEventListener('input', () => { state.seeking = true; });
+  input.addEventListener('change', () => { state.seeking = true; commit(); });
+  input.addEventListener('lostpointercapture', () => setTimeout(commit, 0));
 });
 
 all('[data-volume]').forEach((input) => {
