@@ -158,6 +158,13 @@ public static partial class MotionCovers
         {
             log("motion cover: " + e.GetType().Name);
         }
+        // An answer from Apple not shaped as expected (a field missing): kept as none, like no match. Before,
+        // it went unanswered, and the album never got its cover until telnes restarted (Bijelo Dugme, 2026-12-05).
+        catch (Exception e) when (e is KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException or IndexOutOfRangeException)
+        {
+            log("motion cover: odd answer, " + e.GetType().Name);
+            url = "";
+        }
         lock (asking)
         {
             asking.Remove(key);
@@ -172,12 +179,17 @@ public static partial class MotionCovers
     {
         var album = Plain(Bare(a.Album));
         var artist = Plain(FirstArtist(a.Artist));
+        // The song playing: a song search finds its album and shows the song is on it, in one request
+        // instead of an album search and the album's song list (3 s less each, 2026-12-05).
+        using var bySong = IsSongAsk(a) && Plain(Bare(a.Songs[0])).Length > 0 ? await Json(SongSearch(a.Artist, a.Songs[0], 25)) : null;
+        if (bySong != null && Matching(bySong, Plain(Bare(a.Songs[0]))) is { Count: > 0 } sure) return await AlbumVideo(sure[0].id, log);
         var term = (FirstArtist(a.Artist) + " " + Bare(a.Album)).Trim();
         if (term.Length > 200) term = term[..200];
         using var found = await Json("https://itunes.apple.com/search?entity=album&limit=15&country=us&term=" + Uri.EscapeDataString(term));
         if (found == null) return null;
-        List<(long id, int tracks, int year)> Matching(JsonDocument d) => d.RootElement.GetProperty("results").EnumerateArray()
+        List<(long id, int tracks, int year)> Matching(JsonDocument d, string? track = null) => d.RootElement.GetProperty("results").EnumerateArray()
             .Where(r => r.TryGetProperty("collectionId", out _) && Plain(Bare(Str(r, "collectionName"))) == album
+                && (track == null || Plain(Bare(Str(r, "trackName"))) == track)
                 && ContainsWords(Plain(Str(r, "artistName")), artist))
             .Select(r => (id: r.GetProperty("collectionId").GetInt64(), tracks: Int(r, "trackCount"), year: YearOf(Str(r, "releaseDate"))))
             .Where(c => a.Year == 0 || c.year == 0 || Math.Abs(c.year - a.Year) <= 1)
@@ -186,12 +198,11 @@ public static partial class MotionCovers
             .Take(2).ToList();
         var candidates = Matching(found);
         // (Apple's album search leaves some albums out, "Currents" by Tame Impala for one: then by a song of it.)
-        if (candidates.Count == 0 && a.Songs.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)) is { } song)
+        if (candidates.Count == 0 && bySong != null) candidates = Matching(bySong);
+        else if (candidates.Count == 0 && !IsSongAsk(a) && a.Songs.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)) is { } song)
         {
-            var byTerm = (FirstArtist(a.Artist) + " " + Bare(song)).Trim();
-            if (byTerm.Length > 200) byTerm = byTerm[..200];
-            using var bySong = await Json("https://itunes.apple.com/search?entity=song&limit=15&country=us&term=" + Uri.EscapeDataString(byTerm));
-            if (bySong != null) candidates = Matching(bySong);
+            using var byOne = await Json(SongSearch(a.Artist, song, 15));
+            if (byOne != null) candidates = Matching(byOne);
         }
         if (candidates.Count == 0) { log("motion cover: not on Apple Music"); return ""; }
 
@@ -209,6 +220,13 @@ public static partial class MotionCovers
         }
         log("motion cover: no matching album");
         return "";
+    }
+
+    static string SongSearch(string artist, string song, int limit)
+    {
+        var term = (FirstArtist(artist) + " " + Bare(song)).Trim();
+        if (term.Length > 200) term = term[..200];
+        return $"https://itunes.apple.com/search?entity=song&limit={limit}&country=us&term=" + Uri.EscapeDataString(term);
     }
 
     // The album's songs: the one playing must be there; of a whole list, most of them.
