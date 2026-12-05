@@ -828,6 +828,7 @@ function applyState(s) {
   all('[data-songsfor]').forEach((b) => { b.hidden = !isVideo || !s.title; });
   // Spotify's DJ (s.dj: 1 playing, 2 talking).
   const dj = s.source === 'spotify' && s.title ? Number(s.dj) || 0 : 0;
+  document.body.classList.toggle('djon', !!dj);
   all('[data-dj]').forEach((b) => {
     b.hidden = !dj;
     b.classList.toggle('talking', dj === 2);
@@ -2747,10 +2748,10 @@ all('.chip[data-filter]').forEach((c) => c.addEventListener('click', () => {
 // A drag ends in a seek even when the mouse is let go outside the bar or the window (a fast pull to the
 // start overshoots it, and the browser then never says "change": the drag did nothing, 2026-12-05).
 // The DJ pill asks Spotify's DJ for its next pick, as its button in Spotify's bar does.
-all('[data-dj]').forEach((b) => {
+all('[data-dj], [data-djbtn]').forEach((b) => {
   const go = (e) => { e.preventDefault(); e.stopPropagation(); send('djNext'); toast('Asked the DJ for its next pick.'); };
   b.addEventListener('click', go);
-  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') go(e); });
+  if (b.tagName !== 'BUTTON') b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') go(e); });
 });
 
 all('[data-seek]').forEach((input) => {
