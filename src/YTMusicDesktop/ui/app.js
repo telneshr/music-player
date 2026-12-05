@@ -1693,6 +1693,12 @@ function searchOrder(shelves, bestSong, query, also = [], filter = 'songs') {
   // How much a song is played, counting its own music video's views ("Dreams pt. II": 13M plays, 137M views).
   const popularity = (i) => Math.max(playsOf(i) || 0, viewsOf(i) || 0, ...videos.filter((v) => isVersionOf(i, v)).map((v) => viewsOf(v) || 0));
   const scored = items.map((i, at) => ({ i, at, tier: isSong(i) ? tierOf(i) : 3, pop: isSong(i) ? popularity(i) : 0 }));
+  // A song whose name holds every word searched, played far more than any named just that, is the one
+  // meant: "Rhinestone" is Rhinestone Eyes (343M plays), as on YouTube, not a "Rhinestone" of 75K (2026-12-05).
+  const namedPop = Math.max(0, ...scored.filter((s) => s.tier === 0).map((s) => s.pop));
+  for (const s of scored) {
+    if (s.tier === 1 && s.pop >= Math.max(1e6, namedPop * 100) && hasWords(nameOf(s.i.title), words)) s.tier = 0;
+  }
   scored.sort((a, b) => a.tier - b.tier || (a.tier < 2 ? b.pop - a.pop : 0) || a.at - b.at);
   // The same song twice (an album and its deluxe edition): only the first. A remix isn't the same.
   const editions = new Set();
