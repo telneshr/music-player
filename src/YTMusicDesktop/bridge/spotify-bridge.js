@@ -250,6 +250,15 @@
   const click = (id) => { const b = button(id); if (b) b.click(); };
   const seekHere = (v) => { seekedAt = performance.now(); if (!act('seekto', { seekTime: v, fastSeek: false })) seekTo(v); };
   const commands = {
+    // The DJ's button in the bar (its logo, or while it talks the unnamed one before Lyrics): its next pick.
+    djNext: () => {
+      const bar = $('[data-testid="now-playing-bar"]');
+      if (!bar) return;
+      const logo = bar.querySelector(`button svg path[d^="${DJ_LOGO}"]`);
+      const buttons = [...bar.querySelectorAll('button')], lyrics = buttons.findIndex((b) => b.getAttribute('data-testid') === 'lyrics-button');
+      const b = logo ? logo.closest('button') : djState() === 2 && lyrics > 0 ? buttons[lyrics - 1] : null;
+      if (b) b.click();
+    },
     toggle: () => { if (!act(playsHere() ? 'pause' : 'play')) click('control-button-playpause'); },
     pause: () => { if (playsHere() && !act('pause')) click('control-button-playpause'); },
     resume: () => { if (!isPlaying() && !act('play')) click('control-button-playpause'); },

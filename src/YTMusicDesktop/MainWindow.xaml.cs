@@ -720,7 +720,7 @@ public partial class MainWindow : Window
             case "spotifyBack":
                 SpotifyBack(id);
                 return;
-            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "shuffle" or "repeat":
+            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "shuffle" or "repeat" or "djNext":
                 Log("cmd " + cmd);
                 if (MixTakes(cmd)) return;
                 // Only these fields ever reach the page; about the song playing, so to the page it plays on.

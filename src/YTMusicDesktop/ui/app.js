@@ -831,7 +831,7 @@ function applyState(s) {
   all('[data-dj]').forEach((b) => {
     b.hidden = !dj;
     b.classList.toggle('talking', dj === 2);
-    b.title = dj === 2 ? 'Spotify’s DJ is talking' : 'Spotify’s DJ is playing';
+    b.title = (dj === 2 ? 'Spotify’s DJ is talking' : 'Spotify’s DJ is playing') + '. Click for its next pick';
   });
   if (art !== state.art) {
     state.art = art;
@@ -2746,6 +2746,13 @@ all('.chip[data-filter]').forEach((c) => c.addEventListener('click', () => {
 
 // A drag ends in a seek even when the mouse is let go outside the bar or the window (a fast pull to the
 // start overshoots it, and the browser then never says "change": the drag did nothing, 2026-12-05).
+// The DJ pill asks Spotify's DJ for its next pick, as its button in Spotify's bar does.
+all('[data-dj]').forEach((b) => {
+  const go = (e) => { e.preventDefault(); e.stopPropagation(); send('djNext'); toast('Asked the DJ for its next pick.'); };
+  b.addEventListener('click', go);
+  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') go(e); });
+});
+
 all('[data-seek]').forEach((input) => {
   const commit = () => {
     if (!state.seeking) return;

@@ -145,6 +145,10 @@ h1, h2, p { margin: 0; }
   font-size: 12px; font-weight: 800; line-height: 1; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .titlerow > .djmark { margin-right: 0; }
 .djmark[hidden] { display: none; }
+.djmark { cursor: pointer; transition: background-color .16s cubic-bezier(.22, .8, .24, 1); }
+.djmark:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+.djmark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.djic { width: 14px; height: 14px; flex: none; }
 .djdots { display: none; gap: 2px; }
 .djmark.talking .djdots { display: inline-flex; }
 .djdots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: djtalk 0.9s cubic-bezier(.22, .8, .24, 1) infinite; }
