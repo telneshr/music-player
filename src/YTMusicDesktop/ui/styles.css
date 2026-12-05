@@ -153,7 +153,7 @@ h1, h2, p { margin: 0; }
 .djbtn { display: none; }
 .djon [data-shuffle], .djon [data-repeat] { display: none; }
 .djon .djbtn { display: inline-flex; }
-.djbtn .djic { width: 24px; height: 24px; }
+.djbtn .djic { width: 36px; height: 36px; }
 .djdots { display: none; gap: 2px; }
 .djmark.talking .djdots { display: inline-flex; }
 .djdots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: djtalk 0.9s cubic-bezier(.22, .8, .24, 1) infinite; }
