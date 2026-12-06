@@ -14,7 +14,7 @@ import type { UploadDraft } from './publish.ts';
 import { Store, type KeyValueStorage } from './cache.ts';
 import { Gemini, trFor } from './gemini.ts';
 import { Finder, ALT_VERSION, cacheKeyOf, type CacheEntry } from './lookup.ts';
-import { buildLyrics, PLACE, speakerKeys } from './lyrics.ts';
+import { buildLyrics, MUSIC_END, PLACE, speakerKeys } from './lyrics.ts';
 import { PlaybackClock } from './clock.ts';
 import { VersionPicker } from './picker.ts';
 import { hasAny, hasSynced, hasWordTiming } from './record.ts';
@@ -1603,7 +1603,7 @@ export class LyricsEngine implements LyricsHost {
     const e = song ? this.store.get<{ at: number; set: Record<string, string> }>(this.speakersKey(song)) : null;
     return e && e.set && typeof e.set === 'object' ? e.set : null;
   }
-  private build(r: LrcRecord | null): LyricsModel { return buildLyrics(r, this.media, this.speakersFor(this.key)); }
+  private build(r: LrcRecord | null): LyricsModel { return buildLyrics(r, this.media, this.speakersFor(this.key), this.musicFor(this.key)); }
 
   /** The speakers named in this song's lyrics now, in order, and any set by hand before. */
   speakerNames(): string[] {
@@ -1642,6 +1642,40 @@ export class LyricsEngine implements LyricsHost {
     if (!any) return false;
     if (Object.keys(set).length) this.store.set(this.speakersKey(key), { at: this.now(), set });
     else this.store.remove(this.speakersKey(key));
+    this.model = this.build(this.showing);
+    this.markCurrent();
+    this.applyCachedTr();
+    this.onChange('lyrics');
+    return true;
+  }
+
+  // ---------- music parts put by hand ----------
+  // Where the lyrics show no instrumental break but the person does: after a line, or at the end of the
+  // song. Kept for good per song, by line (see speakerKeys; MUSIC_END for the end), so it holds for
+  // re-timed lyrics too.
+  private musicKey(song: string) { return 'music:' + song; }
+  private musicFor(song: string): Record<string, boolean> | null {
+    const e = song ? this.store.get<{ at: number; set: Record<string, boolean> }>(this.musicKey(song)) : null;
+    return e && e.set && typeof e.set === 'object' ? e.set : null;
+  }
+  /** Whether a music part was put by hand after this line (model.items index), or (item: 'end') at the end of the song. */
+  musicPartSet(item: number | 'end'): boolean {
+    const set = this.musicFor(this.key);
+    if (!set) return false;
+    if (item === 'end') return !!set[MUSIC_END];
+    const k = speakerKeys(this.model.items.map((it) => ({ text: it.gap ? '' : it.text || '' })))[item];
+    return !!k && !!set[k];
+  }
+  /** Puts a music part after this line (model.items index) or at the end of the song, or takes it away. */
+  setMusicPart(item: number | 'end', on: boolean): boolean {
+    const key = this.key, m = this.model;
+    if (!key || m.kind !== 'synced' || !this.showing) return false;
+    const k = item === 'end' ? MUSIC_END : speakerKeys(m.items.map((it) => ({ text: it.gap ? '' : it.text || '' })))[item];
+    if (!k) return false;
+    const set = { ...(this.musicFor(key) || {}) };
+    if (on) set[k] = true; else delete set[k];
+    if (Object.keys(set).length) this.store.set(this.musicKey(key), { at: this.now(), set });
+    else this.store.remove(this.musicKey(key));
     this.model = this.build(this.showing);
     this.markCurrent();
     this.applyCachedTr();

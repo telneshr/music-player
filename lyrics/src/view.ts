@@ -1106,6 +1106,23 @@ export class LyricsView {
       pick('Under, on the left', bAll('left'), () => setB('left')),
       pick('Under, on the right', bAll('right'), () => setB('right')),
     ] : [];
+    // A music part put by hand: after this line, or (the last line) at the end of the song.
+    const lastText = e.model.items.reduce((a, it, k) => (!it.gap && it.text ? k : a), -1);
+    const musicAt: number | 'end' | null = lines.length !== 1 || !e.model.items[lines[0]] || e.model.items[lines[0]].gap ? null : lines[0] === lastText ? 'end' : lines[0];
+    const music = musicAt == null ? [] : [
+      this.sep(),
+      (() => {
+        const on = e.musicPartSet(musicAt);
+        const b = this.button('lmenu-item lmenu-choice', '', () => {
+          this.closeMenu();
+          if (e.setMusicPart(musicAt, !on)) this.toast(on ? 'The music part is gone.' : 'A music part is added.', 2500);
+        });
+        b.setAttribute('role', 'menuitemcheckbox');
+        b.setAttribute('aria-checked', String(on));
+        b.append(el('span', 'lmenu-tick'), el('span', 'lmenu-src', musicAt === 'end' ? 'Music part at the end of the song' : 'Music part after this line'));
+        return b;
+      })(),
+    ];
     this.menu.replaceChildren(
       el('div', 'lmenu-note', its.length === 1 ? 'Where does this line go?' : 'Where do these ' + its.length + ' lines go?'),
       pick('Left', all('v1'), () => set('v1')),
@@ -1116,6 +1133,7 @@ export class LyricsView {
       ...(nextRight != null ? [this.menuEntry('Right, another singer', () => set('v' + nextRight))] : []),
       this.menuEntry('As the lyrics say', () => set(null)),
       ...brackets,
+      ...music,
       this.sep(),
       this.menuEntry('Cancel', () => {}),
     );

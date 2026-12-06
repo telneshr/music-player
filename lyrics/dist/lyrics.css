@@ -230,6 +230,20 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .bgline { display: block; margin-top: .2em; font-size: .64em; font-weight: 600; line-height: 1.2; opacity: .6; transition: opacity .6s ease; }
 .line.active .bgline { opacity: 1; }
 .bgline .w.bgs { font-size: 1em; }
+/* Their words come in softly as they are sung: the main words' lit state (the .sung class, the small lift
+   the view sets, a glow) at a lower strength, on a calm 120-240 ms ease. */
+.line.words.active .bgline .w.bgs {
+  opacity: .62;
+  transition: opacity .24s cubic-bezier(.22, .8, .24, 1), transform .18s cubic-bezier(.22, .8, .24, 1), filter .24s cubic-bezier(.22, .8, .24, 1);
+}
+.line.words.active .bgline .w.bgs.sung {
+  opacity: 1;
+  filter: drop-shadow(0 0 .14em color-mix(in srgb, var(--fill, #fff) 22%, transparent));
+}
+@media (prefers-reduced-motion: reduce) {
+  .line.words.active .bgline .w.bgs { transition: opacity .15s linear; transform: none !important; }
+  .line.words.active .bgline .w.bgs.sung { filter: none; }
+}
 /* ...set to the left or the right of the line (from its Speaker menu). */
 .bgline.bg-left { text-align: left; }
 .bgline.bg-right { text-align: right; }

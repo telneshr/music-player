@@ -5914,6 +5914,9 @@ ${JSON.stringify(lines)}` }] }],
   }
 
   // src/lyrics.ts
+  var MUSIC_END = "$end";
+  var MUSIC_AFTER_MIN = 1.5;
+  var MUSIC_END_MIN = 2;
   var GAP_MIN = 5;
   var LABEL_JOIN = /* @__PURE__ */ new Set(["i", "and", "und", "y", "e", "et", "x", "feat", "ft", "featuring", "with", "sa", "all", "both", "svi", "oba", "oboje", "zajedno"]);
   function dropMarks(lines) {
@@ -6052,8 +6055,14 @@ ${JSON.stringify(lines)}` }] }],
     if (!byAgent && !byName) return () => void 0;
     return (l) => l.agent ? byAgent && !inMiddle(l.agent) ? onRight(l) ? "right" : "left" : void 0 : byName && l.speaker ? norm(l.speaker) === order[0] ? "left" : "right" : void 0;
   }
-  function buildItems(lines, duration) {
+  function buildItems(lines, duration, music) {
     const items = [];
+    const mKeys = music && Object.keys(music).length ? speakerKeys(lines) : null;
+    const mKey = /* @__PURE__ */ new Map();
+    if (mKeys) lines.forEach((l, i) => {
+      if (mKeys[i]) mKey.set(l, mKeys[i]);
+    });
+    const lastText = mKeys ? [...lines].reverse().find((l) => l.text) : void 0;
     const sideOf = sidesOf(lines);
     const lang = lyricsLang(lines);
     const rate = songRate(lines.filter((l) => l.text !== ""), lang);
@@ -6133,10 +6142,27 @@ ${JSON.stringify(lines)}` }] }],
         for (let j = 0; j < lp; j++) if (!ws[j].bg) ws[j].bgTimed = true;
       }
       items.push({ t: l.t, end, until, side: sideOf(l), speaker: l.speaker || "", text: l.text, tr: l.tr || "", who: l.who || "", sc: l.sc ?? null, fill: !!l.fill, words, est });
+      let gapped = false;
       if (l.end != null && next && next.t - l.end >= GAP_MIN && next.text !== "") {
         items.push({ t: l.end, end: next.t, gap: true });
+        gapped = true;
       } else if (openGap) {
         items.push({ t: end, end: nextT, gap: true });
+        gapped = true;
+      }
+      if (!gapped && music && mKey.has(l)) {
+        const isLast = l === lastText;
+        if (isLast ? music[MUSIC_END] : music[mKey.get(l)]) {
+          const nt = isLast ? null : src.slice(i + 1).find((x) => x.text);
+          const to = isLast ? duration : nt ? nt.t : 0;
+          const from = words && words.length ? Math.max(...words.map((w) => w.end)) : l.end != null ? l.end : est && est.length ? Math.max(...est.map((w) => w.end)) : l.t + Math.max(2.5, sylCount(l.text, lang) * rate * 1.5 + 0.8);
+          const nextGap = src[i + 1] && src[i + 1].text === "" && nextT - src[i + 1].t >= GAP_MIN - 1;
+          if (!nextGap && to - from >= (isLast ? MUSIC_END_MIN : MUSIC_AFTER_MIN) && from > l.t) {
+            const it = items[items.length - 1];
+            if (it.end > from) it.end = from;
+            items.push({ t: from, end: to, gap: true });
+          }
+        }
       }
     }
     if (items.length && items[0].t >= 4) items.unshift({ t: 0.6, end: items[0].t, gap: true });
@@ -6256,7 +6282,7 @@ ${JSON.stringify(lines)}` }] }],
       return { ...l, who: first ? l.speaker : "", sc: order.length >= 2 ? order.indexOf(s) % 4 : null };
     });
   }
-  function buildLyrics(r, media, speakers) {
+  function buildLyrics(r, media, speakers, music) {
     const lyr = emptyModel();
     lyr.matchDuration = r && r.duration ? r.duration : 0;
     lyr.trackId = r && r.id ? r.id : 0;
@@ -6271,7 +6297,7 @@ ${JSON.stringify(lines)}` }] }],
       return lyr;
     }
     const dur = media.duration || r.duration || 0;
-    const prep = (lines) => buildItems(setSpeakers(fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full), speakers), dur);
+    const prep = (lines) => buildItems(setSpeakers(fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full), speakers), dur, music);
     let lfPlain = null;
     if (r.lyricsfile) {
       try {
@@ -8179,7 +8205,7 @@ ${JSON.stringify(lines)}` }] }],
       return e && e.set && typeof e.set === "object" ? e.set : null;
     }
     build(r) {
-      return buildLyrics(r, this.media, this.speakersFor(this.key));
+      return buildLyrics(r, this.media, this.speakersFor(this.key), this.musicFor(this.key));
     }
     /** The speakers named in this song's lyrics now, in order, and any set by hand before. */
     speakerNames() {
@@ -8228,6 +8254,42 @@ ${JSON.stringify(lines)}` }] }],
       if (!any) return false;
       if (Object.keys(set).length) this.store.set(this.speakersKey(key), { at: this.now(), set });
       else this.store.remove(this.speakersKey(key));
+      this.model = this.build(this.showing);
+      this.markCurrent();
+      this.applyCachedTr();
+      this.onChange("lyrics");
+      return true;
+    }
+    // ---------- music parts put by hand ----------
+    // Where the lyrics show no instrumental break but the person does: after a line, or at the end of the
+    // song. Kept for good per song, by line (see speakerKeys; MUSIC_END for the end), so it holds for
+    // re-timed lyrics too.
+    musicKey(song) {
+      return "music:" + song;
+    }
+    musicFor(song) {
+      const e = song ? this.store.get(this.musicKey(song)) : null;
+      return e && e.set && typeof e.set === "object" ? e.set : null;
+    }
+    /** Whether a music part was put by hand after this line (model.items index), or (item: 'end') at the end of the song. */
+    musicPartSet(item) {
+      const set = this.musicFor(this.key);
+      if (!set) return false;
+      if (item === "end") return !!set[MUSIC_END];
+      const k = speakerKeys(this.model.items.map((it) => ({ text: it.gap ? "" : it.text || "" })))[item];
+      return !!k && !!set[k];
+    }
+    /** Puts a music part after this line (model.items index) or at the end of the song, or takes it away. */
+    setMusicPart(item, on) {
+      const key = this.key, m = this.model;
+      if (!key || m.kind !== "synced" || !this.showing) return false;
+      const k = item === "end" ? MUSIC_END : speakerKeys(m.items.map((it) => ({ text: it.gap ? "" : it.text || "" })))[item];
+      if (!k) return false;
+      const set = { ...this.musicFor(key) || {} };
+      if (on) set[k] = true;
+      else delete set[k];
+      if (Object.keys(set).length) this.store.set(this.musicKey(key), { at: this.now(), set });
+      else this.store.remove(this.musicKey(key));
       this.model = this.build(this.showing);
       this.markCurrent();
       this.applyCachedTr();
@@ -10146,6 +10208,22 @@ ${JSON.stringify(lines)}` }] }],
         pick3("Under, on the left", bAll("left"), () => setB("left")),
         pick3("Under, on the right", bAll("right"), () => setB("right"))
       ] : [];
+      const lastText = e.model.items.reduce((a, it, k) => !it.gap && it.text ? k : a, -1);
+      const musicAt = lines.length !== 1 || !e.model.items[lines[0]] || e.model.items[lines[0]].gap ? null : lines[0] === lastText ? "end" : lines[0];
+      const music = musicAt == null ? [] : [
+        this.sep(),
+        (() => {
+          const on = e.musicPartSet(musicAt);
+          const b = this.button("lmenu-item lmenu-choice", "", () => {
+            this.closeMenu();
+            if (e.setMusicPart(musicAt, !on)) this.toast(on ? "The music part is gone." : "A music part is added.", 2500);
+          });
+          b.setAttribute("role", "menuitemcheckbox");
+          b.setAttribute("aria-checked", String(on));
+          b.append(el("span", "lmenu-tick"), el("span", "lmenu-src", musicAt === "end" ? "Music part at the end of the song" : "Music part after this line"));
+          return b;
+        })()
+      ];
       this.menu.replaceChildren(
         el("div", "lmenu-note", its.length === 1 ? "Where does this line go?" : "Where do these " + its.length + " lines go?"),
         pick3("Left", all("v1"), () => set("v1")),
@@ -10156,6 +10234,7 @@ ${JSON.stringify(lines)}` }] }],
         ...nextRight != null ? [this.menuEntry("Right, another singer", () => set("v" + nextRight))] : [],
         this.menuEntry("As the lyrics say", () => set(null)),
         ...brackets,
+        ...music,
         this.sep(),
         this.menuEntry("Cancel", () => {
         })

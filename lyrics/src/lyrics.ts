@@ -6,6 +6,8 @@ import { hasSynced } from './record.ts';
 import { cleanText, LEAD_LABEL, lineLike, norm, REPEAT_MARK, SECTION, sungPart, writtenSpeakers } from './text.ts';
 import type { Item, Line, LrcRecord, LyricsModel, Media, Word } from './types.ts';
 
+export const MUSIC_END = '$end'; // the key of a music part at the end of the song (a line key always ends in #n)
+export const MUSIC_AFTER_MIN = 1.5, MUSIC_END_MIN = 2; // seconds a music part put by hand needs
 export const GAP_MIN = 5; // seconds of silence before showing the "•••" indicator
 
 // Lines that only say who sings next ("Ana i Marko", "[Ana]", "Marko:") aren't sung:
@@ -150,8 +152,13 @@ function sidesOf(lines: Line[]): (l: Line) => Item['side'] {
 }
 
 // Turn raw timed lines into display items: fill line ends, word ends, and silence gaps.
-export function buildItems(lines: Line[], duration: number): Item[] {
+export function buildItems(lines: Line[], duration: number, music?: Record<string, boolean> | null): Item[] {
   const items: Item[] = [];
+  // Music parts put by hand (by line key, see speakerKeys; MUSIC_END for the end of the song).
+  const mKeys = music && Object.keys(music).length ? speakerKeys(lines) : null;
+  const mKey = new Map<Line, string>();
+  if (mKeys) lines.forEach((l, i) => { if (mKeys[i]) mKey.set(l, mKeys[i]); });
+  const lastText = mKeys ? [...lines].reverse().find((l) => l.text) : undefined;
   const sideOf = sidesOf(lines);
   const lang = lyricsLang(lines);
   const rate = songRate(lines.filter((l) => l.text !== ''), lang);
@@ -235,10 +242,27 @@ export function buildItems(lines: Line[], duration: number): Item[] {
     const ws = words || est, lp = ws ? leadingParens(ws.map((w) => w.text)) : 0;
     if (ws && lp && lp < ws.length) for (let j = 0; j < lp; j++) if (!ws[j].bg) ws[j].bgTimed = true;
     items.push({ t: l.t, end, until, side: sideOf(l), speaker: l.speaker || '', text: l.text, tr: l.tr || '', who: l.who || '', sc: l.sc ?? null, fill: !!l.fill, words, est });
+    let gapped = false;
     if (l.end != null && next && next.t - l.end >= GAP_MIN && next.text !== '') {
-      items.push({ t: l.end, end: next.t, gap: true });
+      items.push({ t: l.end, end: next.t, gap: true }); gapped = true;
     } else if (openGap) {
-      items.push({ t: end, end: nextT, gap: true });
+      items.push({ t: end, end: nextT, gap: true }); gapped = true;
+    }
+    // A music part put here by hand: after the line, or (the last line) up to the song's end.
+    if (!gapped && music && mKey.has(l)) {
+      const isLast = l === lastText;
+      if (isLast ? music[MUSIC_END] : music[mKey.get(l)!]) {
+        const nt = isLast ? null : src.slice(i + 1).find((x) => x.text);
+        const to = isLast ? duration : nt ? nt.t : 0;
+        // the line's last word if it was timed, else where the line ends, else an estimate
+        const from = words && words.length ? Math.max(...words.map((w) => w.end as number)) : l.end != null ? l.end : est && est.length ? Math.max(...est.map((w) => w.end as number)) : l.t + Math.max(2.5, sylCount(l.text, lang) * rate * 1.5 + 0.8);
+        const nextGap = src[i + 1] && src[i + 1].text === '' && nextT - src[i + 1].t >= GAP_MIN - 1; // (an empty line's gap is already there)
+        if (!nextGap && to - from >= (isLast ? MUSIC_END_MIN : MUSIC_AFTER_MIN) && from > l.t) {
+          const it = items[items.length - 1];
+          if (it.end > from) it.end = from;
+          items.push({ t: from, end: to, gap: true });
+        }
+      }
     }
   }
   if (items.length && items[0].t >= 4) items.unshift({ t: 0.6, end: items[0].t, gap: true });
@@ -367,7 +391,7 @@ export function setSpeakers(lines: Line[], set?: Record<string, string> | null):
 }
 
 /** Everything the view needs to show this record's lyrics. */
-export function buildLyrics(r: LrcRecord | null, media: Media, speakers?: Record<string, string> | null): LyricsModel {
+export function buildLyrics(r: LrcRecord | null, media: Media, speakers?: Record<string, string> | null, music?: Record<string, boolean> | null): LyricsModel {
   const lyr = emptyModel();
   lyr.matchDuration = r && r.duration ? r.duration : 0;
   lyr.trackId = r && r.id ? r.id : 0;
@@ -379,7 +403,7 @@ export function buildLyrics(r: LrcRecord | null, media: Media, speakers?: Record
   if (!r) return lyr;
   if (r.instrumental) { lyr.kind = 'instrumental'; return lyr; }
   const dur = media.duration || r.duration || 0;
-  const prep = (lines: Line[]) => buildItems(setSpeakers(fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full), speakers), dur);
+  const prep = (lines: Line[]) => buildItems(setSpeakers(fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full), speakers), dur, music);
   let lfPlain: string | null = null;
   if (r.lyricsfile) {
     try {

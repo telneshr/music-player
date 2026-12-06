@@ -1536,17 +1536,19 @@ function askConfirm({ title, text, yes, run, done }) {
   $('confirmDialog').showModal();
 }
 
-// Is the song in that kept list? The same video, or the same song by the same artist in another version.
-function inKeptList(entry, videoId, title, artist) {
+// The song in that kept list: the same video, or else the same song by the same artist in another version.
+function keptItem(entry, videoId, title, artist) {
   const name = plainWords(title || '').join(' '), by = plainWords(artist || '');
   const sameArtist = (i) => {
     const first = (i.artists && i.artists[0] && i.artists[0].name) || '';
     const words = plainWords(first);
     return words.length > 0 && words.every((w) => by.includes(w));
   };
-  return entry.shelves.some((s) => s.items.some((i) => i.id === videoId
-    || (name && by.length && plainWords(i.title).join(' ') === name && sameArtist(i))));
+  const items = entry.shelves.flatMap((s) => s.items);
+  return items.find((i) => i.id === videoId)
+    || items.find((i) => name && by.length && plainWords(i.title).join(' ') === name && sameArtist(i)) || null;
 }
+const inKeptList = (entry, videoId, title, artist) => !!keptItem(entry, videoId, title, artist);
 
 // The playlists telnes keeps on this PC answer at once; one that isn't kept yet is fetched, quietly, once.
 const LIST_CHECK_AGE = 60 * 60000;
@@ -1561,6 +1563,8 @@ function checkList(playlistId, show) {
 // videoId: the song on YouTube Music ('' for a Spotify song not found there); entry: the song as a mixed
 // playlist keeps it (from Spotify, or with its cover and length).
 async function openAddDialog(videoId, title, artist, entry) {
+  $('addHead').textContent = 'Add to playlist';
+  $('addDialog').classList.remove('saving');
   $('addSong').textContent = title || '';
   $('addStatus').textContent = '';
   $('addNewName').value = '';
@@ -1620,6 +1624,107 @@ async function openAddDialog(videoId, title, artist, entry) {
     return b;
   }));
   if (!lists.length) $('addList').replaceChildren(make('p', 'note', result.playlists.length ? 'All your playlists are hidden. Show them again in Settings, or create one below.' : 'No playlists yet. Create one below.'));
+}
+
+// The heart, like Spotify's "Save to": Liked Music and every playlist, with a tick where the song already
+// is. A click puts the song in or takes it out.
+async function openSaveDialog(videoId, title, artist) {
+  $('addHead').textContent = 'Save to';
+  $('addDialog').classList.add('saving');
+  $('addSong').textContent = title || '';
+  $('addStatus').textContent = '';
+  $('addNewName').value = '';
+  $('addMixes').hidden = true;
+  $('addNew').hidden = false;
+  const tickRow = (label, on, toggle) => {
+    const b = make('button', 'addrow saverow');
+    b.type = 'button';
+    b.setAttribute('role', 'checkbox');
+    const box = make('span', 'tick');
+    box.append(svgIcon('check'));
+    b.append(make('span', 't1', label), box);
+    let busy = false;
+    // on: true (in it), false (not in it) or null (still checking).
+    const set = (v) => {
+      on = v;
+      b.setAttribute('aria-checked', v === null ? 'mixed' : String(v));
+      b.classList.toggle('on', v === true);
+      b.classList.toggle('checking', v === null);
+      b.title = v === null ? 'Checking…' : '';
+    };
+    set(on);
+    b.addEventListener('click', async () => {
+      if (busy || on === null) return;
+      if (state.id !== videoId) { $('addStatus').textContent = 'Another song is playing now. Close this and press the heart again.'; return; }
+      busy = true;
+      const want = !on;
+      set(want);
+      const ok = await toggle(want);
+      if (!ok) set(!want);
+      busy = false;
+    });
+    return { b, set, busy: () => busy };
+  };
+  const liked = tickRow('Liked Music', !!state.liked, async (want) => {
+    if (!!state.liked === want) return true;
+    send('like');
+    Lists.likedChanged();
+    $('addStatus').textContent = want ? 'Saved to Liked Music.' : 'Removed from Liked Music.';
+    return true;
+  });
+  $('addList').replaceChildren(liked.b, make('p', 'note', 'Loading your playlists…'));
+  $('addNew').onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $('addNewName').value.trim();
+    if (!name) return;
+    $('addStatus').textContent = 'Creating…';
+    const result = await act({ kind: 'create', title: name, videoId });
+    $('addStatus').textContent = result.ok ? `Created "${name}" with this song.` : 'YouTube didn\'t accept this, so nothing changed.';
+    if (result.ok) { $('addNewName').value = ''; libraryLoaded = false; loadRailLists(); }
+  };
+  $('addDialog').showModal();
+  const result = await act({ kind: 'options', videoId });
+  if (!$('addDialog').open || !$('addDialog').classList.contains('saving')) return;
+  if (!result.ok) { $('addList').replaceChildren(liked.b, make('p', 'note', 'Could not load your playlists. Try again in a moment.')); return; }
+  await Lists.ready;
+  const lists = result.playlists.filter((p) => p.id !== 'LM' && !hiddenPlaylists.includes('VL' + p.id));
+  $('addList').replaceChildren(liked.b, ...lists.map((p) => {
+    let entry = null;
+    const row = tickRow(p.title, p.has ? true : null, async (want) => {
+      $('addStatus').textContent = want ? 'Saving…' : 'Removing…';
+      let r;
+      if (want) r = await act({ kind: 'add', playlistId: p.id, videoId });
+      else {
+        const item = entry && keptItem(entry, videoId, title, artist);
+        if (!item || !item.setVideoId) {
+          $('addStatus').textContent = `Couldn't find the song in "${p.title}" yet. Try again in a moment.`;
+          checkList(p.id, show);
+          return false;
+        }
+        r = await act({ kind: 'remove', playlistId: p.id, videoId: item.id, setVideoId: item.setVideoId });
+      }
+      $('addStatus').textContent = !r.ok ? 'YouTube didn\'t accept this, so nothing changed.'
+        : want ? `Saved to "${p.title}".` : `Removed from "${p.title}".`;
+      return r.ok;
+    });
+    // What telnes keeps of the playlist answers at once, and says where in it the song is (for removing).
+    function show(found) {
+      if (found && found !== 'checking') entry = found;
+      if (row.busy()) return;
+      if (found === 'checking') { if (!p.has) row.set(null); return; }
+      row.set(p.has || !!(found && inKeptList(found, videoId, title, artist)));
+      p.has = false;
+    }
+    checkList(p.id, show);
+    return row.b;
+  }));
+  if (!lists.length) $('addList').append(make('p', 'note', 'No other playlists yet. Create one below.'));
+}
+
+function heartPressed() {
+  if (!state.id) return;
+  if (state.source === 'spotify') { send('like'); Lists.likedChanged(); return; }
+  openSaveDialog(state.id, state.title || document.querySelector('[data-title]').textContent, state.artist);
 }
 
 $('addClose').addEventListener('click', () => $('addDialog').close());
@@ -2654,7 +2759,7 @@ all('[data-cmd]').forEach((b) => b.addEventListener('click', () => {
   if (resuming && (b.dataset.cmd === 'next' || b.dataset.cmd === 'prev')) resumeNow();
   else send(b.dataset.cmd);
 }));
-$('like').addEventListener('click', () => { send('like'); Lists.likedChanged(); });
+$('like').addEventListener('click', heartPressed);
 all('[data-mini]').forEach((b) => b.addEventListener('click', () => send('openMini')));
 
 // The mini player shows the current line, using the lyrics already found here. Sent when the line
@@ -2937,7 +3042,7 @@ function openSearch() {
 const SHORTCUTS = [
   [['Space'], 'Play or pause'], [['N'], 'Next song'], [['P'], 'Previous song'],
   [['← →'], 'Back or ahead 5 seconds'], [['Shift + ← →'], 'Back or ahead 30 seconds'],
-  [['Ctrl + ↑ ↓'], 'Volume'], [['M'], 'Mute'], [['L'], 'Like'], [['D'], 'Download the current song'],
+  [['Ctrl + ↑ ↓'], 'Volume'], [['M'], 'Mute'], [['L'], 'Save to playlists'], [['D'], 'Download the current song'],
   [['S'], 'Shuffle queue'], [['R'], 'Repeat'], [['F'], 'Full screen, for lyrics or the visualizer'],
   [['Ctrl + F', '/'], 'Search'], [['Esc', '(mouse back button)'], 'Go back'],
 ];
@@ -3084,7 +3189,7 @@ function onKey(e) {
   }
   const key = e.key.toLowerCase();
   if (key === 'n' || key === 'p') { if (resuming) resumeNow(); else send(key === 'n' ? 'next' : 'prev'); }
-  else if (key === 'l') { send('like'); Lists.likedChanged(); }
+  else if (key === 'l') heartPressed();
   else if (key === 'd') { const item = currentItem(); if (item.id) Downloads.pressSong(item); else if (state.id) toast(noTwinText()); }
   else if (key === 's') document.querySelector('[data-shuffle]').click();
   else if (key === 'r') send('repeat');

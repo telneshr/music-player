@@ -255,6 +255,14 @@ h1, h2, p { margin: 0; }
 .addrow.already .t1 { color: var(--muted); }
 .addrow.already .t2 { color: var(--accent); }
 .addnew { margin-top: 4px; }
+/* The heart's "Save to" list: a round tick on the right, filled yellow where the song already is. */
+.saverow .tick { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border: 2px solid var(--muted); border-radius: 50%; transition: background .16s var(--effects), border-color .16s var(--effects), opacity .16s var(--effects); }
+.saverow .tick .ic { width: 16px; height: 16px; color: var(--ink); opacity: 0; transform: scale(.6); transition: opacity .16s var(--effects), transform .2s var(--effects); }
+.saverow.on .tick { background: var(--accent); border-color: var(--accent); }
+.saverow.on .tick .ic { opacity: 1; transform: none; }
+.saverow.checking { cursor: progress; }
+.saverow.checking .tick { border-style: dashed; opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .saverow .tick, .saverow .tick .ic { transition: none; } }
 .addfrom { margin: 16px 0 0; font-size: 13px; font-weight: 700; color: var(--muted); }
 #addMixes .addlist { max-height: 200px; }
 #libMixes .textbtn { margin-top: 8px; }
