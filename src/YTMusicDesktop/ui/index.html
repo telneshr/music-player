@@ -295,15 +295,15 @@
             <h2 class="seth" id="set-play-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg></span>Playback</h2>
             <div class="setpanel">
               <label class="setrow">
-                <span class="settext"><span class="setname">Play from Spotify too</span><span class="setdesc">Needs Spotify Premium. Pick music on Spotify's page (in the menu, under the YouTube Music page): telnes shows the song, its lyrics and the controls. You sign in on Spotify's own page.</span></span>
+                <span class="settext"><span class="setname">Play from Spotify too</span><span class="setdesc">Needs Spotify <b>Premium</b>. Sign in on the Spotify page in the menu.</span></span>
                 <input class="switch" id="spotifyOn" type="checkbox">
               </label>
               <label class="setrow" id="spotifyFirstRow" hidden>
-                <span class="settext"><span class="setname">Play songs from Spotify when it has them</span><span class="setdesc">A song you click anywhere in telnes, Home too, plays from Spotify when Spotify has the same song: the same name, an artist in common and about the same length. Otherwise it plays from YouTube Music.</span></span>
+                <span class="settext"><span class="setname">Play songs from Spotify when it has them</span><span class="setdesc">Songs you click anywhere, Home too, play from Spotify when it has the same name, length and an artist. Otherwise they play from YouTube Music.</span></span>
                 <input class="switch" id="spotifyFirst" type="checkbox">
               </label>
               <label class="setrow">
-                <span class="settext"><span class="setname">Block ads</span><span class="setdesc" id="adblockDesc">uBlock Origin Lite, in the player. YouTube may notice and pause videos or warn about it: turn this off if it does.</span></span>
+                <span class="settext"><span class="setname">uBlock Origin</span><span class="setdesc" id="adblockDesc">Blocks ads. Updates by itself. Turn it off if YouTube has problems.</span></span>
                 <input class="switch" id="adblock" type="checkbox">
               </label>
             </div>
@@ -329,11 +329,11 @@
                 </select>
               </div>
               <label class="setrow">
-                <span class="settext"><span class="setname">Animated covers</span><span class="setdesc">Albums with a moving cover on Apple Music show it, on Playing, Home and the album's page. The album's name and artist are looked up on Apple Music; the video is only played, never saved.</span></span>
+                <span class="settext"><span class="setname">Animated covers</span><span class="setdesc">Uses Apple Music's moving covers when there is one. Only played, never saved.</span></span>
                 <input class="switch" id="animatedCovers" type="checkbox">
               </label>
               <div class="setrow">
-                <label class="settext" for="barStyle"><span class="setname">Seek bar</span><span class="setdesc">How the bar showing how far the song has played looks.</span></label>
+                <label class="settext" for="barStyle"><span class="setname">Seek bar</span></label>
                 <select id="barStyle" class="text">
                   <option value="line">Line</option>
                   <option value="wave">Wave</option>
@@ -347,11 +347,11 @@
             <h2 class="seth" id="set-vis-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-visualizer"/></svg></span>Visualizers</h2>
             <div class="setpanel">
               <div class="setrow block">
-                <span class="settext"><span class="setname" id="visStyleName">Style</span><span class="setdesc">In the Visualizer tab and in full screen. These move with the song that's playing.</span></span>
+                <span class="settext"><span class="setname" id="visStyleName">Style</span></span>
                 <div class="vispick" id="visStyle" role="radiogroup" aria-labelledby="visStyleName"></div>
               </div>
               <div class="setrow" id="blobPlaceRow">
-                <label class="settext" for="blobPlace"><span class="setname">Where it goes in Both</span><span class="setdesc">For Blob and Sphere, when full screen shows the lyrics and the visualizer together.</span></label>
+                <label class="settext" for="blobPlace"><span class="setname">In full screen under “Both”</span><span class="setdesc">For Blob and Sphere only.</span></label>
                 <select id="blobPlace" class="text">
                   <option value="right">Upper right corner</option>
                   <option value="left">Upper left corner</option>
@@ -359,14 +359,14 @@
                 </select>
               </div>
               <label class="setrow">
-                <span class="settext"><span class="setname">Small visualizers</span><span class="setdesc">Little bars beside the song that's playing.</span></span>
+                <span class="settext"><span class="setname">Small visualizers</span><span class="setdesc">Little moving bars next to the playing song.</span></span>
                 <input class="switch" id="smallVis" type="checkbox">
               </label>
               <label class="setrow">
-                <span class="settext"><span class="setname">Songs that only have a video</span><span class="setdesc">Show the visualizer instead of the video's picture.</span></span>
+                <span class="settext"><span class="setname">Songs with video only</span><span class="setdesc">Shows the visualizer in place of the video's picture.</span></span>
                 <input class="switch" id="videoVis" type="checkbox">
               </label>
-              <p class="setfoot">Visualizers read how loud the music is while they're on screen. Nothing is recorded or saved.</p>
+              <p class="setfoot">Visualizers only check how loud the music is while they're on screen. Nothing is recorded or saved.</p>
             </div>
           </section>
 
@@ -374,7 +374,7 @@
             <h2 class="seth" id="set-eq-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-equalizer"/></svg></span>Equalizer</h2>
             <div class="setpanel">
               <label class="setrow">
-                <span class="settext"><span class="setname">Equalizer</span><span class="setdesc">Shapes the sound from bass to treble. When it's off, the music plays exactly as YouTube sends it.</span></span>
+                <span class="settext"><span class="setname">Equalizer</span><span class="setdesc">Changes how the music sounds. Off, it plays unchanged.</span></span>
                 <input class="switch" id="eqOn" type="checkbox">
               </label>
               <div class="setrow">
@@ -407,15 +407,15 @@
                 <input class="switch" id="showTr" type="checkbox">
               </label>
               <label class="setrow">
-                <span class="settext"><span class="setname">Show line-timed lyrics a line at a time</span><span class="setdesc">Lyrics timed only by line light up a whole line at once, instead of word by word at guessed times.</span></span>
+                <span class="settext"><span class="setname">Show line-timed lyrics a line at a time</span><span class="setdesc">On: a whole line at once.<br>Off: word by word, at <b>guessed</b> times.</span></span>
                 <input class="switch" id="lineByLine" type="checkbox">
               </label>
               <label class="setrow">
-                <span class="settext"><span class="setname">Colour each singer</span><span class="setdesc">Singers you named in a song light up in a colour of their own. Off, every line lights up in the usual colour; they stay on their own sides.</span></span>
+                <span class="settext"><span class="setname">Colour each singer</span><span class="setdesc">Gives each named singer their own colour. Off, all lines use the usual colour, still on their own sides.</span></span>
                 <input class="switch" id="speakerColours" type="checkbox">
               </label>
               <div class="setrow">
-                <label class="settext" for="trLang"><span class="setname">Translate lyrics into</span><span class="setdesc">For the Translate button. It needs a Gemini key.</span></label>
+                <label class="settext" for="trLang"><span class="setname">Translate lyrics into</span><span class="setdesc">Needs a Gemini API key.</span></label>
                 <input id="trLang" class="text" type="text" autocomplete="off">
               </div>
               <div class="setrow">
@@ -423,7 +423,7 @@
                 <span class="unit"><input id="offset" class="text" type="number" step="50"> ms</span>
               </div>
               <div class="setrow block" id="uploadsRow" hidden>
-                <span class="settext"><span class="setname">Your uploads to LRCLIB</span><span class="setdesc">Lyrics you uploaded from this app. Each opens on LRCLIB in your browser once LRCLIB lists it, usually within a minute.</span></span>
+                <span class="settext"><span class="setname">My LRCLIB uploads</span><span class="setdesc">Lyrics you uploaded to LRCLIB from telnes. Each takes about a minute to appear there.</span></span>
                 <ul class="uplist" id="uploadsList"></ul>
               </div>
             </div>
@@ -434,15 +434,15 @@
             <p class="setlead">Optional. Lyrics, translations and everything else work without these.</p>
             <div class="setpanel">
               <label class="setrow">
-                <span class="settext"><span class="setname">AI word timing (in development)</span><span class="setdesc">Shows "Time the words with AI" in the lyrics' menus: the song's words get timed on this PC as it plays. It's still being worked on, so it can get words wrong.</span></span>
+                <span class="settext"><span class="setname">AI word timing (in development)</span><span class="setdesc">Adds “Time the words with AI” to the lyrics menus, to time the words on this PC as the song plays. Still being worked on, so it can get words wrong.</span></span>
                 <input class="switch" id="aiDev" type="checkbox">
               </label>
               <label class="setrow" id="aiAutoRow" hidden>
-                <span class="settext"><span class="setname">Time the words with AI by itself</span><span class="setdesc">Songs with LRCLIB's lyrics get their words timed on this PC once they've played through. It waits while a game runs. The song's sound stays in memory and is never saved.</span></span>
+                <span class="settext"><span class="setname">Time the words with AI by itself</span><span class="setdesc">Times LRCLIB lyrics on this PC after a song finishes, waiting while a game runs. The sound stays in memory and is never saved.</span></span>
                 <input class="switch" id="aiAuto" type="checkbox">
               </label>
               <div class="setrow" id="aiModelRow" hidden>
-                <label class="settext" for="aiModel"><span class="setname">Model that hears the words</span><span class="setdesc">MMS is quicker but knows only a to z, so č or ü are heard as c or u. Omnilingual is about three times bigger and slower, and knows them as they are. A song heard by one is heard again for the other.</span></label>
+                <label class="settext" for="aiModel"><span class="setname">Model that hears the words</span><span class="setdesc">MMS is quicker but turns letters like č or ü into c or u. Omnilingual is bigger and slower, and keeps them. Songs timed by one are timed again for the other.</span></label>
                 <select id="aiModel" class="text">
                   <option value="mms">MMS (quicker)</option>
                   <option value="omni">Omnilingual (bigger)</option>
@@ -452,7 +452,7 @@
             <h3 class="setsubh" id="set-gemini">Gemini</h3>
             <div class="setpanel">
               <form id="keyForm" class="setrow block">
-                <label class="settext" for="geminiKey"><span class="setname">API key</span><span class="setdesc">Optional. It translates lyrics and works out messy song titles when LRCLIB can't find a match. Song titles go to Google when that happens, and lyrics only when you press Translate.</span></label>
+                <label class="settext" for="geminiKey"><span class="setname">API key</span><span class="setdesc">Optional. Translates lyrics when you press Translate, and sends messy song titles to Google when LRCLIB can't find a match.</span></label>
                 <div class="setform">
                   <span class="field"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><input id="geminiKey" class="text" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"></span>
                   <button class="btn primary" type="submit">Save</button>
@@ -464,7 +464,7 @@
             <h3 class="setsubh" id="set-mistral">Mistral</h3>
             <div class="setpanel">
               <form id="mistralForm" class="setrow block">
-                <label class="settext" for="mistralKey"><span class="setname">API key</span><span class="setdesc">Optional. Mistral does the same as Gemini: translating, explaining lines, reading your timing notes and working out messy titles. With both keys, the other one answers when the first can't. Free-plan Mistral keys stop working for this on 1 January 2027.</span></label>
+                <label class="settext" for="mistralKey"><span class="setname">API key</span><span class="setdesc">Optional. Translates, explains lines, reads your timing notes and works out messy titles. With both keys, each is the other's backup. Free-plan Mistral keys stop working for this on 1 January 2027.</span></label>
                 <div class="setform">
                   <span class="field"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><input id="mistralKey" class="text" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"></span>
                   <button class="btn primary" type="submit">Save</button>
@@ -473,7 +473,7 @@
                 <p class="setstatus" id="mistralStatus" role="status"></p>
               </form>
               <label class="setrow" id="mistralFirstRow" hidden>
-                <span class="settext"><span class="setname">Ask Mistral first</span><span class="setdesc">Off: Gemini answers, and Mistral only when Gemini can't (busy, or out of its free allowance). On: Mistral answers first, using its credit.</span></span>
+                <span class="settext"><span class="setname">Ask Mistral first</span><span class="setdesc">Off: Gemini answers first, and Mistral only when Gemini is busy or unavailable. On: Mistral answers first, using its credit.</span></span>
                 <input class="switch" id="mistralFirst" type="checkbox">
               </label>
             </div>
@@ -483,11 +483,11 @@
             <h2 class="seth" id="set-discord-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-discord"/></svg></span>Discord</h2>
             <div class="setpanel">
               <label class="setrow">
-                <span class="settext"><span class="setname">Show what I'm listening to</span><span class="setdesc">While on, the song, artist, album, cover link and timing go to the Discord app, and people who can see your status can see them. It clears when you pause.</span></span>
+                <span class="settext"><span class="setname">Discord status</span><span class="setdesc">Shows the song and artist you're listening to as a Discord activity. It clears when you pause.</span></span>
                 <input class="switch" id="discordOn" type="checkbox">
               </label>
               <form id="discordForm" class="setrow block">
-                <label class="settext" for="discordId"><span class="setname">Application ID</span></label>
+                <label class="settext" for="discordId"><span class="setname">Application ID</span><span class="setdesc">Your Discord app's ID, for sharing what's playing.</span></label>
                 <div class="setform">
                   <input id="discordId" class="text" type="text" inputmode="numeric" autocomplete="off" spellcheck="false">
                   <button class="btn primary" type="submit">Save</button>
@@ -496,11 +496,11 @@
                 <p class="setstatus" id="discordStatus" role="status"></p>
               </form>
               <label class="setrow" data-needs="discordOn">
-                <span class="settext"><span class="setname">Not while Spotify plays</span><span class="setdesc">Spotify shows itself on Discord when your Spotify account is connected there, so telnes stays quiet for Spotify songs.</span></span>
+                <span class="settext"><span class="setname">Not while Spotify plays</span><span class="setdesc">Stays quiet for Spotify songs, since a linked Spotify already shows the song and artist.</span></span>
                 <input class="switch" id="discordSkipSpotify" type="checkbox">
               </label>
               <div class="setrow" data-needs="discordOn">
-                <label class="settext" for="discordShow"><span class="setname">In the member list</span><span class="setdesc">What shows after “Listening to” beside your name.</span></label>
+                <label class="settext" for="discordShow"><span class="setname">In the member list</span><span class="setdesc">What appears after “Listening to” beside your name.</span></label>
                 <select id="discordShow" class="text">
                   <option value="song">The song</option>
                   <option value="artist">The artist</option>
@@ -508,7 +508,7 @@
                 </select>
               </div>
               <label class="setrow" data-needs="discordOn">
-                <span class="settext"><span class="setname">Add a Listen button</span><span class="setdesc">Others get a button that opens the song on YouTube Music, or its album on Spotify. Discord doesn't show it on your own profile.</span></span>
+                <span class="settext"><span class="setname">Song &amp; Album link</span><span class="setdesc">Links the song or album on Spotify or YouTube Music. Discord doesn't show it to you.</span></span>
                 <input class="switch" id="discordButton" type="checkbox">
               </label>
             </div>
@@ -522,11 +522,11 @@
                 <button class="btn" id="showHidden" type="button"><svg class="ic" aria-hidden="true"><use href="#i-show"/></svg>Show them again</button>
               </div>
               <label class="setrow">
-                <span class="settext"><span class="setname">Keep listening stats</span><span class="setdesc">Saved only on this PC. Nothing is sent anywhere.</span></span>
+                <span class="settext"><span class="setname">Keep listening stats</span><span class="setdesc">Kept on this PC, never sent anywhere.</span></span>
                 <input class="switch" id="statsOn" type="checkbox">
               </label>
               <div class="setrow">
-                <span class="settext"><span class="setname">Clear my stats</span><span class="setdesc">Starts the counts over. You're asked first.</span></span>
+                <span class="settext"><span class="setname">Clear my stats</span><span class="setdesc"><b>Completely</b> clears the counts. You're asked first.</span></span>
                 <button class="btn danger" id="statsClear" type="button"><svg class="ic" aria-hidden="true"><use href="#i-delete"/></svg>Clear</button>
               </div>
             </div>
@@ -536,11 +536,11 @@
             <h2 class="seth" id="set-app-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-app"/></svg></span>App</h2>
             <div class="setpanel">
               <label class="setrow">
-                <span class="settext"><span class="setname">Start with Windows</span><span class="setdesc">It starts in the tray.</span></span>
+                <span class="settext"><span class="setname">Start with Windows</span><span class="setdesc">Opens in the system tray.</span></span>
                 <input class="switch" id="startup" type="checkbox">
               </label>
               <div class="setrow">
-                <label class="settext" for="drawMode"><span class="setname">Lighter drawing during games</span><span class="setdesc">A game can keep the graphics card so busy that lyrics and the visualizer fall behind. This puts the app's screens together on the processor instead. Switching takes a second, and the music keeps playing.</span><span class="setdesc" id="drawModeNow"></span></label>
+                <label class="settext" for="drawMode"><span class="setname">Lighter drawing during games</span><span class="setdesc">Draws the screens on the processor instead of the graphics card, so games don't slow down lyrics and visualizers.</span><span class="setdesc" id="drawModeNow"></span></label>
                 <select id="drawMode" class="text">
                   <option value="off">Off</option>
                   <option value="auto">When a game is running</option>

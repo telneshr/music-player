@@ -2751,8 +2751,8 @@ window.chrome.webview.addEventListener('message', (e) => {
   }
   else if (m.type === 'adblock') {
     $('adblock').checked = !!m.on;
-    $('adblockDesc').textContent = !m.on ? 'Off. When on, uBlock Origin Lite blocks ads in the player, and is kept up to date by itself.'
-      : m.version ? 'uBlock Origin Lite ' + m.version + ', kept up to date by itself. YouTube may notice and pause videos or warn about it: turn this off if it does.'
+    $('adblockDesc').textContent = !m.on ? 'Off. When on, it blocks ads and updates by itself.'
+      : m.version ? 'Blocks ads (version ' + m.version + '). Updates by itself. Turn it off if YouTube has problems.'
       : m.fetching ? 'Getting uBlock Origin Lite from its release page…'
       : 'uBlock Origin Lite isn’t working yet: it’s fetched when there’s internet, and tried again on the next start.';
   }
