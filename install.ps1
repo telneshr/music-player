@@ -1,4 +1,5 @@
-# Builds telnes and installs it for this Windows user: no administrator rights needed.
+﻿# Installs telnes for this Windows user: no administrator rights needed. From the ready-made download it
+# only copies telnes; from the source code it builds it first.
 # Your sign-in, settings and Gemini key are kept in a separate folder, so reinstalling keeps them.
 # To remove it: run this script with -Uninstall.
 param([switch]$Uninstall)
@@ -24,11 +25,18 @@ if ($Uninstall) {
     return
 }
 
-$project = Join-Path $PSScriptRoot 'src\YTMusicDesktop\YTMusicDesktop.csproj'
 $output = Join-Path $env:TEMP 'telnes-publish'
 if (Test-Path $output) { Remove-Item $output -Recurse -Force -Confirm:$false }
-dotnet publish $project -c Release -o $output -v quiet -nologo
-if ($LASTEXITCODE -ne 0) { throw 'The build failed, so nothing was installed.' }
+$ready = Join-Path $PSScriptRoot 'app'
+if (Test-Path (Join-Path $ready 'telnes.exe')) {
+    # The ready-made download (see release.ps1): telnes is already built, so it's only copied.
+    Copy-Item $ready $output -Recurse
+} else {
+    # The source code: build it first (needs the .NET 10 SDK).
+    $project = Join-Path $PSScriptRoot 'src\YTMusicDesktop\YTMusicDesktop.csproj'
+    dotnet publish $project -c Release -o $output -v quiet -nologo
+    if ($LASTEXITCODE -ne 0) { throw 'The build failed, so nothing was installed.' }
+}
 
 Stop-Telnes
 if (Test-Path $target) { Remove-Item $target -Recurse -Force -Confirm:$false }

@@ -16,7 +16,15 @@ telnes plays YouTube Music itself: the real music.youtube.com page runs hidden i
 
 ## Install
 
-You need Windows 10 or 11, the [.NET 10 SDK](https://dotnet.microsoft.com/download) to build it, and Microsoft's [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (already on most PCs).
+1. Download **telnes-windows-x64.zip** from the [latest release](https://github.com/telneshr/music-player/releases/latest).
+2. Unzip it (right-click, *Extract All*).
+3. Double-click **Install telnes.cmd**. telnes is installed for your Windows user and starts.
+
+No administrator rights and nothing else to install on Windows 10 or 11. If Windows warns that the file is from the internet, choose *More info*, then *Run anyway*. To update, do the same with a newer download; your sign-in and settings stay. To remove it, double-click **Uninstall telnes.cmd**.
+
+### From the source code
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) to build it, and Microsoft's [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (already on most PCs).
 
 In PowerShell, in this folder:
 
@@ -51,5 +59,6 @@ If telnes says the WebView2 Runtime is missing (it sometimes goes when apps like
 | `wallpaper-update` | The same lyrics as a Wallpaper Engine wallpaper. |
 | `reference` | The original lyrics wallpaper the lyrics view grew out of. |
 | `install.ps1` | Builds and installs the app. |
+| `release.ps1` | Makes the ready-made download for the Releases page (`telnes-windows-x64.zip`). |
 
 telnes is a personal project and isn't affiliated with YouTube or Google.
