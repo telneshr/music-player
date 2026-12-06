@@ -9084,6 +9084,7 @@ ${JSON.stringify(lines)}` }] }],
   var MIN_ADJUSTED = 0.05;
   var MENU_ICONS = [
     [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
+    [/music part/, '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'],
     [/^Explain/, '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'],
     [/^Choose more/, '<path d="M4 7l2 2 3-3M4 15l2 2 3-3M13 8h7M13 16h7"/>'],
     [/with AI|^Write the words/, '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 15.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>'],
@@ -10963,7 +10964,8 @@ ${JSON.stringify(lines)}` }] }],
         [
           this.menuEntry("Explain line", () => this.explainLines([i])),
           this.menuEntry("Choose more lines", () => this.startChoosing(i)),
-          e.model.kind === "synced" ? this.menuEntry("Speaker…", () => this.openSpeakerMenu([i], this.nodes[i].getBoundingClientRect())) : null
+          e.model.kind === "synced" ? this.menuEntry("Speaker…", () => this.openSpeakerMenu([i], this.nodes[i].getBoundingClientRect())) : null,
+          this.musicEntry(i)
         ],
         [
           this.onAiTime && e.canMarkWrong() ? this.menuEntry("Mark as timed wrong…", () => this.startMarking([i])) : null,
@@ -11007,6 +11009,22 @@ ${JSON.stringify(lines)}` }] }],
       const above = b.top - r.height - 8;
       this.menu.style.top = (above >= 8 ? above : Math.max(8, Math.min(b.bottom + 8, innerHeight - r.height - 8))) + "px";
       this.menu.querySelector("button").focus({ preventScroll: true });
+    }
+    /** "Add a music part after this line" (or, on the last line, at the end of the song), or "Remove" it. */
+    musicEntry(i) {
+      const e = this.engine, items = e.model.items;
+      if (e.model.kind !== "synced" || !items[i] || items[i].gap) return null;
+      const last = items.reduce((a, it, k) => !it.gap && it.text ? k : a, -1);
+      const at = i === last ? "end" : i;
+      const on = e.musicPartSet(at), where = at === "end" ? "at the end of the song" : "after this line";
+      const gaps = () => e.model.items.filter((it) => it.gap).length;
+      return this.menuEntry((on ? "Remove the music part " : "Add a music part ") + where, () => {
+        const before = gaps();
+        if (!e.setMusicPart(at, !on)) return;
+        if (on) this.toast("The music part is gone.", 2500);
+        else if (gaps() > before) this.toast("A music part is added.", 2500);
+        else this.toast("Kept for this song, but there isn’t room for a music part there (or one is already shown).", 4e3);
+      });
     }
     menuEntry(label, run) {
       const b = this.button("lmenu-item", "", () => {

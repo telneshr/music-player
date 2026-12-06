@@ -714,6 +714,9 @@ public partial class MainWindow : Window
             case "spotifyPlay":
                 PlayOnSpotify(id);
                 return;
+            case "spotifySaved":
+                SpotifySavedIn(id);
+                return;
             case "spotifyQueue":
                 QueueOnSpotify(id);
                 return;

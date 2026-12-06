@@ -1626,6 +1626,38 @@ async function openAddDialog(videoId, title, artist, entry) {
   if (!lists.length) $('addList').replaceChildren(make('p', 'note', result.playlists.length ? 'All your playlists are hidden. Show them again in Settings, or create one below.' : 'No playlists yet. Create one below.'));
 }
 
+// One row of the heart's list: a name and a round tick; a click asks `toggle` to put the song in or take
+// it out, and the tick goes back if that didn't work. `id`: the song it's for.
+function saveRow(label, on, toggle, id) {
+  const b = make('button', 'addrow saverow');
+  b.type = 'button';
+  b.setAttribute('role', 'checkbox');
+  const box = make('span', 'tick');
+  box.append(svgIcon('check'));
+  b.append(make('span', 't1', label), box);
+  let busy = false;
+  // on: true (in it), false (not in it) or null (still checking).
+  const set = (v) => {
+    on = v;
+    b.setAttribute('aria-checked', v === null ? 'mixed' : String(v));
+    b.classList.toggle('on', v === true);
+    b.classList.toggle('checking', v === null);
+    b.title = v === null ? 'Checking…' : '';
+  };
+  set(on);
+  b.addEventListener('click', async () => {
+    if (busy || on === null) return;
+    if (state.id !== id) { $('addStatus').textContent = 'Another song is playing now. Close this and press the heart again.'; return; }
+    busy = true;
+    const want = !on;
+    set(want);
+    const ok = await toggle(want);
+    if (!ok) set(!want);
+    busy = false;
+  });
+  return { b, set, busy: () => busy };
+}
+
 // The heart, like Spotify's "Save to": Liked Music and every playlist, with a tick where the song already
 // is. A click puts the song in or takes it out.
 async function openSaveDialog(videoId, title, artist) {
@@ -1636,35 +1668,7 @@ async function openSaveDialog(videoId, title, artist) {
   $('addNewName').value = '';
   $('addMixes').hidden = true;
   $('addNew').hidden = false;
-  const tickRow = (label, on, toggle) => {
-    const b = make('button', 'addrow saverow');
-    b.type = 'button';
-    b.setAttribute('role', 'checkbox');
-    const box = make('span', 'tick');
-    box.append(svgIcon('check'));
-    b.append(make('span', 't1', label), box);
-    let busy = false;
-    // on: true (in it), false (not in it) or null (still checking).
-    const set = (v) => {
-      on = v;
-      b.setAttribute('aria-checked', v === null ? 'mixed' : String(v));
-      b.classList.toggle('on', v === true);
-      b.classList.toggle('checking', v === null);
-      b.title = v === null ? 'Checking…' : '';
-    };
-    set(on);
-    b.addEventListener('click', async () => {
-      if (busy || on === null) return;
-      if (state.id !== videoId) { $('addStatus').textContent = 'Another song is playing now. Close this and press the heart again.'; return; }
-      busy = true;
-      const want = !on;
-      set(want);
-      const ok = await toggle(want);
-      if (!ok) set(!want);
-      busy = false;
-    });
-    return { b, set, busy: () => busy };
-  };
+  const tickRow = (label, on, toggle) => saveRow(label, on, toggle, videoId);
   const liked = tickRow('Liked Music', !!state.liked, async (want) => {
     if (!!state.liked === want) return true;
     send('like');
@@ -1721,9 +1725,43 @@ async function openSaveDialog(videoId, title, artist) {
   if (!lists.length) $('addList').append(make('p', 'note', 'No other playlists yet. Create one below.'));
 }
 
+// The heart on a Spotify song: Spotify's own list of Liked Songs and your playlists, read from its page.
+let spotifySavedWait = null;
+function onSpotifySaved(m) { const w = spotifySavedWait; spotifySavedWait = null; if (w) w(m); }
+const askSpotifySaved = (q) => new Promise((resolve) => {
+  if (spotifySavedWait) spotifySavedWait({ ok: false, lists: [] });
+  const timer = setTimeout(() => { if (spotifySavedWait === done) { spotifySavedWait = null; resolve({ ok: false, lists: [] }); } }, 15000);
+  const done = (m) => { clearTimeout(timer); resolve(m); };
+  spotifySavedWait = done;
+  send('spotifySaved', 0, JSON.stringify(q));
+});
+async function openSpotifySaveDialog() {
+  const id = state.id;
+  $('addHead').textContent = 'Save to';
+  $('addDialog').classList.add('saving');
+  $('addSong').textContent = state.title || '';
+  $('addStatus').textContent = '';
+  $('addMixes').hidden = true;
+  $('addNew').hidden = true;
+  $('addList').replaceChildren(make('p', 'note', 'Loading your Spotify playlists…'));
+  $('addDialog').showModal();
+  const m = await askSpotifySaved({});
+  if (!$('addDialog').open || state.id !== id) return;
+  if (!m.ok || !m.lists.length) { $('addList').replaceChildren(make('p', 'note', "Spotify didn't show its playlists. Try again in a moment.")); return; }
+  // One change at a time, as each one opens Spotify's list again.
+  let chain = Promise.resolve();
+  $('addList').replaceChildren(...m.lists.map((l) => saveRow(l.name, l.on, (want) => (chain = chain.then(async () => {
+    $('addStatus').textContent = want ? 'Saving…' : 'Removing…';
+    const r = await askSpotifySaved({ name: l.name, on: want });
+    const ok = !!(r.ok && r.changed && r.changed.name === l.name && r.changed.on === want) || !!(r.ok && r.lists.some((x) => x.name === l.name && x.on === want));
+    $('addStatus').textContent = !ok ? "Spotify didn't take this, so nothing changed." : want ? `Saved to "${l.name}".` : `Removed from "${l.name}".`;
+    return ok;
+  })), id).b));
+}
+
 function heartPressed() {
   if (!state.id) return;
-  if (state.source === 'spotify') { send('like'); Lists.likedChanged(); return; }
+  if (state.source === 'spotify') { openSpotifySaveDialog(); return; }
   openSaveDialog(state.id, state.title || document.querySelector('[data-title]').textContent, state.artist);
 }
 
@@ -2657,6 +2695,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'spotifyPlayed') { if (!onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
   else if (m.type === 'spotifyFound') { if (!onSpotifyQueueFound(m)) onSpotifyFound(m); }
   else if (m.type === 'spotifyQueued') spotifyQueueDone(m.id, m.ok, m.why);
+  else if (m.type === 'spotifySaved') onSpotifySaved(m);
   else if (m.type === 'mix') Mixes.onKey(m.cmd);
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'motionCover') MotionCovers.answer(m);

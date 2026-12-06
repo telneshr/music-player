@@ -119,6 +119,7 @@ public partial class MainWindow
         if (type == "played") { SpotifyPlayed(root); return; }
         if (type == "found") { SpotifyFound(root); return; }
         if (type == "queued") { SpotifyQueued(root); return; }
+        if (type == "savedIn") { SpotifySavedInAnswer(root); return; }
         if (type == "queue")
         {
             spotifyQueue = json;
@@ -234,6 +235,47 @@ public partial class MainWindow
                 found.Add(new { title, album, albumName = albumName.Length <= 300 ? albumName : "", track = SpotifyIdShape.IsMatch(track) ? track : "", artists, dur });
             }
         if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyFound", id = id.Length <= 40 ? id : "", found }));
+    }
+
+    // ---------- the heart while Spotify plays: its "Add to playlist" list ----------
+    // Asks for the list (no name), or to put the song in that one (on) or take it out.
+    void SpotifySavedIn(string? ask)
+    {
+        string name = ""; bool on = false;
+        try
+        {
+            using var doc = JsonDocument.Parse(ask ?? "{}");
+            var r = doc.RootElement;
+            name = r.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "";
+            on = r.TryGetProperty("on", out var o) && o.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException) { }
+        if (name.Length > 150 || !spotifyOn || !spotifySignedIn || Spotify.CoreWebView2 == null)
+        {
+            if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifySaved", ok = false, lists = Array.Empty<object>() }));
+            return;
+        }
+        Log(name.Length == 0 ? "spotify saved-in list" : "spotify saved-in change");
+        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "savedIn", name, on }));
+    }
+
+    // What the page answered, checked: names and ticks only.
+    void SpotifySavedInAnswer(JsonElement root)
+    {
+        bool ok = root.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
+        var lists = new List<object>();
+        if (root.TryGetProperty("lists", out var l) && l.ValueKind == JsonValueKind.Array)
+            foreach (var x in l.EnumerateArray().Take(200))
+            {
+                var name = x.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "";
+                if (name.Length is 0 or > 150) continue;
+                lists.Add(new { name, on = x.TryGetProperty("on", out var v) && v.ValueKind == JsonValueKind.True });
+            }
+        object? changed = null;
+        if (root.TryGetProperty("changed", out var c) && c.ValueKind == JsonValueKind.Object
+            && c.TryGetProperty("name", out var cn) && cn.ValueKind == JsonValueKind.String && (cn.GetString() ?? "").Length is > 0 and <= 150)
+            changed = new { name = cn.GetString(), on = c.TryGetProperty("on", out var co) && co.ValueKind == JsonValueKind.True };
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifySaved", ok, lists, changed }));
     }
 
     // ---------- "Play next" / "Add to queue" while Spotify plays ----------

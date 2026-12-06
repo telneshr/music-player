@@ -427,8 +427,62 @@
     post({ type: 'found', id: c.id || '', found });
   };
 
+  // ---------- the heart: Spotify's own "Add to playlist" list for the song playing ----------
+  // Its tick opens a list of Liked Songs and your playlists, ticked where the song is. telnes reads it and
+  // shows it; a click there ticks or unticks the same box here and presses Done. A heart that isn't a tick
+  // yet saves the song in Liked Songs first, as Spotify's own does, and then opens the list.
+  const sheet = () => $('#curation-sheet-list');
+  const sheetRows = () => [...(sheet() ? sheet().querySelectorAll('button[role="menuitemcheckbox"]') : [])]
+    .map((b) => ({ b, name: (b.innerText || '').trim().split('\n')[0].slice(0, 150), on: b.getAttribute('aria-checked') === 'true' }))
+    .filter((r) => r.name);
+  const closeSheet = () => {
+    const t = document.activeElement || document.body;
+    [document, t].forEach((x) => x.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true })));
+  };
+  const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 100) await wait(100); return ok(); };
+  const openSheet = async () => {
+    if (sheet()) return true;
+    let b = likeButton();
+    if (!b) return false;
+    if (b.getAttribute('aria-checked') !== 'true') {
+      b.click();
+      if (!await until(() => { const x = likeButton(); return x && x.getAttribute('aria-checked') === 'true'; }, 3000)) return false;
+      await wait(400);
+      b = likeButton();
+    }
+    b.click();
+    return until(() => sheetRows().length > 0, 3000);
+  };
+  let savedTurn = 0;
+  const savedIn = async (c) => {
+    const turn = ++savedTurn;
+    const reply = (ok, extra) => { if (turn === savedTurn) post({ type: 'savedIn', ok, lists: sheetRows().map((r) => ({ name: r.name, on: r.on })), ...extra }); };
+    if (!await openSheet()) { reply(false); closeSheet(); return; }
+    const name = typeof c.name === 'string' ? c.name : '';
+    if (!name) { reply(true); closeSheet(); return; }
+    const row = sheetRows().find((r) => r.name === name);
+    if (!row) { reply(false); closeSheet(); return; }
+    if (row.on !== !!c.on) {
+      row.b.click();
+      await wait(300);
+      const form = sheet() && sheet().closest('form');
+      const done = form && [...form.querySelectorAll('button')].find((b) => !b.getAttribute('role') && b.getAttribute('data-testid') !== 'expand-button' && !/^cancel$/i.test((b.innerText || '').trim()));
+      if (done) done.click(); else if (form && form.requestSubmit) form.requestSubmit();
+      const closed = await until(() => !sheet(), 3000);
+      if (!closed) { reply(false); closeSheet(); return; }
+      post({ type: 'savedIn', ok: true, changed: { name, on: !!c.on } });
+      return;
+    }
+    reply(true);
+    closeSheet();
+  };
+
   window.chrome.webview.addEventListener('message', (e) => {
     const c = e.data;
+    if (c && c.cmd === 'savedIn') {
+      savedIn(c).catch(() => { post({ type: 'savedIn', ok: false, lists: [] }); closeSheet(); });
+      return;
+    }
     if (c && c.cmd === 'findTrack' && typeof c.q === 'string' && c.q.trim()) {
       findTrack({ q: c.q.trim().slice(0, 200), id: String(c.id || '').slice(0, 40) }).catch(() => post({ type: 'found', id: c.id || '', found: [] }));
       return;
