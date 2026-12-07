@@ -8162,9 +8162,13 @@ ${JSON.stringify(lines)}` }] }],
     review() {
       if (!this.key) return null;
       const r = this.store.get("review:" + this.key);
-      return r ? { ...r, current: r.source === this.shownSource() } : null;
+      if (!r) return null;
+      const notes = Array.isArray(r.notes) ? r.notes.filter((x) => x && typeof x.text === "string").map((x) => ({ good: !!x.good, text: x.text })) : [r.timingNote, r.wordsNote].filter((x) => !!x && !!x.trim()).map((text) => ({ good: false, text: text.trim() }));
+      return { source: r.source, timing: Number(r.timing) || 0, words: Number(r.words) || 0, notes, at: r.at, current: r.source === this.shownSource() };
     }
-    /** Keeps the score for the source showing now (null forgets it). A score also checks a timing made here. */
+    /** Keeps the score and notes for the source showing now (null forgets them). Scores are 1-10, or 0 for
+     *  not scored; notes are bullets (at most 50, each up to 300 letters). Nothing to keep forgets it too.
+     *  (It doesn't check a timing made here: that stays the person's own "The timing is right".) */
     setReview(r) {
       if (!this.key) return;
       const k = "review:" + this.key;
@@ -8175,10 +8179,16 @@ ${JSON.stringify(lines)}` }] }],
       }
       const source = this.shownSource();
       if (!source) return;
-      const n = (x) => Math.max(1, Math.min(10, Math.round(x)));
-      this.store.set(k, { source, timing: n(r.timing), words: n(r.words), timingNote: String(r.timingNote || "").slice(0, 2e3), wordsNote: String(r.wordsNote || "").slice(0, 2e3), at: this.now() });
-      if (this.localSync()) this.checkLocalSync(true);
-      else this.onChange("lyrics");
+      const n = (x) => Number(x) > 0 ? Math.max(1, Math.min(10, Math.round(Number(x)))) : 0;
+      const notes = (Array.isArray(r.notes) ? r.notes : []).map((x) => ({ good: !!(x && x.good), text: String(x && x.text || "").replace(/s+/g, " ").trim().slice(0, 300) })).filter((x) => x.text).slice(0, 50);
+      const timing = n(r.timing), words = n(r.words);
+      if (!timing && !words && !notes.length) {
+        this.store.remove(k);
+        this.onChange("lyrics");
+        return;
+      }
+      this.store.set(k, { source, timing, words, notes, at: this.now() });
+      this.onChange("lyrics");
     }
     // ---------- tying the AI's timing of the person's own words to an LRCLIB upload ----------
     linkCheck = null;
@@ -10256,7 +10266,7 @@ ${JSON.stringify(lines)}` }] }],
         this.onLinkLrclib && e.canLinkLrclib() ? this.menuEntry("Link to an LRCLIB entry…", () => this.onLinkLrclib()) : null,
         yours && yours.timed ? this.menuEntry("Delete the AI’s timing", () => this.deleteTiming(true, () => e.deleteYourTiming())) : null,
         local && local.checked ? this.menuEntry("Mark the timing as not checked", () => e.checkLocalSync(false)) : null,
-        this.onReview && e.shownSource() ? this.menuEntry(e.review() ? "Your score of these lyrics…" : "Score these lyrics…", () => this.onReview()) : null
+        this.onReview && e.shownSource() ? this.menuEntry(e.review() ? "Your score and notes…" : "Score these lyrics…", () => this.onReview()) : null
       ].filter((b) => !!b);
     }
     // Who sings these lines: a speaker the lyrics name (or set before), someone else, no one in particular

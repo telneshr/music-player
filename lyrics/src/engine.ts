@@ -113,7 +113,10 @@ interface AiWrittenEntry { at: number; r: LrcRecord; hint: string; language: str
  *  as a timing file has it), and the lyrics shown. Kept for good, like a timing ("yourwords:…"). */
 // hand: lines of the AI's timing of them fixed by hand since (it leaves them as they are, unless marked).
 interface YourWordsEntry { at: number; text: string; timed: OwnTiming['lines'] | null; r: LrcRecord; checked?: boolean; hand?: number[] }
-interface SongReview { source: string; timing: number; words: number; timingNote: string; wordsNote: string; at: number }
+/** A note on the lyrics, as a bullet point: something good, or a problem. */
+interface ReviewNote { good: boolean; text: string }
+// timing/words: out of 10, 0 = not scored. (Older scores kept two notes, timingNote/wordsNote: read as bullets.)
+interface SongReview { source: string; timing: number; words: number; notes: ReviewNote[]; at: number; timingNote?: string; wordsNote?: string }
 // A line starting with a time, as in an .lrc file: [01:23.45]
 const LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
 /** A line the AI wrote: when it starts and ends, its words, each word's start (null: not placed) and
@@ -1563,18 +1566,27 @@ export class LyricsEngine implements LyricsHost {
   review(): (SongReview & { current: boolean }) | null {
     if (!this.key) return null;
     const r = this.store.get<SongReview>('review:' + this.key);
-    return r ? { ...r, current: r.source === this.shownSource() } : null;
+    if (!r) return null;
+    const notes: ReviewNote[] = Array.isArray(r.notes) ? r.notes.filter((x) => x && typeof x.text === 'string').map((x) => ({ good: !!x.good, text: x.text }))
+      : [r.timingNote, r.wordsNote].filter((x): x is string => !!x && !!x.trim()).map((text) => ({ good: false, text: text.trim() }));
+    return { source: r.source, timing: Number(r.timing) || 0, words: Number(r.words) || 0, notes, at: r.at, current: r.source === this.shownSource() };
   }
-  /** Keeps the score for the source showing now (null forgets it). A score also checks a timing made here. */
-  setReview(r: Omit<SongReview, 'source' | 'at'> | null): void {
+  /** Keeps the score and notes for the source showing now (null forgets them). Scores are 1-10, or 0 for
+   *  not scored; notes are bullets (at most 50, each up to 300 letters). Nothing to keep forgets it too.
+   *  (It doesn't check a timing made here: that stays the person's own "The timing is right".) */
+  setReview(r: { timing: number; words: number; notes: ReviewNote[] } | null): void {
     if (!this.key) return;
     const k = 'review:' + this.key;
     if (!r) { this.store.remove(k); this.onChange('lyrics'); return; }
     const source = this.shownSource();
     if (!source) return;
-    const n = (x: number) => Math.max(1, Math.min(10, Math.round(x)));
-    this.store.set(k, { source, timing: n(r.timing), words: n(r.words), timingNote: String(r.timingNote || '').slice(0, 2000), wordsNote: String(r.wordsNote || '').slice(0, 2000), at: this.now() });
-    if (this.localSync()) this.checkLocalSync(true); else this.onChange('lyrics');
+    const n = (x: number) => (Number(x) > 0 ? Math.max(1, Math.min(10, Math.round(Number(x)))) : 0);
+    const notes = (Array.isArray(r.notes) ? r.notes : []).map((x) => ({ good: !!(x && x.good), text: String((x && x.text) || '').replace(/s+/g, ' ').trim().slice(0, 300) }))
+      .filter((x) => x.text).slice(0, 50);
+    const timing = n(r.timing), words = n(r.words);
+    if (!timing && !words && !notes.length) { this.store.remove(k); this.onChange('lyrics'); return; }
+    this.store.set(k, { source, timing, words, notes, at: this.now() } satisfies SongReview);
+    this.onChange('lyrics');
   }
   // ---------- tying the AI's timing of the person's own words to an LRCLIB upload ----------
   private linkCheck: { key: string; id: number; r: LrcRecord } | null = null;

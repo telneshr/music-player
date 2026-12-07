@@ -1071,7 +1071,7 @@ export class LyricsView {
       this.onLinkLrclib && e.canLinkLrclib() ? this.menuEntry('Link to an LRCLIB entry…', () => this.onLinkLrclib!()) : null,
       yours && yours.timed ? this.menuEntry('Delete the AI’s timing', () => this.deleteTiming(true, () => e.deleteYourTiming())) : null,
       local && local.checked ? this.menuEntry('Mark the timing as not checked', () => e.checkLocalSync(false)) : null,
-      this.onReview && e.shownSource() ? this.menuEntry(e.review() ? 'Your score of these lyrics…' : 'Score these lyrics…', () => this.onReview!()) : null,
+      this.onReview && e.shownSource() ? this.menuEntry(e.review() ? 'Your score and notes…' : 'Score these lyrics…', () => this.onReview!()) : null,
     ].filter((b): b is HTMLButtonElement => !!b);
   }
   // Who sings these lines: a speaker the lyrics name (or set before), someone else, no one in particular

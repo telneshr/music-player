@@ -1509,31 +1509,39 @@ function tsCheckBox(cls) {
   return box;
 }
 // The gold label by the cover. Lyrics timed on this PC (by hand or by the AI) get "telnes | sync test"
-// until the person says the timing is right, then "telnes | sync". Once the person scored the lyrics
-// shown (any source: they chose it, gave the timing and the words a score out of 10, and notes), it's t✓.
+// until the person says the timing is right, then "telnes | sync". Lyrics from anywhere else get the
+// t✓ label: quiet until the person scores them (timing and words out of 10), then gold and emerald.
+// Either opens the card with the scores and the good/problem notes.
 function showLocalSync(api = lyricsApi(), wordSynced = false) {
   const e = api && api.engine;
   const local = e && e.localSync ? e.localSync() : null;
   const review = e && e.review ? e.review() : null;
-  const scored = !!(review && review.current);
+  const mine = review && review.current ? review : null;
+  const scored = !!(mine && mine.timing && mine.words);
+  const shown = !!(e && e.shownSource && e.shownSource());
   const flag = $('tsyncFlag');
-  flag.hidden = !local && !scored;
-  flag.classList.toggle('test', !scored && !!local && !local.checked);
-  flag.classList.toggle('scored', scored);
+  // telnes sync stands above t✓: a song timed here shows only "telnes | sync", and its card holds the
+  // score and notes too. Every other song with timed lyrics has the t✓ (quiet until it's scored).
+  flag.hidden = !local && !shown;
   const style = settings.checkStyle === 'split' ? 'split' : 'tile';
-  const kind = scored ? 'scored-' + style : local && local.checked ? 'sync' : 'test';
-  flag.classList.toggle('tile', scored && style === 'tile');
-  flag.classList.toggle('split', scored && style === 'split');
+  const kind = local ? (local.checked ? 'sync' : 'test') : scored ? 'scored-' + style : 'ghost';
+  flag.classList.toggle('test', kind === 'test');
+  flag.classList.toggle('scored', scored && !local);
+  flag.classList.toggle('ghost', kind === 'ghost');
+  flag.classList.toggle('tile', kind === 'scored-tile' || kind === 'ghost');
+  flag.classList.toggle('split', kind === 'scored-split');
   if (flag.dataset.kind !== kind) {
     flag.dataset.kind = kind;
-    if (scored && style === 'tile') flag.replaceChildren(make('span', 'tsname tsmark', 't'), tsCheckBox('tsknob'));
-    else if (scored) flag.replaceChildren(withKids(make('span', 'tsgold'), make('span', 'tsname tsmark', 't')), tsCheckBox('tsgreen'));
+    if (kind === 'scored-tile' || kind === 'ghost') flag.replaceChildren(make('span', 'tsname tsmark', 't'), tsCheckBox('tsknob'));
+    else if (kind === 'scored-split') flag.replaceChildren(withKids(make('span', 'tsgold'), make('span', 'tsname tsmark', 't')), tsCheckBox('tsgreen'));
     else flag.replaceChildren(make('span', 'tsname', 'telnes'), make('span', 'tsline'), make('span', 'tsword', kind === 'sync' ? 'sync' : 'sync test'));
   }
-  flag.setAttribute('aria-label', scored ? 'Checked, timing ' + review.timing + ' of 10, words ' + review.words + ' of 10' : local && local.checked ? 'telnes-sync' : 'telnes-sync test');
-  flag.title = scored ? 'You checked these lyrics: timing ' + review.timing + '/10, words ' + review.words + '/10. Click for your notes'
-    : local && local.checked ? 'Timed on this PC, and you said the timing is right. Click to score it' : 'Timed on this PC, not checked yet. Click to check and score it';
-  all('[data-art]').forEach((x) => { x.classList.toggle('tsync', !!local && !scored); x.classList.toggle('checked', scored); x.classList.toggle('wordsync', wordSynced && !local && !scored); });
+  const scores = mine && (mine.timing || mine.words) ? ' Your score: timing ' + (mine.timing || '–') + '/10, words ' + (mine.words || '–') + '/10.' : '';
+  const notes = mine && mine.notes.length ? ' ' + mine.notes.length + (mine.notes.length === 1 ? ' note.' : ' notes.') : '';
+  flag.setAttribute('aria-label', local ? (local.checked ? 'telnes-sync' : 'telnes-sync test') : scored ? 'Checked, timing ' + mine.timing + ' of 10, words ' + mine.words + ' of 10' : 'Score these lyrics');
+  flag.title = (local ? (local.checked ? 'Timed on this PC, and you said the timing is right.' : 'Timed on this PC, not checked yet.')
+    : scored ? 'You checked these lyrics.' : 'Not checked yet.') + scores + notes + ' Click to ' + (mine ? 'see or change your score and notes' : local && !local.checked ? 'check and score it' : 'score it');
+  all('[data-art]').forEach((x) => { x.classList.toggle('tsync', !!local); x.classList.toggle('checked', scored && !local); x.classList.toggle('wordsync', wordSynced && !local && !scored); });
   if (syncPop) fillSyncPop();
 }
 
@@ -1568,7 +1576,7 @@ function fillSyncPop(focusScale) {
   const review = e.review ? e.review() : null;
   const body = $('syncPopBody');
   body.replaceChildren();
-  $('syncPopHead').textContent = review && review.current ? 'Checked' : local ? (local.checked ? 'telnes sync' : 'telnes sync test') : 'Score these lyrics';
+  $('syncPopHead').textContent = local ? (local.checked ? 'telnes sync' : 'telnes sync test') : review && review.current && review.timing && review.words ? 'Checked' : 'Score these lyrics';
   if (!source) { body.append(make('p', 'spnote', 'No timed lyrics show for this song, so there’s nothing to score.')); return; }
   const from = make('p', 'scfrom');
   from.append(make('span', 'scmuted', 'Lyrics from '), make('b', '', source));
@@ -1584,40 +1592,90 @@ function fillSyncPop(focusScale) {
     body.append(row);
   }
   const draft = ctx.draft;
-  const part = (key, name, notePlaceholder) => {
+  const part = (key, name) => {
     const wrap = make('div', 'scpart');
     const head = make('div', 'schead');
     head.append(make('span', 'sclabel', name), make('span', 'scvalue', draft[key] ? draft[key] + '/10' : 'not scored'));
     const scale = scoreScale(name, draft[key], (n, keyboard) => { draft[key] = n; fillSyncPop(keyboard ? key : null); });
-    const note = make('textarea', 'scnotes');
-    note.rows = 2;
-    note.maxLength = 2000;
-    note.placeholder = notePlaceholder;
-    note.value = draft[key + 'Note'] || '';
-    note.setAttribute('aria-label', 'Notes on the ' + name.toLowerCase());
-    note.addEventListener('input', () => { draft[key + 'Note'] = note.value; });
-    wrap.append(head, scale, note);
+    wrap.append(head, scale);
     body.append(wrap);
     if (focusScale === key) { const at = scale.querySelector('.at'); if (at) at.focus(); }
   };
-  part('timing', 'Timing', 'Notes on the timing, e.g. "chorus a bit early"');
-  part('words', 'Words', 'Notes on the words, e.g. "second verse misheard"');
+  part('timing', 'Timing');
+  part('words', 'Words');
+
+  // Notes: bullet points, each something good (green) or a problem (red). The dot switches it.
+  const notes = make('div', 'scpart');
+  const nhead = make('div', 'schead');
+  nhead.append(make('span', 'sclabel', 'Notes'));
+  notes.append(nhead);
+  const list = make('ul', 'sclist');
+  draft.notes.forEach((n, i) => {
+    const li = make('li', 'scitem' + (n.good ? ' good' : ' bad'));
+    const kind = make('button', 'sckind');
+    kind.type = 'button';
+    kind.setAttribute('aria-label', (n.good ? 'Good' : 'Problem') + '. Click to make it ' + (n.good ? 'a problem' : 'good'));
+    kind.title = n.good ? 'Good (click: a problem)' : 'A problem (click: good)';
+    kind.addEventListener('click', () => { n.good = !n.good; fillSyncPop('note' + i); });
+    const rm = make('button', 'scrm');
+    rm.type = 'button';
+    rm.setAttribute('aria-label', 'Remove this note');
+    rm.title = 'Remove';
+    rm.textContent = '×';
+    rm.addEventListener('click', () => { draft.notes.splice(i, 1); fillSyncPop('add'); });
+    li.append(kind, make('span', 'sctext', n.text), rm);
+    list.append(li);
+    if (focusScale === 'note' + i) requestAnimationFrame(() => kind.focus());
+  });
+  if (draft.notes.length) notes.append(list);
+  const add = make('form', 'scadd');
+  const pick = make('button', 'sckind sckindpick' + (ctx.addGood ? ' good' : ' bad'));
+  pick.type = 'button';
+  pick.append(make('span', 'dot'), make('span', '', ctx.addGood ? 'Good' : 'Problem'));
+  pick.title = 'What the next note is: click to switch';
+  pick.setAttribute('aria-label', 'Next note is ' + (ctx.addGood ? 'good' : 'a problem') + '. Click to switch');
+  pick.addEventListener('click', () => { ctx.addGood = !ctx.addGood; ctx.addText = input.value; fillSyncPop('pick'); });
+  const input = make('input', 'scinput');
+  input.type = 'text';
+  input.maxLength = 300;
+  input.placeholder = ctx.addGood ? 'e.g. chorus spot on' : 'e.g. second verse a bit early';
+  input.value = ctx.addText || '';
+  input.setAttribute('aria-label', 'A new note');
+  input.addEventListener('input', () => { ctx.addText = input.value; });
+  add.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const text = input.value.replace(/\s+/g, ' ').trim();
+    if (!text || draft.notes.length >= 50) return;
+    draft.notes.push({ good: !!ctx.addGood, text });
+    ctx.addText = '';
+    fillSyncPop('add');
+  });
+  add.append(pick, input);
+  notes.append(add);
+  body.append(notes);
+  if (focusScale === 'add') requestAnimationFrame(() => input.focus());
+  if (focusScale === 'pick') requestAnimationFrame(() => pick.focus());
+
   const foot = make('div', 'scfoot');
   if (review) {
-    const rm = make('button', 'textbtn danger', 'Remove score');
+    const rm = make('button', 'textbtn danger', 'Remove score and notes');
     rm.type = 'button';
-    rm.addEventListener('click', () => { e.setReview(null); ctx.draft = { timing: 0, words: 0, timingNote: '', wordsNote: '' }; $('syncPopStatus').textContent = 'Score removed.'; });
+    rm.addEventListener('click', () => { e.setReview(null); ctx.draft = { timing: 0, words: 0, notes: [] }; $('syncPopStatus').textContent = 'Score and notes removed.'; });
     foot.append(rm);
   }
   foot.append(make('span', 'spacer'));
-  const save = make('button', 'btn primary', review && review.current ? 'Save changes' : 'Save score');
+  const save = make('button', 'btn primary', review && review.current ? 'Save changes' : 'Save');
   save.type = 'button';
-  save.disabled = !draft.timing || !draft.words;
-  save.title = save.disabled ? 'Give the timing and the words a score first' : '';
+  const pending = () => (ctx.addText || '').trim();
+  save.disabled = !draft.timing && !draft.words && !draft.notes.length && !pending() && !review;
+  save.title = save.disabled ? 'Give a score or write a note first' : '';
   save.addEventListener('click', () => {
-    e.setReview({ timing: draft.timing, words: draft.words, timingNote: draft.timingNote.trim(), wordsNote: draft.wordsNote.trim() });
+    // (A note typed but not added with Enter is kept too.)
+    if (pending() && draft.notes.length < 50) draft.notes.push({ good: !!ctx.addGood, text: pending().replace(/\s+/g, ' ') });
+    e.setReview({ timing: draft.timing, words: draft.words, notes: draft.notes });
     closeSyncPop(true);
-    toast('Checked: t✓ timing ' + draft.timing + '/10, words ' + draft.words + '/10');
+    const r = e.review();
+    toast(!r ? 'Score and notes removed' : r.timing && r.words && !local ? 'Checked: t✓ timing ' + r.timing + '/10, words ' + r.words + '/10' : 'Saved');
   });
   foot.append(save);
   body.append(foot);
@@ -1644,7 +1702,8 @@ function openSyncPop(anchor) {
   const review = e.review();
   const a = anchor && anchor.getClientRects().length ? anchor.getBoundingClientRect() : null;
   syncPop = { id: state.id, anchor: a ? anchor : null, opener: document.activeElement, side: a && a.top < 360 && innerHeight - a.bottom > a.top ? 'below' : 'above',
-    draft: { timing: review ? review.timing : 0, words: review ? review.words : 0, timingNote: review ? review.timingNote : '', wordsNote: review ? review.wordsNote : '' } };
+    addGood: false, addText: '',
+    draft: { timing: review ? review.timing : 0, words: review ? review.words : 0, notes: review ? review.notes.map((n) => ({ ...n })) : [] } };
   const title = state.title || document.querySelector('[data-title]').textContent;
   $('syncPopSong').textContent = [title, state.artist].filter(Boolean).join(' · ');
   $('syncPopStatus').textContent = '';
@@ -2284,7 +2343,7 @@ function searchOrder(shelves, bestSong, query, also = [], filter = 'songs') {
     if (plain && name.length && name.every((w) => words.some((q) => sameWord(q, w))) && hasWords(byName, words)) return 0;
     return hasWords(plainWords(i.title + ' ' + (i.subtitle || '')), words) ? 1 : 2;
   };
-  const videos = [...items, ...extra].filter((i) => i.isVideo && i.id);
+  const videos = [...items, ...extra].filter((i) => i.isVideo && i.id && !isEpisode(i));
   // How much a song is played, counting its own music video's views ("Dreams pt. II": 13M plays, 137M views).
   const popularity = (i) => Math.max(playsOf(i) || 0, viewsOf(i) || 0, ...videos.filter((v) => isVersionOf(i, v)).map((v) => viewsOf(v) || 0));
   const scored = items.map((i, at) => ({ i, at, tier: isSong(i) ? tierOf(i) : 3, pop: isSong(i) ? popularity(i) : 0 }));
@@ -2399,8 +2458,14 @@ function isVersionOf(song, video) {
   return hasWords(text, own) && (song.artists || []).slice(0, 1).every((a) => hasWords(text, plainWords(a.name)));
 }
 
-// "156M views" in an item's line: the count, or null when the line has none.
+// A podcast episode ("Episode · Sep 17, 2022 · ..."): never a video of a song, and its line is the
+// uploader's to write. One named "Rerlow · 2.3B views · 3 seconds ago" had led the search for
+// "California Dreamin'" over the real song (2026-12-07).
+const isEpisode = (item) => /^\s*(episode|podcast)\b/i.test(String(item.subtitle || ''));
+
+// "156M views" in an item's line: the count, or null when the line has none (or it's an episode's).
 function viewsOf(item) {
+  if (isEpisode(item)) return null;
   const m = String(item.subtitle || '').match(/(\d+(?:[.,]\d+)*)\s*([KMB])?\s+views?\b/i);
   if (!m) return null;
   const n = m[2] ? parseFloat(m[1].replace(',', '.')) : Number(m[1].replace(/[.,]/g, ''));
