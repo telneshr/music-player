@@ -728,6 +728,28 @@
   <p class="spopstatus" id="savePopStatus" role="status" aria-live="polite"></p>
 </div>
 
+
+<!-- The gold label's score card: the person's own score of the lyrics shown (t✓). -->
+<div id="syncPop" class="savepop syncpop" role="dialog" aria-labelledby="syncPopHead" tabindex="-1" hidden>
+  <div class="spophead">
+    <h2 id="syncPopHead">Score these lyrics</h2>
+    <p class="t2" id="syncPopSong"></p>
+  </div>
+  <div class="spopbody" id="syncPopBody"></div>
+  <p class="spopstatus" id="syncPopStatus" role="status" aria-live="polite"></p>
+</div>
+
+<!-- Ties the AI's timing of the person's own words to an LRCLIB upload with the same words. -->
+<dialog id="linkDialog" class="editor small" aria-labelledby="linkHead">
+  <h2 class="sec first" id="linkHead">Link to an LRCLIB entry</h2>
+  <p class="t2 wrap">The AI timed the words you gave for this song. Enter the LRCLIB entry with the same words, by its number or its link. telnes checks every line before it links them.</p>
+  <form id="linkForm" class="linkform">
+    <input id="linkId" class="text" type="text" maxlength="200" autocomplete="off" inputmode="numeric" aria-label="LRCLIB entry number or link" placeholder="e.g. 12345678">
+    <button class="btn" id="linkCheck" type="submit">Check</button>
+  </form>
+  <div id="linkResult" class="linkresult" role="status" aria-live="polite"></div>
+  <div class="editbtns"><span class="spacer"></span><button class="btn" id="linkCancel" type="button">Cancel</button><button class="btn primary" id="linkYes" type="button" disabled>Link</button></div>
+</dialog>
 <dialog id="mixNameDialog" class="editor small" aria-labelledby="mixNameHead">
   <h2 class="sec first" id="mixNameHead">New mixed playlist</h2>
   <form id="mixNameForm">

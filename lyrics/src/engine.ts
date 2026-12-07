@@ -113,6 +113,7 @@ interface AiWrittenEntry { at: number; r: LrcRecord; hint: string; language: str
  *  as a timing file has it), and the lyrics shown. Kept for good, like a timing ("yourwords:…"). */
 // hand: lines of the AI's timing of them fixed by hand since (it leaves them as they are, unless marked).
 interface YourWordsEntry { at: number; text: string; timed: OwnTiming['lines'] | null; r: LrcRecord; checked?: boolean; hand?: number[] }
+interface SongReview { source: string; timing: number; words: number; timingNote: string; wordsNote: string; at: number }
 // A line starting with a time, as in an .lrc file: [01:23.45]
 const LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
 /** A line the AI wrote: when it starts and ends, its words, each word's start (null: not placed) and
@@ -1550,6 +1551,79 @@ export class LyricsEngine implements LyricsHost {
     if (!k || !e) return;
     this.store.set(k, { ...e, checked: yes });
     this.onChange('lyrics');
+  }
+
+  // ---------- the person's own score of the song's lyrics (t✓) ----------
+  /** Where the shown lyrics came from, in words ("LRCLIB", "Your timing", ...). Null: nothing timed shows. */
+  shownSource(): string | null {
+    return this.key && this.showing ? sourceOf(this.showing) : null;
+  }
+  /** The person's score of this song's lyrics, if they gave one: the source they chose, the timing
+   *  and the words out of 10, and their notes. "current" says the same source still shows. */
+  review(): (SongReview & { current: boolean }) | null {
+    if (!this.key) return null;
+    const r = this.store.get<SongReview>('review:' + this.key);
+    return r ? { ...r, current: r.source === this.shownSource() } : null;
+  }
+  /** Keeps the score for the source showing now (null forgets it). A score also checks a timing made here. */
+  setReview(r: Omit<SongReview, 'source' | 'at'> | null): void {
+    if (!this.key) return;
+    const k = 'review:' + this.key;
+    if (!r) { this.store.remove(k); this.onChange('lyrics'); return; }
+    const source = this.shownSource();
+    if (!source) return;
+    const n = (x: number) => Math.max(1, Math.min(10, Math.round(x)));
+    this.store.set(k, { source, timing: n(r.timing), words: n(r.words), timingNote: String(r.timingNote || '').slice(0, 2000), wordsNote: String(r.wordsNote || '').slice(0, 2000), at: this.now() });
+    if (this.localSync()) this.checkLocalSync(true); else this.onChange('lyrics');
+  }
+  // ---------- tying the AI's timing of the person's own words to an LRCLIB upload ----------
+  private linkCheck: { key: string; id: number; r: LrcRecord } | null = null;
+  /** Can the timing of the person's own words be tied to an LRCLIB upload (they're shown, and timed)? */
+  canLinkLrclib(): boolean { const y = this.key ? this.yourWordsFor(this.key) : null; return !!y && !!y.timed && !!(this.showing && this.showing.yourWords); }
+  /** Fetches LRCLIB upload "id" and compares its lines with the person's timed words. "fits": the same
+   *  number of lines, and the same number of words in each, so every word time has its word; "differ":
+   *  the lines whose text isn't exactly the same (shown to the person before they link). Nothing changes yet. */
+  async checkLrclibLink(id: number): Promise<{ ok: true; name: string; artist: string; lines: number; differ: { line: number; yours: string; theirs: string }[] }
+    | { ok: false; why: 'none' | 'failed' | 'plain' | 'count' | 'words'; yours?: number; theirs?: number; line?: number }> {
+    const key = this.key, y = key ? this.yourWordsFor(key) : null;
+    this.linkCheck = null;
+    if (!key || !y || !y.timed || !(id > 0)) return { ok: false, why: 'none' };
+    let got: any;
+    try { got = await this.lrclib.byId(id, new AbortController().signal); } catch { return { ok: false, why: 'failed' }; }
+    if (!got || typeof got !== 'object') return { ok: false, why: 'none' };
+    if (this.key !== key) return { ok: false, why: 'failed' };
+    const r: LrcRecord = { id: Number(got.id) || id, trackName: got.trackName, artistName: got.artistName, albumName: got.albumName, duration: got.duration, instrumental: !!got.instrumental, plainLyrics: got.plainLyrics ?? null, syncedLyrics: got.syncedLyrics ?? null };
+    if (!r.syncedLyrics && !r.plainLyrics) return { ok: false, why: 'plain' };
+    const mine = textLines(this.yourRecord(y.text)), theirs = textLines(r);
+    if (mine.length !== theirs.length) return { ok: false, why: 'count', yours: mine.length, theirs: theirs.length };
+    const bad = mine.findIndex((l, i) => wordsOf(l).length !== wordsOf(theirs[i]).length);
+    if (bad >= 0) return { ok: false, why: 'words', line: bad + 1 };
+    const same = (a: string) => a.normalize('NFC').replace(/\s+/g, ' ').trim();
+    const differ = mine.map((l, i) => ({ line: i + 1, yours: l, theirs: theirs[i] })).filter((d) => same(d.yours) !== same(d.theirs));
+    this.linkCheck = { key, id: Number(r.id), r };
+    return { ok: true, name: String(r.trackName || ''), artist: String(r.artistName || ''), lines: theirs.length, differ };
+  }
+  /** Ties the timing to the upload checked last: it becomes this song's own timing for that upload's
+   *  words (as made by the AI), and the person's own words are put away. Its score (if any) goes along. */
+  linkLrclib(): boolean {
+    const key = this.key, c = this.linkCheck, y = key ? this.yourWordsFor(key) : null;
+    this.linkCheck = null;
+    if (!key || !c || c.key !== key || !y || !y.timed) return false;
+    const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: this.media.duration || c.r.duration || 0, lrclib: c.id, check: textCheck(textLines(c.r)), made: 'ai', lines: y.timed };
+    const r = applyTiming(c.r, f);
+    if (!r) return false;
+    const review = this.store.get<SongReview>('review:' + key);
+    this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(f), r, ...(y.checked ? { checked: true } : {}) } satisfies OwnTimingEntry);
+    this.store.remove(this.pickKey(key));
+    this.store.remove(this.yourKey(key));
+    this.ownPick = false;
+    this.reoffer();
+    this.showing = r;
+    this.model = this.build(r);
+    this.applyCachedTr();
+    if (review && review.source === 'Your lyrics') this.store.set('review:' + key, { ...review, source: sourceOf(r) });
+    this.onChange('lyrics');
+    return true;
   }
   yourWordsShown(): { timed: boolean } | null {
     const s = this.showing;

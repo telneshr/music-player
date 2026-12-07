@@ -85,6 +85,11 @@ export class Lrclib {
     return p.then((v) => (Array.isArray(v) ? v.slice() : v)); // callers may add to the list
   }
 
+  /** GET /api/get/<id>: one upload, by its id; null when there's none. (In the same line as the others.) */
+  byId(id: number, signal: AbortSignal): Promise<any> {
+    return this.request('get/' + Math.floor(id), {}, signal);
+  }
+
   /** Runs one request after the previous one has finished, the gap, and any Retry-After pause. */
   private queue<T>(signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> {
     const p = this.chain.then(async () => {

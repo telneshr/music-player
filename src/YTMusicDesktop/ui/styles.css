@@ -234,6 +234,42 @@ h1, h2, p { margin: 0; }
 .tsyncflag.test .tsname { background: var(--gold-metal); background-size: 400% 100%; }
 .tsyncflag.test .tsline { background: rgba(227, 181, 58, .6); box-shadow: none; }
 .tsyncflag[hidden] { display: none; }
+/* The t✓ label: the song's lyrics were checked and scored by the person. */
+.tsyncflag.scored { padding: 0 7px 0 8px; gap: 1px; }
+.tsyncflag .tsmark { width: 10px; height: 16px; margin-top: -1px; -webkit-mask-image: url('telnes-t.png'); mask-image: url('telnes-t.png'); }
+.tsyncflag .tscheck { width: 16px; height: 16px; color: #2a1d00; }
+/* The score card. */
+.syncpop { width: 360px; }
+.syncpop .spopbody { padding: 0 10px 2px; }
+.scfrom { font-size: 13px; padding: 2px 0 8px; }
+.scfrom b { font-weight: 700; }
+.scmuted { color: var(--muted); }
+.scnote { margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; font-size: 13px; color: var(--text-2); background: var(--hover); }
+.sclocal { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 0 0 8px; font-size: 13px; }
+.sclocal .textbtn { flex: none; }
+.scpart { padding: 10px 0 4px; border-top: 1px solid var(--line); }
+.schead { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 2px; }
+.sclabel { font-size: 14px; font-weight: 700; }
+.scvalue { font-size: 13px; font-weight: 700; color: var(--muted); }
+.scscale { display: flex; align-items: center; justify-content: space-between; height: 40px; }
+/* Ten halftone dots growing from 1 to 10: the score fills them in yellow. */
+.scdot { position: relative; display: grid; place-items: center; flex: 1 1 0; height: 40px; border-radius: 10px; font-size: 0; color: transparent; }
+.scdot::after { content: ""; width: calc(6px + var(--n) * 1px); height: calc(6px + var(--n) * 1px); border-radius: 50%; background: var(--hover-2); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .14); transition: background .14s cubic-bezier(.22, .8, .24, 1), transform .18s cubic-bezier(.22, .8, .24, 1); }
+.scdot:hover::after { transform: scale(1.15); background: rgba(255, 210, 63, .45); }
+.scdot.on::after { background: var(--accent); box-shadow: none; }
+.scdot.at::after { box-shadow: 0 0 0 3px rgba(255, 210, 63, .25); }
+.scdot:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.scdot:nth-child(1) { --n: 1; } .scdot:nth-child(2) { --n: 2; } .scdot:nth-child(3) { --n: 3; } .scdot:nth-child(4) { --n: 4; } .scdot:nth-child(5) { --n: 5; }
+.scdot:nth-child(6) { --n: 6; } .scdot:nth-child(7) { --n: 7; } .scdot:nth-child(8) { --n: 8; } .scdot:nth-child(9) { --n: 9; } .scdot:nth-child(10) { --n: 10; }
+.scnotes { display: block; width: 100%; min-height: 44px; margin: 4px 0 6px; padding: 10px 12px; border: 0; border-radius: 10px; resize: vertical; background: var(--hover); color: var(--text); font: inherit; font-size: 13px; line-height: 1.4; }
+.scnotes::placeholder { color: var(--muted); }
+.scnotes:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
+.scfoot { display: flex; align-items: center; gap: 8px; padding: 10px 0 6px; border-top: 1px solid var(--line); }
+.scfoot .spacer { flex: 1; }
+.scfoot .btn { height: 40px; padding: 0 18px; }
+.btn:disabled, .btn.primary:disabled:hover { opacity: .5; cursor: default; filter: none; }
+.textbtn.danger { color: #ff9a9a; }
+@media (prefers-reduced-motion: reduce) { .scdot::after { transition: none; } }
 .npart.tsync { padding: 3px; background: var(--gold-metal); box-shadow: 0 8px 40px rgba(255, 210, 63, .2); }
 .thumb.tsync { padding: 2px; background: var(--gold-metal); }
 .npart.wordsync { padding: 3px; background: linear-gradient(90deg, #fcd34d, #f472b6, #a78bfa); box-shadow: 0 8px 40px rgba(236, 72, 153, .22); }
@@ -908,3 +944,13 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .topart, .detailgrid .headart { max-width: 240px; }
   .hide { opacity: 1; }
 }
+.linkform { display: flex; gap: 8px; margin-top: 12px; }
+.linkform .text { flex: 1 1 auto; max-width: none; }
+.linkform .btn { height: 44px; }
+.linkresult { margin-top: 12px; font-size: 13px; color: var(--text-2); }
+.linkresult:empty { display: none; }
+.linkresult .bad { color: #ff9a9a; }
+.linkresult ul { margin: 8px 0 0; padding: 0; list-style: none; max-height: 180px; overflow-y: auto; }
+.linkresult li { padding: 6px 10px; border-radius: 10px; background: var(--hover); }
+.linkresult li + li { margin-top: 4px; }
+.linkresult li .scmuted { display: block; font-size: 12px; }

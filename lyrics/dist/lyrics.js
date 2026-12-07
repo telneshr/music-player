@@ -66,6 +66,10 @@
       }
       return p.then((v) => Array.isArray(v) ? v.slice() : v);
     }
+    /** GET /api/get/<id>: one upload, by its id; null when there's none. (In the same line as the others.) */
+    byId(id, signal) {
+      return this.request("get/" + Math.floor(id), {}, signal);
+    }
     /** Runs one request after the previous one has finished, the gap, and any Retry-After pause. */
     queue(signal, run) {
       const p = this.chain.then(async () => {
@@ -8148,6 +8152,89 @@ ${JSON.stringify(lines)}` }] }],
       this.store.set(k, { ...e, checked: yes });
       this.onChange("lyrics");
     }
+    // ---------- the person's own score of the song's lyrics (t✓) ----------
+    /** Where the shown lyrics came from, in words ("LRCLIB", "Your timing", ...). Null: nothing timed shows. */
+    shownSource() {
+      return this.key && this.showing ? sourceOf(this.showing) : null;
+    }
+    /** The person's score of this song's lyrics, if they gave one: the source they chose, the timing
+     *  and the words out of 10, and their notes. "current" says the same source still shows. */
+    review() {
+      if (!this.key) return null;
+      const r = this.store.get("review:" + this.key);
+      return r ? { ...r, current: r.source === this.shownSource() } : null;
+    }
+    /** Keeps the score for the source showing now (null forgets it). A score also checks a timing made here. */
+    setReview(r) {
+      if (!this.key) return;
+      const k = "review:" + this.key;
+      if (!r) {
+        this.store.remove(k);
+        this.onChange("lyrics");
+        return;
+      }
+      const source = this.shownSource();
+      if (!source) return;
+      const n = (x) => Math.max(1, Math.min(10, Math.round(x)));
+      this.store.set(k, { source, timing: n(r.timing), words: n(r.words), timingNote: String(r.timingNote || "").slice(0, 2e3), wordsNote: String(r.wordsNote || "").slice(0, 2e3), at: this.now() });
+      if (this.localSync()) this.checkLocalSync(true);
+      else this.onChange("lyrics");
+    }
+    // ---------- tying the AI's timing of the person's own words to an LRCLIB upload ----------
+    linkCheck = null;
+    /** Can the timing of the person's own words be tied to an LRCLIB upload (they're shown, and timed)? */
+    canLinkLrclib() {
+      const y = this.key ? this.yourWordsFor(this.key) : null;
+      return !!y && !!y.timed && !!(this.showing && this.showing.yourWords);
+    }
+    /** Fetches LRCLIB upload "id" and compares its lines with the person's timed words. "fits": the same
+     *  number of lines, and the same number of words in each, so every word time has its word; "differ":
+     *  the lines whose text isn't exactly the same (shown to the person before they link). Nothing changes yet. */
+    async checkLrclibLink(id) {
+      const key = this.key, y = key ? this.yourWordsFor(key) : null;
+      this.linkCheck = null;
+      if (!key || !y || !y.timed || !(id > 0)) return { ok: false, why: "none" };
+      let got;
+      try {
+        got = await this.lrclib.byId(id, new AbortController().signal);
+      } catch {
+        return { ok: false, why: "failed" };
+      }
+      if (!got || typeof got !== "object") return { ok: false, why: "none" };
+      if (this.key !== key) return { ok: false, why: "failed" };
+      const r = { id: Number(got.id) || id, trackName: got.trackName, artistName: got.artistName, albumName: got.albumName, duration: got.duration, instrumental: !!got.instrumental, plainLyrics: got.plainLyrics ?? null, syncedLyrics: got.syncedLyrics ?? null };
+      if (!r.syncedLyrics && !r.plainLyrics) return { ok: false, why: "plain" };
+      const mine = textLines(this.yourRecord(y.text)), theirs = textLines(r);
+      if (mine.length !== theirs.length) return { ok: false, why: "count", yours: mine.length, theirs: theirs.length };
+      const bad = mine.findIndex((l, i) => wordsOf(l).length !== wordsOf(theirs[i]).length);
+      if (bad >= 0) return { ok: false, why: "words", line: bad + 1 };
+      const same = (a) => a.normalize("NFC").replace(/\s+/g, " ").trim();
+      const differ = mine.map((l, i) => ({ line: i + 1, yours: l, theirs: theirs[i] })).filter((d) => same(d.yours) !== same(d.theirs));
+      this.linkCheck = { key, id: Number(r.id), r };
+      return { ok: true, name: String(r.trackName || ""), artist: String(r.artistName || ""), lines: theirs.length, differ };
+    }
+    /** Ties the timing to the upload checked last: it becomes this song's own timing for that upload's
+     *  words (as made by the AI), and the person's own words are put away. Its score (if any) goes along. */
+    linkLrclib() {
+      const key = this.key, c = this.linkCheck, y = key ? this.yourWordsFor(key) : null;
+      this.linkCheck = null;
+      if (!key || !c || c.key !== key || !y || !y.timed) return false;
+      const f = { song: this.media.title, artist: this.media.artist, length: this.media.duration || c.r.duration || 0, lrclib: c.id, check: textCheck(textLines(c.r)), made: "ai", lines: y.timed };
+      const r = applyTiming(c.r, f);
+      if (!r) return false;
+      const review = this.store.get("review:" + key);
+      this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(f), r, ...y.checked ? { checked: true } : {} });
+      this.store.remove(this.pickKey(key));
+      this.store.remove(this.yourKey(key));
+      this.ownPick = false;
+      this.reoffer();
+      this.showing = r;
+      this.model = this.build(r);
+      this.applyCachedTr();
+      if (review && review.source === "Your lyrics") this.store.set("review:" + key, { ...review, source: sourceOf(r) });
+      this.onChange("lyrics");
+      return true;
+    }
     yourWordsShown() {
       const s = this.showing;
       return s && s.yourWords ? { timed: !!s.hasWordSync } : null;
@@ -9094,6 +9181,8 @@ ${JSON.stringify(lines)}` }] }],
     [/^Upload/, '<path d="M12 16V5M7 10l5-5 5 5M5 20h14"/>'],
     [/timing is right|^Done/, '<path d="M5 12.5l4.5 4.5L19 7.5"/>'],
     [/not checked/, '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>'],
+    [/^Link to/, '<path d="M10 14a4.5 4.5 0 006.4 0l3-3a4.5 4.5 0 00-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 00-6.4 0l-3 3a4.5 4.5 0 006.4 6.4l1-1"/>'],
+    [/^Score|score of/, '<circle cx="5" cy="16" r="1.5"/><circle cx="11" cy="14" r="2.5"/><circle cx="18" cy="11" r="3.5"/>'],
     [/lyrics/, '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'],
     [/^Open on/, '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>'],
     [/^Search again/, '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>'],
@@ -9217,6 +9306,10 @@ ${JSON.stringify(lines)}` }] }],
     onAiWrite = null;
     /** Uploads lyrics to LRCLIB (the app does it): what LRCLIB's publish takes, as JSON. */
     onUpload = null;
+    /** Opens the person's score card (t✓) for the song's lyrics. */
+    onReview = null;
+    /** Opens the window that ties the AI's timing of the person's own words to an LRCLIB upload. */
+    onLinkLrclib = null;
     uploading = false;
     /** Set by the host when it holds telnes.de's write key: sends a song's timing there (engine.telnesDeDraft). */
     onTelnesDe = null;
@@ -10160,8 +10253,10 @@ ${JSON.stringify(lines)}` }] }],
           if (d && this.onTelnesDe) this.onTelnesDe(d);
         }) : null,
         mine ? this.menuEntry(byAi ? "Delete the AI’s timing" : "Delete your timing", () => this.deleteTiming(byAi, () => e.deleteOwnTiming())) : null,
+        this.onLinkLrclib && e.canLinkLrclib() ? this.menuEntry("Link to an LRCLIB entry…", () => this.onLinkLrclib()) : null,
         yours && yours.timed ? this.menuEntry("Delete the AI’s timing", () => this.deleteTiming(true, () => e.deleteYourTiming())) : null,
-        local && local.checked ? this.menuEntry("Mark the timing as not checked", () => e.checkLocalSync(false)) : null
+        local && local.checked ? this.menuEntry("Mark the timing as not checked", () => e.checkLocalSync(false)) : null,
+        this.onReview && e.shownSource() ? this.menuEntry(e.review() ? "Your score of these lyrics…" : "Score these lyrics…", () => this.onReview()) : null
       ].filter((b) => !!b);
     }
     // Who sings these lines: a speaker the lyrics name (or set before), someone else, no one in particular

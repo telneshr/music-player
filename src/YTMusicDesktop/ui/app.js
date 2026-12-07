@@ -222,6 +222,9 @@ function setUpLyricsView() {
     api.view.onLrcRed = (isrc) => send('openLrcRed', 0, String(isrc));
     api.view.onAmll = (login) => send('openAmll', 0, String(login || ''));
     api.view.onSaveTiming = (name, text) => send('saveTiming', 0, JSON.stringify({ name, text }));
+    // The lyrics menu's "Score these lyrics…": the score card, over the gold label when it shows.
+    api.view.onReview = () => openSyncPop($('tsyncFlag').hidden ? null : $('tsyncFlag'));
+    api.view.onLinkLrclib = openLinkDialog;
     wireAi(api);
     // (Only after the person checked the names and pressed "Upload to LRCLIB" in the lyrics.)
     api.view.onUpload = (body) => send('lrclibPublish', 0, body);
@@ -1494,36 +1497,222 @@ function act(query) {
   });
 }
 
-// Lyrics timed on this PC (by hand or by the AI) get a gold label by the cover, and a gold edge on it:
-// "t-sync-test" until the person says the timing is right, then "t-sync".
+// The gold label by the cover. Lyrics timed on this PC (by hand or by the AI) get "telnes | sync test"
+// until the person says the timing is right, then "telnes | sync". Once the person scored the lyrics
+// shown (any source: they chose it, gave the timing and the words a score out of 10, and notes), it's t✓.
 function showLocalSync(api = lyricsApi(), wordSynced = false) {
-  const local = api && api.engine.localSync ? api.engine.localSync() : null;
+  const e = api && api.engine;
+  const local = e && e.localSync ? e.localSync() : null;
+  const review = e && e.review ? e.review() : null;
+  const scored = !!(review && review.current);
   const flag = $('tsyncFlag');
-  flag.hidden = !local;
-  flag.classList.toggle('test', !!local && !local.checked);
-  const words = local && local.checked ? 'sync' : 'sync test';
-  if (!flag.querySelector('.tsname')) flag.replaceChildren(make('span', 'tsname', 'telnes'), make('span', 'tsline'), make('span', 'tsword', words));
-  setText(flag.querySelector('.tsword'), words);
-  flag.setAttribute('aria-label', local && local.checked ? 'telnes-sync' : 'telnes-sync test');
-  flag.title = local && local.checked ? 'Timed on this PC, and you said the timing is right' : 'Timed on this PC, not checked yet. Click when the timing is right';
-  all('[data-art]').forEach((e) => { e.classList.toggle('tsync', !!local); e.classList.toggle('wordsync', wordSynced && !local); });
+  flag.hidden = !local && !scored;
+  flag.classList.toggle('test', !scored && !!local && !local.checked);
+  flag.classList.toggle('scored', scored);
+  const kind = scored ? 'scored' : local && local.checked ? 'sync' : 'test';
+  if (flag.dataset.kind !== kind) {
+    flag.dataset.kind = kind;
+    if (scored) flag.replaceChildren(make('span', 'tsname tsmark', 't'), svgIcon('check', 'ic tscheck'));
+    else flag.replaceChildren(make('span', 'tsname', 'telnes'), make('span', 'tsline'), make('span', 'tsword', kind === 'sync' ? 'sync' : 'sync test'));
+  }
+  flag.setAttribute('aria-label', scored ? 'Checked, timing ' + review.timing + ' of 10, words ' + review.words + ' of 10' : local && local.checked ? 'telnes-sync' : 'telnes-sync test');
+  flag.title = scored ? 'You checked these lyrics: timing ' + review.timing + '/10, words ' + review.words + '/10. Click for your notes'
+    : local && local.checked ? 'Timed on this PC, and you said the timing is right. Click to score it' : 'Timed on this PC, not checked yet. Click to check and score it';
+  all('[data-art]').forEach((x) => { x.classList.toggle('tsync', !!local || scored); x.classList.toggle('wordsync', wordSynced && !local && !scored); });
+  if (syncPop) fillSyncPop();
 }
-$('tsyncFlag').addEventListener('click', () => {
-  const api = lyricsApi(), local = api && api.engine.localSync ? api.engine.localSync() : null;
-  if (!local) return;
-  const set = (yes) => () => { api.engine.checkLocalSync(yes); return { ok: true }; };
-  if (!local.checked) askConfirm({
-    title: 'Is the timing right?', yes: 'It’s right',
-    text: 'Only say so after you’ve listened along. The label then says telnes sync. You can take it back here, or in the lyrics’ Word timing menu.',
-    run: set(true), done: () => showLocalSync(api),
-  });
-  else askConfirm({
-    title: 'Mark the timing as not checked?', yes: 'Not checked',
-    text: 'The label goes back to telnes sync test.',
-    run: set(false), done: () => showLocalSync(api),
-  });
-});
 
+// ---- the score card: over the label (or the lyrics), where the person scores the lyrics shown ----
+let syncPop = null;
+function scoreScale(name, value, onPick) {
+  const row = make('div', 'scscale');
+  row.setAttribute('role', 'radiogroup');
+  row.setAttribute('aria-label', name + ', out of 10');
+  for (let i = 1; i <= 10; i++) {
+    const b = make('button', 'scdot' + (value && i <= value ? ' on' : '') + (i === value ? ' at' : ''), String(i));
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(i === value));
+    b.tabIndex = i === (value || 1) ? 0 : -1;
+    b.addEventListener('click', () => onPick(i));
+    b.addEventListener('keydown', (ev) => {
+      const step = ev.key === 'ArrowRight' || ev.key === 'ArrowUp' ? 1 : ev.key === 'ArrowLeft' || ev.key === 'ArrowDown' ? -1 : 0;
+      if (!step) return;
+      ev.preventDefault();
+      onPick(Math.max(1, Math.min(10, (value || 0) + step)), true);
+    });
+    row.append(b);
+  }
+  return row;
+}
+function fillSyncPop(focusScale) {
+  const ctx = syncPop, api = lyricsApi(), e = api && api.engine;
+  if (!ctx || !e) return;
+  const source = e.shownSource ? e.shownSource() : null;
+  const local = e.localSync ? e.localSync() : null;
+  const review = e.review ? e.review() : null;
+  const body = $('syncPopBody');
+  body.replaceChildren();
+  $('syncPopHead').textContent = review && review.current ? 'Checked' : local ? (local.checked ? 'telnes sync' : 'telnes sync test') : 'Score these lyrics';
+  if (!source) { body.append(make('p', 'spnote', 'No timed lyrics show for this song, so there’s nothing to score.')); return; }
+  const from = make('p', 'scfrom');
+  from.append(make('span', 'scmuted', 'Lyrics from '), make('b', '', source));
+  body.append(from);
+  if (review && !review.current) body.append(make('p', 'scnote', 'You scored the lyrics from ' + review.source + ' before. Saving scores the ones from ' + source + ' instead.'));
+  if (local) {
+    const row = make('div', 'sclocal');
+    row.append(make('span', 'scmuted', local.checked ? 'Timed on this PC. You said the timing is right.' : 'Timed on this PC, not checked yet.'));
+    const b = make('button', 'textbtn', local.checked ? 'Mark as not checked' : 'The timing is right');
+    b.type = 'button';
+    b.addEventListener('click', () => { e.checkLocalSync(!local.checked); });
+    row.append(b);
+    body.append(row);
+  }
+  const draft = ctx.draft;
+  const part = (key, name, notePlaceholder) => {
+    const wrap = make('div', 'scpart');
+    const head = make('div', 'schead');
+    head.append(make('span', 'sclabel', name), make('span', 'scvalue', draft[key] ? draft[key] + '/10' : 'not scored'));
+    const scale = scoreScale(name, draft[key], (n, keyboard) => { draft[key] = n; fillSyncPop(keyboard ? key : null); });
+    const note = make('textarea', 'scnotes');
+    note.rows = 2;
+    note.maxLength = 2000;
+    note.placeholder = notePlaceholder;
+    note.value = draft[key + 'Note'] || '';
+    note.setAttribute('aria-label', 'Notes on the ' + name.toLowerCase());
+    note.addEventListener('input', () => { draft[key + 'Note'] = note.value; });
+    wrap.append(head, scale, note);
+    body.append(wrap);
+    if (focusScale === key) { const at = scale.querySelector('.at'); if (at) at.focus(); }
+  };
+  part('timing', 'Timing', 'Notes on the timing, e.g. "chorus a bit early"');
+  part('words', 'Words', 'Notes on the words, e.g. "second verse misheard"');
+  const foot = make('div', 'scfoot');
+  if (review) {
+    const rm = make('button', 'textbtn danger', 'Remove score');
+    rm.type = 'button';
+    rm.addEventListener('click', () => { e.setReview(null); ctx.draft = { timing: 0, words: 0, timingNote: '', wordsNote: '' }; $('syncPopStatus').textContent = 'Score removed.'; });
+    foot.append(rm);
+  }
+  foot.append(make('span', 'spacer'));
+  const save = make('button', 'btn primary', review && review.current ? 'Save changes' : 'Save score');
+  save.type = 'button';
+  save.disabled = !draft.timing || !draft.words;
+  save.title = save.disabled ? 'Give the timing and the words a score first' : '';
+  save.addEventListener('click', () => {
+    e.setReview({ timing: draft.timing, words: draft.words, timingNote: draft.timingNote.trim(), wordsNote: draft.wordsNote.trim() });
+    closeSyncPop(true);
+    toast('Checked: t✓ timing ' + draft.timing + '/10, words ' + draft.words + '/10');
+  });
+  foot.append(save);
+  body.append(foot);
+  requestAnimationFrame(placeSyncPop);
+}
+function placeSyncPop() {
+  const ctx = syncPop;
+  if (!ctx) return;
+  const pop = $('syncPop'), M = 12, GAP = 10, W = innerWidth, H = innerHeight;
+  const a = ctx.anchor && ctx.anchor.getClientRects().length ? ctx.anchor.getBoundingClientRect() : null;
+  const top = a ? a.top : H / 2, bottom = a ? a.bottom : H / 2, mid = a ? a.left + a.width / 2 : W / 2;
+  const below = ctx.side === 'below';
+  pop.style.maxHeight = Math.max(220, Math.min(620, below ? H - bottom - GAP - M : top - GAP - M)) + 'px';
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = Math.round(Math.max(M, Math.min(mid - w / 2, W - w - M))) + 'px';
+  pop.style.top = Math.round(Math.max(M, Math.min(below ? bottom + GAP : top - GAP - h, H - h - M))) + 'px';
+}
+window.addEventListener('resize', placeSyncPop);
+function openSyncPop(anchor) {
+  const api = lyricsApi(), e = api && api.engine;
+  if (!e || !e.review) return;
+  if (syncPop) { closeSyncPop(true); return; }
+  closeSavePop(false);
+  const review = e.review();
+  const a = anchor && anchor.getClientRects().length ? anchor.getBoundingClientRect() : null;
+  syncPop = { id: state.id, anchor: a ? anchor : null, opener: document.activeElement, side: a && a.top < 360 && innerHeight - a.bottom > a.top ? 'below' : 'above',
+    draft: { timing: review ? review.timing : 0, words: review ? review.words : 0, timingNote: review ? review.timingNote : '', wordsNote: review ? review.wordsNote : '' } };
+  const title = state.title || document.querySelector('[data-title]').textContent;
+  $('syncPopSong').textContent = [title, state.artist].filter(Boolean).join(' · ');
+  $('syncPopStatus').textContent = '';
+  const pop = $('syncPop');
+  pop.classList.toggle('below', syncPop.side === 'below');
+  if (syncPop.anchor) syncPop.anchor.setAttribute('aria-expanded', 'true');
+  pop.hidden = false;
+  fillSyncPop();
+  placeSyncPop();
+  pop.focus({ preventScroll: true });
+}
+function closeSyncPop(refocus) {
+  const ctx = syncPop;
+  if (!ctx) return false;
+  syncPop = null;
+  $('syncPop').hidden = true;
+  $('syncPopBody').replaceChildren();
+  if (ctx.anchor) ctx.anchor.removeAttribute('aria-expanded');
+  if (refocus) { const back = ctx.opener && ctx.opener.isConnected && ctx.opener.getClientRects().length ? ctx.opener : ctx.anchor; if (back) back.focus({ preventScroll: true }); }
+  return true;
+}
+const syncPopIsOpen = () => !!syncPop;
+$('syncPop').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSyncPop(true); } });
+document.addEventListener('pointerdown', (e) => {
+  if (!syncPop || $('syncPop').contains(e.target) || (syncPop.anchor && syncPop.anchor.contains(e.target))) return;
+  closeSyncPop(false);
+}, true);
+$('tsyncFlag').addEventListener('click', () => openSyncPop($('tsyncFlag')));
+
+
+// ---- tying the AI's timing of the person's own words to an LRCLIB upload ----
+function openLinkDialog() {
+  $('linkId').value = '';
+  $('linkResult').replaceChildren();
+  $('linkYes').disabled = true;
+  $('linkDialog').showModal();
+  $('linkId').focus();
+}
+$('linkForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const api = lyricsApi(), e = api && api.engine, out = $('linkResult');
+  const nums = String($('linkId').value).match(/\d{2,}/g);
+  const id = nums ? Number(nums[nums.length - 1]) : 0;
+  $('linkYes').disabled = true;
+  if (!e || !id) { out.replaceChildren(make('p', 'bad', 'Enter the entry’s number (the digits in its LRCLIB link).')); return; }
+  $('linkCheck').disabled = true;
+  out.replaceChildren(make('p', '', 'Checking LRCLIB entry ' + id + '…'));
+  let r;
+  try { r = await e.checkLrclibLink(id); } finally { $('linkCheck').disabled = false; }
+  if (!r.ok) {
+    const why = {
+      none: 'LRCLIB has no entry ' + id + '.',
+      failed: 'Couldn’t reach LRCLIB. Try again in a moment.',
+      plain: 'Entry ' + id + ' has no lyrics (it’s marked instrumental).',
+      count: 'Entry ' + id + ' has ' + r.theirs + ' lines, your words have ' + r.yours + '. They need the same lines to link.',
+      words: 'Line ' + r.line + ' has a different number of words in entry ' + id + ', so its word times wouldn’t fit.',
+    }[r.why];
+    out.replaceChildren(make('p', 'bad', why));
+    if (r.why === 'count' || r.why === 'words') out.append(make('p', 'scmuted', 'If your words aren’t on LRCLIB yet, upload them first (lyrics menu, Upload to LRCLIB…), then link the new entry here.'));
+    return;
+  }
+  const head = make('p', '', '');
+  head.append(make('b', '', [r.name, r.artist].filter(Boolean).join(' · ') || 'Entry ' + id), document.createTextNode(': all ' + r.lines + ' lines fit your timing. '));
+  head.append(document.createTextNode(r.differ.length ? r.differ.length + (r.differ.length === 1 ? ' line is' : ' lines are') + ' written a little differently. LRCLIB’s words show after linking:' : 'The words are the same.'));
+  out.replaceChildren(head);
+  if (r.differ.length) {
+    const ul = make('ul');
+    r.differ.slice(0, 30).forEach((d) => {
+      const li = make('li', '', d.theirs);
+      li.prepend(make('span', 'scmuted', 'Line ' + d.line + ', yours: ' + d.yours));
+      ul.append(li);
+    });
+    out.append(ul);
+  }
+  $('linkYes').disabled = false;
+});
+$('linkYes').addEventListener('click', () => {
+  const api = lyricsApi(), e = api && api.engine;
+  const ok = !!(e && e.linkLrclib());
+  $('linkDialog').close();
+  toast(ok ? 'Linked: the timing now belongs to the LRCLIB entry.' : 'Nothing was linked: the lyrics shown changed meanwhile. Check again.');
+});
+$('linkCancel').addEventListener('click', () => $('linkDialog').close());
 function askConfirm({ title, text, yes, run, done }) {
   $('confirmHead').textContent = title;
   $('confirmText').textContent = text;
@@ -3450,7 +3639,7 @@ function onKey(e) {
     backOne();
     return;
   }
-  if (document.querySelector('dialog[open]') || SongMenu.isOpen() || !$('navMenu').hidden || (savePopIsOpen() && e.key.toLowerCase() !== 'l')) return;
+  if (document.querySelector('dialog[open]') || SongMenu.isOpen() || !$('navMenu').hidden || (savePopIsOpen() && e.key.toLowerCase() !== 'l') || syncPopIsOpen()) return;
   const ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && e.key.toLowerCase() === 'f') { e.preventDefault(); openSearch(); return; }
   // Typing, and sliders using their own arrow keys, come first.
