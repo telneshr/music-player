@@ -235,9 +235,7 @@ h1, h2, p { margin: 0; }
 .tsyncflag.test .tsline { background: rgba(227, 181, 58, .6); box-shadow: none; }
 .tsyncflag[hidden] { display: none; }
 /* The t✓ label: the song's lyrics were checked and scored by the person. */
-.tsyncflag.scored { padding: 0 7px 0 8px; gap: 1px; }
 .tsyncflag .tsmark { width: 10px; height: 16px; margin-top: -1px; -webkit-mask-image: url('telnes-t.png'); mask-image: url('telnes-t.png'); }
-.tsyncflag .tscheck { width: 16px; height: 16px; color: #2a1d00; }
 /* The score card. */
 .syncpop { width: 360px; }
 .syncpop .spopbody { padding: 0 10px 2px; }
@@ -272,6 +270,22 @@ h1, h2, p { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .scdot::after { transition: none; } }
 .npart.tsync { padding: 3px; background: var(--gold-metal); box-shadow: 0 8px 40px rgba(255, 210, 63, .2); }
 .thumb.tsync { padding: 2px; background: var(--gold-metal); }
+/* t✓ (the song was scored): gold with the t, and a white tick on emerald metal. */
+:root { --emerald-metal: linear-gradient(115deg, #0a5230 0%, #17944f 16%, #9ff0c2 30%, #22a85e 42%, #0b6236 56%, #35c374 74%, #c9fbe0 82%, #0d6a3c 100%); }
+.tsyncflag .tstick { display: block; width: 11px; height: 11px; overflow: visible; }
+.tsyncflag .tstick path { fill: none; stroke: #fff; stroke-width: 4.4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 0 rgba(0, 50, 25, .6)); }
+.tsyncflag.tile { padding: 0 2px 0 9px; gap: 6px; }
+.tsyncflag .tsknob { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 4px; background: var(--emerald-metal); background-size: 260% 100%; background-position: 70% 50%;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .45), inset 0 -1px 0 rgba(0, 40, 20, .5), inset 0 1px 0 rgba(255, 255, 255, .55); }
+.tsyncflag.split { padding: 0; align-items: stretch; background: none; box-shadow: 0 1px 3px rgba(0, 0, 0, .45); }
+.tsyncflag.split .tsgold { display: flex; align-items: center; padding: 0 9px 0 8px; border-radius: 6px 0 0 6px; background: var(--gold-metal); background-size: 220% 100%; background-position: inherit;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), inset 0 -1px 0 rgba(90, 60, 0, .45); }
+.tsyncflag.split .tsgreen { display: grid; place-items: center; margin-left: -6px; padding: 0 7px 0 10px; border-radius: 0 6px 6px 0; background: var(--emerald-metal); background-size: 260% 100%; background-position: 70% 50%;
+  clip-path: polygon(6px 0, 100% 0, 100% 100%, 0 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), inset 0 -1px 0 rgba(0, 40, 20, .5); }
+.tsyncflag.split .tstick { width: 13px; height: 13px; }
+/* The cover of a scored song: an emerald metal frame instead of the gold one. */
+.npart.checked { padding: 3px; background: var(--emerald-metal); background-size: 220% 100%; box-shadow: 0 8px 40px rgba(53, 195, 116, .22); }
+.thumb.checked { padding: 2px; background: var(--emerald-metal); background-size: 220% 100%; }
 .npart.wordsync { padding: 3px; background: linear-gradient(90deg, #fcd34d, #f472b6, #a78bfa); box-shadow: 0 8px 40px rgba(236, 72, 153, .22); }
 .thumb.wordsync { padding: 2px; background: linear-gradient(90deg, #fcd34d, #f472b6, #a78bfa); }
 .track { display: grid; grid-template-columns: 34px 44px minmax(0, 2fr) minmax(0, 1.2fr) 52px; align-items: center; gap: 13px; width: 100%; min-height: 56px; padding: 5px 10px 5px 6px; border-radius: 10px; }

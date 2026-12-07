@@ -147,7 +147,7 @@ const stored = (key, fallback) => {
 };
 const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false) };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false), checkStyle: stored('checkStyle', 'tile') };
 let telnesDeKeySet = false; // (whether telnes.de's write key is saved: it stays with the app too)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '', mistralKey = '';
@@ -1497,6 +1497,17 @@ function act(query) {
   });
 }
 
+// The t✓ label's check: a white tick drawn as a pen line, in an emerald box (tile or the green part).
+const withKids = (e, ...kids) => { e.append(...kids); return e; };
+function tsCheckBox(cls) {
+  const box = make('span', cls);
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'tstick'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', 'M4.5 12.5l5 5L19.5 7');
+  s.append(p); box.append(s);
+  return box;
+}
 // The gold label by the cover. Lyrics timed on this PC (by hand or by the AI) get "telnes | sync test"
 // until the person says the timing is right, then "telnes | sync". Once the person scored the lyrics
 // shown (any source: they chose it, gave the timing and the words a score out of 10, and notes), it's t✓.
@@ -1509,16 +1520,20 @@ function showLocalSync(api = lyricsApi(), wordSynced = false) {
   flag.hidden = !local && !scored;
   flag.classList.toggle('test', !scored && !!local && !local.checked);
   flag.classList.toggle('scored', scored);
-  const kind = scored ? 'scored' : local && local.checked ? 'sync' : 'test';
+  const style = settings.checkStyle === 'split' ? 'split' : 'tile';
+  const kind = scored ? 'scored-' + style : local && local.checked ? 'sync' : 'test';
+  flag.classList.toggle('tile', scored && style === 'tile');
+  flag.classList.toggle('split', scored && style === 'split');
   if (flag.dataset.kind !== kind) {
     flag.dataset.kind = kind;
-    if (scored) flag.replaceChildren(make('span', 'tsname tsmark', 't'), svgIcon('check', 'ic tscheck'));
+    if (scored && style === 'tile') flag.replaceChildren(make('span', 'tsname tsmark', 't'), tsCheckBox('tsknob'));
+    else if (scored) flag.replaceChildren(withKids(make('span', 'tsgold'), make('span', 'tsname tsmark', 't')), tsCheckBox('tsgreen'));
     else flag.replaceChildren(make('span', 'tsname', 'telnes'), make('span', 'tsline'), make('span', 'tsword', kind === 'sync' ? 'sync' : 'sync test'));
   }
   flag.setAttribute('aria-label', scored ? 'Checked, timing ' + review.timing + ' of 10, words ' + review.words + ' of 10' : local && local.checked ? 'telnes-sync' : 'telnes-sync test');
   flag.title = scored ? 'You checked these lyrics: timing ' + review.timing + '/10, words ' + review.words + '/10. Click for your notes'
     : local && local.checked ? 'Timed on this PC, and you said the timing is right. Click to score it' : 'Timed on this PC, not checked yet. Click to check and score it';
-  all('[data-art]').forEach((x) => { x.classList.toggle('tsync', !!local || scored); x.classList.toggle('wordsync', wordSynced && !local && !scored); });
+  all('[data-art]').forEach((x) => { x.classList.toggle('tsync', !!local && !scored); x.classList.toggle('checked', scored); x.classList.toggle('wordsync', wordSynced && !local && !scored); });
   if (syncPop) fillSyncPop();
 }
 
@@ -2899,6 +2914,8 @@ $('showTr').addEventListener('change', () => {
 });
 $('aiModel').value = settings.aiModel;
 $('aiModel').addEventListener('change', () => { settings.aiModel = $('aiModel').value; store('aiModel', settings.aiModel); });
+$('checkStyle').value = settings.checkStyle;
+$('checkStyle').addEventListener('change', () => { settings.checkStyle = $('checkStyle').value; store('checkStyle', settings.checkStyle); showLocalSync(); });
 $('aiAuto').checked = settings.aiAuto;
 $('aiDev').addEventListener('change', () => send('setAiDev', $('aiDev').checked ? 1 : 0));
 $('aiAuto').addEventListener('change', () => {
