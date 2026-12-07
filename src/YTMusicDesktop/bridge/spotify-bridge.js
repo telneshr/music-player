@@ -427,21 +427,32 @@
     post({ type: 'found', id: c.id || '', found });
   };
 
-  // ---------- the heart: Spotify's own "Add to playlist" list for the song playing ----------
+  // ---------- the heart: Spotify's own "Add to playlist" list for a song ----------
   // Its tick opens a list of Liked Songs and your playlists, ticked where the song is. telnes reads it and
-  // shows it; a click there ticks or unticks the same box here and presses Done. A heart that isn't a tick
-  // yet saves the song in Liked Songs first, as Spotify's own does, and then opens the list.
+  // shows it; a click there ticks or unticks the same box here and presses Done. For the song playing the
+  // tick is the now-playing widget's, and a heart that isn't a tick yet saves the song in Liked Songs first,
+  // as Spotify's own does. For another song (album + track asked) it is the tick on that song's row on its
+  // album page: nothing starts to play, and a row that isn't ticked is never pressed just to look (that
+  // would save the song): the answer is then `bare`, with only Liked Songs, and `like` saves it.
   const sheet = () => $('#curation-sheet-list');
   const sheetRows = () => [...(sheet() ? sheet().querySelectorAll('button[role="menuitemcheckbox"]') : [])]
-    .map((b) => ({ b, name: (b.innerText || '').trim().split('\n')[0].slice(0, 150), on: b.getAttribute('aria-checked') === 'true' }))
+    .map((b) => {
+      const img = b.querySelector('img');
+      return { b, name: (b.innerText || '').trim().split('\n')[0].slice(0, 150), on: b.getAttribute('aria-checked') === 'true', art: img && img.src ? String(img.src).slice(0, 400) : '' };
+    })
     .filter((r) => r.name);
   const closeSheet = () => {
     const t = document.activeElement || document.body;
     [document, t].forEach((x) => x.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true })));
   };
   const until = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 100) await wait(100); return ok(); };
-  const openSheet = async () => {
-    if (sheet()) return true;
+  const hover = (el) => {
+    ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove'].forEach((t) => {
+      try { el.dispatchEvent(new (t.startsWith('pointer') ? PointerEvent : MouseEvent)(t, { bubbles: true, composed: true, view: window })); } catch (err) { /* (a row that can't be hovered is read as it is) */ }
+    });
+  };
+  let sheetWhy = '', sheetBare = null;
+  const openNowSheet = async () => {
     let b = likeButton();
     if (!b) return false;
     if (b.getAttribute('aria-checked') !== 'true') {
@@ -453,15 +464,53 @@
     b.click();
     return until(() => sheetRows().length > 0, 3000);
   };
+  // The tick on the song's row on its album page (null in sheetBare's place: a ticked row opened its list).
+  const openRowSheet = async (c, still) => {
+    if (otherDevice()) { sheetWhy = 'elsewhere'; return false; }
+    const found = await albumRow(c, still);
+    if (!found) return false; // (another ask came after)
+    if (!found.hit) { sheetWhy = 'notFound'; return false; }
+    const row = found.hit.r;
+    hover(row);
+    await wait(150);
+    const tick = [...row.querySelectorAll('button[aria-checked]')].find((x) => !x.getAttribute('role'));
+    if (!tick) { sheetWhy = 'noMenu'; return false; }
+    if (tick.getAttribute('aria-checked') !== 'true') { sheetBare = { tick }; return true; }
+    if (!still() || otherDevice()) { sheetWhy = 'elsewhere'; return false; }
+    tick.click();
+    return until(() => sheetRows().length > 0, 3000);
+  };
+  const openSheet = async (c, still) => {
+    sheetWhy = ''; sheetBare = null;
+    if (sheet()) { closeSheet(); await until(() => !sheet(), 1500); }
+    return c.album ? openRowSheet(c, still) : openNowSheet();
+  };
   let savedTurn = 0;
   const savedIn = async (c) => {
     const turn = ++savedTurn;
-    const reply = (ok, extra) => { if (turn === savedTurn) post({ type: 'savedIn', ok, lists: sheetRows().map((r) => ({ name: r.name, on: r.on })), ...extra }); };
-    if (!await openSheet()) { reply(false); closeSheet(); return; }
+    const still = () => turn === savedTurn;
+    const rid = c.rid || '';
+    const answer = (ok, extra) => { if (still()) post({ type: 'savedIn', rid, ok, lists: sheetRows().map((r) => ({ name: r.name, on: r.on, art: r.art })), ...extra }); };
+    if (!await openSheet(c, still)) {
+      if (still()) { answer(false, { why: sheetWhy }); closeSheet(); }
+      return;
+    }
+    if (sheetBare) {
+      // The song isn't in anything yet: only Liked Songs can be asked, by pressing the row's own tick.
+      const tick = sheetBare.tick;
+      if (c.like && still() && !otherDevice()) {
+        tick.click();
+        if (await until(() => tick.getAttribute('aria-checked') === 'true', 3000)) { post({ type: 'savedIn', rid, ok: true, changed: { name: 'Liked Songs', on: true }, lists: [] }); return; }
+        answer(false, { why: 'notFound' });
+        return;
+      }
+      if (still()) post({ type: 'savedIn', rid, ok: true, bare: true, lists: [{ name: 'Liked Songs', on: false, art: '' }] });
+      return;
+    }
     const name = typeof c.name === 'string' ? c.name : '';
-    if (!name) { reply(true); closeSheet(); return; }
+    if (!name) { answer(true); closeSheet(); return; }
     const row = sheetRows().find((r) => r.name === name);
-    if (!row) { reply(false); closeSheet(); return; }
+    if (!row) { answer(false, { why: 'notFound' }); closeSheet(); return; }
     if (row.on !== !!c.on) {
       row.b.click();
       await wait(300);
@@ -469,18 +518,23 @@
       const done = form && [...form.querySelectorAll('button')].find((b) => !b.getAttribute('role') && b.getAttribute('data-testid') !== 'expand-button' && !/^cancel$/i.test((b.innerText || '').trim()));
       if (done) done.click(); else if (form && form.requestSubmit) form.requestSubmit();
       const closed = await until(() => !sheet(), 3000);
-      if (!closed) { reply(false); closeSheet(); return; }
-      post({ type: 'savedIn', ok: true, changed: { name, on: !!c.on } });
+      if (!closed) { answer(false); closeSheet(); return; }
+      if (still()) post({ type: 'savedIn', rid, ok: true, changed: { name, on: !!c.on } });
       return;
     }
-    reply(true);
+    answer(true);
     closeSheet();
   };
 
   window.chrome.webview.addEventListener('message', (e) => {
     const c = e.data;
     if (c && c.cmd === 'savedIn') {
-      savedIn(c).catch(() => { post({ type: 'savedIn', ok: false, lists: [] }); closeSheet(); });
+      const ask = { name: typeof c.name === 'string' ? c.name : '', on: !!c.on, like: !!c.like, rid: String(c.rid || '').slice(0, 40) };
+      if (c.album !== undefined && c.album !== '') {
+        if (!/^[A-Za-z0-9]{22}$/.test(c.album)) { post({ type: 'savedIn', rid: ask.rid, ok: false, lists: [], why: 'notFound' }); return; }
+        ask.album = c.album; ask.track = /^[A-Za-z0-9]{22}$/.test(c.track || '') ? c.track : ''; ask.title = String(c.title || '').slice(0, 300);
+      }
+      savedIn(ask).catch(() => { post({ type: 'savedIn', rid: ask.rid, ok: false, lists: [] }); closeSheet(); });
       return;
     }
     if (c && c.cmd === 'findTrack' && typeof c.q === 'string' && c.q.trim()) {

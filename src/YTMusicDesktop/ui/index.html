@@ -583,7 +583,7 @@
           </span>
           <span class="wordflag" id="wordFlag" hidden>Word Synced</span>
           <button class="wordlink" id="wordLink" type="button" aria-label="Open these lyrics on LRCLIB, in your browser" title="Open these lyrics on LRCLIB" hidden><svg class="ic" aria-hidden="true"><use href="#i-open"/></svg></button>
-          <button class="tsyncflag" id="tsyncFlag" type="button" hidden>t-sync-test</button>
+          <button class="tsyncflag" id="tsyncFlag" type="button" hidden></button>
         </div>
         <div class="seek">
           <div class="seekbox"><canvas class="seekdraw" aria-hidden="true"></canvas><input data-seek type="range" min="0" max="1" step="1" value="0" aria-label="Seek"></div>
@@ -717,6 +717,16 @@
   <p class="t2 wrap" id="addStatus" role="status"></p>
   <div class="editbtns"><span class="spacer"></span><button class="btn" id="addClose" type="button">Close</button></div>
 </dialog>
+
+<!-- The heart's "Save to" list: a popover over the heart that was pressed, not a dialog. -->
+<div id="savePop" class="savepop" role="dialog" aria-labelledby="savePopHead" tabindex="-1" hidden>
+  <div class="spophead">
+    <h2 id="savePopHead">Save to</h2>
+    <p class="t2" id="savePopSong"></p>
+  </div>
+  <div class="spopbody" id="savePopBody"></div>
+  <p class="spopstatus" id="savePopStatus" role="status" aria-live="polite"></p>
+</div>
 
 <dialog id="mixNameDialog" class="editor small" aria-labelledby="mixNameHead">
   <h2 class="sec first" id="mixNameHead">New mixed playlist</h2>

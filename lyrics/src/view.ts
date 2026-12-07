@@ -1054,7 +1054,7 @@ export class LyricsView {
     const e = this.engine, mine = !!e.model.mine, yours = e.yourWordsShown(), byAi = mine && e.ownTimingMade(e.key) === 'ai';
     const again = mine || !!(yours && yours.timed), local = e.localSync();
     return [
-      local && !local.checked ? this.menuEntry('The timing is right', () => { e.checkLocalSync(true); this.toast('Timing checked: t-sync', 2500); }) : null,
+      local && !local.checked ? this.menuEntry('The timing is right', () => { e.checkLocalSync(true); this.toast('Timing checked: telnes-sync', 2500); }) : null,
       this.onAiTime && e.aiRequest() ? this.menuEntry(again ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
       e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again yourself' : 'Time the words yourself', () => this.startTiming(item)) : null,
       e.canGetSharedTiming() ? this.menuEntry('Get timing from telnes.de', () => void this.getSharedTiming()) : null,

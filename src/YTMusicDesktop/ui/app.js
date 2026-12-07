@@ -756,7 +756,8 @@ function applyState(s) {
   if (age) s = { ...s, pos: s.pos + age };
   const playingChanged = s.playing !== state.playing;
   state.pos = s.pos; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
-  state.title = s.title; state.artist = s.artist; state.volume = s.volume;
+  state.title = s.title; state.artist = s.artist; state.volume = s.volume; state.liked = !!s.liked;
+  savePopFollows(s);
   SeekBar.kick();
   feedLyrics(s);
   if (playingChanged) Vis.refresh();
@@ -1500,7 +1501,10 @@ function showLocalSync(api = lyricsApi(), wordSynced = false) {
   const flag = $('tsyncFlag');
   flag.hidden = !local;
   flag.classList.toggle('test', !!local && !local.checked);
-  setText(flag, local && local.checked ? 't-sync' : 't-sync-test');
+  const words = local && local.checked ? 'sync' : 'sync test';
+  if (!flag.querySelector('.tsname')) flag.replaceChildren(make('span', 'tsname', 'telnes'), make('span', 'tsline'), make('span', 'tsword', words));
+  setText(flag.querySelector('.tsword'), words);
+  flag.setAttribute('aria-label', local && local.checked ? 'telnes-sync' : 'telnes-sync test');
   flag.title = local && local.checked ? 'Timed on this PC, and you said the timing is right' : 'Timed on this PC, not checked yet. Click when the timing is right';
   all('[data-art]').forEach((e) => { e.classList.toggle('tsync', !!local); e.classList.toggle('wordsync', wordSynced && !local); });
 }
@@ -1510,12 +1514,12 @@ $('tsyncFlag').addEventListener('click', () => {
   const set = (yes) => () => { api.engine.checkLocalSync(yes); return { ok: true }; };
   if (!local.checked) askConfirm({
     title: 'Is the timing right?', yes: 'It’s right',
-    text: 'Only say so after you’ve listened along. The label then says t-sync. You can take it back here, or in the lyrics’ Word timing menu.',
+    text: 'Only say so after you’ve listened along. The label then says telnes sync. You can take it back here, or in the lyrics’ Word timing menu.',
     run: set(true), done: () => showLocalSync(api),
   });
   else askConfirm({
     title: 'Mark the timing as not checked?', yes: 'Not checked',
-    text: 'The label goes back to t-sync-test.',
+    text: 'The label goes back to telnes sync test.',
     run: set(false), done: () => showLocalSync(api),
   });
 });
@@ -1626,147 +1630,390 @@ async function openAddDialog(videoId, title, artist, entry) {
   if (!lists.length) $('addList').replaceChildren(make('p', 'note', result.playlists.length ? 'All your playlists are hidden. Show them again in Settings, or create one below.' : 'No playlists yet. Create one below.'));
 }
 
-// One row of the heart's list: a name and a round tick; a click asks `toggle` to put the song in or take
-// it out, and the tick goes back if that didn't work. `id`: the song it's for.
-function saveRow(label, on, toggle, id) {
+// ---------- the heart: "Save to" ----------
+// A popover over the heart that was pressed. One section for each service the song is on, each for its own
+// copy of it: YouTube Music (Liked Music and your playlists) and Spotify (Liked Songs and your playlists). The
+// song's service comes first; the other one is looked for (a Spotify song's twin on YouTube Music, a
+// YouTube Music song on Spotify) and its section says so when there's nothing to show. A round tick on each
+// row says where the song is; a click puts it in or takes it out, and the tick goes back if that didn't work.
+let savePop = null, savePopTurn = 0, spotifyFindTurn = 0;
+const spotifyFinds = new Map();
+const popSay = (ctx, text) => { if (savePop === ctx) $('savePopStatus').textContent = text; };
+const timeLimit = (promise, ms, otherwise) => new Promise((resolve) => {
+  const timer = setTimeout(() => resolve(otherwise), ms);
+  promise.then((v) => { clearTimeout(timer); resolve(v); }, () => { clearTimeout(timer); resolve(otherwise); });
+});
+const waitUntil = async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 100) await new Promise((r) => setTimeout(r, 100)); return ok(); };
+
+// One row: a cover (or a quiet icon), a name and a round tick. `toggle(want)` puts the song in or takes it
+// out and answers whether that worked. `on`: true (in it), false (not in it) or null (still checking).
+// `cover`: a playlist as the Library keeps it, or the address of a Spotify cover.
+function saveRow(ctx, label, on, toggle, cover, icon) {
   const b = make('button', 'addrow saverow');
   b.type = 'button';
   b.setAttribute('role', 'checkbox');
+  const thumb = make('span', 'spthumb');
+  const img = cover ? make('img') : null;
+  if (img && typeof cover === 'object') { img.alt = ''; setItemCover(img, cover, 96); thumb.append(img); }
+  else if (img && safeArt(cover)) { img.alt = ''; img.src = safeArt(cover); img.onerror = () => thumb.replaceChildren(svgIcon(icon || 'playlists')); thumb.append(img); }
+  else thumb.append(svgIcon(icon || 'playlists'));
   const box = make('span', 'tick');
   box.append(svgIcon('check'));
-  b.append(make('span', 't1', label), box);
+  b.append(thumb, make('span', 't1', label), box);
+  b.title = label;
   let busy = false;
-  // on: true (in it), false (not in it) or null (still checking).
   const set = (v) => {
+    const was = on;
     on = v;
     b.setAttribute('aria-checked', v === null ? 'mixed' : String(v));
     b.classList.toggle('on', v === true);
     b.classList.toggle('checking', v === null);
-    b.title = v === null ? 'Checking…' : '';
+    b.title = v === null ? `${label}: checking…` : label;
+    if (was !== null && v !== null && was !== v) { b.classList.remove('flip'); void b.offsetWidth; b.classList.add('flip'); }
   };
   set(on);
+  box.addEventListener('animationend', () => b.classList.remove('flip'));
   b.addEventListener('click', async () => {
-    if (busy || on === null) return;
-    if (state.id !== id) { $('addStatus').textContent = 'Another song is playing now. Close this and press the heart again.'; return; }
+    if (busy || on === null || savePop !== ctx) return;
     busy = true;
     const want = !on;
     set(want);
-    const ok = await toggle(want);
-    if (!ok) set(!want);
+    let ok = false;
+    try { ok = await toggle(want); } catch (err) { ok = false; }
+    if (savePop === ctx && !ok) set(!want);
     busy = false;
   });
-  return { b, set, busy: () => busy };
+  return { b, set, busy: () => busy, value: () => on };
 }
 
-// The heart, like Spotify's "Save to": Liked Music and every playlist, with a tick where the song already
-// is. A click puts the song in or takes it out.
-async function openSaveDialog(videoId, title, artist) {
-  $('addHead').textContent = 'Save to';
-  $('addDialog').classList.add('saving');
-  $('addSong').textContent = title || '';
-  $('addStatus').textContent = '';
-  $('addNewName').value = '';
-  $('addMixes').hidden = true;
-  $('addNew').hidden = false;
-  const tickRow = (label, on, toggle) => saveRow(label, on, toggle, videoId);
-  const liked = tickRow('Liked Music', !!state.liked, async (want) => {
-    if (!!state.liked === want) return true;
-    send('like');
-    Lists.likedChanged();
-    $('addStatus').textContent = want ? 'Saved to Liked Music.' : 'Removed from Liked Music.';
-    return true;
-  });
-  $('addList').replaceChildren(liked.b, make('p', 'note', 'Loading your playlists…'));
-  $('addNew').onsubmit = async (e) => {
-    e.preventDefault();
-    const name = $('addNewName').value.trim();
-    if (!name) return;
-    $('addStatus').textContent = 'Creating…';
-    const result = await act({ kind: 'create', title: name, videoId });
-    $('addStatus').textContent = result.ok ? `Created "${name}" with this song.` : 'YouTube didn\'t accept this, so nothing changed.';
-    if (result.ok) { $('addNewName').value = ''; libraryLoaded = false; loadRailLists(); }
+// A service's part of the list: its logo and name, then skeleton rows, rows, or one muted line.
+function saveSection(ctx, kind) {
+  const el = make('section', 'spsec');
+  el.setAttribute('aria-labelledby', 'spsh-' + kind);
+  const head = make('h3', 'spshead');
+  head.id = 'spsh-' + kind;
+  const logo = document.querySelector(kind === 'yt' ? '#openPage .ytlogo' : '#openSpotify .splogo');
+  if (logo) head.append(logo.cloneNode(true));
+  head.append(make('span', '', kind === 'yt' ? 'YouTube Music' : 'Spotify'));
+  const rows = make('div', 'sprows');
+  el.append(head, rows);
+  const put = (...nodes) => {
+    if (savePop !== ctx) return;
+    rows.replaceChildren(...nodes.filter(Boolean));
+    placeSavePop();
+    // Focus goes to the first row once there is one, and back to the list if the row it was on is gone.
+    const pop = $('savePop');
+    if (document.activeElement === pop) { const first = pop.querySelector('button.addrow'); if (first) first.focus({ preventScroll: true }); }
+    else if (document.activeElement === document.body) pop.focus({ preventScroll: true });
   };
-  $('addDialog').showModal();
-  const result = await act({ kind: 'options', videoId });
-  if (!$('addDialog').open || !$('addDialog').classList.contains('saving')) return;
-  if (!result.ok) { $('addList').replaceChildren(liked.b, make('p', 'note', 'Could not load your playlists. Try again in a moment.')); return; }
+  return {
+    el, rows, put,
+    loading(...before) {
+      put(...before, ...[0, 1, 2].map(() => {
+        const r = make('div', 'spskel');
+        r.setAttribute('aria-hidden', 'true');
+        r.append(make('i', 'th'), make('i', 'ln'), make('i', 'tk'));
+        return r;
+      }));
+    },
+    // One muted line, with a way to try again when that makes sense.
+    note(text, retry, ...before) {
+      const p = make('p', 'spnote', text);
+      if (retry) { const t = make('button', 'textbtn', 'Try again'); t.type = 'button'; t.addEventListener('click', retry); p.append(t); }
+      put(...before, p);
+    },
+  };
+}
+
+// ---- YouTube Music's part ----
+// song: { videoId, title, artist, own }; own: the song playing here, whose Liked Music is the player's own heart.
+async function loadYtSection(ctx, sec, song) {
+  const { videoId, title, artist } = song;
+  let liked = null;
+  if (song.own) {
+    liked = saveRow(ctx, 'Liked Music', !!state.liked, async (want) => {
+      if (!!state.liked !== want) { send('like'); Lists.likedChanged(); }
+      // (The player's own heart answers in a moment.)
+      const ok = await waitUntil(() => !!state.liked === want, 4000);
+      popSay(ctx, ok ? (want ? 'Saved to Liked Music.' : 'Removed from Liked Music.') : 'YouTube Music didn\'t take this, so nothing changed.');
+      return ok;
+    }, null, 'liked');
+    ctx.onLiked = (v) => { if (!liked.busy()) liked.set(v); };
+  }
+  sec.loading(liked && liked.b);
+  const result = await timeLimit(act({ kind: 'options', videoId }), 25000, { ok: false });
+  if (savePop !== ctx) return;
+  if (!result.ok) { sec.note('Couldn\'t load your YouTube Music playlists.', () => loadYtSection(ctx, sec, song), liked && liked.b); return; }
   await Lists.ready;
+  if (savePop !== ctx) return;
   const lists = result.playlists.filter((p) => p.id !== 'LM' && !hiddenPlaylists.includes('VL' + p.id));
-  $('addList').replaceChildren(liked.b, ...lists.map((p) => {
-    let entry = null;
-    const row = tickRow(p.title, p.has ? true : null, async (want) => {
-      $('addStatus').textContent = want ? 'Saving…' : 'Removing…';
+  const rows = lists.map((p) => {
+    const key = 'browse:VL' + p.id, query = { kind: 'browse', browseId: 'VL' + p.id };
+    let entry = null, lastToggle = 0, row = null;
+    // The playlist as it is now: after an edit, the one kept before is out of date.
+    const freshEntry = () => timeLimit(new Promise((resolve) => { Lists.refresh(key, query, { maxAge: 0, listener: (fresh) => resolve(fresh) }); }), 12000, null);
+    row = saveRow(ctx, p.title, p.has ? true : null, async (want) => {
+      lastToggle = Date.now();
+      popSay(ctx, want ? 'Saving…' : 'Removing…');
       let r;
       if (want) r = await act({ kind: 'add', playlistId: p.id, videoId });
       else {
-        const item = entry && keptItem(entry, videoId, title, artist);
+        let item = entry && keptItem(entry, videoId, title, artist);
         if (!item || !item.setVideoId) {
-          $('addStatus').textContent = `Couldn't find the song in "${p.title}" yet. Try again in a moment.`;
-          checkList(p.id, show);
-          return false;
+          const fresh = await freshEntry();
+          if (fresh) { entry = fresh; item = keptItem(entry, videoId, title, artist); }
         }
+        if (!item || !item.setVideoId) { popSay(ctx, `Couldn't find the song in "${p.title}" yet. Try again in a moment.`); return false; }
         r = await act({ kind: 'remove', playlistId: p.id, videoId: item.id, setVideoId: item.setVideoId });
       }
-      $('addStatus').textContent = !r.ok ? 'YouTube didn\'t accept this, so nothing changed.'
-        : want ? `Saved to "${p.title}".` : `Removed from "${p.title}".`;
+      lastToggle = Date.now();
+      // (Where the song is in the playlist now, for taking it out later.)
+      if (r.ok) freshEntry().then((fresh) => { if (fresh) entry = fresh; });
+      popSay(ctx, !r.ok ? 'YouTube Music didn\'t take this, so nothing changed.' : want ? `Saved to "${p.title}".` : `Removed from "${p.title}".`);
       return r.ok;
-    });
-    // What telnes keeps of the playlist answers at once, and says where in it the song is (for removing).
-    function show(found) {
+    }, railItems.find((i) => browseIdOf(i) === 'VL' + p.id) || null);
+    // What telnes keeps of the playlist answers at once; one not kept yet is fetched, quietly, once.
+    const show = (found) => {
+      if (savePop !== ctx) return;
       if (found && found !== 'checking') entry = found;
-      if (row.busy()) return;
+      // (YouTube's list lags a moment behind an edit, so what came in just after one doesn't undo its tick.)
+      if (row.busy() || Date.now() - lastToggle < 8000) return;
       if (found === 'checking') { if (!p.has) row.set(null); return; }
       row.set(p.has || !!(found && inKeptList(found, videoId, title, artist)));
       p.has = false;
-    }
+    };
     checkList(p.id, show);
+    // A list that never answers doesn't leave its row stuck: adding a song twice is skipped by YouTube anyway.
+    setTimeout(() => { if (savePop === ctx && row.value() === null && !row.busy()) row.set(false); }, 20000);
     return row.b;
-  }));
-  if (!lists.length) $('addList').append(make('p', 'note', 'No other playlists yet. Create one below.'));
+  });
+  const tail = ytNewPlaylist(ctx, sec, song);
+  if (!rows.length && !liked) sec.note('No playlists yet.', null, tail);
+  else sec.put(liked && liked.b, ...rows, tail);
 }
 
-// The heart on a Spotify song: Spotify's own list of Liked Songs and your playlists, read from its page.
-let spotifySavedWait = null;
-function onSpotifySaved(m) { const w = spotifySavedWait; spotifySavedWait = null; if (w) w(m); }
-const askSpotifySaved = (q) => new Promise((resolve) => {
-  if (spotifySavedWait) spotifySavedWait({ ok: false, lists: [] });
-  const timer = setTimeout(() => { if (spotifySavedWait === done) { spotifySavedWait = null; resolve({ ok: false, lists: [] }); } }, 15000);
-  const done = (m) => { clearTimeout(timer); resolve(m); };
-  spotifySavedWait = done;
-  send('spotifySaved', 0, JSON.stringify(q));
-});
-async function openSpotifySaveDialog() {
-  const id = state.id;
-  $('addHead').textContent = 'Save to';
-  $('addDialog').classList.add('saving');
-  $('addSong').textContent = state.title || '';
-  $('addStatus').textContent = '';
-  $('addMixes').hidden = true;
-  $('addNew').hidden = true;
-  $('addList').replaceChildren(make('p', 'note', 'Loading your Spotify playlists…'));
-  $('addDialog').showModal();
-  const m = await askSpotifySaved({});
-  if (!$('addDialog').open || state.id !== id) return;
-  if (!m.ok || !m.lists.length) { $('addList').replaceChildren(make('p', 'note', "Spotify didn't show its playlists. Try again in a moment.")); return; }
-  // One change at a time, as each one opens Spotify's list again.
-  let chain = Promise.resolve();
-  $('addList').replaceChildren(...m.lists.map((l) => saveRow(l.name, l.on, (want) => (chain = chain.then(async () => {
-    $('addStatus').textContent = want ? 'Saving…' : 'Removing…';
-    const r = await askSpotifySaved({ name: l.name, on: want });
-    const ok = !!(r.ok && r.changed && r.changed.name === l.name && r.changed.on === want) || !!(r.ok && r.lists.some((x) => x.name === l.name && x.on === want));
-    $('addStatus').textContent = !ok ? "Spotify didn't take this, so nothing changed." : want ? `Saved to "${l.name}".` : `Removed from "${l.name}".`;
-    return ok;
-  })), id).b));
+// "New private playlist": one row that opens into a name and Create.
+function ytNewPlaylist(ctx, sec, song) {
+  const open = make('button', 'addrow saverow spaddbtn');
+  open.type = 'button';
+  const thumb = make('span', 'spthumb');
+  thumb.append(svgIcon('playlist-add'));
+  open.append(thumb, make('span', 't1', 'New private playlist'));
+  open.addEventListener('click', () => {
+    const form = make('form', 'spnew');
+    const input = make('input', 'text');
+    input.type = 'text'; input.maxLength = 150; input.autocomplete = 'off'; input.placeholder = 'Name';
+    input.setAttribute('aria-label', 'New private playlist name');
+    const go = make('button', 'btn', 'Create');
+    go.type = 'submit';
+    form.append(input, go);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = input.value.trim();
+      if (!name || go.disabled) return;
+      go.disabled = true;
+      popSay(ctx, 'Creating…');
+      const r = await act({ kind: 'create', title: name, videoId: song.videoId });
+      if (savePop !== ctx) return;
+      popSay(ctx, r.ok ? `Created "${name}" with this song.` : 'YouTube Music didn\'t take this, so nothing was created.');
+      go.disabled = false;
+      if (r.ok) { libraryLoaded = false; loadRailLists(); loadYtSection(ctx, sec, song); }
+    });
+    open.replaceWith(form);
+    placeSavePop();
+    input.focus({ preventScroll: true });
+  });
+  return open;
 }
+
+// ---- Spotify's part ----
+let spotifySavedWait = null, spotifySavedTurn = 0;
+function onSpotifySaved(m) { const w = spotifySavedWait; if (w && w.rid === m.rid) { spotifySavedWait = null; w.done(m); } }
+// Spotify's own list, read from its page: {name, on} for a song's rows. One ask at a time.
+const askSpotifySaved = (q) => new Promise((resolve) => {
+  if (spotifySavedWait) { const old = spotifySavedWait; spotifySavedWait = null; old.done({ ok: false, why: '', lists: [] }); }
+  const rid = 'sa' + (++spotifySavedTurn);
+  const wait = { rid, done: (m) => { clearTimeout(timer); resolve(m); } };
+  const timer = setTimeout(() => { if (spotifySavedWait === wait) spotifySavedWait = null; resolve({ ok: false, why: '', lists: [] }); }, 30000);
+  spotifySavedWait = wait;
+  send('spotifySaved', 0, JSON.stringify({ ...q, rid }));
+});
+// (Through the popover's own line, so nothing else is asked of the Spotify page while one ask is out.)
+const spotifyTurn = (ctx, job) => (ctx.spChain = ctx.spChain.then(() => (savePop === ctx ? job() : null), () => null));
+
+// ref: null for the song Spotify is playing, or {album, track, title} for another one found there.
+async function loadSpotifySection(ctx, sec, ref) {
+  sec.loading();
+  const m = await spotifyTurn(ctx, () => askSpotifySaved({ ...(ref || {}) }));
+  if (savePop !== ctx || !m) return;
+  if (!m.ok) {
+    if (m.why === 'off' || m.why === 'signedOut') { sec.el.remove(); placeSavePop(); return; }
+    sec.note(m.why === 'elsewhere' ? 'Spotify is playing on another device, so its list can\'t be read from here.'
+      : m.why === 'notFound' ? 'Not found on Spotify.' : 'Spotify didn\'t show its playlists.', m.why === 'elsewhere' ? null : () => loadSpotifySection(ctx, sec, ref));
+    return;
+  }
+  if (m.bare) {
+    // In none of Spotify's lists yet: its list can only be read once the song is in Liked Songs.
+    const only = saveRow(ctx, 'Liked Songs', false, async (want) => {
+      if (!want) return true;
+      popSay(ctx, 'Saving…');
+      const r = await spotifyTurn(ctx, () => askSpotifySaved({ ...ref, like: true }));
+      const ok = !!(r && r.ok && r.changed && r.changed.on);
+      popSay(ctx, ok ? 'Saved to Liked Songs.' : 'Spotify didn\'t take this, so nothing changed.');
+      if (ok) setTimeout(() => loadSpotifySection(ctx, sec, ref), 400);
+      return ok;
+    }, null, 'liked');
+    sec.put(only.b);
+    return;
+  }
+  if (!m.lists.length) { sec.note('Spotify didn\'t show its playlists.', () => loadSpotifySection(ctx, sec, ref)); return; }
+  sec.put(...m.lists.map((l, i) => saveRow(ctx, l.name, l.on, async (want) => {
+    popSay(ctx, want ? 'Saving…' : 'Removing…');
+    const r = await spotifyTurn(ctx, () => askSpotifySaved({ ...(ref || {}), name: l.name, on: want }));
+    const ok = !!(r && r.ok && ((r.changed && r.changed.name === l.name && r.changed.on === want) || (r.lists || []).some((x) => x.name === l.name && x.on === want)));
+    popSay(ctx, !ok ? 'Spotify didn\'t take this, so nothing changed.' : want ? `Saved to "${l.name}".` : `Removed from "${l.name}".`);
+    return ok;
+  }, l.art, i === 0 ? 'liked' : 'playlists').b));
+}
+
+function onSpotifySaveFound(m) {
+  const done = spotifyFinds.get(m.id);
+  if (!done) return false;
+  spotifyFinds.delete(m.id);
+  done(m);
+  return true;
+}
+// A YouTube Music song looked for on Spotify, then its list there.
+async function spotifyForSong(ctx, sec, song) {
+  sec.loading();
+  const q = `${coreTitleWords(song.title)} ${String(song.artist || '').split(/\s*,\s*/)[0]}`.slice(0, 200).trim();
+  if (!q || !song.artist) { sec.note('Not found on Spotify.'); return; }
+  const m = await spotifyTurn(ctx, () => new Promise((resolve) => {
+    const id = 'sv' + (++spotifyFindTurn);
+    const timer = setTimeout(() => { spotifyFinds.delete(id); resolve(null); }, 25000);
+    spotifyFinds.set(id, (x) => { clearTimeout(timer); resolve(x); });
+    send('spotifyFind', 0, JSON.stringify({ q, id }));
+  }));
+  if (savePop !== ctx || !m) return;
+  if (m.unavailable) { sec.el.remove(); placeSavePop(); return; }
+  const hit = spotifyHit(m.found, { title: song.title, album: song.album ? { name: song.album } : null }, song.artist, song.dur);
+  if (!hit) { sec.note('Not found on Spotify.'); return; }
+  loadSpotifySection(ctx, sec, { album: hit.album, track: hit.track || '', title: hit.title });
+}
+
+// ---- the popover itself ----
+const visibleHeart = () => [$('like'), ...all('[data-add]')].find((e) => e && e.getClientRects().length > 0) || null;
+
+// Over the heart (under it when there's no room above), inside the window.
+function placeSavePop() {
+  const ctx = savePop;
+  if (!ctx) return;
+  const pop = $('savePop'), M = 12, GAP = 10, W = innerWidth, H = innerHeight;
+  const a = ctx.heart && ctx.heart.getClientRects().length ? ctx.heart.getBoundingClientRect() : null;
+  // (No heart on this screen: above the bar at the bottom, in the middle.)
+  const top = a ? a.top : H - 96, bottom = a ? a.bottom : H - 96, mid = a ? a.left + a.width / 2 : W / 2;
+  const below = ctx.side === 'below';
+  const room = below ? H - bottom - GAP - M : top - GAP - M;
+  pop.style.maxHeight = Math.max(180, Math.min(560, room)) + 'px';
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  const x = Math.max(M, Math.min(mid - w / 2, W - w - M));
+  const y = Math.max(M, Math.min(below ? bottom + GAP : top - GAP - h, H - h - M));
+  pop.style.left = Math.round(x) + 'px';
+  pop.style.top = Math.round(y) + 'px';
+}
+let savePlaceTimer = 0;
+new ResizeObserver(() => { cancelAnimationFrame(savePlaceTimer); savePlaceTimer = requestAnimationFrame(placeSavePop); }).observe($('savePop'));
+window.addEventListener('resize', placeSavePop);
+
+function openSavePop() {
+  const spotify = state.source === 'spotify';
+  const heart = visibleHeart();
+  const seen = lastStateSeen || {};
+  const title = state.title || document.querySelector('[data-title]').textContent, artist = state.artist || '';
+  const ctx = savePop = { turn: ++savePopTurn, id: state.id, heart, opener: document.activeElement, spChain: Promise.resolve(), side: 'above', onLiked: null };
+  const pop = $('savePop');
+  $('savePopSong').textContent = [title, artist].filter(Boolean).join(' · ');
+  $('savePopStatus').textContent = '';
+  $('savePopBody').replaceChildren();
+  if (heart) {
+    const a = heart.getBoundingClientRect();
+    ctx.side = a.top - 22 >= 320 || a.top > innerHeight - a.bottom ? 'above' : 'below';
+    heart.setAttribute('aria-expanded', 'true');
+  }
+  pop.classList.toggle('below', ctx.side === 'below');
+  pop.hidden = false;
+  placeSavePop();
+  pop.focus({ preventScroll: true });
+  const yt = saveSection(ctx, 'yt'), sp = saveSection(ctx, 'spotify');
+  const song = { title, artist, album: seen.album || '', dur: state.dur || 0 };
+  if (!spotify) {
+    $('savePopBody').append(yt.el);
+    loadYtSection(ctx, yt, { videoId: state.id, title, artist, own: true });
+    if ($('spotifyOn').checked) { $('savePopBody').append(sp.el); spotifyForSong(ctx, sp, song); }
+  } else {
+    $('savePopBody').append(sp.el, yt.el);
+    loadSpotifySection(ctx, sp, null);
+    yt.loading();
+    youTubeTwin(seen).then((twin) => {
+      if (savePop !== ctx) return;
+      if (!twin) { yt.note('Not found on YouTube Music.'); return; }
+      loadYtSection(ctx, yt, { videoId: twin.id, title: twin.title, artist: artistOfItem(twin), own: false });
+    });
+  }
+  placeSavePop();
+}
+
+function closeSavePop(refocus) {
+  const ctx = savePop;
+  if (!ctx) return false;
+  savePop = null;
+  const pop = $('savePop');
+  pop.hidden = true;
+  $('savePopBody').replaceChildren();
+  $('savePopStatus').textContent = '';
+  if (ctx.heart) ctx.heart.removeAttribute('aria-expanded');
+  if (refocus) {
+    const back = ctx.opener && ctx.opener.isConnected && ctx.opener.getClientRects().length ? ctx.opener : ctx.heart;
+    if (back) back.focus({ preventScroll: true });
+  }
+  return true;
+}
+const savePopIsOpen = () => !!savePop;
+// Seen on every report of the song's state: a new song closes it, and so does a heart that's gone.
+function savePopFollows(s) {
+  if (!savePop) return;
+  if (s.id !== savePop.id || (savePop.heart && !savePop.heart.getClientRects().length)) closeSavePop(false);
+  else if (savePop.onLiked) savePop.onLiked(!!s.liked);
+}
+$('savePop').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSavePop(true); return; }
+  const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+  if (!keys.includes(e.key) || e.target.closest('input')) return;
+  const rows = [...$('savePop').querySelectorAll('button.addrow')];
+  if (!rows.length) return;
+  e.preventDefault();
+  const at = rows.indexOf(document.activeElement);
+  const to = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : e.key === 'ArrowDown' ? Math.min(rows.length - 1, at + 1) : Math.max(0, at < 0 ? 0 : at - 1);
+  rows[to].focus();
+});
+$('savePop').addEventListener('focusout', (e) => {
+  if (savePop && e.relatedTarget && !$('savePop').contains(e.relatedTarget)) closeSavePop(false);
+});
+// A click anywhere else closes it (the heart itself is a toggle, in heartPressed).
+document.addEventListener('pointerdown', (e) => {
+  if (!savePop || $('savePop').contains(e.target) || (savePop.heart && savePop.heart.contains(e.target))) return;
+  closeSavePop(false);
+}, true);
 
 function heartPressed() {
   if (!state.id) return;
-  if (state.source === 'spotify') { openSpotifySaveDialog(); return; }
-  openSaveDialog(state.id, state.title || document.querySelector('[data-title]').textContent, state.artist);
+  if (savePop) { closeSavePop(true); return; }
+  openSavePop();
 }
 
 $('addClose').addEventListener('click', () => $('addDialog').close());
 $('like').addEventListener('click', () => Motion.pop($('like')));
+$('like').setAttribute('aria-haspopup', 'dialog');
 $('confirmNo').addEventListener('click', () => $('confirmDialog').close());
 all('[data-add]').forEach((b) => b.addEventListener('click', async () => {
   if (!state.id) return;
@@ -2693,7 +2940,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'spotifyPlayed') { if (!onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
-  else if (m.type === 'spotifyFound') { if (!onSpotifyQueueFound(m)) onSpotifyFound(m); }
+  else if (m.type === 'spotifyFound') { if (!onSpotifySaveFound(m) && !onSpotifyQueueFound(m)) onSpotifyFound(m); }
   else if (m.type === 'spotifyQueued') spotifyQueueDone(m.id, m.ok, m.why);
   else if (m.type === 'spotifySaved') onSpotifySaved(m);
   else if (m.type === 'mix') Mixes.onKey(m.cmd);
@@ -3193,6 +3440,7 @@ function onKey(e) {
   if (e.key === 'Escape') {
     // An open dialog closes by itself; holding the key shouldn't run through every screen.
     if (e.repeat || document.querySelector('dialog[open]')) return;
+    if (closeSavePop(true)) { e.preventDefault(); return; }
     if (SongMenu.close()) { e.preventDefault(); return; }
     if (setNavMenu(false)) { e.preventDefault(); $('navButton').focus(); return; }
     // Text not searched yet is cleared first, by the search box itself.
@@ -3202,7 +3450,7 @@ function onKey(e) {
     backOne();
     return;
   }
-  if (document.querySelector('dialog[open]') || SongMenu.isOpen() || !$('navMenu').hidden) return;
+  if (document.querySelector('dialog[open]') || SongMenu.isOpen() || !$('navMenu').hidden || (savePopIsOpen() && e.key.toLowerCase() !== 'l')) return;
   const ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && e.key.toLowerCase() === 'f') { e.preventDefault(); openSearch(); return; }
   // Typing, and sliders using their own arrow keys, come first.
@@ -3245,7 +3493,7 @@ function onMouseButton(e) {
   if (e.button !== 3) return;
   e.preventDefault();
   if (document.querySelector('dialog[open]')) return;
-  if (!SongMenu.close() && !setNavMenu(false)) backOne();
+  if (!closeSavePop(false) && !SongMenu.close() && !setNavMenu(false)) backOne();
 }
 window.addEventListener('mouseup', onMouseButton);
 
