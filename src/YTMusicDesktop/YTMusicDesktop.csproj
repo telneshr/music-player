@@ -31,7 +31,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="ui\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- (ui\fonts\src: the fonts as files, built into ui\fonts\*.css by embed.mjs; not shipped) -->
+    <Content Include="ui\**\*" Exclude="ui\fonts\src\**" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="bridge\**\*" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\lyrics\dist\**\*" Exclude="..\..\lyrics\dist\demo.*" Link="ui\lyrics\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
