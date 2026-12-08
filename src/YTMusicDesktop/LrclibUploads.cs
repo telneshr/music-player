@@ -38,8 +38,10 @@ static class LrclibUploads
     static DateTime pauseUntil = DateTime.MinValue;
     // After an upload: looked for this long after it, then again, and so on (seconds).
     static readonly int[] After = [5, 30, 120, 600];
-    // Not found in that time: looked for once each time the app starts, this many times in all.
-    const int MostTries = 10;
+    // Not found in that time (LRCLIB's search can show a new upload up to a day late): looked for again
+    // each time the app starts and every few hours while it runs, for a week, this many times at most.
+    const int MostTries = 40;
+    static readonly TimeSpan LookFor = TimeSpan.FromDays(7), Every = TimeSpan.FromHours(3);
     const int Keep = 300;
 
     public static void Init(string dataDir, HttpClient client, Action<string> logTo, Action onChange)
@@ -49,17 +51,22 @@ static class LrclibUploads
         try { if (File.Exists(file)) list = JsonSerializer.Deserialize<List<Upload>>(File.ReadAllText(file)) ?? []; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { log("lrclib uploads: not read, " + ex.GetType().Name); list = []; }
         // (Ones not found yet: looked for again, one at a time, a little after the app has started.)
-        var open = Snapshot().Where(u => u.Id == null && u.Tries < MostTries).ToList();
-        if (open.Count > 0) _ = Task.Run(async () =>
+        _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(20));
-            foreach (var u in open) await Find(u);
+            while (true)
+            {
+                foreach (var u in Open()) await Find(u);
+                await Task.Delay(Every);
+            }
         });
     }
 
     /// <summary>The list for the settings, newest first: names, when, and the number once known.</summary>
     public static object[] ForPage() => Snapshot().OrderByDescending(u => u.At)
         .Select(u => (object)new { track = u.Track, artist = u.Artist, album = u.Album, at = new DateTimeOffset(u.At).ToUnixTimeMilliseconds(), id = u.Id?.ToString() }).ToArray();
+
+    static List<Upload> Open() => Snapshot().Where(u => u.Id == null && u.Tries < MostTries && DateTime.Now - u.At < LookFor).ToList();
 
     static List<Upload> Snapshot() { lock (lk) return list.ToList(); }
 
@@ -148,7 +155,7 @@ static class LrclibUploads
             if (found != null) u.Id = found;
             Save();
             if (found != null) changed();
-            return found != null || u.Tries >= MostTries;
+            return found != null || u.Tries >= MostTries || DateTime.Now - u.At >= LookFor;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
@@ -163,14 +170,15 @@ static class LrclibUploads
         }
     }
 
-    // An entry's number when it's the one the upload went under: these very names and this length
-    // (rounded, as LRCLIB matches an upload to an entry).
+    // An entry's number when it's the one the upload went under: these very names and about this length
+    // (LRCLIB files an upload under an entry up to 2 s longer or shorter: Morning After Dark went under
+    // one a second longer).
     static long? Exact(JsonElement e, Upload u)
     {
         if (e.ValueKind != JsonValueKind.Object) return null;
         string S(string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
         double dur = e.TryGetProperty("duration", out var dv) && dv.ValueKind == JsonValueKind.Number ? dv.GetDouble() : -100;
-        return e.TryGetProperty("id", out var idv) && idv.TryGetInt64(out var id) && id > 0 && Math.Abs(Math.Round(dur) - u.Duration) < 0.5
+        return e.TryGetProperty("id", out var idv) && idv.TryGetInt64(out var id) && id > 0 && Math.Abs(dur - u.Duration) <= 2
             && Eq(S("trackName"), u.Track) && Eq(S("artistName"), u.Artist) && Eq(S("albumName"), u.Album) ? id : null;
     }
 
