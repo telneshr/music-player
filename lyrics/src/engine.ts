@@ -7,7 +7,7 @@ import { Amll } from './amll.ts';
 import { FIRST_AMLL, FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics, rankOf } from './unison.ts';
 import { asLineTimed } from './timing.ts';
 import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming, type WordTime } from './owntiming.ts';
-import { sharedTiming } from './telnesde.ts';
+import { sharedReview, sharedTiming, type SiteReview } from './telnesde.ts';
 import { toLyricsfile } from './unison.ts';
 import { parseLRC, parseLyricsfile } from './parse.ts';
 import type { UploadDraft } from './publish.ts';
@@ -956,9 +956,11 @@ export class LyricsEngine implements LyricsHost {
     if (!key || !asked || !s || this.model.kind !== 'synced') return null;
     const names = { key: cacheKeyOf(asked.artist, asked.title), title: this.media.title || asked.title, artists: this.media.artist || asked.artist, album: this.media.album || '', ...(this.media.videoId ? { video: this.media.videoId } : {}) };
     const e = s.mine ? this.store.get<OwnTimingEntry>(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
-    if (e && f && f.lrclib > 0 && e.checked) return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: 'telnes-sync' });
     const r = this.review(), src = this.shownSource();
-    if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src });
+    // The score goes along (what people without developer mode see): at most 20 notes, as telnes.de keeps.
+    const review = r && r.current && r.score ? { review: { score: r.score, notes: r.notes.slice(0, 20), explicit: r.explicit } } : {};
+    if (e && f && f.lrclib > 0 && e.checked) return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: 'telnes-sync', ...review });
+    if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, ...review });
     return null;
   }
   // Songs whose timing telnes.de was asked for this session (asked once each).
@@ -1608,6 +1610,30 @@ export class LyricsEngine implements LyricsHost {
     this.store.set(k, { v: 2, source, score, notes, explicit, at: this.now() } satisfies SongReview);
     this.onChange('lyrics');
   }
+
+  // ---------- scores from telnes.de: what people without developer mode see (they can't score) ----------
+  private siteReviews = new Map<string, SiteReview | null>();
+  /** telnes.de's score for this song (after loadSiteReview), with "current": its lyrics are the ones showing. */
+  siteReview(): (SiteReview & { current: boolean }) | null {
+    const k = this.siteKey();
+    const r = k ? this.siteReviews.get(k) : null;
+    return r ? { ...r, current: r.source === this.shownSource() } : null;
+  }
+  /** Asks telnes.de for this song's score, once per song in a session; tells onChange('lyrics') when one comes. */
+  loadSiteReview(): void {
+    const k = this.siteKey();
+    if (!k || this.siteReviews.has(k)) return;
+    this.siteReviews.set(k, null);
+    const shown = this.showing as { id?: unknown } | null;
+    const id = shown && Number(shown.id) > 0 ? Number(shown.id) : 0;
+    sharedReview(this.fetchFn, k, id).then((r) => {
+      if (!r) return;
+      this.siteReviews.set(k, r);
+      if (this.siteKey() === k) this.onChange('lyrics');
+    }).catch(() => {});
+  }
+  /** The song's name on telnes.de (as telnesDeDraft sends it). */
+  private siteKey(): string | null { return this.key && this.asked ? cacheKeyOf(this.asked.artist, this.asked.title) : null; }
   // ---------- tying the AI's timing of the person's own words to an LRCLIB upload ----------
   private linkCheck: { key: string; id: number; r: LrcRecord } | null = null;
   /** Can the timing of the person's own words be tied to an LRCLIB upload (they're shown, and timed)? */

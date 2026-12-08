@@ -547,6 +547,7 @@ public partial class MainWindow : Window
                 SendMistralKey();
                 Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "telnesDeKey", has = TelnesDe.ReadKey(dataDir, Log) != null }));
                 SendAdblock();
+                SendDevMode();
                 SendUpdate();
                 if (!updateTimerOn) { updateTimerOn = true; StartUpdateChecks(); }
                 SendStartup();
@@ -711,12 +712,18 @@ public partial class MainWindow : Window
                     _ = ReportLyrics((long)value, id);
                 return;
             case "lrclibPublish":
-                // Only from the lyrics' "Upload to LRCLIB" button, after the person checked what goes.
-                _ = PublishLyrics(id ?? "");
+                // Only from the lyrics' "Upload to LRCLIB" button, after the person checked what goes
+                // (and only in developer mode).
+                if (DevMode) _ = PublishLyrics(id ?? "");
                 return;
             case "telnesDeSend":
                 // Only from the lyrics' "Send to telnes.de" (times only); it waits there to be approved.
-                _ = SendToTelnesDe(id ?? "");
+                if (DevMode) _ = SendToTelnesDe(id ?? "");
+                return;
+            case "setDevMode":
+                SetDevMode(value != 0);
+                SendDevMode();
+                SendAiDev();
                 return;
             case "mix":
                 mixOn = value != 0;
@@ -1391,7 +1398,44 @@ public partial class MainWindow : Window
     // ---------- the AI word timing: still in development, so off unless turned on in Settings ----------
     // (A file, not the page's storage, so it can be turned on for a PC from outside the app too.)
     string AiDevFile => Path.Combine(dataDir, "ai-dev.txt");
-    bool AiDev => File.Exists(AiDevFile);
+    bool AiDev => DevMode && File.Exists(AiDevFile);
+
+    // ---------- developer mode: the AI word timing, scoring, and sending to LRCLIB and telnes.de ----------
+    // Off for everyone else, who see telnes.de's scores instead of giving their own. Turned on by clicking the
+    // version in Settings 7 times. A file says "on" or "off"; with none, it's on where telnes.de's write key is
+    // (only on the PC that sends to telnes.de).
+    string DevModeFile => Path.Combine(dataDir, "dev-mode");
+#if DEBUG
+    // A test copy can be told (--dev-mode on|off) without touching the real setting, which it shares.
+    static readonly string? DevModeTest = Environment.GetCommandLineArgs().SkipWhile(a => a != "--dev-mode").Skip(1).FirstOrDefault();
+    bool? devModeTestOn = DevModeTest == null ? null : DevModeTest == "on";
+#endif
+    bool DevMode
+    {
+        get
+        {
+#if DEBUG
+            if (devModeTestOn is bool t) return t;
+#endif
+            try
+            {
+                if (File.Exists(DevModeFile)) return File.ReadAllText(DevModeFile).Trim() == "on";
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return File.Exists(Path.Combine(dataDir, "telnesde.key"));
+        }
+    }
+
+    void SetDevMode(bool on)
+    {
+#if DEBUG
+        if (devModeTestOn != null) { devModeTestOn = on; return; }
+#endif
+        try { File.WriteAllText(DevModeFile, on ? "on" : "off"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("developer mode save failed " + e.GetType().Name); }
+    }
+
+    void SendDevMode() => Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "devMode", on = DevMode }));
 
     void SetAiDev(bool on)
     {
@@ -1470,7 +1514,7 @@ public partial class MainWindow : Window
         }
         SendUpdate();
         // Started with Windows and nothing playing yet: the quietest moment to update.
-        if (updateReady != null && AutoUpdate && !byHand && startedInTray && !IsVisible && !hasSong && !shownPlaying
+        if (updateReady != null && AutoUpdate && !byHand && startedInTray && !IsVisible && !shownPlaying
             && Updater.Apply(updateReady, StartHiddenArg))
         {
             updateApplied = true;

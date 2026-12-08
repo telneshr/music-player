@@ -290,6 +290,14 @@ h1, h2, p { margin: 0; }
 .scchip:hover { background: var(--hover-2); }
 .scchip[aria-checked=true] { background: var(--text); color: var(--ink); }
 .scchip[aria-checked=true] .explicit { background: var(--ink); }
+/* The card to read (without developer mode): telnes.de's score as a filled bar, the explicit mark as a
+   plain chip, and where the score is from. */
+.scmeter { --fill: 50%; width: 100%; height: 6px; border-radius: 999px; background: linear-gradient(90deg, var(--accent) var(--fill), var(--hover-2) var(--fill)); }
+.scchip.on { background: var(--text); color: var(--ink); }
+.scchip.on:hover { background: var(--text); }
+.scchip.on .explicit { background: var(--ink); }
+.scexplicit .scchip.on { align-self: flex-start; }
+.scfrom { margin: 4px 0 0; font-size: 12px; font-weight: 600; }
 .scchip[aria-checked=true] .explicit::before { color: var(--text); }
 .scchip:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .scfoot { display: flex; align-items: center; gap: 8px; padding: 12px 0 6px; border-top: 1px solid var(--line); }
@@ -1003,3 +1011,5 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .linkresult li { padding: 6px 10px; border-radius: 10px; background: var(--hover); }
 .linkresult li + li { margin-top: 4px; }
 .linkresult li .scmuted { display: block; font-size: 12px; }
+/* Developer mode turning on: the telnes logo built from dots, over a dim screen. */
+.devdots { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--scrim, rgba(0, 0, 0, .68)); pointer-events: none; }

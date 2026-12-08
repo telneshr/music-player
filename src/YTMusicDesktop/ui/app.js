@@ -147,7 +147,7 @@ const stored = (key, fallback) => {
 };
 const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false), checkStyle: stored('checkStyle', 'tile') };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false), checkStyle: stored('checkStyle', 'tile'), devMode: false };
 let telnesDeKeySet = false; // (whether telnes.de's write key is saved: it stays with the app too)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '', mistralKey = '';
@@ -222,14 +222,8 @@ function setUpLyricsView() {
     api.view.onLrcRed = (isrc) => send('openLrcRed', 0, String(isrc));
     api.view.onAmll = (login) => send('openAmll', 0, String(login || ''));
     api.view.onSaveTiming = (name, text) => send('saveTiming', 0, JSON.stringify({ name, text }));
-    // The lyrics menu's "Score these lyrics…": the score card, over the gold label when it shows.
-    api.view.onReview = () => openSyncPop($('tsyncFlag').hidden ? null : $('tsyncFlag'));
-    api.view.onLinkLrclib = openLinkDialog;
+    wireDev(api);
     wireAi(api);
-    // (Only after the person checked the names and pressed "Upload to LRCLIB" in the lyrics.)
-    api.view.onUpload = (body) => send('lrclibPublish', 0, body);
-    // (Only with the site's write key saved: the app holds it and sends.)
-    api.view.onTelnesDe = telnesDeKeySet ? (body) => send('telnesDeSend', 0, body) : null;
     // Timing words by hand plays a few seconds at a time, and pauses to step through them. The player only
     // toggles, and says what it's doing a moment later: what was asked last counts until then.
     let askedPlaying = false, askedAt = -Infinity;
@@ -247,6 +241,21 @@ function setUpLyricsView() {
     if (settings.latinLetters) applyQueue(queueNow);
     tellUpcomingSong();
   }
+}
+
+// Developer mode (the app keeps it, see MainWindow.DevMode): scoring lyrics, linking and uploading to LRCLIB,
+// and sending to telnes.de. Without it, the lyrics menus have none of these, and the t✓ card shows
+// telnes.de's score instead, read-only.
+function wireDev(api) {
+  const dev = settings.devMode;
+  // The lyrics menu's "Score these lyrics…": the score card, over the gold label when it shows.
+  api.view.onReview = dev ? () => openSyncPop($('tsyncFlag').hidden ? null : $('tsyncFlag')) : null;
+  api.view.onLinkLrclib = dev ? openLinkDialog : null;
+  // (Only after the person checked the names and pressed "Upload to LRCLIB" in the lyrics.)
+  api.view.onUpload = dev ? (body) => send('lrclibPublish', 0, body) : null;
+  // (Only with the site's write key saved: the app holds it and sends.)
+  api.view.onTelnesDe = dev && telnesDeKeySet ? (body) => send('telnesDeSend', 0, body) : null;
+  if (api.view.update) api.view.update('buttons');
 }
 
 // The AI word timing is still in development: its menus and buttons only show with it turned on in
@@ -1514,15 +1523,19 @@ function tsCheckBox(cls) {
 // Either opens the card with the score and the notes.
 function showLocalSync(api = lyricsApi(), wordSynced = false) {
   const e = api && api.engine;
+  const dev = settings.devMode;
   const local = e && e.localSync ? e.localSync() : null;
-  const review = e && e.review ? e.review() : null;
+  const shown = !!(e && e.shownSource && e.shownSource());
+  // (Without developer mode the score is telnes.de's, asked for once a song: nobody else scores.)
+  if (!dev && shown && e.loadSiteReview) e.loadSiteReview();
+  const review = e ? (dev ? (e.review ? e.review() : null) : (e.siteReview ? e.siteReview() : null)) : null;
   const mine = review && review.current ? review : null;
   const scored = !!(mine && mine.score);
-  const shown = !!(e && e.shownSource && e.shownSource());
   const flag = $('tsyncFlag');
   // telnes sync stands above t✓: a song timed here shows only "telnes | sync", and its card holds the
-  // score and notes too. Every other song with timed lyrics has the t✓ (quiet until it's scored).
-  flag.hidden = !local && !shown;
+  // score and notes too. Every other song with timed lyrics has the t✓ (quiet until it's scored); without
+  // developer mode, only songs telnes.de scored have it.
+  flag.hidden = !local && !(dev ? shown : scored);
   const style = settings.checkStyle === 'split' ? 'split' : 'tile';
   const kind = local ? (local.checked ? 'sync' : 'test') : scored ? 'scored-' + style : 'ghost';
   flag.classList.toggle('test', kind === 'test');
@@ -1538,7 +1551,7 @@ function showLocalSync(api = lyricsApi(), wordSynced = false) {
   }
   // (Nothing shows on hover: the score is only on the card the label opens.)
   flag.setAttribute('aria-label', (local ? (local.checked ? 'telnes-sync' : 'telnes-sync test') : scored ? 'Checked' : 'Not checked yet')
-    + (mine ? '. Open your score and notes' : '. Score these lyrics'));
+    + (!dev ? (mine ? '. Open the score and notes' : '') : mine ? '. Open your score and notes' : '. Score these lyrics'));
   flag.removeAttribute('title');
   all('[data-art]').forEach((x) => { x.classList.toggle('tsync', !!local); x.classList.toggle('checked', scored && !local); x.classList.toggle('wordsync', wordSynced && !local && !scored); });
   // The open card is drawn again only when what it shows changed (the source, the timing made here, the
@@ -1548,7 +1561,7 @@ function showLocalSync(api = lyricsApi(), wordSynced = false) {
     if (syncPop.sig !== sig) { syncPop.sig = sig; fillSyncPop(); }
   }
 }
-const syncSig = (e) => JSON.stringify(e ? [e.shownSource && e.shownSource(), e.localSync && e.localSync(), e.review && e.review()] : null);
+const syncSig = (e) => JSON.stringify(e ? [settings.devMode, e.shownSource && e.shownSource(), e.localSync && e.localSync(), e.review && e.review(), e.siteReview && e.siteReview()] : null);
 
 // ---- the score card: over the label (or the lyrics), where the person scores the lyrics shown ----
 // One score out of 10 (a big number and a slider), notes as plain bullet points, the lyrics' source with
@@ -1562,7 +1575,8 @@ function fillSyncPop(focus) {
   const review = e.review ? e.review() : null;
   const body = $('syncPopBody');
   body.replaceChildren();
-  $('syncPopHead').textContent = local ? (local.checked ? 'telnes sync' : 'telnes sync test') : review && review.current && review.score ? 'Checked' : 'Score these lyrics';
+  $('syncPopHead').textContent = local ? (local.checked ? 'telnes sync' : 'telnes sync test')
+    : !settings.devMode || (review && review.current && review.score) ? 'Checked' : 'Score these lyrics';
   if (!source) { body.append(make('p', 'spnote', 'No timed lyrics show for this song, so there’s nothing to score.')); return; }
 
   // Where the lyrics come from: the source's logo, its credit line, and its page.
@@ -1585,6 +1599,7 @@ function fillSyncPop(focus) {
     from.append(go);
   }
   body.append(from);
+  if (!settings.devMode) { fillSiteCard(e, body, local); return; }
   if (review && !review.current) body.append(make('p', 'scnote', 'You scored the lyrics from ' + review.source + ' before. Saving scores the ones from ' + source + ' instead.'));
   if (local) {
     const row = make('div', 'sclocal');
@@ -1717,6 +1732,43 @@ function fillSyncPop(focus) {
   });
   foot.append(save);
   body.append(foot);
+  requestAnimationFrame(placeSyncPop);
+}
+// The card without developer mode: telnes.de's score for the lyrics showing, to read (nothing to change).
+function fillSiteCard(e, body, local) {
+  const r = e.siteReview ? e.siteReview() : null;
+  if (local) body.append(make('p', 'scnote', local.checked ? 'Timed word by word for telnes.' : 'Timed on this PC, not checked yet.'));
+  if (!r || !r.current || !r.score) {
+    body.append(make('p', 'spnote', 'These lyrics haven’t been scored yet.'));
+    requestAnimationFrame(placeSyncPop);
+    return;
+  }
+  const sc = make('div', 'scscore readonly');
+  const big = make('div', 'scbig');
+  big.append(make('span', 'scnum', String(r.score)), make('span', 'scof', '/10'));
+  const bar = make('div', 'scmeter');
+  bar.setAttribute('role', 'img');
+  bar.setAttribute('aria-label', r.score + ' out of 10');
+  bar.style.setProperty('--fill', (r.score * 10) + '%');
+  sc.append(big, bar);
+  body.append(sc);
+  if (r.notes.length) {
+    const notes = make('div', 'scpart');
+    const nh = make('div', 'schead');
+    nh.append(make('span', 'sclabel', 'Notes'));
+    const list = make('ul', 'sclist');
+    for (const text of r.notes) { const li = make('li', 'scitem'); li.append(make('span', 'sctext', text)); list.append(li); }
+    notes.append(nh, list);
+    body.append(notes);
+  }
+  if (r.explicit !== null) {
+    const ex = make('div', 'scpart scexplicit');
+    const chip = make('span', 'scchip on', r.explicit ? 'Explicit' : 'Clean');
+    if (r.explicit) chip.prepend(explicitMark());
+    ex.append(make('span', 'sclabel', 'Explicit'), chip);
+    body.append(ex);
+  }
+  body.append(make('p', 'scmuted scfrom', 'Scored on telnes.de'));
   requestAnimationFrame(placeSyncPop);
 }
 function placeSyncPop() {
@@ -3059,6 +3111,80 @@ const showUpdate = (m) => {
     : 'Checks for new versions on its own.';
 };
 $('autoUpdate').addEventListener('change', () => send('setAutoUpdate', $('autoUpdate').checked ? 1 : 0));
+
+// Developer mode: clicking the version 7 times turns it on (the telnes logo builds itself from dots), and
+// its switch then shows under the version, to turn it off again.
+let devTaps = 0, devTapAt = 0;
+$('appVersion').addEventListener('click', () => {
+  const now = performance.now();
+  devTaps = now - devTapAt < 1500 ? devTaps + 1 : 1;
+  devTapAt = now;
+  if (settings.devMode) { if (devTaps >= 3) { toast('Developer mode is already on.'); devTaps = 0; } return; }
+  if (devTaps >= 7) {
+    devTaps = 0;
+    playDevDots().then(() => { send('setDevMode', 1); toast('Developer mode is on.'); });
+  } else if (devTaps >= 4) toast((7 - devTaps) + (7 - devTaps === 1 ? ' more click' : ' more clicks') + ' to developer mode.', 1200);
+});
+$('devMode').addEventListener('change', () => send('setDevMode', $('devMode').checked ? 1 : 0));
+
+// The telnes logo as a halftone: its icon read into a grid of round dots in its own colours, which swell
+// into place in a wave from the top left, hold, then fade. Skipped when motion is reduced.
+function playDevDots() {
+  return new Promise((done) => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { done(); return; }
+    const img = new Image();
+    img.onerror = () => done();
+    img.onload = () => {
+      const N = 30, SIZE = 300, STEP = SIZE / N;
+      const grid = document.createElement('canvas');
+      grid.width = grid.height = N;
+      const g = grid.getContext('2d');
+      g.drawImage(img, 0, 0, N, N);
+      const px = g.getImageData(0, 0, N, N).data;
+      const dots = [];
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const i = (y * N + x) * 4, a = px[i + 3] / 255;
+        if (a < 0.4) continue;
+        // Each dot is the logo's yellow or white; the dark outline (and its soft edges) stays as gaps,
+        // so the letter reads.
+        const r = px[i], gr = px[i + 1], b = px[i + 2];
+        const c = r > 200 && gr > 200 && b > 200 ? '#ffffff' : r > 200 && gr > 150 && b < 140 ? '#ffd23f' : null;
+        if (!c) continue;
+        dots.push({ x: (x + 0.5) * STEP, y: (y + 0.5) * STEP, c, d: (x + y) / (2 * N) });
+      }
+      const wrap = make('div', 'devdots');
+      wrap.setAttribute('aria-hidden', 'true');
+      const cv = document.createElement('canvas');
+      const dpr = devicePixelRatio || 1;
+      cv.width = cv.height = SIZE * dpr;
+      cv.style.width = cv.style.height = SIZE + 'px';
+      wrap.append(cv);
+      document.body.append(wrap);
+      const c = cv.getContext('2d');
+      c.scale(dpr, dpr);
+      const ease = (t) => 1 - Math.pow(1 - t, 3);
+      const t0 = performance.now(), GROW = 520, WAVE = 640, HOLD = 650, FADE = 320;
+      const frame = (now) => {
+        const t = now - t0;
+        c.clearRect(0, 0, SIZE, SIZE);
+        for (const p of dots) {
+          const k = ease(Math.max(0, Math.min(1, (t - p.d * WAVE) / GROW)));
+          if (k <= 0) continue;
+          c.fillStyle = p.c;
+          c.beginPath();
+          c.arc(p.x, p.y, STEP * 0.46 * k, 0, Math.PI * 2);
+          c.fill();
+        }
+        const end = WAVE + GROW + HOLD;
+        wrap.style.opacity = t > end ? String(Math.max(0, 1 - (t - end) / FADE)) : '1';
+        if (t < end + FADE) requestAnimationFrame(frame);
+        else { wrap.remove(); done(); }
+      };
+      requestAnimationFrame(frame);
+    };
+    img.src = 'icon.png';
+  });
+}
 $('updateBtn').addEventListener('click', () => send(updateInfo && updateInfo.state === 'ready' ? 'applyUpdate' : 'checkUpdate'));
 $('spotifyOn').addEventListener('change', () => send('setSpotify', $('spotifyOn').checked ? 1 : 0));
 $('spotifyFirst').checked = !!stored('spotifyFirst', false);
@@ -3233,7 +3359,7 @@ function restorePlace(text) {
 // its page on LRCLIB (only its number goes to the host) once LRCLIB lists it.
 function showUploads(list) {
   const ul = $('uploadsList');
-  $('uploadsRow').hidden = !list.length;
+  $('uploadsRow').hidden = !list.length || !settings.devMode;
   ul.replaceChildren(...list.slice(0, 300).map((u) => {
     const li = document.createElement('li');
     const text = document.createElement('span'); text.className = 'uptext';
@@ -3275,6 +3401,18 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'motionCover') MotionCovers.answer(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
   else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = !m.on; }
+  else if (m.type === 'devMode') {
+    const was = settings.devMode;
+    settings.devMode = !!m.on;
+    $('devMode').checked = settings.devMode;
+    $('devModeRow').hidden = !settings.devMode;
+    $('aiTimingPanel').hidden = !settings.devMode;
+    $('uploadsRow').hidden = !settings.devMode || !$('uploadsList').childElementCount;
+    if (was !== settings.devMode) closeSyncPop(false);
+    const api = lyricsApi();
+    if (api) wireDev(api);
+    showLocalSync();
+  }
   else if (m.type === 'aiDev') {
     settings.aiDev = !!m.on;
     $('aiDev').checked = settings.aiDev;
@@ -3334,7 +3472,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'telnesDeKey') {
     telnesDeKeySet = !!m.has;
     const api = lyricsApi();
-    if (api) api.view.onTelnesDe = telnesDeKeySet ? (body) => send('telnesDeSend', 0, body) : null;
+    if (api) wireDev(api);
   }
   else if (m.type === 'telnesDeResult') {
     const api = lyricsApi();

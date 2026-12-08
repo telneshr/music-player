@@ -37,6 +37,43 @@ export async function sharedTiming(fetchFn: FetchLike, base: LrcRecord, signal?:
   return checkShared(base, text);
 }
 
+/** The score telnes.de has for a song's lyrics: for which source, out of 10, notes, explicit. */
+export interface SiteReview { source: string; score: number; notes: string[]; explicit: boolean | null }
+
+/** telnes.de's score for a song, found by telnes' song key, else by the LRCLIB upload shown. Null: none. */
+export async function sharedReview(fetchFn: FetchLike, key: string, lrclib: number, signal?: AbortSignal): Promise<SiteReview | null> {
+  const ask = async (q: string): Promise<unknown> => {
+    const ctl = new AbortController();
+    const stop = () => ctl.abort();
+    const t = setTimeout(stop, TIMEOUT_MS);
+    if (signal) signal.addEventListener('abort', stop, { once: true });
+    try {
+      const res = await fetchFn(`${TELNES_DE}/api/song?${q}`, { headers: { 'X-Telnes-Key': READ_KEY }, signal: ctl.signal });
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(t);
+      if (signal) signal.removeEventListener('abort', stop);
+    }
+  };
+  let song = await ask('key=' + encodeURIComponent(key));
+  if (!readReview(song) && lrclib > 0) song = await ask('lrclib=' + lrclib);
+  return readReview(song);
+}
+
+/** A song answer's review, checked; null when it has none (or it's odd). */
+export function readReview(song: unknown): SiteReview | null {
+  if (!song || typeof song !== 'object') return null;
+  const s = song as { source?: unknown; review?: unknown };
+  const r = s.review as { score?: unknown; notes?: unknown; explicit?: unknown } | null | undefined;
+  if (!r || typeof r !== 'object' || typeof s.source !== 'string' || !s.source) return null;
+  const score = Number(r.score);
+  if (!Number.isInteger(score) || score < 1 || score > 10) return null;
+  const notes = (Array.isArray(r.notes) ? r.notes : []).filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 20);
+  return { source: s.source, score, notes, explicit: typeof r.explicit === 'boolean' ? r.explicit : null };
+}
+
 /** A timing file for this upload, if it was made for exactly its words now. */
 export function checkShared(base: LrcRecord, text: string): SharedTiming {
   const f = parseTiming(text);

@@ -26,7 +26,7 @@ function engine(site: { status: number; body?: string }, asked: { url: string; k
   const fetch = (async (url: string, init?: { headers?: Record<string, string> }) => {
     if (url.startsWith(TELNES_DE)) {
       asked.push({ url, key: init?.headers?.['X-Telnes-Key'] });
-      return { status: site.status, ok: site.status === 200, headers: { get: () => null }, json: async () => ({}), text: async () => site.body ?? '' };
+      return { status: site.status, ok: site.status === 200, headers: { get: () => null }, json: async () => JSON.parse(site.body || '{}'), text: async () => site.body ?? '' };
     }
     if (url.includes('lrclib')) return fakeResponse({ status: 200, body: url.includes('/search') ? [upload] : upload });
     return fakeResponse({ status: 404, body: {} });
@@ -141,6 +141,43 @@ test('Send to telnes.de: a timing made here goes once it is marked right (by han
   assert.equal(d.lrclib, 123456);
   assert.match(d.timing, /made: ai/);
   for (const x of ['river', 'drift', 'Chorus']) assert.equal(JSON.stringify(d).includes(x), false);
+});
+
+test('the score goes to telnes.de with the song: score, notes (20 at most) and explicit', async () => {
+  const e = engine({ status: 404 });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const notes = Array.from({ length: 25 }, (_, i) => 'note ' + i);
+  e.setReview({ score: 7, notes, explicit: true });
+  const d = JSON.parse(e.telnesDeDraft()!);
+  assert.deepEqual(d.review, { score: 7, notes: notes.slice(0, 20), explicit: true });
+});
+
+test('a score from telnes.de: read by the song\'s name, shown only for the same lyrics source', async () => {
+  const asked: { url: string; key: string | undefined }[] = [];
+  const e = engine({ status: 200, body: JSON.stringify({ source: 'LRCLIB', review: { score: 9, notes: ['Clean timing', 5, ''], explicit: false } }) }, asked);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  assert.equal(e.siteReview(), null);
+  e.loadSiteReview();
+  await until(() => !!e.siteReview());
+  assert.deepEqual(e.siteReview(), { source: 'LRCLIB', score: 9, notes: ['Clean timing'], explicit: false, current: true });
+  const songAsks = asked.filter((a) => a.url.includes('/api/song?key=demo%20band%7Cpaper%20boats'));
+  assert.equal(songAsks.length, 1);
+  assert.ok(songAsks[0].key); // (with the app's read key)
+  e.loadSiteReview(); // (once a song)
+  assert.equal(asked.filter((a) => a.url.includes('/api/song')).length, 1);
+  assert.equal(e.review(), null); // (never kept as the person's own score)
+});
+
+test('nothing on telnes.de for the name: asked by the LRCLIB upload shown; still nothing: no score', async () => {
+  const asked: { url: string; key: string | undefined }[] = [];
+  const e = engine({ status: 404 }, asked);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  e.loadSiteReview();
+  await until(() => asked.some((a) => a.url.includes('/api/song?lrclib=123456')));
+  assert.equal(e.siteReview(), null);
 });
 
 test('telnes.de is asked for plain lyrics too (LRCLIB has only untimed words): that is where it helps most', async () => {

@@ -440,7 +440,7 @@
           <section class="setsec" id="set-ai" aria-labelledby="set-ai-h">
             <h2 class="seth" id="set-ai-h"><span class="sethic"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z" fill="currentColor" stroke="none"/></svg></span>AI</h2>
             <p class="setlead">Optional. Lyrics, translations and everything else work without these.</p>
-            <div class="setpanel">
+            <div class="setpanel" id="aiTimingPanel" hidden>
               <label class="setrow">
                 <span class="settext"><span class="setname">AI word timing (in development)</span><span class="setdesc">Adds “Time the words with AI” to the lyrics menus, to time the words on this PC as the song plays. Still being worked on, so it can get words wrong.</span></span>
                 <input class="switch" id="aiDev" type="checkbox">
@@ -555,6 +555,10 @@
                 <span class="settext"><span class="setname" id="appVersion">telnes</span><span class="setdesc" id="updateDesc" aria-live="polite"></span></span>
                 <button class="btn" id="updateBtn" type="button">Check for updates</button>
               </div>
+              <label class="setrow" id="devModeRow" hidden>
+                <span class="settext"><span class="setname">Developer mode</span><span class="setdesc">AI word timing, scoring lyrics, and sending to LRCLIB and telnes.de. Turn it off to see telnes as everyone else does.</span></span>
+                <input class="switch" id="devMode" type="checkbox">
+              </label>
               <div class="setrow">
                 <label class="settext" for="drawMode"><span class="setname">Lighter drawing during games</span><span class="setdesc">Draws the screens on the processor instead of the graphics card, so games don't slow down lyrics and visualizers.</span><span class="setdesc" id="drawModeNow"></span></label>
                 <select id="drawMode" class="text">

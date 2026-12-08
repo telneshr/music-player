@@ -4763,6 +4763,36 @@ ${exception.mark.snippet}`;
     }
     return checkShared(base, text);
   }
+  async function sharedReview(fetchFn, key, lrclib, signal) {
+    const ask = async (q2) => {
+      const ctl = new AbortController();
+      const stop = () => ctl.abort();
+      const t = setTimeout(stop, TIMEOUT_MS4);
+      if (signal) signal.addEventListener("abort", stop, { once: true });
+      try {
+        const res = await fetchFn(`${TELNES_DE}/api/song?${q2}`, { headers: { "X-Telnes-Key": READ_KEY }, signal: ctl.signal });
+        return res.ok ? await res.json() : null;
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(t);
+        if (signal) signal.removeEventListener("abort", stop);
+      }
+    };
+    let song = await ask("key=" + encodeURIComponent(key));
+    if (!readReview(song) && lrclib > 0) song = await ask("lrclib=" + lrclib);
+    return readReview(song);
+  }
+  function readReview(song) {
+    if (!song || typeof song !== "object") return null;
+    const s = song;
+    const r = s.review;
+    if (!r || typeof r !== "object" || typeof s.source !== "string" || !s.source) return null;
+    const score2 = Number(r.score);
+    if (!Number.isInteger(score2) || score2 < 1 || score2 > 10) return null;
+    const notes = (Array.isArray(r.notes) ? r.notes : []).filter((x) => typeof x === "string" && !!x.trim()).slice(0, 20);
+    return { source: s.source, score: score2, notes, explicit: typeof r.explicit === "boolean" ? r.explicit : null };
+  }
   function checkShared(base, text) {
     const f = parseTiming(text);
     if (!f) return "failed";
@@ -7476,9 +7506,10 @@ ${JSON.stringify(lines)}` }] }],
       if (!key || !asked || !s || this.model.kind !== "synced") return null;
       const names = { key: cacheKeyOf(asked.artist, asked.title), title: this.media.title || asked.title, artists: this.media.artist || asked.artist, album: this.media.album || "", ...this.media.videoId ? { video: this.media.videoId } : {} };
       const e = s.mine ? this.store.get(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
-      if (e && f && f.lrclib > 0 && e.checked) return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: "telnes-sync" });
       const r = this.review(), src = this.shownSource();
-      if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src });
+      const review = r && r.current && r.score ? { review: { score: r.score, notes: r.notes.slice(0, 20), explicit: r.explicit } } : {};
+      if (e && f && f.lrclib > 0 && e.checked) return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: "telnes-sync", ...review });
+      if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, ...review });
       return null;
     }
     // Songs whose timing telnes.de was asked for this session (asked once each).
@@ -8207,6 +8238,32 @@ ${JSON.stringify(lines)}` }] }],
       }
       this.store.set(k, { v: 2, source, score: score2, notes, explicit, at: this.now() });
       this.onChange("lyrics");
+    }
+    // ---------- scores from telnes.de: what people without developer mode see (they can't score) ----------
+    siteReviews = /* @__PURE__ */ new Map();
+    /** telnes.de's score for this song (after loadSiteReview), with "current": its lyrics are the ones showing. */
+    siteReview() {
+      const k = this.siteKey();
+      const r = k ? this.siteReviews.get(k) : null;
+      return r ? { ...r, current: r.source === this.shownSource() } : null;
+    }
+    /** Asks telnes.de for this song's score, once per song in a session; tells onChange('lyrics') when one comes. */
+    loadSiteReview() {
+      const k = this.siteKey();
+      if (!k || this.siteReviews.has(k)) return;
+      this.siteReviews.set(k, null);
+      const shown = this.showing;
+      const id = shown && Number(shown.id) > 0 ? Number(shown.id) : 0;
+      sharedReview(this.fetchFn, k, id).then((r) => {
+        if (!r) return;
+        this.siteReviews.set(k, r);
+        if (this.siteKey() === k) this.onChange("lyrics");
+      }).catch(() => {
+      });
+    }
+    /** The song's name on telnes.de (as telnesDeDraft sends it). */
+    siteKey() {
+      return this.key && this.asked ? cacheKeyOf(this.asked.artist, this.asked.title) : null;
     }
     // ---------- tying the AI's timing of the person's own words to an LRCLIB upload ----------
     linkCheck = null;
