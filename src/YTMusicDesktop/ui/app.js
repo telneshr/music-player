@@ -1541,8 +1541,14 @@ function showLocalSync(api = lyricsApi(), wordSynced = false) {
     + (mine ? '. Open your score and notes' : '. Score these lyrics'));
   flag.removeAttribute('title');
   all('[data-art]').forEach((x) => { x.classList.toggle('tsync', !!local); x.classList.toggle('checked', scored && !local); x.classList.toggle('wordsync', wordSynced && !local && !scored); });
-  if (syncPop) fillSyncPop();
+  // The open card is drawn again only when what it shows changed (the source, the timing made here, the
+  // saved score): this runs on every lyrics update, and drawing it again would lose a note being typed.
+  if (syncPop) {
+    const sig = syncSig(e);
+    if (syncPop.sig !== sig) { syncPop.sig = sig; fillSyncPop(); }
+  }
 }
+const syncSig = (e) => JSON.stringify(e ? [e.shownSource && e.shownSource(), e.localSync && e.localSync(), e.review && e.review()] : null);
 
 // ---- the score card: over the label (or the lyrics), where the person scores the lyrics shown ----
 // One score out of 10 (a big number and a slider), notes as plain bullet points, the lyrics' source with
@@ -1570,8 +1576,11 @@ function fillSyncPop(focus) {
   if (card && card.label && card.label !== 'Lyrics from ' + card.name) what.append(make('span', 'scmuted', card.label));
   from.append(logo, what);
   if (card && card.open) {
-    const go = make('button', 'textbtn scopen', card.openLabel || 'Open');
+    // (Short, so a long source name keeps its room: the full words are its tooltip.)
+    const go = make('button', 'textbtn scopen', 'Open');
     go.type = 'button';
+    go.title = card.openLabel || 'Open';
+    go.setAttribute('aria-label', card.openLabel || 'Open');
     go.addEventListener('click', () => card.open());
     from.append(go);
   }
@@ -1619,9 +1628,11 @@ function fillSyncPop(focus) {
   body.append(sc);
   if (focus === 'score') requestAnimationFrame(() => slider.focus());
 
-  // Notes: plain bullet points.
+  // Notes: plain bullet points. The box under them is the next bullet point: write it, then Add (or Enter).
   const notes = make('div', 'scpart');
-  notes.append(make('span', 'sclabel', 'Notes'));
+  const nh = make('div', 'schead');
+  nh.append(make('span', 'sclabel', 'Notes'), make('span', 'schint', 'One bullet point each'));
+  notes.append(nh);
   const list = make('ul', 'sclist');
   draft.notes.forEach((text, i) => {
     const li = make('li', 'scitem');
@@ -1639,10 +1650,14 @@ function fillSyncPop(focus) {
   const input = make('input', 'scinput');
   input.type = 'text';
   input.maxLength = 300;
-  input.placeholder = draft.notes.length ? 'Add another note' : 'Add a note, then press Enter';
+  input.placeholder = draft.notes.length ? 'Next bullet point' : 'Write a bullet point';
   input.value = ctx.addText || '';
-  input.setAttribute('aria-label', 'A new note');
-  input.addEventListener('input', () => { ctx.addText = input.value; updateSave(); });
+  input.setAttribute('aria-label', 'A new bullet point');
+  const addBtn = make('button', 'btn small scaddbtn', 'Add');
+  addBtn.type = 'submit';
+  const ready = () => { addBtn.disabled = !input.value.trim() || draft.notes.length >= 50; };
+  ready();
+  input.addEventListener('input', () => { ctx.addText = input.value; ready(); updateSave(); });
   add.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const text = input.value.replace(/\s+/g, ' ').trim();
@@ -1651,7 +1666,7 @@ function fillSyncPop(focus) {
     ctx.addText = '';
     fillSyncPop('add');
   });
-  add.append(input);
+  add.append(make('span', 'scbullet'), input, addBtn);
   notes.append(add);
   body.append(notes);
   if (focus === 'add') requestAnimationFrame(() => input.focus());
@@ -1724,7 +1739,7 @@ function openSyncPop(anchor) {
   closeSavePop(false);
   const review = e.review();
   const a = anchor && anchor.getClientRects().length ? anchor.getBoundingClientRect() : null;
-  syncPop = { id: state.id, anchor: a ? anchor : null, opener: document.activeElement, side: a && a.top < 360 && innerHeight - a.bottom > a.top ? 'below' : 'above',
+  syncPop = { id: state.id, sig: syncSig(e), anchor: a ? anchor : null, opener: document.activeElement, side: a && a.top < 360 && innerHeight - a.bottom > a.top ? 'below' : 'above',
     addText: '',
     draft: { score: review ? review.score : 0, notes: review ? review.notes.slice() : [], explicit: review ? review.explicit : currentItem().explicit ? true : null } };
   const title = state.title || document.querySelector('[data-title]').textContent;

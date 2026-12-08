@@ -242,7 +242,7 @@ h1, h2, p { margin: 0; }
 .sclogo img { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; }
 .sclogo .ic { width: 20px; height: 20px; }
 .scsrctext { display: grid; flex: 1; min-width: 0; gap: 1px; }
-.scsrcname { font-size: 14px; font-weight: 800; }
+.scsrcname { font-size: 14px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scsrctext .scmuted { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scopen { flex: none; font-size: 13px; }
 .scnote { margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; font-size: 13px; color: var(--text-2); background: var(--hover); }
@@ -274,7 +274,12 @@ h1, h2, p { margin: 0; }
 .scitem:hover .scrm, .scrm:focus-visible { opacity: 1; }
 .scrm:hover { color: var(--text); background: var(--hover-2); }
 .scrm:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
-.scadd { display: flex; margin: 4px 0 4px; }
+.schead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 4px; }
+.schead .sclabel { padding: 0; }
+.schint { font-size: 12px; font-weight: 600; color: var(--muted); }
+.scadd { display: flex; align-items: center; gap: 6px; margin: 4px 0 4px; }
+.scbullet { flex: none; width: 5px; height: 5px; margin: 0 4px 0 10px; border-radius: 50%; background: var(--muted); }
+.scadd .scaddbtn { flex: none; height: 40px; padding: 0 16px; }
 .scinput { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--hover); color: var(--text); font: inherit; font-size: 13px; }
 .scinput::placeholder { color: var(--muted); }
 .scinput:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
