@@ -61,25 +61,34 @@ static class Installer
     public static bool TelnesRunning(string target, bool test)
     {
         if (!test && Mutex.TryOpenExisting(InstanceName, out var m)) { m.Dispose(); return true; }
-        return TelnesProcesses(target).Any();
+        return TelnesProcesses(target, test).Any();
     }
 
-    static Process[] TelnesProcesses(string target)
+    /// <summary>The telnes programs running for this user. Every copy, wherever it was started from (an older
+    /// telnes may run from the folder its download was unpacked to), since one telnes at a time uses the
+    /// sign-in and settings. A test only looks in its own folder, so the real telnes is left alone.</summary>
+    static Process[] TelnesProcesses(string target, bool test)
     {
         var full = Path.GetFullPath(target).TrimEnd('\\') + "\\";
         return Process.GetProcessesByName("telnes").Where(p =>
         {
-            try { return p.MainModule?.FileName.StartsWith(full, StringComparison.OrdinalIgnoreCase) == true; }
+            try
+            {
+                var file = p.MainModule?.FileName;
+                if (file == null) return false;
+                if (test) return file.StartsWith(full, StringComparison.OrdinalIgnoreCase);
+                return FileVersionInfo.GetVersionInfo(file).ProductName == "telnes";
+            }
             catch { return false; } // (another user's, or one that just ended)
         }).ToArray();
     }
 
     /// <summary>Waits for telnes to close by itself (an update it started), then closes what's left.</summary>
-    public static void CloseTelnes(string target, TimeSpan wait)
+    public static void CloseTelnes(string target, bool test, TimeSpan wait)
     {
         var until = DateTime.UtcNow + wait;
-        while (DateTime.UtcNow < until && TelnesProcesses(target).Any()) Thread.Sleep(300);
-        foreach (var p in TelnesProcesses(target))
+        while (DateTime.UtcNow < until && TelnesProcesses(target, test).Any()) Thread.Sleep(300);
+        foreach (var p in TelnesProcesses(target, test))
         {
             try { p.Kill(); p.WaitForExit(5000); } catch { }
         }
@@ -87,7 +96,9 @@ static class Installer
     }
 
     /// <summary>Installs (or updates) telnes. progress gets a share from 0 to 1 and what's happening.</summary>
-    public static void Install(Payload payload, string target, Choices choices, bool test, string setupExe, Action<double, string> progress)
+    /// <summary>updating: telnes started this and is closing by itself, so it gets a moment; otherwise it's
+    /// closed at once (the button said so).</summary>
+    public static void Install(Payload payload, string target, Choices choices, bool test, bool updating, string setupExe, Action<double, string> progress)
     {
         var parent = Path.GetDirectoryName(Path.GetFullPath(target))!;
         Directory.CreateDirectory(parent);
@@ -116,7 +127,7 @@ static class Installer
 
         // 2. Swap the folders.
         progress(0.82, "Closing telnes");
-        CloseTelnes(target, TimeSpan.FromSeconds(20));
+        CloseTelnes(target, test, updating ? TimeSpan.FromSeconds(20) : TimeSpan.Zero);
         progress(0.85, "Putting telnes in place");
         DeleteFolder(old);
         if (Directory.Exists(target)) Retry(() => Directory.Move(target, old));
@@ -205,7 +216,7 @@ static class Installer
     public static void Uninstall(string target, bool keepData, bool test, Action<double, string> progress)
     {
         progress(0.1, "Closing telnes");
-        CloseTelnes(target, TimeSpan.Zero);
+        CloseTelnes(target, test, TimeSpan.Zero);
         progress(0.3, "Removing telnes");
         if (!test)
         {

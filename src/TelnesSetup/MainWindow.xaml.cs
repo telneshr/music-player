@@ -158,7 +158,7 @@ public partial class MainWindow : Window
                 }
             }
             var start = wantWebView2 ? 0.15 : 0;
-            await Task.Run(() => Installer.Install(payload, target, choices, test, exe,
+            await Task.Run(() => Installer.Install(payload, target, choices, test, updating, exe,
                 (share, what) => Dispatcher.BeginInvoke(new Action(() => SetProgress(start + (1 - start) * share, what)))));
         }
         catch (Exception ex)
