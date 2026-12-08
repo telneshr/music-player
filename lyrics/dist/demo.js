@@ -7474,7 +7474,7 @@ ${JSON.stringify(lines)}` }] }],
     telnesDeDraft() {
       const key = this.key, asked = this.asked, s = this.showing;
       if (!key || !asked || !s || this.model.kind !== "synced") return null;
-      const names = { key: cacheKeyOf(asked.artist, asked.title), title: this.media.title || asked.title, artists: this.media.artist || asked.artist, album: this.media.album || "" };
+      const names = { key: cacheKeyOf(asked.artist, asked.title), title: this.media.title || asked.title, artists: this.media.artist || asked.artist, album: this.media.album || "", ...this.media.videoId ? { video: this.media.videoId } : {} };
       const e = s.mine ? this.store.get(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
       if (e && f && f.lrclib > 0 && e.checked) return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: "telnes-sync" });
       const r = this.review(), src = this.shownSource();
@@ -7488,7 +7488,7 @@ ${JSON.stringify(lines)}` }] }],
      *  install, the songs timed here come back by themselves. Never replaces anything made or chosen here. */
     autoSharedTiming() {
       const key = this.key, s = this.showing;
-      if (!key || !s || this.sharedTried.has(key) || this.model.kind !== "synced" || s.mine || s.yourWords || s.aiWritten) return;
+      if (!key || !s || this.sharedTried.has(key) || this.model.kind !== "synced" && this.model.kind !== "plain" || s.mine || s.yourWords || s.aiWritten) return;
       if (this.ownTimingMade(key) !== null || this.store.get(this.yourKey(key)) || this.store.get(this.pickKey(key)) || !this.canGetSharedTiming()) return;
       this.sharedTried.add(key);
       this.getSharedTiming().catch(() => {

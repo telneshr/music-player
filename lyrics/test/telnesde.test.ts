@@ -127,6 +127,7 @@ test('Send to telnes.de: a timing made here goes once it is marked right (by han
   const scored = JSON.parse(e.telnesDeDraft()!);
   assert.equal(scored.source, 'LRCLIB');
   assert.equal(scored.timing, undefined);
+  assert.equal(scored.video, 'abcdefghijk'); // (the song's YouTube video, for its page on telnes.de)
   // Only one score given: not checked yet, nothing to send.
   e.setReview({ timing: 9, words: 0, notes: [] });
   assert.equal(e.telnesDeDraft(), null);
@@ -140,4 +141,21 @@ test('Send to telnes.de: a timing made here goes once it is marked right (by han
   assert.equal(d.lrclib, 123456);
   assert.match(d.timing, /made: ai/);
   for (const x of ['river', 'drift', 'Chorus']) assert.equal(JSON.stringify(d).includes(x), false);
+});
+
+test('telnes.de is asked for plain lyrics too (LRCLIB has only untimed words): that is where it helps most', async () => {
+  const plain: LrcRecord = { ...upload, syncedLyrics: null };
+  const asked: string[] = [];
+  const fetch = (async (url: string) => {
+    if (url.startsWith(TELNES_DE)) { asked.push(url); return { status: 200, ok: true, headers: { get: () => null }, json: async () => ({}), text: async () => formatTiming(timing()) }; }
+    if (url.includes('lrclib')) return fakeResponse({ status: 200, body: url.includes('/search') ? [plain] : plain });
+    return fakeResponse({ status: 404, body: {} });
+  }) as unknown as FetchLike;
+  const e = new LyricsEngine({ fetch, storage: new MemoryStorage(), debounceMs: 0, durationWaitMs: 0 });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'plain');
+  e.autoSharedTiming();
+  await until(() => e.model.mine === 123456);
+  assert.equal(asked.length, 1);
+  assert.equal(e.model.kind, 'synced');
 });
