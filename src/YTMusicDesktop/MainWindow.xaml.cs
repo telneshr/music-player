@@ -547,6 +547,8 @@ public partial class MainWindow : Window
                 SendMistralKey();
                 Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "telnesDeKey", has = TelnesDe.ReadKey(dataDir, Log) != null }));
                 SendAdblock();
+                SendUpdate();
+                if (!updateTimerOn) { updateTimerOn = true; StartUpdateChecks(); }
                 SendStartup();
                 SendSpotify();
                 SendAiDev();
@@ -654,6 +656,17 @@ public partial class MainWindow : Window
             case "setKey":
                 SaveGeminiKey(id);
                 SendGeminiKey();
+                return;
+            case "setAutoUpdate":
+                try { if (value == 1) File.Delete(AutoUpdateOffFile); else File.WriteAllText(AutoUpdateOffFile, "Automatic updates are turned off."); }
+                catch (Exception x) when (x is IOException or UnauthorizedAccessException) { Log("update setting " + x.GetType().Name); }
+                SendUpdate();
+                return;
+            case "checkUpdate":
+                _ = CheckUpdate(byHand: true);
+                return;
+            case "applyUpdate":
+                if (updateReady != null && Updater.Apply(updateReady, IsVisible ? "" : StartHiddenArg)) { updateApplied = true; Quit(); }
                 return;
             case "setAdblock":
                 try { if (value == 1) File.Delete(AdblockOffFile); else File.WriteAllText(AdblockOffFile, ""); }
@@ -1408,6 +1421,72 @@ public partial class MainWindow : Window
 
     // The ad blocker (see AdBlock): on unless the person turns it off (a file says so).
     string AdblockOffFile => Path.Combine(dataDir, "adblock-off");
+
+    // ---------- updates (see Updater): checked a little after start and twice a day ----------
+    string AutoUpdateOffFile => Path.Combine(dataDir, "auto-update-off");
+    bool AutoUpdate => !File.Exists(AutoUpdateOffFile);
+    Updater.Ready? updateReady;
+    string updateState = "idle"; // idle, checking, current, ready, failed
+    bool updateTimerOn, updateApplied;
+    readonly bool startedInTray = Environment.GetCommandLineArgs().Contains(StartHiddenArg);
+#if DEBUG
+    // A test copy only checks when given a pretend release (--update-feed FILE), never the real one.
+    static readonly string? UpdateFeed = Environment.GetCommandLineArgs().SkipWhile(a => a != "--update-feed").Skip(1).FirstOrDefault();
+#else
+    const string? UpdateFeed = null;
+#endif
+
+    void StartUpdateChecks()
+    {
+#if DEBUG
+        if (UpdateFeed == null) return;
+#endif
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+        timer.Tick += async (_, _) =>
+        {
+            timer.Interval = TimeSpan.FromHours(12);
+            await CheckUpdate(byHand: false);
+        };
+        timer.Start();
+    }
+
+    async Task CheckUpdate(bool byHand)
+    {
+        if (updateState == "checking") return;
+#if DEBUG
+        if (UpdateFeed == null) { updateState = "failed"; SendUpdate(); return; }
+#endif
+        updateState = "checking";
+        SendUpdate();
+        try
+        {
+            updateReady = await Updater.Check(dataDir, UpdateFeed, Log);
+            updateState = updateReady != null ? "ready" : "current";
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            updateState = "failed";
+            Log("update check failed " + e.GetType().Name);
+        }
+        SendUpdate();
+        // Started with Windows and nothing playing yet: the quietest moment to update.
+        if (updateReady != null && AutoUpdate && !byHand && startedInTray && !IsVisible && !hasSong && !shownPlaying
+            && Updater.Apply(updateReady, StartHiddenArg))
+        {
+            updateApplied = true;
+            Quit();
+        }
+    }
+
+    void SendUpdate() =>
+        Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        {
+            type = "update",
+            version = Updater.Current.ToString(),
+            auto = AutoUpdate,
+            state = updateState,
+            ready = updateReady?.Version.ToString(),
+        }));
     Version? adblockVersion;
     bool adblockFetching;
 
@@ -1543,6 +1622,12 @@ public partial class MainWindow : Window
 
     void Quit()
     {
+        // Closing telnes is a moment nothing plays: a downloaded update goes in now (telnes stays closed).
+        if (!quitting && !updateApplied && updateReady != null && AutoUpdate)
+        {
+            try { updateApplied = Updater.Apply(updateReady, null); }
+            catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception) { Log("update start failed " + e.GetType().Name); }
+        }
         quitting = true;
         discord?.Dispose();
         ownSound?.Dispose();

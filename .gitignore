@@ -5,3 +5,4 @@ obj/
 
 # The ready-made download (made by release.ps1, uploaded on the Releases page)
 telnes-windows-x64.zip
+telnes-setup.exe

@@ -1,0 +1,269 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Threading;
+using Microsoft.Win32;
+
+namespace TelnesSetup;
+
+sealed class Choices
+{
+    public bool DesktopShortcut = true;
+    public bool StartWithWindows;
+    public bool AutoUpdate = true;
+}
+
+/// <summary>What setup does: puts telnes in place, adds its shortcuts and its entry in Windows' app list, and
+/// removes all of that again. Only for this Windows user, so no administrator rights are needed.
+/// The sign-in, settings and downloads live in a separate folder and are kept unless removing asks otherwise.</summary>
+static class Installer
+{
+    static readonly string LocalAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    public static readonly string DefaultTarget = Path.Combine(LocalAppData, "Programs", "telnes");
+    public static readonly string DataDir = Path.Combine(LocalAppData, "YTMusicDesktop");
+    public const string SetupName = "telnes-setup.exe";
+
+    const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\telnes";
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string AppIdKey = @"Software\Classes\AppUserModelId\telnes.Music";
+    // (These must match telnes itself: MainWindow.StartHiddenArg, App.InstanceName and the auto-update file.)
+    public const string TrayArg = "--tray";
+    const string InstanceName = @"Local\YTMusicDesktop";
+    static string AutoUpdateOffFile => Path.Combine(DataDir, "auto-update-off");
+
+    static string DesktopLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "telnes.lnk");
+    static string StartMenuLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "telnes.lnk");
+
+    /// <summary>The version installed in this folder, or null when telnes isn't there.</summary>
+    public static string? InstalledVersion(string target)
+    {
+        var exe = Path.Combine(target, "telnes.exe");
+        if (!File.Exists(exe)) return null;
+        var v = FileVersionInfo.GetVersionInfo(exe).ProductVersion ?? "";
+        var plus = v.IndexOf('+'); // (the build adds the code's fingerprint after a +)
+        return plus > 0 ? v.Substring(0, plus) : v;
+    }
+
+    /// <summary>The choices as they are now, so an update or reinstall keeps them.</summary>
+    public static Choices Current(bool test)
+    {
+        var c = new Choices();
+        if (test) return c;
+        var installed = InstalledVersion(DefaultTarget) != null;
+        c.DesktopShortcut = !installed || File.Exists(DesktopLink);
+        using (var run = Registry.CurrentUser.OpenSubKey(RunKey)) c.StartWithWindows = run?.GetValue("telnes") != null;
+        c.AutoUpdate = !File.Exists(AutoUpdateOffFile);
+        return c;
+    }
+
+    public static bool TelnesRunning(string target, bool test)
+    {
+        if (!test && Mutex.TryOpenExisting(InstanceName, out var m)) { m.Dispose(); return true; }
+        return TelnesProcesses(target).Any();
+    }
+
+    static Process[] TelnesProcesses(string target)
+    {
+        var full = Path.GetFullPath(target).TrimEnd('\\') + "\\";
+        return Process.GetProcessesByName("telnes").Where(p =>
+        {
+            try { return p.MainModule?.FileName.StartsWith(full, StringComparison.OrdinalIgnoreCase) == true; }
+            catch { return false; } // (another user's, or one that just ended)
+        }).ToArray();
+    }
+
+    /// <summary>Waits for telnes to close by itself (an update it started), then closes what's left.</summary>
+    public static void CloseTelnes(string target, TimeSpan wait)
+    {
+        var until = DateTime.UtcNow + wait;
+        while (DateTime.UtcNow < until && TelnesProcesses(target).Any()) Thread.Sleep(300);
+        foreach (var p in TelnesProcesses(target))
+        {
+            try { p.Kill(); p.WaitForExit(5000); } catch { }
+        }
+        Thread.Sleep(500); // (lets Windows let go of the files)
+    }
+
+    /// <summary>Installs (or updates) telnes. progress gets a share from 0 to 1 and what's happening.</summary>
+    public static void Install(Payload payload, string target, Choices choices, bool test, string setupExe, Action<double, string> progress)
+    {
+        var parent = Path.GetDirectoryName(Path.GetFullPath(target))!;
+        Directory.CreateDirectory(parent);
+        var fresh = target + ".new";
+        var old = target + ".old";
+        DeleteFolder(fresh);
+
+        // 1. Unpack next to the old copy first, so a failure leaves the old telnes working.
+        progress(0, "Unpacking telnes");
+        using (var zip = payload.Open())
+        {
+            var total = Math.Max(1, zip.Entries.Sum(e => e.Length));
+            long done = 0;
+            var root = Path.GetFullPath(fresh) + "\\";
+            foreach (var entry in zip.Entries)
+            {
+                var path = Path.GetFullPath(Path.Combine(fresh, entry.FullName));
+                if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue; // never outside the folder
+                if (entry.FullName.EndsWith("/") || entry.FullName.EndsWith("\\")) { Directory.CreateDirectory(path); continue; }
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                entry.ExtractToFile(path, true);
+                done += entry.Length;
+                progress(0.8 * done / total, "Unpacking telnes");
+            }
+        }
+
+        // 2. Swap the folders.
+        progress(0.82, "Closing telnes");
+        CloseTelnes(target, TimeSpan.FromSeconds(20));
+        progress(0.85, "Putting telnes in place");
+        DeleteFolder(old);
+        if (Directory.Exists(target)) Retry(() => Directory.Move(target, old));
+        try { Retry(() => Directory.Move(fresh, target)); }
+        catch
+        {
+            if (Directory.Exists(old) && !Directory.Exists(target)) Directory.Move(old, target);
+            throw;
+        }
+        DeleteFolder(old);
+
+        // 3. This program, without telnes inside, for removing it later.
+        CopyProgram(setupExe, Path.Combine(target, SetupName));
+
+        if (!test) Register(target, payload.Version ?? InstalledVersion(target) ?? "", choices);
+        progress(1, "Done");
+    }
+
+    static void CopyProgram(string from, string to)
+    {
+        var length = Payload.ProgramLength(from);
+        using var input = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var output = File.Create(to);
+        var buffer = new byte[81920];
+        long left = length;
+        while (left > 0)
+        {
+            var n = input.Read(buffer, 0, (int)Math.Min(buffer.Length, left));
+            if (n == 0) break;
+            output.Write(buffer, 0, n);
+            left -= n;
+        }
+    }
+
+    static void Register(string target, string version, Choices choices)
+    {
+        var exe = Path.Combine(target, "telnes.exe");
+
+        // Shortcuts: always in the Start menu; on the desktop when chosen.
+        MakeShortcut(StartMenuLink, exe, target);
+        if (choices.DesktopShortcut) MakeShortcut(DesktopLink, exe, target);
+        else TryDelete(DesktopLink);
+
+        // The name and icon Windows shows for telnes in its media controls.
+        using (var key = Registry.CurrentUser.CreateSubKey(AppIdKey))
+        {
+            key.SetValue("DisplayName", "telnes");
+            key.SetValue("IconUri", Path.Combine(target, "ui", "icon.png"));
+        }
+
+        using (var run = Registry.CurrentUser.CreateSubKey(RunKey))
+        {
+            if (choices.StartWithWindows) run.SetValue("telnes", $"\"{exe}\" {TrayArg}");
+            else run.DeleteValue("telnes", false);
+        }
+
+        try
+        {
+            Directory.CreateDirectory(DataDir);
+            if (choices.AutoUpdate) TryDelete(AutoUpdateOffFile);
+            else File.WriteAllText(AutoUpdateOffFile, "Automatic updates are turned off.");
+        }
+        catch (IOException) { }
+
+        // telnes in Settings > Apps, where it can be removed like any app.
+        using (var key = Registry.CurrentUser.CreateSubKey(UninstallKey))
+        {
+            var setup = Path.Combine(target, SetupName);
+            key.SetValue("DisplayName", "telnes");
+            key.SetValue("DisplayVersion", version);
+            key.SetValue("Publisher", "telnes");
+            key.SetValue("DisplayIcon", exe + ",0");
+            key.SetValue("InstallLocation", target);
+            key.SetValue("UninstallString", $"\"{setup}\" --uninstall");
+            key.SetValue("QuietUninstallString", $"\"{setup}\" --uninstall --quiet");
+            key.SetValue("URLInfoAbout", "https://github.com/telneshr/music-player");
+            key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+            key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+            key.SetValue("EstimatedSize", (int)Math.Min(int.MaxValue, FolderSize(target) / 1024), RegistryValueKind.DWord);
+        }
+    }
+
+    /// <summary>Removes telnes. keepData: the sign-in, settings and downloads stay for a later install.</summary>
+    public static void Uninstall(string target, bool keepData, bool test, Action<double, string> progress)
+    {
+        progress(0.1, "Closing telnes");
+        CloseTelnes(target, TimeSpan.Zero);
+        progress(0.3, "Removing telnes");
+        if (!test)
+        {
+            TryDelete(DesktopLink);
+            TryDelete(StartMenuLink);
+            Registry.CurrentUser.DeleteSubKeyTree(AppIdKey, false);
+            Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
+            using (var run = Registry.CurrentUser.OpenSubKey(RunKey, true)) run?.DeleteValue("telnes", false);
+        }
+        DeleteFolder(target);
+        if (!keepData && !test)
+        {
+            progress(0.7, "Removing your sign-in and settings");
+            DeleteFolder(DataDir);
+        }
+        progress(1, "Done");
+    }
+
+    static void MakeShortcut(string path, string exe, string folder)
+    {
+        var shellType = Type.GetTypeFromProgID("WScript.Shell");
+        if (shellType == null) return;
+        dynamic shell = Activator.CreateInstance(shellType)!;
+        try
+        {
+            dynamic link = shell.CreateShortcut(path);
+            link.TargetPath = exe;
+            link.WorkingDirectory = folder;
+            link.IconLocation = exe + ",0";
+            link.Description = "telnes music player";
+            link.Save();
+        }
+        finally { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); }
+    }
+
+    static long FolderSize(string dir)
+    {
+        try { return new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length); }
+        catch (IOException) { return 0; }
+    }
+
+    static void Retry(Action a)
+    {
+        for (var i = 0; ; i++)
+        {
+            try { a(); return; }
+            catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && i < 20) { Thread.Sleep(500); }
+        }
+    }
+
+    static void DeleteFolder(string dir)
+    {
+        if (!Directory.Exists(dir)) return;
+        try { Retry(() => Directory.Delete(dir, true)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    static void TryDelete(string file)
+    {
+        try { if (File.Exists(file)) File.Delete(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+}

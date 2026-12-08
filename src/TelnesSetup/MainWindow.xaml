@@ -1,0 +1,174 @@
+<Window x:Class="TelnesSetup.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="telnes setup" Width="540" SizeToContent="Height" ResizeMode="CanMinimize"
+        WindowStyle="None" WindowStartupLocation="CenterScreen" Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="44" ResizeBorderThickness="0" GlassFrameThickness="0" CornerRadius="0"/>
+  </WindowChrome.WindowChrome>
+  <Border BorderBrush="{StaticResource Line}" BorderThickness="1">
+    <DockPanel>
+      <!-- Title bar: drag to move; minimize and close like Windows' own. -->
+      <Grid DockPanel.Dock="Top" Height="44">
+        <StackPanel Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+          <Image Source="pack://application:,,,/icon.png" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <TextBlock Text="telnes setup" Margin="8,0,0,0" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" WindowChrome.IsHitTestVisibleInChrome="True">
+          <Button x:Name="minBtn" Content="&#xE921;" ToolTip="Minimize" AutomationProperties.Name="Minimize" Click="OnMinimize">
+            <Button.Template><ControlTemplate TargetType="Button">
+              <Border x:Name="b" Width="46" Height="44" Background="Transparent">
+                <TextBlock Text="{TemplateBinding Content}" FontFamily="Segoe MDL2 Assets" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Text2}"/>
+              </Border>
+              <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Hover2}"/></Trigger></ControlTemplate.Triggers>
+            </ControlTemplate></Button.Template>
+          </Button>
+          <Button x:Name="closeX" Content="&#xE8BB;" ToolTip="Close" AutomationProperties.Name="Close" Click="OnClose">
+            <Button.Template><ControlTemplate TargetType="Button">
+              <Border x:Name="b" Width="46" Height="44" Background="Transparent">
+                <TextBlock x:Name="t" Text="{TemplateBinding Content}" FontFamily="Segoe MDL2 Assets" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Text2}"/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#c42b1c"/><Setter TargetName="t" Property="Foreground" Value="White"/></Trigger>
+                <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Background" Value="#c84031"/></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate></Button.Template>
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <Grid Margin="32,8,32,28">
+        <!-- ===== Welcome: what will happen, and the choices ===== -->
+        <StackPanel x:Name="welcome">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Image Source="pack://application:,,,/icon.png" Width="64" Height="64" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Top"/>
+            <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+              <TextBlock x:Name="heading" Style="{StaticResource Title}" Text="Install telnes"/>
+              <TextBlock x:Name="subheading" Style="{StaticResource Desc}" FontSize="14" Text="A music player for YouTube Music, with lyrics timed word by word."/>
+            </StackPanel>
+          </Grid>
+
+          <TextBlock Text="What telnes needs" Style="{StaticResource Name}" Foreground="{StaticResource Muted}" FontSize="12.5" Margin="4,24,0,8"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Grid Style="{StaticResource Row}">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid Width="24" Height="24" VerticalAlignment="Top" Margin="0,1,12,0">
+                  <Ellipse x:Name="wvDot" Fill="{StaticResource Success}"/>
+                  <Path x:Name="wvTick" Data="M6.5,12.5 L10.5,16.5 L17.5,8.5" Stroke="{StaticResource Ink}" StrokeThickness="2.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                  <TextBlock x:Name="wvBang" Text="!" FontWeight="Black" FontSize="15" Foreground="{StaticResource Ink}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                </Grid>
+                <StackPanel Grid.Column="1">
+                  <TextBlock Style="{StaticResource Name}" Text="Microsoft Edge WebView2"/>
+                  <TextBlock x:Name="wvDesc" Style="{StaticResource Desc}" Text="Checking…"/>
+                </StackPanel>
+                <Button x:Name="wvCheck" Grid.Column="2" Style="{StaticResource TextButton}" Content="Check again" VerticalAlignment="Center" Margin="8,0,-14,0" Click="OnCheckWebView2"/>
+              </Grid>
+              <Border x:Name="wvInstallRow" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Visibility="Collapsed">
+                <Grid Style="{StaticResource Row}">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="36,0,16,0">
+                    <TextBlock Style="{StaticResource Name}" Text="Install WebView2 for me"/>
+                    <TextBlock Style="{StaticResource Desc}" Text="Setup downloads it from Microsoft (about 2 MB) and installs it. Needs the internet."/>
+                  </StackPanel>
+                  <CheckBox x:Name="wvInstall" Grid.Column="1" Style="{StaticResource Switch}" IsChecked="True" AutomationProperties.Name="Install WebView2 for me"/>
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="Options" Style="{StaticResource Name}" Foreground="{StaticResource Muted}" FontSize="12.5" Margin="4,20,0,8"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <Grid Style="{StaticResource Row}">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel Margin="0,0,16,0">
+                  <TextBlock Style="{StaticResource Name}" Text="Shortcut on the desktop"/>
+                  <TextBlock Style="{StaticResource Desc}" Text="telnes is always added to the Start menu."/>
+                </StackPanel>
+                <CheckBox x:Name="optDesktop" Grid.Column="1" Style="{StaticResource Switch}" AutomationProperties.Name="Shortcut on the desktop"/>
+              </Grid>
+              <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+                <Grid Style="{StaticResource Row}">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Style="{StaticResource Name}" Text="Start with Windows"/>
+                    <TextBlock Style="{StaticResource Desc}" Text="Opens in the system tray."/>
+                  </StackPanel>
+                  <CheckBox x:Name="optStartup" Grid.Column="1" Style="{StaticResource Switch}" AutomationProperties.Name="Start with Windows"/>
+                </Grid>
+              </Border>
+              <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+                <Grid Style="{StaticResource Row}">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,16,0">
+                    <TextBlock Style="{StaticResource Name}" Text="Update automatically"/>
+                    <TextBlock Style="{StaticResource Desc}" Text="New versions download by themselves and install when telnes closes or starts with Windows, never during a song."/>
+                  </StackPanel>
+                  <CheckBox x:Name="optUpdate" Grid.Column="1" Style="{StaticResource Switch}" AutomationProperties.Name="Update automatically"/>
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <TextBlock x:Name="whereText" Style="{StaticResource Desc}" Margin="4,16,0,0"/>
+          <TextBlock x:Name="runningNote" Style="{StaticResource Desc}" Foreground="{StaticResource Warn}" Margin="4,8,0,0" Visibility="Collapsed"
+                     Text="telnes is open. Setup closes it to install, so the music stops."/>
+
+          <Grid Margin="0,24,0,0">
+            <Button x:Name="removeBtn" Style="{StaticResource DangerText}" Content="Remove telnes" HorizontalAlignment="Left" Margin="-14,0,0,0" Visibility="Collapsed" Click="OnShowRemove"/>
+            <Button x:Name="installBtn" Style="{StaticResource Primary}" Content="Install" HorizontalAlignment="Right" MinWidth="140" IsDefault="True" Click="OnInstall"/>
+          </Grid>
+        </StackPanel>
+
+        <!-- ===== Working: a halftone row that fills up ===== -->
+        <StackPanel x:Name="working" Visibility="Collapsed" Margin="0,24,0,12">
+          <TextBlock x:Name="workTitle" Style="{StaticResource Title}" Text="Installing telnes"/>
+          <TextBlock x:Name="workStatus" Style="{StaticResource Desc}" FontSize="14" Margin="0,6,0,0" Text="Getting ready"/>
+          <ItemsControl x:Name="dots" Margin="0,28,0,0" Height="24" Focusable="False">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" VerticalAlignment="Center"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          </ItemsControl>
+          <TextBlock x:Name="workPercent" Style="{StaticResource Desc}" Margin="0,12,0,0" Text="0%"/>
+        </StackPanel>
+
+        <!-- ===== Finished (or failed) ===== -->
+        <StackPanel x:Name="finished" Visibility="Collapsed" Margin="0,24,0,0">
+          <Grid Width="56" Height="56" HorizontalAlignment="Left">
+            <Ellipse x:Name="doneDot" Fill="{StaticResource Success}"/>
+            <Path x:Name="doneTick" Data="M16,29 L24,37 L40,20" Stroke="{StaticResource Ink}" StrokeThickness="4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+            <TextBlock x:Name="doneBang" Text="!" FontWeight="Black" FontSize="30" Foreground="{StaticResource Ink}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+          </Grid>
+          <TextBlock x:Name="doneTitle" Style="{StaticResource Title}" Margin="0,20,0,0" Text="telnes is installed"/>
+          <TextBlock x:Name="doneDesc" Style="{StaticResource Desc}" FontSize="14" Margin="0,6,0,0" Text="You'll find it in the Start menu."/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,32,0,0">
+            <Button x:Name="doneClose" Style="{StaticResource Secondary}" Content="Close" MinWidth="110" Margin="0,0,12,0" Click="OnClose"/>
+            <Button x:Name="doneMain" Style="{StaticResource Primary}" Content="Open telnes" MinWidth="140" IsDefault="True" Click="OnDoneMain"/>
+          </StackPanel>
+        </StackPanel>
+
+        <!-- ===== Remove ===== -->
+        <StackPanel x:Name="remove" Visibility="Collapsed" Margin="0,24,0,0">
+          <TextBlock Style="{StaticResource Title}" Text="Remove telnes?"/>
+          <TextBlock Style="{StaticResource Desc}" FontSize="14" Margin="0,6,0,0" Text="telnes and its shortcuts are removed from this PC."/>
+          <Border Style="{StaticResource Card}" Margin="0,24,0,0">
+            <Grid Style="{StaticResource Row}">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,16,0">
+                <TextBlock Style="{StaticResource Name}" Text="Also remove my sign-in, settings and downloads"/>
+                <TextBlock Style="{StaticResource Desc}" Text="Leave this off to keep them for when you install telnes again. Removed data can't be brought back."/>
+              </StackPanel>
+              <CheckBox x:Name="removeData" Grid.Column="1" Style="{StaticResource Switch}" AutomationProperties.Name="Also remove my sign-in, settings and downloads"/>
+            </Grid>
+          </Border>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,32,0,0">
+            <Button x:Name="removeCancel" Style="{StaticResource Secondary}" Content="Cancel" MinWidth="110" Margin="0,0,12,0" IsCancel="True" Click="OnRemoveCancel"/>
+            <Button Style="{StaticResource DangerButton}" Content="Remove telnes" MinWidth="140" Click="OnRemove"/>
+          </StackPanel>
+        </StackPanel>
+      </Grid>
+    </DockPanel>
+  </Border>
+</Window>

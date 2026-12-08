@@ -3042,6 +3042,24 @@ $('offset').addEventListener('change', () => {
   applyLyricsOptions();
 });
 $('startup').addEventListener('change', () => send('setStartup', $('startup').checked ? 1 : 0));
+// Updates: the version, what the last check found, and one button that does the next sensible thing.
+let updateInfo = null;
+const showUpdate = (m) => {
+  updateInfo = m;
+  $('autoUpdate').checked = !!m.auto;
+  $('appVersion').textContent = 'telnes ' + m.version;
+  const btn = $('updateBtn');
+  btn.disabled = m.state === 'checking';
+  btn.classList.toggle('primary', m.state === 'ready');
+  btn.textContent = m.state === 'ready' ? 'Restart and update' : 'Check for updates';
+  $('updateDesc').textContent = m.state === 'checking' ? 'Checking for a new version…'
+    : m.state === 'ready' ? 'Version ' + m.ready + ' is ready.' + (m.auto ? ' It installs when telnes closes, or restart now.' : ' Restart to install it.')
+    : m.state === 'current' ? 'You have the newest version.'
+    : m.state === 'failed' ? 'Couldn’t check for updates. Check the internet connection and try again.'
+    : 'Checks for new versions on its own.';
+};
+$('autoUpdate').addEventListener('change', () => send('setAutoUpdate', $('autoUpdate').checked ? 1 : 0));
+$('updateBtn').addEventListener('click', () => send(updateInfo && updateInfo.state === 'ready' ? 'applyUpdate' : 'checkUpdate'));
 $('spotifyOn').addEventListener('change', () => send('setSpotify', $('spotifyOn').checked ? 1 : 0));
 $('spotifyFirst').checked = !!stored('spotifyFirst', false);
 $('spotifyFirst').addEventListener('change', () => store('spotifyFirst', $('spotifyFirst').checked));
@@ -3305,6 +3323,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     const api = lyricsApi();
     if (api) api.engine.pushAudio(m.t, m.e);
   }
+  else if (m.type === 'update') showUpdate(m);
   else if (m.type === 'adblock') {
     $('adblock').checked = !!m.on;
     $('adblockDesc').textContent = !m.on ? 'Off. When on, it blocks ads and updates by itself.'

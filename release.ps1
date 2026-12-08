@@ -1,35 +1,39 @@
-# Makes the ready-made download for GitHub's Releases page: telnes built with everything it needs (no .NET
-# to install), the installer, and a double-click file to run it. Writes telnes-windows-x64.zip next to
-# this script (not part of the code: upload it on the Releases page).
+# Makes the download for GitHub's Releases page: telnes-setup.exe, one file that installs, updates and
+# removes telnes (see src\TelnesSetup). It carries telnes built with everything it needs (no .NET to install).
+# Upload telnes-setup.exe to a release tagged v<version> (the <Version> in YTMusicDesktop.csproj); telnes'
+# automatic updates look for exactly that file name on the newest release.
 $ErrorActionPreference = 'Stop'
 $work = Join-Path $env:TEMP 'telnes-release'
-$folder = Join-Path $work 'telnes'
-$zip = Join-Path $PSScriptRoot 'telnes-windows-x64.zip'
+$app = Join-Path $work 'app'
+$zip = Join-Path $work 'telnes.zip'
+$out = Join-Path $PSScriptRoot 'telnes-setup.exe'
 if (Test-Path $work) { Remove-Item $work -Recurse -Force -Confirm:$false }
-New-Item -ItemType Directory -Force $folder | Out-Null
+New-Item -ItemType Directory -Force $app | Out-Null
 
 $project = Join-Path $PSScriptRoot 'src\YTMusicDesktop\YTMusicDesktop.csproj'
-dotnet publish $project -c Release -r win-x64 --self-contained true -o (Join-Path $folder 'app') -v quiet -nologo
+$version = ([xml](Get-Content $project)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+$setupProject = Join-Path $PSScriptRoot 'src\TelnesSetup\TelnesSetup.csproj'
+$setupVersion = ([xml](Get-Content $setupProject)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+if ($version -ne $setupVersion) { throw "telnes is $version but setup is $setupVersion: give both the same <Version>." }
+
+dotnet publish $project -c Release -r win-x64 --self-contained true -o $app -v quiet -nologo
 if ($LASTEXITCODE -ne 0) { throw 'The build failed, so no download was made.' }
-# Debug symbols aren't needed to run it.
-Get-ChildItem (Join-Path $folder 'app') -Recurse -Filter *.pdb | Remove-Item -Force -Confirm:$false
+Get-ChildItem $app -Recurse -Filter *.pdb | Remove-Item -Force -Confirm:$false # (debug symbols aren't needed)
+Set-Content (Join-Path $app 'version.txt') $version -Encoding ascii -NoNewline
+Compress-Archive -Path (Join-Path $app '*') -DestinationPath $zip -CompressionLevel Optimal
 
-Copy-Item (Join-Path $PSScriptRoot 'install.ps1') $folder
-Set-Content (Join-Path $folder 'Install telnes.cmd') -Encoding ascii -Value @'
-@echo off
-rem Installs telnes for this Windows user (no administrator rights needed), then starts it.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1"
-if errorlevel 1 (pause & exit /b 1)
-start "" "%LOCALAPPDATA%\Programs\telnes\telnes.exe"
-'@
-Set-Content (Join-Path $folder 'Uninstall telnes.cmd') -Encoding ascii -Value @'
-@echo off
-rem Removes telnes. Sign-ins and settings stay in %LOCALAPPDATA%\YTMusicDesktop.
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1" -Uninstall
-pause
-'@
+dotnet build $setupProject -c Release -o (Join-Path $work 'setup') -v quiet -nologo
+if ($LASTEXITCODE -ne 0) { throw 'The setup program failed to build, so no download was made.' }
 
-if (Test-Path $zip) { Remove-Item $zip -Force -Confirm:$false }
-Compress-Archive -Path $folder -DestinationPath $zip
+# [setup program][telnes zip][the zip's length, 8 bytes]["TLNSPAY1"] (read by TelnesSetup\Payload.cs)
+$f = [IO.File]::Create($out)
+try {
+    $s = [IO.File]::OpenRead((Join-Path $work 'setup\telnes-setup.exe')); $s.CopyTo($f); $s.Close()
+    $z = [IO.File]::OpenRead($zip); $length = $z.Length; $z.CopyTo($f); $z.Close()
+    $f.Write([BitConverter]::GetBytes([long]$length), 0, 8)
+    $mark = [Text.Encoding]::ASCII.GetBytes('TLNSPAY1'); $f.Write($mark, 0, 8)
+} finally { $f.Close() }
 Remove-Item $work -Recurse -Force -Confirm:$false
-"Made $zip ({0:N0} MB)" -f ((Get-Item $zip).Length / 1MB)
+
+"Made telnes-setup.exe for version $version ({0:N0} MB). Upload it to a release tagged v$version." -f ((Get-Item $out).Length / 1MB)
+"SHA-256: " + (Get-FileHash $out -Algorithm SHA256).Hash
