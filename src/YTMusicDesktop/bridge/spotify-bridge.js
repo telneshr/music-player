@@ -68,9 +68,18 @@
     return c && [...c.querySelectorAll('button')].find((b) => /shuffle/i.test(b.getAttribute('aria-label') || ''));
   };
   // The tick beside the song: checked when it's in your Liked Songs (or a playlist of yours).
+  // Only the song's own tick: the one nearest the song's title. (2026-12-08: playing from an album, another
+  // tick in the widget belonged to the album, and a playlist picked in its list got the whole album.)
   const likeButton = () => {
     const w = nowPlaying();
-    return w && [...w.querySelectorAll('button[aria-checked]')].find((b) => b.getAttribute('data-testid') !== 'cover-art-button');
+    if (!w) return null;
+    const ticks = [...w.querySelectorAll('button[aria-checked]')].filter((b) => b.getAttribute('data-testid') !== 'cover-art-button'
+      && !b.closest('a[href*="/album/"], a[href*="/playlist/"], a[href*="/artist/"]'));
+    const title = w.querySelector('[data-testid="context-item-info-title"], [data-testid="context-item-link"], a[href*="/track/"]');
+    if (!title) return ticks.length === 1 ? ticks[0] : null;
+    // (How many steps up from the tick until a box holds the title too: the song's tick shares a small box with it.)
+    const steps = (b) => { let n = 0; for (let x = b; x && !x.contains(title); x = x.parentElement) n++; return n; };
+    return ticks.map((b) => [b, steps(b)]).sort((a, b) => a[1] - b[1]).map(([b]) => b)[0] || null;
   };
 
   // The bar is redrawn only while the page is drawn, so it stops while the window is hidden: its time

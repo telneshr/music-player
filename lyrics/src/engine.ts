@@ -114,9 +114,9 @@ interface AiWrittenEntry { at: number; r: LrcRecord; hint: string; language: str
 // hand: lines of the AI's timing of them fixed by hand since (it leaves them as they are, unless marked).
 interface YourWordsEntry { at: number; text: string; timed: OwnTiming['lines'] | null; r: LrcRecord; checked?: boolean; hand?: number[] }
 /** A note on the lyrics, as a bullet point: something good, or a problem. */
-interface ReviewNote { good: boolean; text: string }
 // timing/words: out of 10, 0 = not scored. (Older scores kept two notes, timingNote/wordsNote: read as bullets.)
-interface SongReview { source: string; timing: number; words: number; notes: ReviewNote[]; at: number; timingNote?: string; wordsNote?: string }
+// The person's score of a song's lyrics (v 2, 2026-12-08: one score; older ones with a timing and a words score are dropped).
+interface SongReview { v: 2; source: string; score: number; notes: string[]; explicit: boolean | null; at: number }
 // A line starting with a time, as in an .lrc file: [01:23.45]
 const LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
 /** A line the AI wrote: when it starts and ends, its words, each word's start (null: not placed) and
@@ -958,7 +958,7 @@ export class LyricsEngine implements LyricsHost {
     const e = s.mine ? this.store.get<OwnTimingEntry>(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
     if (e && f && f.lrclib > 0 && e.checked) return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: 'telnes-sync' });
     const r = this.review(), src = this.shownSource();
-    if (r && r.current && r.timing && r.words && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src });
+    if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src });
     return null;
   }
   // Songs whose timing telnes.de was asked for this session (asked once each).
@@ -1580,31 +1580,32 @@ export class LyricsEngine implements LyricsHost {
   shownSource(): string | null {
     return this.key && this.showing ? sourceOf(this.showing) : null;
   }
-  /** The person's score of this song's lyrics, if they gave one: the source they chose, the timing
-   *  and the words out of 10, and their notes. "current" says the same source still shows. */
+  /** The person's score of this song's lyrics, if they gave one: the source they scored, one score out of
+   *  10 (0: not scored), their notes (plain bullet points) and whether the song is explicit (null: not said).
+   *  "current" says the same source still shows. A score kept in the old way (timing and words) is dropped. */
   review(): (SongReview & { current: boolean }) | null {
     if (!this.key) return null;
-    const r = this.store.get<SongReview>('review:' + this.key);
+    const k = 'review:' + this.key;
+    const r = this.store.get<SongReview>(k);
     if (!r) return null;
-    const notes: ReviewNote[] = Array.isArray(r.notes) ? r.notes.filter((x) => x && typeof x.text === 'string').map((x) => ({ good: !!x.good, text: x.text }))
-      : [r.timingNote, r.wordsNote].filter((x): x is string => !!x && !!x.trim()).map((text) => ({ good: false, text: text.trim() }));
-    return { source: r.source, timing: Number(r.timing) || 0, words: Number(r.words) || 0, notes, at: r.at, current: r.source === this.shownSource() };
+    if (r.v !== 2) { this.store.remove(k); return null; }
+    const notes = (Array.isArray(r.notes) ? r.notes : []).filter((x): x is string => typeof x === 'string' && !!x.trim());
+    return { v: 2, source: r.source, score: Number(r.score) || 0, notes, explicit: typeof r.explicit === 'boolean' ? r.explicit : null, at: r.at, current: r.source === this.shownSource() };
   }
-  /** Keeps the score and notes for the source showing now (null forgets them). Scores are 1-10, or 0 for
-   *  not scored; notes are bullets (at most 50, each up to 300 letters). Nothing to keep forgets it too.
-   *  (It doesn't check a timing made here: that stays the person's own "The timing is right".) */
-  setReview(r: { timing: number; words: number; notes: ReviewNote[] } | null): void {
+  /** Keeps the score, notes and explicit mark for the source showing now (null forgets them). The score is
+   *  1-10, or 0 for not scored; notes are bullets (at most 50, each up to 300 letters). Nothing to keep
+   *  forgets it too. (It doesn't check a timing made here: that stays the person's own "The timing is right".) */
+  setReview(r: { score: number; notes: string[]; explicit: boolean | null } | null): void {
     if (!this.key) return;
     const k = 'review:' + this.key;
     if (!r) { this.store.remove(k); this.onChange('lyrics'); return; }
     const source = this.shownSource();
     if (!source) return;
-    const n = (x: number) => (Number(x) > 0 ? Math.max(1, Math.min(10, Math.round(Number(x)))) : 0);
-    const notes = (Array.isArray(r.notes) ? r.notes : []).map((x) => ({ good: !!(x && x.good), text: String((x && x.text) || '').replace(/s+/g, ' ').trim().slice(0, 300) }))
-      .filter((x) => x.text).slice(0, 50);
-    const timing = n(r.timing), words = n(r.words);
-    if (!timing && !words && !notes.length) { this.store.remove(k); this.onChange('lyrics'); return; }
-    this.store.set(k, { source, timing, words, notes, at: this.now() } satisfies SongReview);
+    const score = Number(r.score) > 0 ? Math.max(1, Math.min(10, Math.round(Number(r.score)))) : 0;
+    const notes = (Array.isArray(r.notes) ? r.notes : []).map((x) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)).filter(Boolean).slice(0, 50);
+    const explicit = typeof r.explicit === 'boolean' ? r.explicit : null;
+    if (!score && !notes.length && explicit === null) { this.store.remove(k); this.onChange('lyrics'); return; }
+    this.store.set(k, { v: 2, source, score, notes, explicit, at: this.now() } satisfies SongReview);
     this.onChange('lyrics');
   }
   // ---------- tying the AI's timing of the person's own words to an LRCLIB upload ----------

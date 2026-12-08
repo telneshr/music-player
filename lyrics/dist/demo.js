@@ -7478,7 +7478,7 @@ ${JSON.stringify(lines)}` }] }],
       const e = s.mine ? this.store.get(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
       if (e && f && f.lrclib > 0 && e.checked) return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: "telnes-sync" });
       const r = this.review(), src = this.shownSource();
-      if (r && r.current && r.timing && r.words && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src });
+      if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src });
       return null;
     }
     // Songs whose timing telnes.de was asked for this session (asked once each).
@@ -8169,18 +8169,24 @@ ${JSON.stringify(lines)}` }] }],
     shownSource() {
       return this.key && this.showing ? sourceOf(this.showing) : null;
     }
-    /** The person's score of this song's lyrics, if they gave one: the source they chose, the timing
-     *  and the words out of 10, and their notes. "current" says the same source still shows. */
+    /** The person's score of this song's lyrics, if they gave one: the source they scored, one score out of
+     *  10 (0: not scored), their notes (plain bullet points) and whether the song is explicit (null: not said).
+     *  "current" says the same source still shows. A score kept in the old way (timing and words) is dropped. */
     review() {
       if (!this.key) return null;
-      const r = this.store.get("review:" + this.key);
+      const k = "review:" + this.key;
+      const r = this.store.get(k);
       if (!r) return null;
-      const notes = Array.isArray(r.notes) ? r.notes.filter((x) => x && typeof x.text === "string").map((x) => ({ good: !!x.good, text: x.text })) : [r.timingNote, r.wordsNote].filter((x) => !!x && !!x.trim()).map((text) => ({ good: false, text: text.trim() }));
-      return { source: r.source, timing: Number(r.timing) || 0, words: Number(r.words) || 0, notes, at: r.at, current: r.source === this.shownSource() };
+      if (r.v !== 2) {
+        this.store.remove(k);
+        return null;
+      }
+      const notes = (Array.isArray(r.notes) ? r.notes : []).filter((x) => typeof x === "string" && !!x.trim());
+      return { v: 2, source: r.source, score: Number(r.score) || 0, notes, explicit: typeof r.explicit === "boolean" ? r.explicit : null, at: r.at, current: r.source === this.shownSource() };
     }
-    /** Keeps the score and notes for the source showing now (null forgets them). Scores are 1-10, or 0 for
-     *  not scored; notes are bullets (at most 50, each up to 300 letters). Nothing to keep forgets it too.
-     *  (It doesn't check a timing made here: that stays the person's own "The timing is right".) */
+    /** Keeps the score, notes and explicit mark for the source showing now (null forgets them). The score is
+     *  1-10, or 0 for not scored; notes are bullets (at most 50, each up to 300 letters). Nothing to keep
+     *  forgets it too. (It doesn't check a timing made here: that stays the person's own "The timing is right".) */
     setReview(r) {
       if (!this.key) return;
       const k = "review:" + this.key;
@@ -8191,15 +8197,15 @@ ${JSON.stringify(lines)}` }] }],
       }
       const source = this.shownSource();
       if (!source) return;
-      const n = (x) => Number(x) > 0 ? Math.max(1, Math.min(10, Math.round(Number(x)))) : 0;
-      const notes = (Array.isArray(r.notes) ? r.notes : []).map((x) => ({ good: !!(x && x.good), text: String(x && x.text || "").replace(/s+/g, " ").trim().slice(0, 300) })).filter((x) => x.text).slice(0, 50);
-      const timing = n(r.timing), words2 = n(r.words);
-      if (!timing && !words2 && !notes.length) {
+      const score2 = Number(r.score) > 0 ? Math.max(1, Math.min(10, Math.round(Number(r.score)))) : 0;
+      const notes = (Array.isArray(r.notes) ? r.notes : []).map((x) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, 300)).filter(Boolean).slice(0, 50);
+      const explicit = typeof r.explicit === "boolean" ? r.explicit : null;
+      if (!score2 && !notes.length && explicit === null) {
         this.store.remove(k);
         this.onChange("lyrics");
         return;
       }
-      this.store.set(k, { source, timing, words: words2, notes, at: this.now() });
+      this.store.set(k, { v: 2, source, score: score2, notes, explicit, at: this.now() });
       this.onChange("lyrics");
     }
     // ---------- tying the AI's timing of the person's own words to an LRCLIB upload ----------
@@ -9935,6 +9941,19 @@ ${JSON.stringify(lines)}` }] }],
       else out = { name: "LRCLIB", icon: SOURCE_ICONS.lrclib, page: ["Open on LRCLIB", lrclib(id)], text: ["Lyrics from ", b("LRCLIB")] };
       if (e.ownPick) out.text.push(" · your pick");
       return out;
+    }
+    /** The lyrics' source for the score card: its name, its icon ('' for none), the credit line as text,
+     *  and its page (the link's words and what opens it), or null with no lyrics. */
+    creditCard() {
+      const i = this.sourceInfo();
+      if (!i) return null;
+      return {
+        name: i.name,
+        icon: i.icon,
+        label: i.text.map((t) => typeof t === "string" ? t : t.textContent || "").join(""),
+        openLabel: i.page ? i.page[0] : "",
+        open: i.page ? i.page[1] : null
+      };
     }
     showCredit() {
       const box = this.credit, info = this.sourceInfo();

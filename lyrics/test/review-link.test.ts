@@ -53,7 +53,7 @@ async function yourWordsTimed(byId: ById, storage = new MemoryStorage()) {
   assert.deepEqual(x.e.yourWordsShown(), { timed: true });
   return { ...x, key: req.key };
 }
-const score = { timing: 7, words: 9, notes: [{ good: false, text: 'a little late' }, { good: true, text: 'fine' }] };
+const score = { score: 7, notes: ['a little late', 'fine'], explicit: true };
 
 test('shownSource names what shows, and review is null before any score', async () => {
   const { e } = engine(null);
@@ -65,30 +65,43 @@ test('shownSource names what shows, and review is null before any score', async 
   assert.equal(e.review(), null);
 });
 
-test('setReview clamps and rounds, keeps bullet notes, stores under review:<song key>, and null forgets it', async () => {
+test('setReview: one score, plain notes, explicit; stores under review:<song key>; null forgets it', async () => {
   const { e, storage } = engine(null);
   e.setTrack(song);
   await until(() => e.model.kind === 'synced');
-  e.setReview({ timing: 14, words: 0.4, notes: [{ good: true, text: 'x'.repeat(500) }, { good: false, text: '  ok  ' }, { good: true, text: '   ' }] });
+  e.setReview({ score: 14, notes: ['x'.repeat(500), '  second   verse  ', '   '], explicit: null });
   const r = e.review()!;
-  assert.equal(r.timing, 10);
-  assert.equal(r.words, 1);
+  assert.equal(r.score, 10);
   assert.equal(r.notes.length, 2);
-  assert.equal(r.notes[0].text.length, 300);
-  assert.deepEqual(r.notes[1], { good: false, text: 'ok' });
+  assert.equal(r.notes[0].length, 300);
+  assert.equal(r.notes[1], 'second verse'); // (its s's stay)
+  assert.equal(r.explicit, null);
   assert.equal(r.source, 'LRCLIB');
   assert.equal(r.current, true);
   assert.ok(r.at > 0);
   assert.equal(keysOf(storage, 'review:' + e.key).length, 1);
-  e.setReview({ timing: 6.6, words: 5.4, notes: [] });
-  assert.deepEqual([e.review()!.timing, e.review()!.words], [7, 5]);
-  // Notes alone (no scores) are kept; nothing at all forgets it.
-  e.setReview({ timing: 0, words: 0, notes: [{ good: true, text: 'chorus spot on' }] });
-  assert.deepEqual([e.review()!.timing, e.review()!.words, e.review()!.notes.length], [0, 0, 1]);
-  e.setReview({ timing: 0, words: 0, notes: [] });
+  e.setReview({ score: 6.6, notes: [], explicit: false });
+  assert.deepEqual([e.review()!.score, e.review()!.explicit], [7, false]);
+  // Notes alone, or only the explicit mark, are kept; nothing at all forgets it.
+  e.setReview({ score: 0, notes: ['chorus spot on'], explicit: null });
+  assert.deepEqual([e.review()!.score, e.review()!.notes], [0, ['chorus spot on']]);
+  e.setReview({ score: 0, notes: [], explicit: true });
+  assert.equal(e.review()!.explicit, true);
+  e.setReview({ score: 0, notes: [], explicit: null });
   assert.equal(e.review(), null);
   e.setReview(score);
   e.setReview(null);
+  assert.equal(e.review(), null);
+  assert.equal(keysOf(storage, 'review:').length, 0);
+});
+
+test('an old score (timing and words) is dropped', async () => {
+  const { e, storage } = engine(null);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  e.setReview(score);
+  const k = keysOf(storage, 'review:' + e.key)[0];
+  storage.setItem(k, JSON.stringify({ source: 'LRCLIB', timing: 8, words: 9, notes: [{ good: true, text: 'ok' }], at: 1 }));
   assert.equal(e.review(), null);
   assert.equal(keysOf(storage, 'review:').length, 0);
 });
@@ -232,19 +245,18 @@ test('linkLrclib: the timing becomes the song\'s own (made by the AI) for the up
   const r = e.review()!;
   assert.equal(r.source, 'Your timing');
   assert.equal(r.current, true);
-  assert.deepEqual([r.timing, r.words], [7, 9]);
+  assert.equal(r.score, 7);
 });
 
 test('linkLrclib: kept after the song is played again, and a score of another source stays where it was', async () => {
   const t = await yourWordsTimed(linked());
   // A score of the upload's own source, not of the person's words: not moved.
-  (t.e as unknown as { store: { set(k: string, v: unknown): void } }).store.set('review:' + t.key, { source: 'LRCLIB', timing: 3, words: 4, timingNote: 'old note', wordsNote: '', at: 1 });
+  (t.e as unknown as { store: { set(k: string, v: unknown): void } }).store.set('review:' + t.key, { v: 2, source: 'LRCLIB', score: 3, notes: ['old note'], explicit: null, at: 1 });
   assert.equal((await t.e.checkLrclibLink(777)).ok, true);
   assert.equal(t.e.linkLrclib(), true);
   assert.equal(t.e.review()!.source, 'LRCLIB');
   assert.equal(t.e.review()!.current, false);
-  // (an older score's notes read as bullets)
-  assert.deepEqual(t.e.review()!.notes, [{ good: false, text: 'old note' }]);
+  assert.deepEqual(t.e.review()!.notes, ['old note']);
 
   const again = engine(linked(), t.storage);
   again.e.setTrack(song);

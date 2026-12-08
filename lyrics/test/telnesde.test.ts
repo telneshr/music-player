@@ -123,13 +123,13 @@ test('Send to telnes.de: a timing made here goes once it is marked right (by han
   await until(() => e.model.kind === 'synced');
   assert.equal(e.telnesDeDraft(), null); // (nothing checked yet)
   // Scored (t✓): the source goes, no timing.
-  e.setReview({ timing: 9, words: 8, notes: [] });
+  e.setReview({ score: 9, notes: [], explicit: null });
   const scored = JSON.parse(e.telnesDeDraft()!);
   assert.equal(scored.source, 'LRCLIB');
   assert.equal(scored.timing, undefined);
   assert.equal(scored.video, 'abcdefghijk'); // (the song's YouTube video, for its page on telnes.de)
-  // Only one score given: not checked yet, nothing to send.
-  e.setReview({ timing: 9, words: 0, notes: [] });
+  // Notes only, no score: not checked yet, nothing to send.
+  e.setReview({ score: 0, notes: ['ok'], explicit: null });
   assert.equal(e.telnesDeDraft(), null);
   // Timed by the AI: not until the person says the timing is right.
   const req = e.aiRequest()!;

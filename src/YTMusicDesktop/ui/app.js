@@ -1510,14 +1510,14 @@ function tsCheckBox(cls) {
 }
 // The gold label by the cover. Lyrics timed on this PC (by hand or by the AI) get "telnes | sync test"
 // until the person says the timing is right, then "telnes | sync". Lyrics from anywhere else get the
-// t✓ label: quiet until the person scores them (timing and words out of 10), then gold and emerald.
-// Either opens the card with the scores and the good/problem notes.
+// t✓ label: quiet until the person scores them (out of 10), then gold and emerald.
+// Either opens the card with the score and the notes.
 function showLocalSync(api = lyricsApi(), wordSynced = false) {
   const e = api && api.engine;
   const local = e && e.localSync ? e.localSync() : null;
   const review = e && e.review ? e.review() : null;
   const mine = review && review.current ? review : null;
-  const scored = !!(mine && mine.timing && mine.words);
+  const scored = !!(mine && mine.score);
   const shown = !!(e && e.shownSource && e.shownSource());
   const flag = $('tsyncFlag');
   // telnes sync stands above t✓: a song timed here shows only "telnes | sync", and its card holds the
@@ -1536,39 +1536,19 @@ function showLocalSync(api = lyricsApi(), wordSynced = false) {
     else if (kind === 'scored-split') flag.replaceChildren(withKids(make('span', 'tsgold'), make('span', 'tsname tsmark', 't')), tsCheckBox('tsgreen'));
     else flag.replaceChildren(make('span', 'tsname', 'telnes'), make('span', 'tsline'), make('span', 'tsword', kind === 'sync' ? 'sync' : 'sync test'));
   }
-  const scores = mine && (mine.timing || mine.words) ? ' Your score: timing ' + (mine.timing || '–') + '/10, words ' + (mine.words || '–') + '/10.' : '';
-  const notes = mine && mine.notes.length ? ' ' + mine.notes.length + (mine.notes.length === 1 ? ' note.' : ' notes.') : '';
-  flag.setAttribute('aria-label', local ? (local.checked ? 'telnes-sync' : 'telnes-sync test') : scored ? 'Checked, timing ' + mine.timing + ' of 10, words ' + mine.words + ' of 10' : 'Score these lyrics');
-  flag.title = (local ? (local.checked ? 'Timed on this PC, and you said the timing is right.' : 'Timed on this PC, not checked yet.')
-    : scored ? 'You checked these lyrics.' : 'Not checked yet.') + scores + notes + ' Click to ' + (mine ? 'see or change your score and notes' : local && !local.checked ? 'check and score it' : 'score it');
+  // (Nothing shows on hover: the score is only on the card the label opens.)
+  flag.setAttribute('aria-label', (local ? (local.checked ? 'telnes-sync' : 'telnes-sync test') : scored ? 'Checked' : 'Not checked yet')
+    + (mine ? '. Open your score and notes' : '. Score these lyrics'));
+  flag.removeAttribute('title');
   all('[data-art]').forEach((x) => { x.classList.toggle('tsync', !!local); x.classList.toggle('checked', scored && !local); x.classList.toggle('wordsync', wordSynced && !local && !scored); });
   if (syncPop) fillSyncPop();
 }
 
 // ---- the score card: over the label (or the lyrics), where the person scores the lyrics shown ----
+// One score out of 10 (a big number and a slider), notes as plain bullet points, the lyrics' source with
+// its logo and page, and whether the song is explicit. The score shows only here, never on the label.
 let syncPop = null;
-function scoreScale(name, value, onPick) {
-  const row = make('div', 'scscale');
-  row.setAttribute('role', 'radiogroup');
-  row.setAttribute('aria-label', name + ', out of 10');
-  for (let i = 1; i <= 10; i++) {
-    const b = make('button', 'scdot' + (value && i <= value ? ' on' : '') + (i === value ? ' at' : ''), String(i));
-    b.type = 'button';
-    b.setAttribute('role', 'radio');
-    b.setAttribute('aria-checked', String(i === value));
-    b.tabIndex = i === (value || 1) ? 0 : -1;
-    b.addEventListener('click', () => onPick(i));
-    b.addEventListener('keydown', (ev) => {
-      const step = ev.key === 'ArrowRight' || ev.key === 'ArrowUp' ? 1 : ev.key === 'ArrowLeft' || ev.key === 'ArrowDown' ? -1 : 0;
-      if (!step) return;
-      ev.preventDefault();
-      onPick(Math.max(1, Math.min(10, (value || 0) + step)), true);
-    });
-    row.append(b);
-  }
-  return row;
-}
-function fillSyncPop(focusScale) {
+function fillSyncPop(focus) {
   const ctx = syncPop, api = lyricsApi(), e = api && api.engine;
   if (!ctx || !e) return;
   const source = e.shownSource ? e.shownSource() : null;
@@ -1576,10 +1556,25 @@ function fillSyncPop(focusScale) {
   const review = e.review ? e.review() : null;
   const body = $('syncPopBody');
   body.replaceChildren();
-  $('syncPopHead').textContent = local ? (local.checked ? 'telnes sync' : 'telnes sync test') : review && review.current && review.timing && review.words ? 'Checked' : 'Score these lyrics';
+  $('syncPopHead').textContent = local ? (local.checked ? 'telnes sync' : 'telnes sync test') : review && review.current && review.score ? 'Checked' : 'Score these lyrics';
   if (!source) { body.append(make('p', 'spnote', 'No timed lyrics show for this song, so there’s nothing to score.')); return; }
-  const from = make('p', 'scfrom');
-  from.append(make('span', 'scmuted', 'Lyrics from '), make('b', '', source));
+
+  // Where the lyrics come from: the source's logo, its credit line, and its page.
+  const card = api.view && api.view.creditCard ? api.view.creditCard() : null;
+  const from = make('div', 'scsource');
+  const logo = make('span', 'sclogo');
+  if (card && card.icon) { const img = make('img'); img.alt = ''; img.src = card.icon; img.onerror = () => logo.replaceChildren(svgIcon('lyrics')); logo.append(img); }
+  else logo.append(svgIcon('lyrics'));
+  const what = make('span', 'scsrctext');
+  what.append(make('span', 'scsrcname', card ? card.name : source));
+  if (card && card.label && card.label !== 'Lyrics from ' + card.name) what.append(make('span', 'scmuted', card.label));
+  from.append(logo, what);
+  if (card && card.open) {
+    const go = make('button', 'textbtn scopen', card.openLabel || 'Open');
+    go.type = 'button';
+    go.addEventListener('click', () => card.open());
+    from.append(go);
+  }
   body.append(from);
   if (review && !review.current) body.append(make('p', 'scnote', 'You scored the lyrics from ' + review.source + ' before. Saving scores the ones from ' + source + ' instead.'));
   if (local) {
@@ -1592,90 +1587,118 @@ function fillSyncPop(focusScale) {
     body.append(row);
   }
   const draft = ctx.draft;
-  const part = (key, name) => {
-    const wrap = make('div', 'scpart');
-    const head = make('div', 'schead');
-    head.append(make('span', 'sclabel', name), make('span', 'scvalue', draft[key] ? draft[key] + '/10' : 'not scored'));
-    const scale = scoreScale(name, draft[key], (n, keyboard) => { draft[key] = n; fillSyncPop(keyboard ? key : null); });
-    wrap.append(head, scale);
-    body.append(wrap);
-    if (focusScale === key) { const at = scale.querySelector('.at'); if (at) at.focus(); }
-  };
-  part('timing', 'Timing');
-  part('words', 'Words');
 
-  // Notes: bullet points, each something good (green) or a problem (red). The dot switches it.
+  // The score: a big number, and a slider from 1 to 10 under it.
+  const sc = make('div', 'scscore');
+  const big = make('div', 'scbig' + (draft.score ? '' : ' none'));
+  big.append(make('span', 'scnum', draft.score ? String(draft.score) : '–'), make('span', 'scof', '/10'));
+  const slider = make('input', 'scslider');
+  slider.type = 'range'; slider.min = '1'; slider.max = '10'; slider.step = '1';
+  slider.value = String(draft.score || 5);
+  slider.classList.toggle('unset', !draft.score);
+  slider.setAttribute('aria-label', 'Score, out of 10');
+  slider.setAttribute('aria-valuetext', draft.score ? draft.score + ' out of 10' : 'Not scored');
+  const paint = () => { slider.style.setProperty('--fill', ((Number(slider.value) - 1) / 9 * 100) + '%'); };
+  paint();
+  const pick = () => {
+    draft.score = Number(slider.value);
+    big.classList.remove('none');
+    big.firstChild.textContent = String(draft.score);
+    slider.classList.remove('unset');
+    slider.setAttribute('aria-valuetext', draft.score + ' out of 10');
+    paint();
+    big.classList.remove('bump'); void big.offsetWidth; big.classList.add('bump');
+    updateSave();
+  };
+  slider.addEventListener('input', pick);
+  // (A click on the slider's knob where it already sits still gives that score.)
+  slider.addEventListener('pointerup', () => { if (!draft.score) pick(); });
+  const ends = make('div', 'scends');
+  ends.append(make('span', '', 'Poor'), make('span', '', 'Perfect'));
+  sc.append(big, slider, ends);
+  body.append(sc);
+  if (focus === 'score') requestAnimationFrame(() => slider.focus());
+
+  // Notes: plain bullet points.
   const notes = make('div', 'scpart');
-  const nhead = make('div', 'schead');
-  nhead.append(make('span', 'sclabel', 'Notes'));
-  notes.append(nhead);
+  notes.append(make('span', 'sclabel', 'Notes'));
   const list = make('ul', 'sclist');
-  draft.notes.forEach((n, i) => {
-    const li = make('li', 'scitem' + (n.good ? ' good' : ' bad'));
-    const kind = make('button', 'sckind');
-    kind.type = 'button';
-    kind.setAttribute('aria-label', (n.good ? 'Good' : 'Problem') + '. Click to make it ' + (n.good ? 'a problem' : 'good'));
-    kind.title = n.good ? 'Good (click: a problem)' : 'A problem (click: good)';
-    kind.addEventListener('click', () => { n.good = !n.good; fillSyncPop('note' + i); });
+  draft.notes.forEach((text, i) => {
+    const li = make('li', 'scitem');
     const rm = make('button', 'scrm');
     rm.type = 'button';
     rm.setAttribute('aria-label', 'Remove this note');
     rm.title = 'Remove';
     rm.textContent = '×';
     rm.addEventListener('click', () => { draft.notes.splice(i, 1); fillSyncPop('add'); });
-    li.append(kind, make('span', 'sctext', n.text), rm);
+    li.append(make('span', 'sctext', text), rm);
     list.append(li);
-    if (focusScale === 'note' + i) requestAnimationFrame(() => kind.focus());
   });
   if (draft.notes.length) notes.append(list);
   const add = make('form', 'scadd');
-  const pick = make('button', 'sckind sckindpick' + (ctx.addGood ? ' good' : ' bad'));
-  pick.type = 'button';
-  pick.append(make('span', 'dot'), make('span', '', ctx.addGood ? 'Good' : 'Problem'));
-  pick.title = 'What the next note is: click to switch';
-  pick.setAttribute('aria-label', 'Next note is ' + (ctx.addGood ? 'good' : 'a problem') + '. Click to switch');
-  pick.addEventListener('click', () => { ctx.addGood = !ctx.addGood; ctx.addText = input.value; fillSyncPop('pick'); });
   const input = make('input', 'scinput');
   input.type = 'text';
   input.maxLength = 300;
-  input.placeholder = ctx.addGood ? 'e.g. chorus spot on' : 'e.g. second verse a bit early';
+  input.placeholder = draft.notes.length ? 'Add another note' : 'Add a note, then press Enter';
   input.value = ctx.addText || '';
   input.setAttribute('aria-label', 'A new note');
-  input.addEventListener('input', () => { ctx.addText = input.value; });
+  input.addEventListener('input', () => { ctx.addText = input.value; updateSave(); });
   add.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const text = input.value.replace(/\s+/g, ' ').trim();
     if (!text || draft.notes.length >= 50) return;
-    draft.notes.push({ good: !!ctx.addGood, text });
+    draft.notes.push(text);
     ctx.addText = '';
     fillSyncPop('add');
   });
-  add.append(pick, input);
+  add.append(input);
   notes.append(add);
   body.append(notes);
-  if (focusScale === 'add') requestAnimationFrame(() => input.focus());
-  if (focusScale === 'pick') requestAnimationFrame(() => pick.focus());
+  if (focus === 'add') requestAnimationFrame(() => input.focus());
+
+  // Explicit: yes, no, or not said. YouTube Music's own mark, when it has one, is chosen at first.
+  const ex = make('div', 'scpart scexplicit');
+  const exl = make('span', 'sclabel', 'Explicit');
+  exl.id = 'scExplicitLabel';
+  const group = make('div', 'scpick');
+  group.setAttribute('role', 'radiogroup');
+  group.setAttribute('aria-labelledby', exl.id);
+  const choices = [[true, 'Explicit'], [false, 'Clean'], [null, 'Not set']].map(([v, name]) => {
+    const b = make('button', 'scchip', name);
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(draft.explicit === v));
+    if (v === true) b.prepend(explicitMark());
+    b.addEventListener('click', () => { draft.explicit = v; fillSyncPop('explicit'); });
+    return b;
+  });
+  group.append(...choices);
+  ex.append(exl, group);
+  body.append(ex);
+  if (focus === 'explicit') requestAnimationFrame(() => { const on = group.querySelector('[aria-checked="true"]'); if (on) on.focus(); });
 
   const foot = make('div', 'scfoot');
   if (review) {
-    const rm = make('button', 'textbtn danger', 'Remove score and notes');
+    const rm = make('button', 'textbtn danger', 'Remove score');
     rm.type = 'button';
-    rm.addEventListener('click', () => { e.setReview(null); ctx.draft = { timing: 0, words: 0, notes: [] }; $('syncPopStatus').textContent = 'Score and notes removed.'; });
+    rm.addEventListener('click', () => { e.setReview(null); ctx.draft = { score: 0, notes: [], explicit: null }; $('syncPopStatus').textContent = 'Score and notes removed.'; });
     foot.append(rm);
   }
   foot.append(make('span', 'spacer'));
   const save = make('button', 'btn primary', review && review.current ? 'Save changes' : 'Save');
   save.type = 'button';
-  const pending = () => (ctx.addText || '').trim();
-  save.disabled = !draft.timing && !draft.words && !draft.notes.length && !pending() && !review;
-  save.title = save.disabled ? 'Give a score or write a note first' : '';
+  const pending = () => (ctx.addText || '').replace(/\s+/g, ' ').trim();
+  const updateSave = () => {
+    save.disabled = !draft.score && !draft.notes.length && !pending() && draft.explicit === null && !review;
+    save.title = save.disabled ? 'Give a score or write a note first' : '';
+  };
+  updateSave();
   save.addEventListener('click', () => {
     // (A note typed but not added with Enter is kept too.)
-    if (pending() && draft.notes.length < 50) draft.notes.push({ good: !!ctx.addGood, text: pending().replace(/\s+/g, ' ') });
-    e.setReview({ timing: draft.timing, words: draft.words, notes: draft.notes });
+    if (pending() && draft.notes.length < 50) draft.notes.push(pending());
+    e.setReview({ score: draft.score, notes: draft.notes, explicit: draft.explicit });
     closeSyncPop(true);
-    const r = e.review();
-    toast(!r ? 'Score and notes removed' : r.timing && r.words && !local ? 'Checked: t✓ timing ' + r.timing + '/10, words ' + r.words + '/10' : 'Saved');
+    toast(e.review() ? 'Saved' : 'Score and notes removed');
   });
   foot.append(save);
   body.append(foot);
@@ -1702,8 +1725,8 @@ function openSyncPop(anchor) {
   const review = e.review();
   const a = anchor && anchor.getClientRects().length ? anchor.getBoundingClientRect() : null;
   syncPop = { id: state.id, anchor: a ? anchor : null, opener: document.activeElement, side: a && a.top < 360 && innerHeight - a.bottom > a.top ? 'below' : 'above',
-    addGood: false, addText: '',
-    draft: { timing: review ? review.timing : 0, words: review ? review.words : 0, notes: review ? review.notes.map((n) => ({ ...n })) : [] } };
+    addText: '',
+    draft: { score: review ? review.score : 0, notes: review ? review.notes.slice() : [], explicit: review ? review.explicit : currentItem().explicit ? true : null } };
   const title = state.title || document.querySelector('[data-title]').textContent;
   $('syncPopSong').textContent = [title, state.artist].filter(Boolean).join(' · ');
   $('syncPopStatus').textContent = '';

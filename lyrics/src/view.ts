@@ -786,6 +786,15 @@ export class LyricsView {
     return out;
   }
 
+  /** The lyrics' source for the score card: its name, its icon ('' for none), the credit line as text,
+   *  and its page (the link's words and what opens it), or null with no lyrics. */
+  creditCard(): { name: string; icon: string; label: string; openLabel: string; open: (() => void) | null } | null {
+    const i = this.sourceInfo();
+    if (!i) return null;
+    return { name: i.name, icon: i.icon, label: i.text.map((t) => (typeof t === 'string' ? t : t.textContent || '')).join(''),
+      openLabel: i.page ? i.page[0] : '', open: i.page ? i.page[1] : null };
+  }
+
   private showCredit() {
     const box = this.credit, info = this.sourceInfo();
     const open = !this.menu.hidden && this.menu.classList.contains('srcmenu');

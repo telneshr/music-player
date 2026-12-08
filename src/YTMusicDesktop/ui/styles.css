@@ -235,51 +235,64 @@ h1, h2, p { margin: 0; }
 /* The score card. */
 .syncpop { width: 360px; }
 .syncpop .spopbody { padding: 0 10px 2px; }
-.scfrom { font-size: 13px; padding: 2px 0 8px; }
-.scfrom b { font-weight: 700; }
+/* The score card: the lyrics' source, one big score with a slider, plain notes, explicit or not. */
 .scmuted { color: var(--muted); }
-.scnote { margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; font-size: 13px; color: var(--text-2); background: var(--hover); }
-.sclocal { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 0 0 8px; font-size: 13px; }
+.scsource { display: flex; align-items: center; gap: 12px; margin: 2px 0 12px; padding: 10px 12px; border-radius: 16px; background: var(--hover); }
+.sclogo { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--hover-2); color: var(--text-2); overflow: hidden; }
+.sclogo img { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; }
+.sclogo .ic { width: 20px; height: 20px; }
+.scsrctext { display: grid; flex: 1; min-width: 0; gap: 1px; }
+.scsrcname { font-size: 14px; font-weight: 800; }
+.scsrctext .scmuted { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scopen { flex: none; font-size: 13px; }
+.scnote { margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; font-size: 13px; color: var(--text-2); background: var(--hover); }
+.sclocal { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 0 0 12px; font-size: 13px; }
 .sclocal .textbtn { flex: none; }
-.scpart { padding: 10px 0 4px; border-top: 1px solid var(--line); }
-.schead { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 2px; }
-.sclabel { font-size: 14px; font-weight: 700; }
-.scvalue { font-size: 13px; font-weight: 700; color: var(--muted); }
-.scscale { display: flex; align-items: center; justify-content: space-between; height: 40px; }
-/* Ten halftone dots growing from 1 to 10: the score fills them in yellow. */
-.scdot { position: relative; display: grid; place-items: center; flex: 1 1 0; height: 40px; border-radius: 10px; font-size: 0; color: transparent; }
-.scdot::after { content: ""; width: calc(6px + var(--n) * 1px); height: calc(6px + var(--n) * 1px); border-radius: 50%; background: var(--hover-2); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .14); transition: background .14s cubic-bezier(.22, .8, .24, 1), transform .18s cubic-bezier(.22, .8, .24, 1); }
-.scdot:hover::after { transform: scale(1.15); background: rgba(255, 210, 63, .45); }
-.scdot.on::after { background: var(--accent); box-shadow: none; }
-.scdot.at::after { box-shadow: 0 0 0 3px rgba(255, 210, 63, .25); }
-.scdot:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
-.scdot:nth-child(1) { --n: 1; } .scdot:nth-child(2) { --n: 2; } .scdot:nth-child(3) { --n: 3; } .scdot:nth-child(4) { --n: 4; } .scdot:nth-child(5) { --n: 5; }
-.scdot:nth-child(6) { --n: 6; } .scdot:nth-child(7) { --n: 7; } .scdot:nth-child(8) { --n: 8; } .scdot:nth-child(9) { --n: 9; } .scdot:nth-child(10) { --n: 10; }
-/* Notes: bullet points, a green dot for something good, a soft red one for a problem. */
-.sclist { margin: 4px 0 2px; padding: 0; list-style: none; }
-.scitem { display: flex; align-items: flex-start; gap: 2px; border-radius: 10px; font-size: 13px; line-height: 1.4; }
+.scscore { display: grid; justify-items: center; gap: 8px; padding: 4px 4px 16px; }
+.scbig { display: flex; align-items: baseline; gap: 4px; line-height: 1; }
+.scnum { font-size: 56px; font-weight: 800; letter-spacing: -.02em; background: var(--gold-metal); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; }
+.scof { font-size: 16px; font-weight: 700; color: var(--muted); }
+.scbig.none .scnum { background: none; color: var(--muted); }
+.scbig.bump .scnum { animation: scbump .24s cubic-bezier(.22, .8, .24, 1); }
+@keyframes scbump { from { transform: scale(.86); } }
+.scscore input.scslider { --fill: 44%; width: 100%; height: 28px; margin: 0; background: none; cursor: pointer; -webkit-appearance: none; appearance: none; }
+.scscore input.scslider::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: linear-gradient(90deg, var(--accent) var(--fill), var(--hover-2) var(--fill)); }
+.scscore input.scslider.unset::-webkit-slider-runnable-track { background: var(--hover-2); }
+.scscore input.scslider::-webkit-slider-thumb { -webkit-appearance: none; opacity: 1; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 4px rgba(255, 210, 63, .22); transition: transform .14s cubic-bezier(.22, .8, .24, 1); }
+.scscore input.scslider.unset::-webkit-slider-thumb { background: var(--muted); box-shadow: none; }
+.scscore input.scslider:hover::-webkit-slider-thumb { transform: scale(1.1); }
+.scscore input.scslider:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; border-radius: 999px; }
+.scends { display: flex; justify-content: space-between; width: 100%; font-size: 12px; font-weight: 600; color: var(--muted); }
+.scpart { padding: 12px 0 8px; border-top: 1px solid var(--line); }
+.sclabel { display: block; padding-bottom: 4px; font-size: 14px; font-weight: 700; }
+.sclist { margin: 0 0 4px; padding: 0; list-style: none; }
+.scitem { display: flex; align-items: flex-start; gap: 4px; border-radius: 10px; font-size: 14px; line-height: 1.45; }
+.scitem::before { content: ""; flex: none; width: 5px; height: 5px; margin: 10px 8px 0 10px; border-radius: 50%; background: var(--text); }
 .scitem:hover { background: var(--hover); }
-.sctext { flex: 1; min-width: 0; padding: 9px 0; overflow-wrap: anywhere; color: var(--text-2); }
-.sckind { display: grid; place-items: center; flex: none; width: 32px; height: 38px; border-radius: 10px; }
-.sckind::before, .sckindpick .dot { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--dot); }
-.sckind:hover { background: var(--hover-2); }
-.syncpop .good { --dot: #35c374; } .syncpop .bad { --dot: #ff9a9a; }
-.scrm { flex: none; width: 32px; height: 38px; border-radius: 10px; color: var(--muted); font-size: 18px; line-height: 1; opacity: 0; }
+.sctext { flex: 1; min-width: 0; padding: 3px 0; overflow-wrap: anywhere; color: var(--text); }
+.scrm { flex: none; width: 28px; height: 28px; border-radius: 8px; color: var(--muted); font-size: 18px; line-height: 1; opacity: 0; }
 .scitem:hover .scrm, .scrm:focus-visible { opacity: 1; }
 .scrm:hover { color: var(--text); background: var(--hover-2); }
-.sckind:focus-visible, .scrm:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
-.scadd { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; }
-.sckindpick { display: inline-flex; gap: 7px; width: auto; height: 40px; padding: 0 12px; border-radius: 999px; background: var(--hover); font-size: 13px; font-weight: 700; color: var(--text-2); }
-.sckindpick::before { content: none; }
+.scrm:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.scadd { display: flex; margin: 4px 0 4px; }
 .scinput { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--hover); color: var(--text); font: inherit; font-size: 13px; }
 .scinput::placeholder { color: var(--muted); }
 .scinput:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
-.scfoot { display: flex; align-items: center; gap: 8px; padding: 10px 0 6px; border-top: 1px solid var(--line); }
+.scexplicit { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.scexplicit .sclabel { padding: 0; }
+.scpick { display: flex; gap: 4px; }
+.scchip { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--hover); font-size: 13px; font-weight: 700; color: var(--text-2); transition: background .14s cubic-bezier(.22, .8, .24, 1); }
+.scchip:hover { background: var(--hover-2); }
+.scchip[aria-checked=true] { background: var(--text); color: var(--ink); }
+.scchip[aria-checked=true] .explicit { background: var(--ink); }
+.scchip[aria-checked=true] .explicit::before { color: var(--text); }
+.scchip:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.scfoot { display: flex; align-items: center; gap: 8px; padding: 12px 0 6px; border-top: 1px solid var(--line); }
 .scfoot .spacer { flex: 1; }
-.scfoot .btn { height: 40px; padding: 0 18px; }
+.scfoot .btn { height: 40px; padding: 0 20px; }
+@media (prefers-reduced-motion: reduce) { .scbig.bump .scnum { animation: none; } .scscore input.scslider::-webkit-slider-thumb, .scchip { transition: none; } }
 .btn:disabled, .btn.primary:disabled:hover { opacity: .5; cursor: default; filter: none; }
 .textbtn.danger { color: #ff9a9a; }
-@media (prefers-reduced-motion: reduce) { .scdot::after { transition: none; } }
 .npart.tsync { padding: 3px; background: var(--gold-metal); box-shadow: 0 8px 40px rgba(255, 210, 63, .2); }
 .thumb.tsync { padding: 2px; background: var(--gold-metal); }
 /* t✓ (the song was scored): gold with the t, and a white tick on emerald metal. */
