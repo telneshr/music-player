@@ -515,6 +515,7 @@ export class LyricsView {
 
   /** Something in the engine changed. */
   update(what: string): void {
+    if (what === 'lyrics') this.engine.autoSharedTiming();
     if (what === 'lyrics' || what === 'translation') {
       // Another upload or timing for the same song: fade over instead of a visible jump.
       if (what === 'lyrics' && this.lastKind === 'synced' && this.engine.model.kind === 'synced' && !this.adjusting) this.fadeNext = true;
@@ -1063,7 +1064,6 @@ export class LyricsView {
       local && !local.checked ? this.menuEntry('The timing is right', () => { e.checkLocalSync(true); this.toast('Timing checked: telnes-sync', 2500); }) : null,
       this.onAiTime && e.aiRequest() ? this.menuEntry(again ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
       e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again yourself' : 'Time the words yourself', () => this.startTiming(item)) : null,
-      e.canGetSharedTiming() ? this.menuEntry('Get timing from telnes.de', () => void this.getSharedTiming()) : null,
       mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
       this.onUpload && e.uploadDraft() ? this.menuEntry('Upload to LRCLIB…', () => this.openUpload(near())) : null,
       this.onTelnesDe && e.telnesDeDraft() ? this.menuEntry('Send to telnes.de', () => { const d = e.telnesDeDraft(); if (d && this.onTelnesDe) this.onTelnesDe(d); }) : null,
@@ -1515,15 +1515,6 @@ export class LyricsView {
     }
     this.previewUntil = 0;
     this.engine.stopTiming();
-  }
-  private async getSharedTiming() {
-    const said = {
-      ok: 'Timing from telnes.de loaded. It shows for this song from now on.',
-      none: 'telnes.de has no timing for these lyrics yet.',
-      mismatch: 'telnes.de’s timing is for a different version of these lyrics, so it wasn’t used.',
-      failed: 'Couldn’t get the timing from telnes.de. Try again later.',
-    };
-    this.toast(said[await this.engine.getSharedTiming()]);
   }
   private exportTiming() {
     const f = this.engine.ownTimingFile();

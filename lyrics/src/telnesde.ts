@@ -6,8 +6,8 @@ import { parseTiming, textCheck, textLines, type OwnTiming } from './owntiming.t
 import type { FetchLike } from './lrclib.ts';
 import type { LrcRecord } from './types.ts';
 
-/** Where telnes.de's API answers (Cloudflare's address until telnes.de itself points there). */
-export const TELNES_DE = 'https://telnes-de.telnes-plan-worker.workers.dev';
+/** Where telnes.de's API answers. */
+export const TELNES_DE = 'https://telnes.de';
 /** Lets telnes read (it ships in the app, so it keeps out passers-by, not the determined). */
 const READ_KEY = '5ykdNBnFk2jttPqpBfqD5WoDJ-GGN76w';
 const TIMEOUT_MS = 10000;

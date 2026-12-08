@@ -14,7 +14,7 @@ namespace YTMusicDesktop;
 /// </summary>
 static class TelnesDe
 {
-    public const string Api = "https://telnes-de.telnes-plan-worker.workers.dev";
+    public const string Api = "https://telnes.de";
     static readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(20) };
 
     static string KeyFile(string dataDir) => Path.Combine(dataDir, "telnesde.key");

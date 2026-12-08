@@ -256,6 +256,8 @@ const OFFER_MAX = 10;
 const lengthText = (s: number | undefined) => (s && s > 0 ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : '');
 // Tells apart the same upload timed by word and by line.
 export const choiceKeyOf = (r: LrcRecord) => String(r.id) + (hasWordTiming(r) ? ':w' : hasSynced(r) ? ':l' : ':p');
+// The sources telnes.de knows (as sourceOf names them); the person's own words and timings aren't among them.
+const SITE_SOURCES = ['LRCLIB', 'Better Lyrics', 'Unison', 'lrc.red', 'AMLL TTML DB'];
 const sourceOf = (r: LrcRecord) => (r.yourWords ? 'Your lyrics' : r.aiWritten ? 'The AI’s words' : r.mine ? 'Your timing' : !r.unison ? 'LRCLIB' : r.unison.lrcred ? 'lrc.red' : r.unison.amll != null ? 'AMLL TTML DB' : r.unison.api ? 'Better Lyrics' : 'Unison');
 /** How an answer is timed, in words. */
 export function timingText(r: LrcRecord): string {
@@ -945,16 +947,31 @@ export class LyricsEngine implements LyricsHost {
     if (!e || !parseTiming(e.file)) return null;
     return { name: [this.media.artist, this.media.title].filter(Boolean).join(' - ') || 'timing', text: e.file };
   }
-  /** What goes to telnes.de for this song (the app sends it; it waits there to be approved): the song's
-   *  names and the timing made by hand here, times only. Null when there's no such timing. */
+  /** What goes to telnes.de for this song (the app sends it; it waits there to be approved), for songs the
+   *  person checked: a timing made here for an LRCLIB upload (by hand or by the AI) that they said is right
+   *  goes as telnes-sync, times only; otherwise, lyrics they scored (t✓) send which source they came from.
+   *  Null for anything else (and the person's own words never go: they aren't on LRCLIB). */
   telnesDeDraft(): string | null {
-    const key = this.key, asked = this.asked;
-    const e = key ? this.store.get<OwnTimingEntry>(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
-    if (!asked || !f || f.made === 'ai' || !(f.lrclib > 0)) return null;
-    return JSON.stringify({
-      key: cacheKeyOf(asked.artist, asked.title), title: this.media.title || asked.title, artists: this.media.artist || asked.artist,
-      album: this.media.album || '', lrclib: f.lrclib, timing: e!.file, source: 'telnes-sync',
-    });
+    const key = this.key, asked = this.asked, s = this.showing;
+    if (!key || !asked || !s || this.model.kind !== 'synced') return null;
+    const names = { key: cacheKeyOf(asked.artist, asked.title), title: this.media.title || asked.title, artists: this.media.artist || asked.artist, album: this.media.album || '' };
+    const e = s.mine ? this.store.get<OwnTimingEntry>(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
+    if (e && f && f.lrclib > 0 && e.checked) return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: 'telnes-sync' });
+    const r = this.review(), src = this.shownSource();
+    if (r && r.current && r.timing && r.words && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src });
+    return null;
+  }
+  // Songs whose timing telnes.de was asked for this session (asked once each).
+  private sharedTried = new Set<string>();
+  /** Quietly uses telnes.de's timing (approved there, so it shows as telnes sync) for a song with no timing
+   *  or words of the person's own on this PC, and no source picked by them: on another PC, or after a new
+   *  install, the songs timed here come back by themselves. Never replaces anything made or chosen here. */
+  autoSharedTiming(): void {
+    const key = this.key, s = this.showing;
+    if (!key || !s || this.sharedTried.has(key) || this.model.kind !== 'synced' || s.mine || s.yourWords || s.aiWritten) return;
+    if (this.ownTimingMade(key) !== null || this.store.get(this.yourKey(key)) || this.store.get(this.pickKey(key)) || !this.canGetSharedTiming()) return;
+    this.sharedTried.add(key);
+    this.getSharedTiming().catch(() => {});
   }
   /** Can a timing be fetched from telnes.de (LRCLIB has the song's text, and there's no timing by hand)? */
   canGetSharedTiming(): boolean { return !!this.key && !this.timing && !!this.timingBase() && this.ownTimingMade(this.key) !== 'hand'; }
@@ -968,7 +985,8 @@ export class LyricsEngine implements LyricsHost {
     if (this.key !== key || this.timing) return 'failed';
     const r = applyTiming(base, got.f);
     if (!r) return 'mismatch';
-    this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(got.f), r } satisfies OwnTimingEntry);
+    // (checked: it was approved on telnes.de, so it's telnes sync here too)
+    this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(got.f), r, checked: true } satisfies OwnTimingEntry);
     this.store.remove(this.pickKey(key)); // (a pick made before would hide it)
     this.ownPick = false;
     this.reoffer();

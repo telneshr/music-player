@@ -79,3 +79,65 @@ test('nothing on telnes.de, a different text, or no answer: nothing changes', as
     assert.equal(e.ownTimingMade(e.key), null);
   }
 });
+
+test('telnes.de is asked by itself, once a song, only when nothing of the person\'s own is there', async () => {
+  const asked: { url: string; key: string | undefined }[] = [];
+  const e = engine({ status: 200, body: formatTiming(timing()) }, asked);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  e.autoSharedTiming();
+  await until(() => e.model.mine === 123456);
+  assert.equal(asked.length, 1);
+  // Approved on the site, so it's telnes sync here.
+  assert.deepEqual(e.localSync(), { checked: true });
+  e.autoSharedTiming();
+  assert.equal(asked.length, 1);
+
+  // Nothing there: asked once, nothing changes, not asked again this session.
+  const none: { url: string; key: string | undefined }[] = [];
+  const n = engine({ status: 404 }, none);
+  n.setTrack(song);
+  await until(() => n.model.kind === 'synced');
+  n.autoSharedTiming();
+  n.autoSharedTiming();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(none.length, 1);
+  assert.equal(n.model.mine, undefined);
+});
+
+test('telnes.de never replaces a timing made here', async () => {
+  const asked: { url: string; key: string | undefined }[] = [];
+  const e = engine({ status: 200, body: formatTiming(timing()) }, asked);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]]), true);
+  e.autoSharedTiming();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(asked.length, 0);
+});
+
+test('Send to telnes.de: a timing made here goes once it is marked right (by hand or AI); scored lyrics send their source', async () => {
+  const e = engine({ status: 404 });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  assert.equal(e.telnesDeDraft(), null); // (nothing checked yet)
+  // Scored (t✓): the source goes, no timing.
+  e.setReview({ timing: 9, words: 8, notes: [] });
+  const scored = JSON.parse(e.telnesDeDraft()!);
+  assert.equal(scored.source, 'LRCLIB');
+  assert.equal(scored.timing, undefined);
+  // Only one score given: not checked yet, nothing to send.
+  e.setReview({ timing: 9, words: 0, notes: [] });
+  assert.equal(e.telnesDeDraft(), null);
+  // Timed by the AI: not until the person says the timing is right.
+  const req = e.aiRequest()!;
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]]), true);
+  assert.equal(e.telnesDeDraft(), null);
+  e.checkLocalSync(true);
+  const d = JSON.parse(e.telnesDeDraft()!);
+  assert.equal(d.source, 'telnes-sync');
+  assert.equal(d.lrclib, 123456);
+  assert.match(d.timing, /made: ai/);
+  for (const x of ['river', 'drift', 'Chorus']) assert.equal(JSON.stringify(d).includes(x), false);
+});

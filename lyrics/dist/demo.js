@@ -4739,7 +4739,7 @@ ${exception.mark.snippet}`;
   }
 
   // src/telnesde.ts
-  var TELNES_DE = "https://telnes-de.telnes-plan-worker.workers.dev";
+  var TELNES_DE = "https://telnes.de";
   var READ_KEY = "5ykdNBnFk2jttPqpBfqD5WoDJ-GGN76w";
   var TIMEOUT_MS4 = 1e4;
   async function sharedTiming(fetchFn, base, signal) {
@@ -6772,6 +6772,7 @@ ${JSON.stringify(lines)}` }] }],
   var OFFER_MAX = 10;
   var lengthText = (s) => s && s > 0 ? Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0") : "";
   var choiceKeyOf = (r) => String(r.id) + (hasWordTiming(r) ? ":w" : hasSynced(r) ? ":l" : ":p");
+  var SITE_SOURCES = ["LRCLIB", "Better Lyrics", "Unison", "lrc.red", "AMLL TTML DB"];
   var sourceOf = (r) => r.yourWords ? "Your lyrics" : r.aiWritten ? "The AI’s words" : r.mine ? "Your timing" : !r.unison ? "LRCLIB" : r.unison.lrcred ? "lrc.red" : r.unison.amll != null ? "AMLL TTML DB" : r.unison.api ? "Better Lyrics" : "Unison";
   function timingText(r) {
     const t = r.unison ? r.unison.timing : hasWordTiming(r) ? "word" : hasSynced(r) ? "line" : "plain";
@@ -7466,20 +7467,31 @@ ${JSON.stringify(lines)}` }] }],
       if (!e || !parseTiming(e.file)) return null;
       return { name: [this.media.artist, this.media.title].filter(Boolean).join(" - ") || "timing", text: e.file };
     }
-    /** What goes to telnes.de for this song (the app sends it; it waits there to be approved): the song's
-     *  names and the timing made by hand here, times only. Null when there's no such timing. */
+    /** What goes to telnes.de for this song (the app sends it; it waits there to be approved), for songs the
+     *  person checked: a timing made here for an LRCLIB upload (by hand or by the AI) that they said is right
+     *  goes as telnes-sync, times only; otherwise, lyrics they scored (t✓) send which source they came from.
+     *  Null for anything else (and the person's own words never go: they aren't on LRCLIB). */
     telnesDeDraft() {
-      const key = this.key, asked = this.asked;
-      const e = key ? this.store.get(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
-      if (!asked || !f || f.made === "ai" || !(f.lrclib > 0)) return null;
-      return JSON.stringify({
-        key: cacheKeyOf(asked.artist, asked.title),
-        title: this.media.title || asked.title,
-        artists: this.media.artist || asked.artist,
-        album: this.media.album || "",
-        lrclib: f.lrclib,
-        timing: e.file,
-        source: "telnes-sync"
+      const key = this.key, asked = this.asked, s = this.showing;
+      if (!key || !asked || !s || this.model.kind !== "synced") return null;
+      const names = { key: cacheKeyOf(asked.artist, asked.title), title: this.media.title || asked.title, artists: this.media.artist || asked.artist, album: this.media.album || "" };
+      const e = s.mine ? this.store.get(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
+      if (e && f && f.lrclib > 0 && e.checked) return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: "telnes-sync" });
+      const r = this.review(), src = this.shownSource();
+      if (r && r.current && r.timing && r.words && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src });
+      return null;
+    }
+    // Songs whose timing telnes.de was asked for this session (asked once each).
+    sharedTried = /* @__PURE__ */ new Set();
+    /** Quietly uses telnes.de's timing (approved there, so it shows as telnes sync) for a song with no timing
+     *  or words of the person's own on this PC, and no source picked by them: on another PC, or after a new
+     *  install, the songs timed here come back by themselves. Never replaces anything made or chosen here. */
+    autoSharedTiming() {
+      const key = this.key, s = this.showing;
+      if (!key || !s || this.sharedTried.has(key) || this.model.kind !== "synced" || s.mine || s.yourWords || s.aiWritten) return;
+      if (this.ownTimingMade(key) !== null || this.store.get(this.yourKey(key)) || this.store.get(this.pickKey(key)) || !this.canGetSharedTiming()) return;
+      this.sharedTried.add(key);
+      this.getSharedTiming().catch(() => {
       });
     }
     /** Can a timing be fetched from telnes.de (LRCLIB has the song's text, and there's no timing by hand)? */
@@ -7496,7 +7508,7 @@ ${JSON.stringify(lines)}` }] }],
       if (this.key !== key || this.timing) return "failed";
       const r = applyTiming(base, got.f);
       if (!r) return "mismatch";
-      this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(got.f), r });
+      this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(got.f), r, checked: true });
       this.store.remove(this.pickKey(key));
       this.ownPick = false;
       this.reoffer();
@@ -9627,6 +9639,7 @@ ${JSON.stringify(lines)}` }] }],
     }
     /** Something in the engine changed. */
     update(what) {
+      if (what === "lyrics") this.engine.autoSharedTiming();
       if (what === "lyrics" || what === "translation") {
         if (what === "lyrics" && this.lastKind === "synced" && this.engine.model.kind === "synced" && !this.adjusting) this.fadeNext = true;
         this.lastKind = this.engine.model.kind;
@@ -10255,7 +10268,6 @@ ${JSON.stringify(lines)}` }] }],
         }) : null,
         this.onAiTime && e.aiRequest() ? this.menuEntry(again ? "Time the words with AI again" : "Time the words with AI", () => this.aiTime()) : null,
         e.canTimeWords() ? this.menuEntry(mine ? "Time the words again yourself" : "Time the words yourself", () => this.startTiming(item)) : null,
-        e.canGetSharedTiming() ? this.menuEntry("Get timing from telnes.de", () => void this.getSharedTiming()) : null,
         mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
         this.onUpload && e.uploadDraft() ? this.menuEntry("Upload to LRCLIB…", () => this.openUpload(near())) : null,
         this.onTelnesDe && e.telnesDeDraft() ? this.menuEntry("Send to telnes.de", () => {
@@ -10744,15 +10756,6 @@ ${JSON.stringify(lines)}` }] }],
       }
       this.previewUntil = 0;
       this.engine.stopTiming();
-    }
-    async getSharedTiming() {
-      const said = {
-        ok: "Timing from telnes.de loaded. It shows for this song from now on.",
-        none: "telnes.de has no timing for these lyrics yet.",
-        mismatch: "telnes.de’s timing is for a different version of these lyrics, so it wasn’t used.",
-        failed: "Couldn’t get the timing from telnes.de. Try again later."
-      };
-      this.toast(said[await this.engine.getSharedTiming()]);
     }
     exportTiming() {
       const f = this.engine.ownTimingFile();
