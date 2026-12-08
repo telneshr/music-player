@@ -77,6 +77,7 @@ public partial class MainWindow : Window
         this.testLog = testLog;
         InitializeComponent();
         Directory.CreateDirectory(dataDir);
+        Lang.Load(dataDir);
         logFile = Path.Combine(dataDir, "test-log.txt");
         placeFile = Path.Combine(dataDir, "window.json");
         if (testLog) File.WriteAllText(logFile, "");
@@ -546,6 +547,7 @@ public partial class MainWindow : Window
                 SendGeminiKey();
                 SendMistralKey();
                 Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "telnesDeKey", has = TelnesDe.ReadKey(dataDir, Log) != null }));
+                Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "lang", code = Lang.Code }));
                 SendAdblock();
                 SendDevMode();
                 SendUpdate();
@@ -719,6 +721,12 @@ public partial class MainWindow : Window
             case "telnesDeSend":
                 // Only from the lyrics' "Send to telnes.de" (times only); it waits there to be approved.
                 if (DevMode) _ = SendToTelnesDe(id ?? "");
+                return;
+            case "setLang":
+#if DEBUG
+                if (probeDir != null) return; // (a test copy shares the real data folder: it never changes the language there)
+#endif
+                Lang.Save(dataDir, id);
                 return;
             case "setDevMode":
                 SetDevMode(value != 0);
@@ -1152,18 +1160,18 @@ public partial class MainWindow : Window
         }
         thumbPlay = Picture("M8 5v14l11-7z");
         thumbPause = Picture("M7 5h4v14H7zM13 5h4v14h-4z");
-        thumbToggle = Button(thumbPlay, "Play", "toggle");
+        thumbToggle = Button(thumbPlay, Lang.T("Play"), "toggle");
         TaskbarItemInfo = new System.Windows.Shell.TaskbarItemInfo();
-        TaskbarItemInfo.ThumbButtonInfos.Add(Button(Picture("M6 5h2v14H6zM19 5v14L9 12z"), "Previous", "prev"));
+        TaskbarItemInfo.ThumbButtonInfos.Add(Button(Picture("M6 5h2v14H6zM19 5v14L9 12z"), Lang.T("Previous"), "prev"));
         TaskbarItemInfo.ThumbButtonInfos.Add(thumbToggle);
-        TaskbarItemInfo.ThumbButtonInfos.Add(Button(Picture("M16 5h2v14h-2zM5 5v14l10-7z"), "Next", "next"));
+        TaskbarItemInfo.ThumbButtonInfos.Add(Button(Picture("M16 5h2v14h-2zM5 5v14l10-7z"), Lang.T("Next"), "next"));
     }
 
     void UpdateTaskbarButtons(bool playing)
     {
         if (thumbToggle == null || thumbToggle.ImageSource == (playing ? thumbPause : thumbPlay)) return;
         thumbToggle.ImageSource = playing ? thumbPause : thumbPlay;
-        thumbToggle.Description = playing ? "Pause" : "Play";
+        thumbToggle.Description = Lang.T(playing ? "Pause" : "Play");
     }
 
     // ---------- full-screen lyrics: over everything, the taskbar too ----------
@@ -1601,20 +1609,24 @@ public partial class MainWindow : Window
     Forms.NotifyIcon MakeTray()
     {
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Open", null, (_, _) => ShowFromTray());
-        menu.Items.Add("Mini player", null, (_, _) => OpenMini());
+        var open = menu.Items.Add("Open", null, (_, _) => ShowFromTray());
+        var miniItem = menu.Items.Add("Mini player", null, (_, _) => OpenMini());
         menu.Items.Add(new Forms.ToolStripSeparator());
         var shuffle = new Forms.ToolStripMenuItem("Shuffle: off", null, (_, _) => SendToPlayer("shuffle"));
         menu.Items.Add(shuffle);
         var repeat = new Forms.ToolStripMenuItem("Repeat: off", null, (_, _) => SendToPlayer("repeat"));
         menu.Items.Add(repeat);
         menu.Items.Add(new Forms.ToolStripSeparator());
+        var quit = menu.Items.Add("Quit", null, (_, _) => Quit());
         menu.Opening += (_, _) =>
         {
-            shuffle.Text = shuffled ? "Shuffle: on" : "Shuffle: off";
-            repeat.Text = repeatMode switch { "ONE" => "Repeat: this song", "ALL" => "Repeat: this queue", _ => "Repeat: off" };
+            // (In telnes' language, as it is when the menu opens.)
+            open.Text = Lang.T("Open");
+            miniItem.Text = Lang.T("Mini player");
+            quit.Text = Lang.T("Quit");
+            shuffle.Text = Lang.T(shuffled ? "Shuffle: on" : "Shuffle: off");
+            repeat.Text = Lang.T(repeatMode switch { "ONE" => "Repeat: this song", "ALL" => "Repeat: this queue", _ => "Repeat: off" });
         };
-        menu.Items.Add("Quit", null, (_, _) => Quit());
         using var source = new System.Drawing.Bitmap(Path.Combine(AppContext.BaseDirectory, "ui", "icon.png"));
         using var small = new System.Drawing.Bitmap(source, 32, 32);
         var icon = new Forms.NotifyIcon
@@ -1653,12 +1665,7 @@ public partial class MainWindow : Window
 #if DEBUG
         if (probeDir != null) { Quit(); return; } // the off-screen test copy never pops up a message
 #endif
-        var answer = System.Windows.MessageBox.Show(this,
-            "telnes can't start because Microsoft's WebView2 Runtime is missing from this PC. telnes uses it to show YouTube Music and its own screens. "
-            + "It sometimes gets removed together with apps like Microsoft Teams.\n\n"
-            + "Open Microsoft's WebView2 page now? Download the \"Evergreen Bootstrapper\" there, run it, then start telnes again. "
-            + "Your sign-in and settings are kept.",
-            "telnes", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.Yes);
+        var answer = System.Windows.MessageBox.Show(this, Lang.T("WebView2 missing"), "telnes", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.Yes);
         if (answer == MessageBoxResult.Yes)
             Process.Start(new ProcessStartInfo("https://developer.microsoft.com/microsoft-edge/webview2/") { UseShellExecute = true });
         Quit();

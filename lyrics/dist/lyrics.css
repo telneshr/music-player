@@ -462,7 +462,7 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .marking .line.marked { position: relative; opacity: .8 !important; }
 .marking .line.chosen { opacity: 1 !important; }
 .marking .line.marked::before {
-  content: "Marked: " attr(data-marks); position: absolute; left: 0; right: 0; top: -.35em;
+  content: attr(data-marks); position: absolute; left: 0; right: 0; top: -.35em;
   text-align: var(--align); font: 700 13px/1.2 var(--font); letter-spacing: 0; color: rgba(255, 255, 255, .72);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
 }

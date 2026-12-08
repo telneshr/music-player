@@ -23,6 +23,7 @@ function applyState(s) {
   const age = s.playing && s.at > 0 ? Math.max(0, Math.min(3, (Date.now() - s.at) / 1000)) : 0;
   state.pos = s.pos + age; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
   const shown = names && names.from === s.title ? names : s;
+  $('title').toggleAttribute('data-tr', !shown.title); // (no song: the app's words, translated)
   $('title').textContent = shown.title || 'Nothing playing';
   $('artist').textContent = s.title ? shown.artist : '';
   const art = safeArt(s.art);

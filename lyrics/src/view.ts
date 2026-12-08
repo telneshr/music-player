@@ -124,6 +124,11 @@ const MENU_ICONS: [RegExp, string][] = [
   [/^Cancel/, '<path d="M6 6l12 12M18 6L6 18"/>'],
 ];
 
+/** The app's words in the language chosen in telnes (its i18n.js), or as they are. */
+const tr = (s: string): string => {
+  try { const i = (window.parent as unknown as { I18N?: { tr(s: string): string } }).I18N; return i ? i.tr(s) : s; } catch { return s; }
+};
+
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -720,7 +725,10 @@ export class LyricsView {
         n.style.setProperty('--fill', SINGER_COLOURS[it.sc]);
         n.style.setProperty('--lo', SINGER_COLOURS[it.sc].replace('1)', '.34)'));
       }
-      if (it.who && !it.gap) n.insertBefore(el('span', 'who', e.shown(it.who)), n.firstChild);
+      if (it.who && !it.gap) {
+        const who = n.insertBefore(el('span', 'who', e.shown(it.who)), n.firstChild);
+        if (it.who === 'Not timed on LRCLIB') who.dataset.tr = ''; // (the app's words, not a singer: translated)
+      }
       const trText = trOn ? e.trOf(it) : '';
       if (trText && !it.gap) n.appendChild(el('span', 'tr', e.shown(trText)));
       if (!it.gap && e.shown(it.text).length > 46) n.classList.add('long');
@@ -1283,7 +1291,7 @@ export class LyricsView {
       n.classList.toggle('chosen', m.sel.has(i));
       const s = m.marks.get(i), note = m.notes.has(i);
       n.classList.toggle('marked', !!s || note);
-      if (s || note) n.dataset.marks = [...FIX_LABELS.filter(([id]) => s && s.has(id)).map(([, , short]) => short), ...(note ? ['note'] : [])].join(', ');
+      if (s || note) n.dataset.marks = tr('Marked:') + ' ' + [...FIX_LABELS.filter(([id]) => s && s.has(id)).map(([, , short]) => short), ...(note ? ['note'] : [])].map(tr).join(', ');
       else delete n.dataset.marks;
     });
     const n = m.sel.size, marked = new Set([...m.marks.keys(), ...m.notes.keys()]).size;
@@ -1706,7 +1714,7 @@ export class LyricsView {
       const old = n.querySelector(':scope > .endnote');
       if (beyond && first) {
         first = false;
-        if (!old) n.insertBefore(el('span', 'who endnote', 'Lyrics from a longer version'), n.firstChild);
+        if (!old) n.insertBefore(el('span', 'who endnote', 'Lyrics from a longer version'), n.firstChild).dataset.tr = '';
       } else if (old) old.remove();
     });
   }

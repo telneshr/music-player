@@ -60,6 +60,7 @@ const Mixes = (() => {
       const b = make('button', 'addrow');
       b.type = 'button';
       const note = make('span', 't2');
+      note.dataset.tr = ''; // (the app's words)
       b.append(make('span', 't1', m.name), note);
       let added = false, askedTwice = false;
       const already = m.songs.some((x) => sameSong(x, entry));
@@ -133,7 +134,7 @@ const Mixes = (() => {
       const c = coverOf(m);
       if (c && c.url) setCover(img, c.url, 480, c.video);
       const txt = make('span', 'txt');
-      txt.append(make('span', 't1', m.name), make('span', 't2', 'Mixed · ' + songsText(m.songs.length)));
+      txt.append(make('span', 't1', m.name), (() => { const t = make('span', 't2', 'Mixed · ' + songsText(m.songs.length)); t.dataset.tr = ''; return t; })());
       b.append(img, txt);
       return b;
     }));

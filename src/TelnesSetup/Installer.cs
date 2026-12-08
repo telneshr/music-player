@@ -178,6 +178,8 @@ static class Installer
             Directory.CreateDirectory(DataDir);
             if (choices.AutoUpdate) TryDelete(AutoUpdateOffFile);
             else File.WriteAllText(AutoUpdateOffFile, "Automatic updates are turned off.");
+            // telnes starts in the language setup was shown in.
+            File.WriteAllText(Path.Combine(DataDir, "lang"), L.Code);
         }
         catch (IOException) { }
 

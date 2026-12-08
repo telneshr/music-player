@@ -16,6 +16,7 @@
           <TextBlock Text="telnes setup" Margin="8,0,0,0" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" WindowChrome.IsHitTestVisibleInChrome="True">
+          <Button x:Name="langBtn" Style="{StaticResource TextButton}" Click="OnLanguage" VerticalAlignment="Center" Margin="0,0,4,0" Content="Hrvatski"/>
           <Button x:Name="minBtn" Content="&#xE921;" ToolTip="Minimize" AutomationProperties.Name="Minimize" Click="OnMinimize">
             <Button.Template><ControlTemplate TargetType="Button">
               <Border x:Name="b" Width="46" Height="44" Background="Transparent">

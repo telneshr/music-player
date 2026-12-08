@@ -150,7 +150,9 @@ const Stats = (() => {
 
   function figure(value, label) {
     const f = make('div', 'statfig');
-    f.append(make('span', 'statnum', value), make('span', 't2', label));
+    const l = make('span', 't2', label);
+    l.dataset.tr = ''; // (the app's words)
+    f.append(make('span', 'statnum', value), l);
     return f;
   }
 
@@ -160,7 +162,7 @@ const Stats = (() => {
     wrap.append(make('figcaption', 'lab', 'Listening time each day'));
     const plot = make('div', 'statbars');
     const top = Math.max(...bars.map((b) => b.secs), 60);
-    const format = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+    const format = new Intl.DateTimeFormat(I18N.lang === "hr" ? "hr-HR" : undefined, { weekday: 'short', day: 'numeric', month: 'short' });
     const tip = make('div', 'stattip');
     tip.hidden = true;
     bars.forEach((b) => {
@@ -182,7 +184,7 @@ const Stats = (() => {
     });
     plot.append(tip);
     const axis = make('div', 'stataxis');
-    const short = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+    const short = new Intl.DateTimeFormat(I18N.lang === "hr" ? "hr-HR" : undefined, { day: 'numeric', month: 'short' });
     axis.append(make('span', '', bars.length ? short.format(bars[0].date) : ''), make('span', '', bars.length > 1 ? short.format(bars[bars.length - 1].date) : ''));
     wrap.append(plot, axis);
     return wrap;

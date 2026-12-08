@@ -418,8 +418,8 @@
     }
     return 2 * n / (a.length + b.length - 2);
   }
-  function sameLine(line, tr) {
-    const a = norm(line).split(" ").filter(Boolean), b = norm(tr).split(" ").filter(Boolean);
+  function sameLine(line, tr2) {
+    const a = norm(line).split(" ").filter(Boolean), b = norm(tr2).split(" ").filter(Boolean);
     if (!b.length) return true;
     if (!a.length) return false;
     const left = a.slice();
@@ -3778,13 +3778,13 @@ ${exception.mark.snippet}`;
   }
   function scoreResult(r, c, duration) {
     if (!hasAny(r)) return -Infinity;
-    const tq = core(c.t) || norm(c.t), tr = core(r.trackName) || norm(r.trackName);
+    const tq = core(c.t) || norm(c.t), tr2 = core(r.trackName) || norm(r.trackName);
     const named = !!c.a && inBrackets(c.t, r.trackName);
     let s;
-    if (tq === tr || norm(c.t) === norm(r.trackName)) s = 60;
+    if (tq === tr2 || norm(c.t) === norm(r.trackName)) s = 60;
     else if (named) s = 54;
     else {
-      const j = Math.max(jaccard(tq, tr), jaccardCore(tq, tr));
+      const j = Math.max(jaccard(tq, tr2), jaccardCore(tq, tr2));
       if (j < 0.6) return -Infinity;
       s = 60 * j - 10;
     }
@@ -6702,7 +6702,7 @@ ${JSON.stringify(lines)}` }] }],
   var TRANSLATE_AHEAD_S = 60;
   var EXPLAIN_LIMIT_MS2 = 9e4;
   var NOTES_LIMIT_MS = 6e4;
-  var useful = (text, tr) => text && tr && !sameLine(text, tr) ? tr : "";
+  var useful = (text, tr2) => text && tr2 && !sameLine(text, tr2) ? tr2 : "";
   var textItemsOf = (m) => m.kind === "plain" ? m.plain : m.items.filter((it) => !it.gap);
   var trackKey = (artist, title) => (artist + "|" + title).toLowerCase();
   var keyOf = (track, artist, title) => track && typeof track.key === "string" && track.key.includes("|") ? track.key.toLowerCase() : trackKey(artist, title);
@@ -9275,6 +9275,14 @@ ${JSON.stringify(lines)}` }] }],
     [/without timing/, '<path d="M4 6h16M4 12h16M4 18h10"/>'],
     [/^Cancel/, '<path d="M6 6l12 12M18 6L6 18"/>']
   ];
+  var tr = (s) => {
+    try {
+      const i = window.parent.I18N;
+      return i ? i.tr(s) : s;
+    } catch {
+      return s;
+    }
+  };
   var el = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -9908,7 +9916,10 @@ ${JSON.stringify(lines)}` }] }],
           n.style.setProperty("--fill", SINGER_COLOURS[it.sc]);
           n.style.setProperty("--lo", SINGER_COLOURS[it.sc].replace("1)", ".34)"));
         }
-        if (it.who && !it.gap) n.insertBefore(el("span", "who", e.shown(it.who)), n.firstChild);
+        if (it.who && !it.gap) {
+          const who = n.insertBefore(el("span", "who", e.shown(it.who)), n.firstChild);
+          if (it.who === "Not timed on LRCLIB") who.dataset.tr = "";
+        }
         const trText = trOn ? e.trOf(it) : "";
         if (trText && !it.gap) n.appendChild(el("span", "tr", e.shown(trText)));
         if (!it.gap && e.shown(it.text).length > 46) n.classList.add("long");
@@ -10572,7 +10583,7 @@ ${JSON.stringify(lines)}` }] }],
         n2.classList.toggle("chosen", m.sel.has(i));
         const s = m.marks.get(i), note = m.notes.has(i);
         n2.classList.toggle("marked", !!s || note);
-        if (s || note) n2.dataset.marks = [...FIX_LABELS.filter(([id]) => s && s.has(id)).map(([, , short]) => short), ...note ? ["note"] : []].join(", ");
+        if (s || note) n2.dataset.marks = tr("Marked:") + " " + [...FIX_LABELS.filter(([id]) => s && s.has(id)).map(([, , short]) => short), ...note ? ["note"] : []].map(tr).join(", ");
         else delete n2.dataset.marks;
       });
       const n = m.sel.size, marked = (/* @__PURE__ */ new Set([...m.marks.keys(), ...m.notes.keys()])).size;
@@ -11022,7 +11033,7 @@ ${JSON.stringify(lines)}` }] }],
         const old = n.querySelector(":scope > .endnote");
         if (beyond && first) {
           first = false;
-          if (!old) n.insertBefore(el("span", "who endnote", "Lyrics from a longer version"), n.firstChild);
+          if (!old) n.insertBefore(el("span", "who endnote", "Lyrics from a longer version"), n.firstChild).dataset.tr = "";
         } else if (old) old.remove();
       });
     }

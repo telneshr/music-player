@@ -127,7 +127,7 @@
             <img class="heroart" data-art alt="" hidden>
             <span class="heroart empty" data-noart></span>
             <span class="herotext">
-              <span class="herolabelrow"><span class="minibars"></span><span class="t2 herolabel" id="heroLabel">Pick up where you left off</span></span>
+              <span class="herolabelrow"><span class="minibars"></span><span class="t2 herolabel" id="heroLabel" data-tr>Pick up where you left off</span></span>
               <span class="t1 herotitle" data-title>Nothing playing</span>
               <span class="t2 heroartist" data-artist></span>
             </span>
@@ -543,6 +543,13 @@
           <section class="setsec" id="set-app" aria-labelledby="set-app-h">
             <h2 class="seth" id="set-app-h"><span class="sethic"><svg class="ic" aria-hidden="true"><use href="#i-app"/></svg></span>App</h2>
             <div class="setpanel">
+              <div class="setrow">
+                <label class="settext" for="langPick"><span class="setname">Language</span><span class="setdesc">The language of telnes' menus and settings. Song names and lyrics stay as they are.</span></label>
+                <select id="langPick" class="text">
+                  <option value="en">English</option>
+                  <option value="hr">Hrvatski</option>
+                </select>
+              </div>
               <label class="setrow">
                 <span class="settext"><span class="setname">Start with Windows</span><span class="setdesc">Opens in the system tray.</span></span>
                 <input class="switch" id="startup" type="checkbox">
@@ -824,6 +831,11 @@
   </div>
 </dialog>
 <div class="toast" id="toast" role="status"></div>
+<script src="i18n.js"></script>
+<script src="lang-hr-app.js"></script>
+<script src="lang-hr-more.js"></script>
+<script src="lang-hr-lyrics.js"></script>
+<script src="lang-hr-common.js"></script>
 <script src="motion.js"></script>
 <script src="covers.js"></script>
 <script src="savedcovers.js"></script>

@@ -124,7 +124,8 @@ const Downloads = (() => {
   $('detailDownload').addEventListener('click', () => { if (shownList) pressList(shownList.id, shownList.title, shownList.count); });
 
   // ---------- the Downloads screen ----------
-  const stateText = (s) => ({ busy: 'Downloading…', paused: 'Paused', failed: 'Download failed' }[s.state] || '');
+  const tr = (s) => (window.I18N ? window.I18N.tr(s) : s);
+  const stateText = (s) => tr({ busy: 'Downloading…', paused: 'Paused', failed: 'Download failed' }[s.state] || '');
 
   function downloadedRow(s) {
     const time = s.ms ? fmt(s.ms / 1000) : '';
@@ -144,7 +145,7 @@ const Downloads = (() => {
       const grid = make('div', 'grid');
       grid.append(...lists.map((l) => {
         const now = listState(l.id);
-        const subtitle = now.state === 'done' ? songsText(now.total) : now.state === 'failed' ? 'Download failed' : `Downloading ${now.done} of ${now.total}`;
+        const subtitle = tr(now.state === 'done' ? songsText(now.total) : now.state === 'failed' ? 'Download failed' : `Downloading ${now.done} of ${now.total}`);
         return card({ title: l.title, subtitle, art: l.art, endpoint: { watchPlaylistEndpoint: { playlistId: l.id } }, play: { watchPlaylistEndpoint: { playlistId: l.id } }, downloadedList: true });
       }));
       parts.push(grid);

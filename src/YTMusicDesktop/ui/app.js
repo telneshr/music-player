@@ -177,6 +177,7 @@ function setUpLyricsView() {
   const doc = lyricsFrame.contentDocument;
   if (!doc || doc === lyricsSetUpFor || !doc.documentElement || !lyricsApi()) return;
   lyricsSetUpFor = doc;
+  I18N.watch(doc); // (the lyrics view's menus and messages in the language chosen too)
   const style = doc.documentElement.style;
   // Clicking a lyric line moves the keyboard into the lyrics, so the keys have to work there too.
   lyricsFrame.contentWindow.addEventListener('keydown', onKey);
@@ -825,6 +826,8 @@ function applyState(s) {
   }
 
   // Only when it changes: this runs many times a second, and rewriting the name clears a highlight on it.
+  // (With no song, the words there are the app's own: marked data-tr so they're translated.)
+  all('[data-title], [data-artist]').forEach((e) => e.toggleAttribute('data-tr', !s.title));
   all('[data-title]').forEach((e) => setText(e, latinName(s.title) || 'Nothing playing'));
   const artistLine = s.title ? latinName([s.artist, s.album].filter(Boolean).join(' · ')) : 'Pick a song to start';
   const nowItem = s.title ? currentItem() : null, lineItem = nowItem ? { ...latinLinks(nowItem), explicit: nowItem.explicit } : null;
@@ -3112,6 +3115,17 @@ const showUpdate = (m) => {
 };
 $('autoUpdate').addEventListener('change', () => send('setAutoUpdate', $('autoUpdate').checked ? 1 : 0));
 
+// The language (see i18n.js): the app keeps it (setup or Windows' own language picks it at first); this
+// copy shows it straight away at the next start, before the app has said.
+const showLang = (code) => {
+  try { localStorage.setItem('lang', code); } catch { /* (storage full or off) */ }
+  $('langPick').value = code === 'hr' ? 'hr' : 'en';
+  I18N.setLang(code);
+};
+I18N.watch(document);
+showLang((() => { try { return localStorage.getItem('lang'); } catch { return null; } })() || (navigator.language || '').slice(0, 2));
+$('langPick').addEventListener('change', () => { showLang($('langPick').value); send('setLang', 0, $('langPick').value); });
+
 // Developer mode: clicking the version 7 times turns it on (the telnes logo builds itself from dots), and
 // its switch then shows under the version, to turn it off again.
 let devTaps = 0, devTapAt = 0;
@@ -3368,7 +3382,7 @@ function showUploads(list) {
     name.title = name.textContent;
     const meta = document.createElement('span'); meta.className = 'upmeta';
     const at = new Date(Number(u.at) || 0);
-    const when = at.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const when = at.toLocaleDateString(I18N.lang === "hr" ? "hr-HR" : undefined, { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + at.toLocaleTimeString(I18N.lang === "hr" ? "hr-HR" : undefined, { hour: '2-digit', minute: '2-digit' });
     const id = /^[1-9]\d{0,11}$/.test(String(u.id || '')) ? String(u.id) : '';
     meta.textContent = 'Uploaded ' + when + (id ? '' : '. LRCLIB doesn’t list it yet.');
     text.append(name, meta);
@@ -3462,6 +3476,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     if (api) api.engine.pushAudio(m.t, m.e);
   }
   else if (m.type === 'update') showUpdate(m);
+  else if (m.type === 'lang') showLang(m.code);
   else if (m.type === 'adblock') {
     $('adblock').checked = !!m.on;
     $('adblockDesc').textContent = !m.on ? 'Off. When on, it blocks ads and updates by itself.'

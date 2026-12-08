@@ -37,19 +37,11 @@ public partial class MainWindow : Window
         optDesktop.IsChecked = c.DesktopShortcut;
         optStartup.IsChecked = c.StartWithWindows;
         optUpdate.IsChecked = c.AutoUpdate;
-        whereText.Text = $"Installs to {target}, for you only. No administrator rights needed. "
-            + "Your sign-in and settings are kept.";
         removeBtn.Visibility = installed != null ? Visibility.Visible : Visibility.Collapsed;
-
         var version = payload?.Version;
-        if (installed == null) heading.Text = "Install telnes";
-        else if (version != null && IsNewer(version, installed)) { heading.Text = "Update telnes"; installBtn.Content = "Update"; }
-        else { heading.Text = "Reinstall telnes"; installBtn.Content = "Reinstall"; }
-        subheading.Text = installed == null
-            ? "A music player for YouTube Music, with lyrics timed word by word." + (version != null ? $" Version {version}." : "")
-            : $"You have version {installed}." + (version != null ? $" This is version {version}." : "");
-        CheckWebView2();
-        CheckRunning();
+        mode = installed == null ? "Install" : version != null && IsNewer(version, installed) ? "Update" : "Reinstall";
+        L.Pick();
+        SetTexts();
         Activated += (_, _) => { if (!busy && welcome.Visibility == Visibility.Visible) CheckRunning(); };
 
         Loaded += async (_, _) =>
@@ -60,12 +52,36 @@ public partial class MainWindow : Window
                 if (App.Has("--quiet")) await Remove(keepData: true);
                 else Show(remove);
             }
-            else if (payload == null) Fail("This setup file is incomplete", "Download telnes again from its GitHub page and run the new file.", retry: false);
+            else if (payload == null) Fail(L.T("This setup file is incomplete"), L.T("Download telnes again from its GitHub page and run the new file."), retry: false);
             else if (updating) await Install();
         };
     }
 
     static bool IsNewer(string a, string b) => Version.TryParse(a, out var x) && Version.TryParse(b, out var y) && x > y;
+
+    // ---------- the language: every text of the window in English or Croatian ----------
+    readonly string mode; // Install, Update or Reinstall
+
+    void SetTexts()
+    {
+        L.Apply(this);
+        var version = payload?.Version;
+        heading.Text = L.T(mode + " telnes");
+        subheading.Text = installed == null
+            ? L.T("A music player for YouTube Music, with lyrics timed word by word.") + (version != null ? L.T(" Version {0}.", version) : "")
+            : L.T("You have version {0}.", installed) + (version != null ? L.T(" This is version {0}.", version) : "");
+        whereText.Text = L.T("Installs to {0}, for you only. No administrator rights needed. Your sign-in and settings are kept.", target);
+        langBtn.Content = L.Code == "hr" ? "English" : "Hrvatski";
+        langBtn.ToolTip = L.Code == "hr" ? "Show setup in English" : "Prikaži instalaciju na hrvatskom";
+        CheckWebView2();
+        CheckRunning();
+    }
+
+    void OnLanguage(object sender, RoutedEventArgs e)
+    {
+        L.Code = L.Code == "hr" ? "en" : "hr";
+        SetTexts();
+    }
 
     // ---------- the pages ----------
     void Show(FrameworkElement page)
@@ -82,8 +98,8 @@ public partial class MainWindow : Window
         wvTick.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
         wvBang.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
         wvDesc.Text = ok
-            ? $"Installed (version {v}). telnes uses it to show its window."
-            : "Not installed. telnes needs it to show its window.";
+            ? L.T("Installed (version {0}). telnes uses it to show its window.", v!)
+            : L.T("Not installed. telnes needs it to show its window.");
         wvInstallRow.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -91,9 +107,7 @@ public partial class MainWindow : Window
     {
         var running = Installer.TelnesRunning(target, test);
         runningNote.Visibility = running && !updating ? Visibility.Visible : Visibility.Collapsed;
-        if (installBtn.Content is string s && !s.StartsWith("Close"))
-            installBtn.Tag = s;
-        installBtn.Content = running ? "Close telnes and " + ((string)installBtn.Tag).ToLowerInvariant() : (string)installBtn.Tag;
+        installBtn.Content = L.T(running ? "Close telnes and " + mode.ToLowerInvariant() : mode);
     }
 
     void OnCheckWebView2(object sender, RoutedEventArgs e) => CheckWebView2();
@@ -122,7 +136,8 @@ public partial class MainWindow : Window
         };
         var wantWebView2 = wvInstallRow.Visibility == Visibility.Visible && wvInstall.IsChecked == true;
         var word = updating || (installed != null && payload.Version != null && IsNewer(payload.Version, installed)) ? "Updating" : "Installing";
-        workTitle.Text = $"{word} telnes";
+        workTitle.Text = L.T($"{word} telnes");
+        langBtn.Visibility = Visibility.Collapsed;
         Show(working);
         busy = true;
         closeX.IsEnabled = false;
@@ -150,8 +165,8 @@ public partial class MainWindow : Window
         {
             busy = false;
             closeX.IsEnabled = true;
-            Fail(word == "Updating" ? "telnes couldn't be updated" : "telnes couldn't be installed",
-                Explain(ex) + " Nothing was changed: the telnes you had still works.", retry: true);
+            Fail(L.T(word == "Updating" ? "telnes couldn't be updated" : "telnes couldn't be installed"),
+                L.T("{0} Nothing was changed: the telnes you had still works.", Explain(ex)), retry: true);
             return;
         }
         busy = false;
@@ -167,18 +182,19 @@ public partial class MainWindow : Window
         }
         Show(finished);
         SetDone(ok: true);
-        doneTitle.Text = word == "Updating" ? "telnes is up to date" : "telnes is installed";
+        doneTitle.Text = L.T(word == "Updating" ? "telnes is up to date" : "telnes is installed");
         doneDesc.Text = webView2Problem != null
-            ? webView2Problem + " Run setup again later, or get it from Microsoft's WebView2 page."
-            : "You'll find it in the Start menu" + (choices.DesktopShortcut ? " and on your desktop." : ".");
-        doneMain.Content = "Open telnes";
+            ? L.T("{0} Run setup again later, or get it from Microsoft's WebView2 page.", L.T(webView2Problem))
+            : L.T(choices.DesktopShortcut ? "You'll find it in the Start menu and on your desktop." : "You'll find it in the Start menu.");
+        doneMain.Content = L.T("Open telnes");
+        doneClose.Content = L.T("Close");
         doneMain.Tag = "open";
     }
 
     static string Explain(Exception ex) => ex switch
     {
-        UnauthorizedAccessException => "A file of telnes was still in use.",
-        IOException => "A file couldn't be written: " + ex.Message,
+        UnauthorizedAccessException => L.T("A file of telnes was still in use."),
+        IOException => L.T("A file couldn't be written: {0}", ex.Message),
         _ => ex.Message,
     };
 
@@ -194,7 +210,7 @@ public partial class MainWindow : Window
         switch (doneMain.Tag as string)
         {
             case "open": StartTelnes(null); Close(); break;
-            case "retry": Show(welcome); CheckRunning(); break;
+            case "retry": Show(welcome); langBtn.Visibility = Visibility.Visible; CheckRunning(); break;
             default: Close(); break;
         }
     }
@@ -205,7 +221,8 @@ public partial class MainWindow : Window
         SetDone(ok: false);
         doneTitle.Text = title;
         doneDesc.Text = text;
-        doneMain.Content = retry ? "Try again" : "Close";
+        doneMain.Content = L.T(retry ? "Try again" : "Close");
+        doneClose.Content = L.T("Close");
         doneMain.Tag = retry ? "retry" : "close";
         doneClose.Visibility = retry ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -221,7 +238,8 @@ public partial class MainWindow : Window
     // ---------- removing ----------
     async Task Remove(bool keepData)
     {
-        workTitle.Text = "Removing telnes";
+        workTitle.Text = L.T("Removing telnes");
+        langBtn.Visibility = Visibility.Collapsed;
         Show(working);
         busy = true;
         closeX.IsEnabled = false;
@@ -234,7 +252,7 @@ public partial class MainWindow : Window
         {
             busy = false;
             closeX.IsEnabled = true;
-            Fail("telnes couldn't be fully removed", Explain(ex), retry: false);
+            Fail(L.T("telnes couldn't be fully removed"), Explain(ex), retry: false);
             return;
         }
         busy = false;
@@ -242,11 +260,11 @@ public partial class MainWindow : Window
         if (App.Has("--quiet")) { Close(); return; }
         Show(finished);
         SetDone(ok: true);
-        doneTitle.Text = "telnes was removed";
-        doneDesc.Text = keepData
+        doneTitle.Text = L.T("telnes was removed");
+        doneDesc.Text = L.T(keepData
             ? "Your sign-in and settings are kept, for when you install it again."
-            : "Your sign-in, settings and downloads were removed too.";
-        doneMain.Content = "Close";
+            : "Your sign-in, settings and downloads were removed too.");
+        doneMain.Content = L.T("Close");
         doneMain.Tag = "close";
         doneClose.Visibility = Visibility.Collapsed;
     }
@@ -277,7 +295,7 @@ public partial class MainWindow : Window
     void SetProgress(double share, string what)
     {
         share = Math.Max(0, Math.Min(1, share));
-        workStatus.Text = what;
+        workStatus.Text = L.T(what);
         workPercent.Text = $"{Math.Round(share * 100)}%";
         var lit = (int)Math.Round(share * DotCount);
         var accent = (Brush)FindResource("Accent");
@@ -290,9 +308,9 @@ public partial class MainWindow : Window
     {
         switch (App.Arg("--page"))
         {
-            case "working": workTitle.Text = "Installing telnes"; Show(working); SetProgress(0.58, "Unpacking telnes"); break;
+            case "working": workTitle.Text = L.T("Installing telnes"); langBtn.Visibility = Visibility.Collapsed; Show(working); SetProgress(0.58, "Unpacking telnes"); break;
             case "done": Show(finished); SetDone(true); break;
-            case "fail": Fail("telnes couldn't be installed", "A file of telnes was still in use. Nothing was changed: the telnes you had still works.", true); break;
+            case "fail": Fail(L.T("telnes couldn't be installed"), L.T("{0} Nothing was changed: the telnes you had still works.", L.T("A file of telnes was still in use.")), true); break;
             case "remove": Show(remove); break;
         }
         await Task.Delay(400);
