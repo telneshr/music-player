@@ -14,7 +14,7 @@ $project = Join-Path $PSScriptRoot 'src\YTMusicDesktop\YTMusicDesktop.csproj'
 $version = ([xml](Get-Content $project)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 $setupProject = Join-Path $PSScriptRoot 'src\TelnesSetup\TelnesSetup.csproj'
 $setupVersion = ([xml](Get-Content $setupProject)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
-if ($version -ne $setupVersion) { throw "telnes is $version but setup is $setupVersion: give both the same <Version>." }
+if ($version -ne $setupVersion) { throw "telnes is $version but setup is ${setupVersion}: give both the same <Version>." }
 
 dotnet publish $project -c Release -r win-x64 --self-contained true -o $app -v quiet -nologo
 if ($LASTEXITCODE -ne 0) { throw 'The build failed, so no download was made.' }
