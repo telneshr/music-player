@@ -42,6 +42,26 @@ export interface SiteReview { source: string; score: number; notes: string[]; ex
 
 /** telnes.de's score for a song, found by telnes' song key, else by the LRCLIB upload shown. Null: none. */
 export async function sharedReview(fetchFn: FetchLike, key: string, lrclib: number, signal?: AbortSignal): Promise<SiteReview | null> {
+  return readReview(await siteSong(fetchFn, key, lrclib, signal));
+}
+
+/** Who sings which line, as set by hand and approved on telnes.de: line numbers of an LRCLIB upload's
+ *  lines (textLines, from 0), never words; "who" a name or a place (v1 left, v2 right...). */
+export interface SiteSpeakers { lrclib: number; list: { line: number; who: string }[] }
+export function readSpeakers(song: unknown): SiteSpeakers | null {
+  if (!song || typeof song !== 'object') return null;
+  const s = song as { lrclib?: unknown; speakers?: unknown };
+  const lrclib = Number(s.lrclib);
+  if (!(lrclib > 0) || !Array.isArray(s.speakers)) return null;
+  const list = s.speakers.filter((x): x is { line: number; who: string } => !!x && typeof x === 'object'
+    && Number.isInteger((x as { line?: unknown }).line) && (x as { line: number }).line >= 0 && typeof (x as { who?: unknown }).who === 'string')
+    .map((x) => ({ line: x.line, who: x.who.slice(0, 40) }));
+  return { lrclib, list };
+}
+
+/** telnes.de's facts about a song (with the app's key: its score and speakers too), by song key, else by
+ *  the LRCLIB upload shown. Null: none, or no answer. */
+export async function siteSong(fetchFn: FetchLike, key: string, lrclib: number, signal?: AbortSignal): Promise<unknown> {
   const ask = async (q: string): Promise<unknown> => {
     const ctl = new AbortController();
     const stop = () => ctl.abort();
@@ -58,8 +78,8 @@ export async function sharedReview(fetchFn: FetchLike, key: string, lrclib: numb
     }
   };
   let song = await ask('key=' + encodeURIComponent(key));
-  if (!readReview(song) && lrclib > 0) song = await ask('lrclib=' + lrclib);
-  return readReview(song);
+  if (!readReview(song) && lrclib > 0) { const other = await ask('lrclib=' + lrclib); if (other) song = other; }
+  return song;
 }
 
 /** A song answer's review, checked; null when it has none (or it's odd). */

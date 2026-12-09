@@ -196,3 +196,37 @@ test('telnes.de is asked for plain lyrics too (LRCLIB has only untimed words): t
   assert.equal(asked.length, 1);
   assert.equal(e.model.kind, 'synced');
 });
+
+test('speakers: sent as line numbers (never words), and taken from telnes.de only where none were set here', async () => {
+  const songAnswer = { lrclib: 123456, source: 'telnes-sync', speakers: [{ line: 2, who: 'v2' }] };
+  const fetch = (async (url: string) => {
+    const answer = (status: number, body: string) => ({ status, ok: status === 200, headers: { get: () => null }, json: async () => JSON.parse(body), text: async () => body });
+    if (url.startsWith(TELNES_DE + '/api/timing/')) return answer(200, formatTiming(timing()));
+    if (url.startsWith(TELNES_DE + '/api/song')) return answer(200, JSON.stringify(songAnswer));
+    if (url.includes('lrclib')) return fakeResponse({ status: 200, body: url.includes('/search') ? [upload] : upload });
+    return fakeResponse({ status: 404, body: {} });
+  }) as unknown as FetchLike;
+  const storage = new MemoryStorage();
+  const e = new LyricsEngine({ fetch, storage, debounceMs: 0, durationWaitMs: 0 });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  e.autoSharedTiming();
+  await until(() => e.model.mine === 123456);
+  const drift = e.model.kind === 'synced' ? e.model.items.findIndex((it) => !it.gap && /drift/.test(it.text || '')) : -1;
+  assert.ok(drift >= 0);
+  e.loadSiteReview();
+  await until(() => e.placesSet([drift])[0] === 'v2');
+
+  // Sent back: the line's number and its place, no words.
+  const d = JSON.parse(e.telnesDeDraft()!);
+  assert.deepEqual(d.speakers, [{ line: 2, who: 'v2' }]);
+  for (const x of ['river', 'drift', 'Chorus']) assert.equal(JSON.stringify(d).includes(x), false);
+
+  // Set here by hand: telnes.de no longer changes it.
+  assert.equal(e.setSpeaker([drift], 'v1'), true);
+  (e as unknown as { useSiteSpeakers(): void }).useSiteSpeakers();
+  assert.equal(e.placesSet([drift])[0], 'v1');
+  // And taking them all away here sends an empty list (so the site's go too).
+  assert.equal(e.setSpeaker([drift], null), true);
+  assert.deepEqual(JSON.parse(e.telnesDeDraft()!).speakers, []);
+});

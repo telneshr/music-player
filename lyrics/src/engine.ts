@@ -7,7 +7,7 @@ import { Amll } from './amll.ts';
 import { FIRST_AMLL, FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics, rankOf } from './unison.ts';
 import { asLineTimed } from './timing.ts';
 import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming, type WordTime } from './owntiming.ts';
-import { sharedReview, sharedTiming, type SiteReview } from './telnesde.ts';
+import { readReview, readSpeakers, sharedTiming, siteSong, type SiteReview, type SiteSpeakers } from './telnesde.ts';
 import { toLyricsfile } from './unison.ts';
 import { parseLRC, parseLyricsfile } from './parse.ts';
 import type { UploadDraft } from './publish.ts';
@@ -959,7 +959,13 @@ export class LyricsEngine implements LyricsHost {
     const r = this.review(), src = this.shownSource();
     // The score goes along (what people without developer mode see): at most 20 notes, as telnes.de keeps.
     const review = r && r.current && r.score ? { review: { score: r.score, notes: r.notes.slice(0, 20), explicit: r.explicit } } : {};
-    if (e && f && f.lrclib > 0 && e.checked) return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: 'telnes-sync', ...review });
+    if (e && f && f.lrclib > 0 && e.checked) {
+      // Who sings which line, as set by hand here: by line number, never the words (always sent, so
+      // taking them all away reaches the site too). Speakers the lyrics name come with LRCLIB's words.
+      const nums = this.lineNumbers(), set = this.speakersFor(key) || {};
+      const speakers = Object.entries(set).filter(([k]) => nums.has(k)).map(([k, who]) => ({ line: nums.get(k)!, who }));
+      return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: 'telnes-sync', speakers, ...review });
+    }
     if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, ...review });
     return null;
   }
@@ -998,6 +1004,7 @@ export class LyricsEngine implements LyricsHost {
     this.model = this.build(r);
     this.applyCachedTr();
     this.onChange('lyrics');
+    this.useSiteSpeakers(); // (its speakers, if they came before the timing)
     return 'ok';
   }
   /* ---------- timing the words by AI, on this PC (the app's AiTiming) ---------- */
@@ -1626,11 +1633,56 @@ export class LyricsEngine implements LyricsHost {
     this.siteReviews.set(k, null);
     const shown = this.showing as { id?: unknown } | null;
     const id = shown && Number(shown.id) > 0 ? Number(shown.id) : 0;
-    sharedReview(this.fetchFn, k, id).then((r) => {
+    const song = this.key;
+    siteSong(this.fetchFn, k, id).then((answer) => {
+      const sp = readSpeakers(answer);
+      if (sp && song) { this.siteSpeakers.set(song, sp); this.useSiteSpeakers(); }
+      const r = readReview(answer);
       if (!r) return;
       this.siteReviews.set(k, r);
       if (this.siteKey() === k) this.onChange('lyrics');
     }).catch(() => {});
+  }
+
+  // ---------- who sings which line, from telnes.de ----------
+  private siteSpeakers = new Map<string, SiteSpeakers>();
+  /** Each line's key (see speakerKeys) to its number among the words LRCLIB has (textLines of the upload
+   *  shown), lined up in order: the lyrics can show a line a little differently (a "Name:" label taken
+   *  off), and headings or gaps come in between. What can't be lined up is left out. */
+  private lineNumbers(): Map<string, number> {
+    const out = new Map<string, number>(), s = this.showing, m = this.model;
+    if (!s || m.kind !== 'synced') return out;
+    const lines = textLines(s).map((t) => norm(t)), keys = speakerKeys(m.items.map((it) => ({ text: it.gap ? '' : it.text || '' })));
+    let j = 0;
+    for (const k of keys) {
+      if (!k) continue;
+      const text = k.slice(0, k.lastIndexOf('#'));
+      for (let x = j; x < lines.length && x < j + 8; x++) {
+        if (lines[x] === text || (text && lines[x].endsWith(' ' + text))) { out.set(k, x); j = x + 1; break; }
+      }
+    }
+    return out;
+  }
+  /** telnes.de's speakers, used for this song when the timing shown is the site's upload's (telnes sync)
+   *  and nothing was set here by hand (what came from the site before is replaced by what's there now). */
+  private useSiteSpeakers(): void {
+    const key = this.key, sp = key ? this.siteSpeakers.get(key) : null;
+    if (!key || !sp || this.model.kind !== 'synced') return;
+    const e = this.store.get<OwnTimingEntry>(this.timingKey(key)), f = e ? parseTiming(e.file) : null;
+    if (!e || !e.checked || !f || f.lrclib !== sp.lrclib || !(this.showing && this.showing.mine)) return;
+    const had = this.store.get<{ at: number; set: Record<string, string>; site?: boolean }>(this.speakersKey(key));
+    if (had && had.set && Object.keys(had.set).length && !had.site) return; // (set here: never replaced)
+    const byLine = new Map<number, string>();
+    for (const [k, n] of this.lineNumbers()) byLine.set(n, k);
+    const set: Record<string, string> = {};
+    for (const { line, who } of sp.list) { const k = byLine.get(line); if (k) set[k] = who.replace(/\s+/g, ' ').trim(); }
+    if (JSON.stringify(set) === JSON.stringify(had ? had.set : {})) return;
+    if (Object.keys(set).length) this.store.set(this.speakersKey(key), { at: this.now(), set, site: true });
+    else this.store.remove(this.speakersKey(key));
+    this.model = this.build(this.showing);
+    this.markCurrent();
+    this.applyCachedTr();
+    this.onChange('lyrics');
   }
   /** The song's name on telnes.de (as telnesDeDraft sends it). */
   private siteKey(): string | null { return this.key && this.asked ? cacheKeyOf(this.asked.artist, this.asked.title) : null; }
