@@ -361,5 +361,16 @@ const Mixes = (() => {
   }
   const all_ = (sel) => [...document.querySelectorAll(sel)];
 
-  return { fill, fillAdd, entryOfNow, entryOfVideo, renderLibrary, onState, onSpotifyPlayed, onKey, onPlayAsked, get playing() { return !!run; } };
+  // ---------- in the heart's "Save to" list ----------
+  // Each mixed playlist, and whether the song is in it.
+  const savedIn = (entry) => all().map((m) => ({ id: m.id, name: m.name, on: m.songs.some((x) => sameSong(x, entry)) }));
+  // Puts the song in (at the end) or takes every copy of it out; true when that worked.
+  function setIn(id, entry, want) {
+    return !!update(id, (m) => {
+      if (!want) m.songs = m.songs.filter((x) => !sameSong(x, entry));
+      else if (!m.songs.some((x) => sameSong(x, entry))) m.songs.push(entry);
+    });
+  }
+
+  return { fill, fillAdd, savedIn, setIn, entryOfNow, entryOfVideo, renderLibrary, onState, onSpotifyPlayed, onKey, onPlayAsked, get playing() { return !!run; } };
 })();

@@ -2048,9 +2048,9 @@ function saveSection(ctx, kind) {
   el.setAttribute('aria-labelledby', 'spsh-' + kind);
   const head = make('h3', 'spshead');
   head.id = 'spsh-' + kind;
-  const logo = document.querySelector(kind === 'yt' ? '#openPage .ytlogo' : '#openSpotify .splogo');
-  if (logo) head.append(logo.cloneNode(true));
-  head.append(make('span', '', kind === 'yt' ? 'YouTube Music' : 'Spotify'));
+  const logo = kind === 'mix' ? svgIcon('playlists') : document.querySelector(kind === 'yt' ? '#openPage .ytlogo' : '#openSpotify .splogo');
+  if (logo) head.append(kind === 'mix' ? logo : logo.cloneNode(true));
+  head.append(make('span', '', kind === 'yt' ? 'YouTube Music' : kind === 'mix' ? 'Mixed playlists' : 'Spotify'));
   const rows = make('div', 'sprows');
   el.append(head, rows);
   const put = (...nodes) => {
@@ -2281,9 +2281,17 @@ let savePlaceTimer = 0;
 new ResizeObserver(() => { cancelAnimationFrame(savePlaceTimer); savePlaceTimer = requestAnimationFrame(placeSavePop); }).observe($('savePop'));
 window.addEventListener('resize', placeSavePop);
 
-function openSavePop() {
+// ---- telnes' own mixed playlists: they can hold the song from either service ----
+function loadMixSection(ctx, sec, entry) {
+  const mixes = Mixes.savedIn(entry);
+  if (!mixes.length) { sec.note('No mixed playlists yet'); return; }
+  sec.put(...mixes.map((m) => saveRow(ctx, m.name, m.on, async (want) => Mixes.setIn(m.id, entry, want), null, 'playlists').b));
+}
+
+// anchor: the button it opens over (the heart, or the bar's "Save to playlists" button); else the heart in view.
+function openSavePop(anchor) {
   const spotify = state.source === 'spotify';
-  const heart = visibleHeart();
+  const heart = anchor || visibleHeart();
   const seen = lastStateSeen || {};
   const title = state.title || document.querySelector('[data-title]').textContent, artist = state.artist || '';
   const ctx = savePop = { turn: ++savePopTurn, id: state.id, heart, opener: document.activeElement, spChain: Promise.resolve(), side: 'above', onLiked: null };
@@ -2316,6 +2324,9 @@ function openSavePop() {
       loadYtSection(ctx, yt, { videoId: twin.id, title: twin.title, artist: artistOfItem(twin), own: false });
     });
   }
+  // (A Spotify song keeps its YouTube Music twin, once found, so a mixed playlist can play it there too.)
+  const entry = Mixes.entryOfNow();
+  if (entry) { const mix = saveSection(ctx, 'mix'); $('savePopBody').append(mix.el); loadMixSection(ctx, mix, entry); }
   placeSavePop();
 }
 
@@ -2361,26 +2372,21 @@ document.addEventListener('pointerdown', (e) => {
   closeSavePop(false);
 }, true);
 
-function heartPressed() {
+function heartPressed(anchor) {
   if (!state.id) return;
   if (savePop) { closeSavePop(true); return; }
-  openSavePop();
+  openSavePop(anchor instanceof Element ? anchor : null);
 }
 
 $('addClose').addEventListener('click', () => $('addDialog').close());
 $('like').addEventListener('click', () => Motion.pop($('like')));
 $('like').setAttribute('aria-haspopup', 'dialog');
 $('confirmNo').addEventListener('click', () => $('confirmDialog').close());
-all('[data-add]').forEach((b) => b.addEventListener('click', async () => {
-  if (!state.id) return;
-  if (state.source !== 'spotify') { openAddDialog(state.id, state.title || document.querySelector('[data-title]').textContent, state.artist, Mixes.entryOfNow()); return; }
-  // A Spotify song: its twin's on YouTube Music, and the song itself in a mixed playlist.
-  const s = lastStateSeen, twin = await youTubeTwin(s);
-  if (state.id !== s.id) return;
-  const entry = Mixes.entryOfNow();
-  if (entry && twin) entry.yt = twin.id;
-  openAddDialog(twin ? twin.id : '', state.title, state.artist, entry);
-}));
+// The bar's playlist button opens the same "Save to" list as the heart, over itself.
+all('[data-add]').forEach((b) => {
+  b.setAttribute('aria-haspopup', 'dialog');
+  b.addEventListener('click', () => heartPressed(b));
+});
 
 // Letters without accents, so "Ceca" finds "Čeča"; words of one letter don't count. A part's
 // number is one spelling, so "Part 2", "Pt. 2" and "Pt. II" are the same words.

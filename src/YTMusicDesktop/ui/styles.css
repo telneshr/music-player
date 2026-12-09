@@ -136,15 +136,15 @@ h1, h2, p { margin: 0; }
   transition: background-color .16s cubic-bezier(.22, .8, .24, 1), color .16s cubic-bezier(.22, .8, .24, 1);
 }
 .songsfor[hidden] { display: none; }
-/* Spotify's DJ is playing: a small pill by the song's name; three dots move while the DJ talks. */
-.djmark { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 20px; margin-right: 8px; padding: 0 8px; border-radius: 999px; vertical-align: 2px;
-  font-size: 12px; font-weight: 800; line-height: 1; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+/* Spotify's DJ is playing: just its logo by the song's name (a click: its next pick). */
+.djmark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 50%; vertical-align: -5px; }
 .titlerow > .djmark { margin-right: 0; }
 .djmark[hidden] { display: none; }
 .djmark { cursor: pointer; transition: background-color .16s cubic-bezier(.22, .8, .24, 1); }
-.djmark:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+.djmark:hover { background: var(--hover, rgba(255,255,255,.07)); }
 .djmark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .djic { width: 14px; height: 14px; flex: none; }
+.djmark .djic { width: 20px; height: 20px; }
 /* While Spotify's DJ plays it picks the order: shuffle and repeat give way to the DJ's own button. */
 .djbtn { display: none; }
 .djon [data-shuffle], .djon [data-repeat] { display: none; }
