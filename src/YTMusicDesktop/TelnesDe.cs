@@ -48,10 +48,27 @@ static class TelnesDe
             return s.Length > max ? null : s;
         }
         var key = Text("key", 400); var title = Text("title", 200); var artists = Text("artists", 300); var album = Text("album", 200) ?? "";
-        var timing = Text("timing", 200_000); var source = Text("source", 40);
-        if (key == null || title == null || artists == null || timing == null || !timing.StartsWith("telnes timing 2", StringComparison.Ordinal)) return null;
-        if (!r.TryGetProperty("lrclib", out var id) || id.ValueKind != JsonValueKind.Number || !id.TryGetInt64(out var lrclib) || lrclib <= 0) return null;
-        return JsonSerializer.Serialize(new { key, title, artists, album, lrclib, timing, source });
+        var timing = Text("timing", 200_000); var source = Text("source", 40); var video = Text("video", 11);
+        if (key == null || title == null || artists == null) return null;
+        var o = new Dictionary<string, object?> { ["key"] = key, ["title"] = title, ["artists"] = artists, ["album"] = album };
+        long lrclib = 0;
+        if (r.TryGetProperty("lrclib", out var id) && (id.ValueKind != JsonValueKind.Number || !id.TryGetInt64(out lrclib) || lrclib <= 0)) return null;
+        if (lrclib > 0) o["lrclib"] = lrclib;
+        // A timing (telnes sync) goes with its LRCLIB upload; a song scored without one (t✓) sends its
+        // lyrics source and the score only. (Sending checked the timing's form only: 2026-12-09, t✓
+        // songs couldn't be sent at all, and the video, score and speakers were dropped from every send.)
+        if (timing != null)
+        {
+            if (!timing.StartsWith("telnes timing 2", StringComparison.Ordinal) || lrclib <= 0) return null;
+            o["timing"] = timing;
+        }
+        if (source != null) o["source"] = source;
+        if (timing == null && source == null) return null;
+        if (video != null) o["video"] = video;
+        // (The score, and who sings which line by line number: plain values only, checked again by the site.)
+        if (r.TryGetProperty("review", out var review) && review.ValueKind == JsonValueKind.Object) o["review"] = review.Clone();
+        if (r.TryGetProperty("speakers", out var speakers) && speakers.ValueKind == JsonValueKind.Array) o["speakers"] = speakers.Clone();
+        return JsonSerializer.Serialize(o);
     }
 
     public static async Task<bool> Send(string dataDir, string json, Action<string> log)
