@@ -130,20 +130,19 @@ static class LrclibUploads
                 return false;
             }
             long? found = null;
-            bool near = false;
             if (res.IsSuccessStatusCode)
             {
                 using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
                 found = Exact(doc.RootElement, u);
-                near = found == null;
             }
             else if ((int)res.StatusCode != 404) { log("lrclib uploads: HTTP " + (int)res.StatusCode); return false; }
-            // (It answered with a near entry, a second or two longer, say: the exact one is looked for
-            // among the song's entries, after a gap.)
-            if (near)
+            // (Not it, or none: LRCLIB's get matches names exactly but for accents, so an entry written
+            // without them, "Beslic" for "Bešlić", is only found by searching. Looked for among the
+            // song's entries, after a gap.)
+            if (found == null)
             {
                 await Task.Delay(TimeSpan.FromSeconds(3));
-                using var res2 = await http.GetAsync("https://lrclib.net/api/search?track_name=" + Uri.EscapeDataString(u.Track) + "&artist_name=" + Uri.EscapeDataString(u.Artist));
+                using var res2 = await http.GetAsync("https://lrclib.net/api/search?q=" + Uri.EscapeDataString(NoAccents(u.Track + " " + u.Artist)));
                 if (res2.IsSuccessStatusCode)
                 {
                     using var doc2 = JsonDocument.Parse(await res2.Content.ReadAsStringAsync());
@@ -179,7 +178,23 @@ static class LrclibUploads
         string S(string n) => e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
         double dur = e.TryGetProperty("duration", out var dv) && dv.ValueKind == JsonValueKind.Number ? dv.GetDouble() : -100;
         return e.TryGetProperty("id", out var idv) && idv.TryGetInt64(out var id) && id > 0 && Math.Abs(dur - u.Duration) <= 2
-            && Eq(S("trackName"), u.Track) && Eq(S("artistName"), u.Artist) && Eq(S("albumName"), u.Album) ? id : null;
+            && Loose(S("trackName"), u.Track) && Loose(S("artistName"), u.Artist) && Loose(S("albumName"), u.Album) ? id : null;
+    }
+
+    // Names as LRCLIB matches them: it keeps an upload under an entry written a little differently
+    // ("Major Lazer, Nyla, Fuse ODG" went under "Major Lazer/Nyla/Fuse ODG", "Halid Bešlić" under
+    // "Halid Beslic", "Don't Worry (with Ray Dalton) - Radio Edit" under "... (Radio Edit)"). So only
+    // letters and digits count, without accents and case.
+    static bool Loose(string? a, string? b) => Fold(a) == Fold(b);
+    // Text without accents, for LRCLIB's search (which finds nothing for "Bešlić" but "Beslic" finds both).
+    static string NoAccents(string s) => new(s.Replace('đ', 'd').Replace('Đ', 'D').Normalize(System.Text.NormalizationForm.FormD)
+        .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
+    static string Fold(string? s)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var c in (s ?? "").Replace('đ', 'd').Replace('Đ', 'D').Replace("ß", "ss").Normalize(System.Text.NormalizationForm.FormD))
+            if (char.IsLetterOrDigit(c)) sb.Append(char.ToLowerInvariant(c));
+        return sb.ToString();
     }
 
     static void Save()
