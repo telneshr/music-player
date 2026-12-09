@@ -4763,7 +4763,15 @@ ${exception.mark.snippet}`;
     }
     return checkShared(base, text);
   }
-  async function sharedReview(fetchFn, key, lrclib, signal) {
+  function readSpeakers(song) {
+    if (!song || typeof song !== "object") return null;
+    const s = song;
+    const lrclib = Number(s.lrclib);
+    if (!(lrclib > 0) || !Array.isArray(s.speakers)) return null;
+    const list = s.speakers.filter((x) => !!x && typeof x === "object" && Number.isInteger(x.line) && x.line >= 0 && typeof x.who === "string").map((x) => ({ line: x.line, who: x.who.slice(0, 40) }));
+    return { lrclib, list };
+  }
+  async function siteSong(fetchFn, key, lrclib, signal) {
     const ask = async (q2) => {
       const ctl = new AbortController();
       const stop = () => ctl.abort();
@@ -4780,8 +4788,11 @@ ${exception.mark.snippet}`;
       }
     };
     let song = await ask("key=" + encodeURIComponent(key));
-    if (!readReview(song) && lrclib > 0) song = await ask("lrclib=" + lrclib);
-    return readReview(song);
+    if (!readReview(song) && lrclib > 0) {
+      const other = await ask("lrclib=" + lrclib);
+      if (other) song = other;
+    }
+    return song;
   }
   function readReview(song) {
     if (!song || typeof song !== "object") return null;
@@ -7508,7 +7519,11 @@ ${JSON.stringify(lines)}` }] }],
       const e = s.mine ? this.store.get(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
       const r = this.review(), src = this.shownSource();
       const review = r && r.current && r.score ? { review: { score: r.score, notes: r.notes.slice(0, 20), explicit: r.explicit } } : {};
-      if (e && f && f.lrclib > 0 && e.checked) return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: "telnes-sync", ...review });
+      if (e && f && f.lrclib > 0 && e.checked) {
+        const nums = this.lineNumbers(), set = this.speakersFor(key) || {};
+        const speakers = Object.entries(set).filter(([k]) => nums.has(k)).map(([k, who]) => ({ line: nums.get(k), who }));
+        return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: "telnes-sync", speakers, ...review });
+      }
       if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, ...review });
       return null;
     }
@@ -7548,6 +7563,7 @@ ${JSON.stringify(lines)}` }] }],
       this.model = this.build(r);
       this.applyCachedTr();
       this.onChange("lyrics");
+      this.useSiteSpeakers();
       return "ok";
     }
     /* ---------- timing the words by AI, on this PC (the app's AiTiming) ---------- */
@@ -8254,12 +8270,66 @@ ${JSON.stringify(lines)}` }] }],
       this.siteReviews.set(k, null);
       const shown = this.showing;
       const id = shown && Number(shown.id) > 0 ? Number(shown.id) : 0;
-      sharedReview(this.fetchFn, k, id).then((r) => {
+      const song = this.key;
+      siteSong(this.fetchFn, k, id).then((answer) => {
+        const sp = readSpeakers(answer);
+        if (sp && song) {
+          this.siteSpeakers.set(song, sp);
+          this.useSiteSpeakers();
+        }
+        const r = readReview(answer);
         if (!r) return;
         this.siteReviews.set(k, r);
         if (this.siteKey() === k) this.onChange("lyrics");
       }).catch(() => {
       });
+    }
+    // ---------- who sings which line, from telnes.de ----------
+    siteSpeakers = /* @__PURE__ */ new Map();
+    /** Each line's key (see speakerKeys) to its number among the words LRCLIB has (textLines of the upload
+     *  shown), lined up in order: the lyrics can show a line a little differently (a "Name:" label taken
+     *  off), and headings or gaps come in between. What can't be lined up is left out. */
+    lineNumbers() {
+      const out = /* @__PURE__ */ new Map(), s = this.showing, m = this.model;
+      if (!s || m.kind !== "synced") return out;
+      const lines = textLines(s).map((t) => norm(t)), keys = speakerKeys(m.items.map((it) => ({ text: it.gap ? "" : it.text || "" })));
+      let j = 0;
+      for (const k of keys) {
+        if (!k) continue;
+        const text = k.slice(0, k.lastIndexOf("#"));
+        for (let x = j; x < lines.length && x < j + 8; x++) {
+          if (lines[x] === text || text && lines[x].endsWith(" " + text)) {
+            out.set(k, x);
+            j = x + 1;
+            break;
+          }
+        }
+      }
+      return out;
+    }
+    /** telnes.de's speakers, used for this song when the timing shown is the site's upload's (telnes sync)
+     *  and nothing was set here by hand (what came from the site before is replaced by what's there now). */
+    useSiteSpeakers() {
+      const key = this.key, sp = key ? this.siteSpeakers.get(key) : null;
+      if (!key || !sp || this.model.kind !== "synced") return;
+      const e = this.store.get(this.timingKey(key)), f = e ? parseTiming(e.file) : null;
+      if (!e || !e.checked || !f || f.lrclib !== sp.lrclib || !(this.showing && this.showing.mine)) return;
+      const had = this.store.get(this.speakersKey(key));
+      if (had && had.set && Object.keys(had.set).length && !had.site) return;
+      const byLine = /* @__PURE__ */ new Map();
+      for (const [k, n] of this.lineNumbers()) byLine.set(n, k);
+      const set = {};
+      for (const { line, who } of sp.list) {
+        const k = byLine.get(line);
+        if (k) set[k] = who.replace(/\s+/g, " ").trim();
+      }
+      if (JSON.stringify(set) === JSON.stringify(had ? had.set : {})) return;
+      if (Object.keys(set).length) this.store.set(this.speakersKey(key), { at: this.now(), set, site: true });
+      else this.store.remove(this.speakersKey(key));
+      this.model = this.build(this.showing);
+      this.markCurrent();
+      this.applyCachedTr();
+      this.onChange("lyrics");
     }
     /** The song's name on telnes.de (as telnesDeDraft sends it). */
     siteKey() {
