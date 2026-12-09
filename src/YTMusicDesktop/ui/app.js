@@ -871,6 +871,7 @@ function applyState(s) {
   all('[data-ipause]').forEach((e) => e.toggleAttribute('hidden', !s.playing));
 
   $('like').classList.toggle('liked', s.liked);
+  all('[data-add]').forEach((b) => b.classList.toggle('liked', !!s.liked));
   $('like').setAttribute('aria-label', s.liked ? 'Remove like' : 'Like');
 
   all('[data-seek]').forEach((e) => { e.max = Math.max(1, Math.floor(s.dur)); });
@@ -1116,6 +1117,8 @@ function switchView(name) {
   current = name;
   send('log', 0, 'view ' + name);
   all('.view').forEach((v) => v.classList.toggle('off', v.id !== 'view-' + name));
+  // (Now playing has its own heart, so the bar's steps aside: one heart on screen.)
+  document.body.classList.toggle('onplaying', name === 'playing');
   if (moved) Motion.screen($('view-' + name));
   all('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
   // The menu button lights up for the screens only the menu leads to.
@@ -2364,7 +2367,7 @@ $('savePop').addEventListener('keydown', (e) => {
   rows[to].focus();
 });
 $('savePop').addEventListener('focusout', (e) => {
-  if (savePop && e.relatedTarget && !$('savePop').contains(e.relatedTarget)) closeSavePop(false);
+  if (savePop && e.relatedTarget && !$('savePop').contains(e.relatedTarget) && !(savePop.heart && savePop.heart.contains(e.relatedTarget))) closeSavePop(false);
 });
 // A click anywhere else closes it (the heart itself is a toggle, in heartPressed).
 document.addEventListener('pointerdown', (e) => {

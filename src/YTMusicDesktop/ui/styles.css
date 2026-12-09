@@ -75,6 +75,7 @@ h1, h2, p { margin: 0; }
 .ib.liked { color: var(--accent); }
 .ib .likedicon, .ib.liked .unliked { display: none; }
 .ib.liked .likedicon { display: block; }
+.onplaying .barheart { display: none; }
 .ib.active { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .badge { position: absolute; top: 5px; right: 5px; min-width: 15px; height: 15px; border-radius: 999px; font-size: 10px; line-height: 15px; font-weight: 800; text-align: center; color: var(--ink); background: var(--accent); }
 .pb { display: flex; align-items: center; justify-content: center; width: 68px; height: 68px; border-radius: 34px; color: var(--ink); background: var(--accent); flex: none; }
