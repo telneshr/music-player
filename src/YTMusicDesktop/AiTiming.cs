@@ -646,6 +646,8 @@ public static class AiTiming
         var unheard = new List<(int p, int a, int b, double pEnd, double winEnd)>?[lines.Count];
         // (Per line: words in brackets moved by a fix, where they go; see Moved.)
         var placed = new List<(int w, double s, double? e)>?[lines.Count];
+        // (Per line: where each word's last letter was heard, in frames; -1 not heard.)
+        var heardLast = new int[]?[lines.Count];
         for (int k = 0; k < lines.Count; k++)
         {
             if (Window(lines, k, length) is not var (from, to)) continue;
@@ -682,6 +684,7 @@ public static class AiTiming
             for (int j = k + 1; j < lines.Count && next == null; j++) next = result[j]?.FirstOrDefault(t => t != null);
             if (next is double nx && lastStart >= nx - 0.1 && (int)(nx * Fps) > win[k].f0) { One(k, win[k].f0, (int)(nx * Fps)); again++; }
         }
+        if (level != null) SungI(em, level, lines, vocab, result, ends, heardLast, win);
         void One(int k, int f0, int f1)
         {
             var line = lines[k];
@@ -863,6 +866,7 @@ public static class AiTiming
                 last = f0 + f;
             }
             result[k] = starts;
+            heardLast[k] = lastAt;
             score[k] = Math.Round(sum / path.Length, 2);
             // Each word ends where the voice stops after its last letter, or where the next sound starts.
             var we = new double?[n];
@@ -1359,6 +1363,91 @@ public static class AiTiming
             return loud * 10 >= (until - g) * 9 ? g : null;
         }
         return null;
+    }
+
+    // A sung "I" is "aaah-ee": the letter model hears no letter in the "aaah" and only the "ee" at its end,
+    // so a held "I" lit up for its last moment only (Roll with the Wind, 2026-12-09: each "I" 0.4 to 1.8 s
+    // late). It starts where the voice came back after a breath, with no letter heard since (up to 2 s
+    // before), or else at the faint "a" the model hears where the note begins (up to 0.6 s before).
+    // Only the English "I" ("I'm", "I'll"...) written with a capital, and never into the word before it.
+    static bool IsSungI(string word)
+    {
+        var t = new string(word.Where(char.IsLetter).ToArray());
+        return t == "I" || (word.Contains('\'') || word.Contains('’')) && t.Length > 1 && t[0] == 'I' && t[1..] is "m" or "ll" or "ve" or "d";
+    }
+    const double SungIBreath = 2.0, SungIHint = 0.6;
+    static void SungI(float[,] em, float[] level, IReadOnlyList<LineIn> lines, Dictionary<char, int> vocab,
+        double?[]?[] result, double?[]?[] ends, int[]?[] heardLast, (int f0, int f1)[] win)
+    {
+        if (!vocab.TryGetValue('a', out int aId)) return;
+        // (English lyrics only: a Croatian "I" is "and", an "ee" the model hears at once: MILION by Marko
+        // Kofs, a line's "I" was put a second early. English is told by its commonest little words.)
+        string[] common = ["the", "you", "and", "my", "it", "your", "of", "in", "is", "that", "we", "don't", "i'm"];
+        var all = lines.SelectMany(l => l.Words).Select(w => new string(w.Where(c => char.IsLetter(c) || c == '\'' || c == '’').ToArray()).Replace('’', '\'').ToLowerInvariant()).Where(w => w.Length > 0).ToList();
+        if (all.Count == 0 || all.Count(w => common.Contains(w)) * 100 < all.Count * 5) return; // (English songs kept: 9 to 25 in 100 words; Croatian ones under 1)
+        int V = em.GetLength(1), T = Math.Min(level.Length, em.GetLength(0));
+        bool Letter(int g) { for (int v = 4; v < V; v++) if (em[g, v] > -0.92f) return true; return false; }
+        float hintAt = MathF.Log(0.03f);
+        int pk = -1, pw = -1; // (the word placed before, in this line or an earlier one)
+        for (int k = 0; k < lines.Count; k++)
+        {
+            if (result[k] is not { } st) continue;
+            float quiet = 0;
+            {
+                int a = Math.Max(0, win[k].f0), b = Math.Min(T - 1, win[k].f1);
+                if (b > a) { var span = level[a..(b + 1)].Order().ToArray(); quiet = span[span.Length / 2] * 0.25f; }
+            }
+            for (int w = 0; w < st.Length; w++)
+            {
+                if (st[w] is not double s) continue;
+                int ppk = pk, ppw = pw; pk = k; pw = w;
+                if (!IsSungI(lines[k].Words[w]) || quiet <= 0) continue;
+                int fI = (int)Math.Round(s * Fps);
+                if (fI >= T) continue;
+                // (Never into the word before: not before it's had MinWord, nor before 0.2 s after its last letter.)
+                double? prevStart = ppk >= 0 ? result[ppk]![ppw] : null;
+                int floor = 0;
+                if (prevStart is double ps) floor = Math.Max(floor, (int)Math.Ceiling((ps + MinWord) * Fps));
+                if (ppk >= 0 && heardLast[ppk] is { } hl && ppw < hl.Length && hl[ppw] >= 0) floor = Math.Max(floor, hl[ppw] + (int)(0.2 * Fps));
+                // (Nor before where the word before was heard to stop: Stress, 2026-12-09, an "I" reached 0.9 s
+                // back over the end of the line before.)
+                if (ppk >= 0 && ends[ppk] is { } pe0 && pe0[ppw] is double pend) floor = Math.Max(floor, (int)Math.Ceiling(pend * Fps));
+                int bound = Math.Max(floor, fI - (int)(SungIBreath * Fps));
+                int? onset = null, hint = null, breathFrom = null; int below = 0;
+                // (Once the breath is found, where it began is looked for further back, as far as the word before.)
+                for (int g = fI - 1; g >= bound || onset != null && g >= floor; g--)
+                {
+                    if (Letter(g)) break;
+                    if (level[g] < quiet)
+                    {
+                        if (++below == 2) onset = g + 2;
+                        if (onset != null) breathFrom = g;
+                        continue;
+                    }
+                    if (onset != null) break; // (the breath's start found)
+                    below = 0;
+                    if (hint == null && fI - g <= SungIHint * Fps && em[g, aId] > hintAt) hint = g;
+                }
+                // (A long way back to the breath: one note held, the voice steady all the way, never under half
+                // its usual level, or it's something sung before this "I".)
+                if (onset is int o && fI - o > Fps)
+                {
+                    bool steady = true;
+                    for (int g = o + 2; g < fI - 2 && steady; g++) if (level[g] < quiet * 2) steady = false;
+                    if (!steady) { onset = null; breathFrom = null; }
+                }
+                int? at = onset ?? hint;
+                if (at is not int from || fI - from < 3) continue;
+                double ns = Math.Round(from / (double)Fps, 2);
+                st[w] = ns;
+                // The word before goes out where the breath began (or where this one now starts).
+                if (ppk >= 0 && ends[ppk] is { } pe)
+                {
+                    double cut = breathFrom is int bf && prevStart is double p0 && bf / (double)Fps >= p0 + MinWord ? Math.Round(bf / (double)Fps, 2) : ns;
+                    if (pe[ppw] is not double old || old > cut) pe[ppw] = cut;
+                }
+            }
+        }
     }
 
     // Lyrics with no line times: all their letters placed in order through the whole of what was heard,
