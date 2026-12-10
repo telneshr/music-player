@@ -216,9 +216,10 @@
   };
   const rowTitle = (r) => (r.innerText.split('\n').map((x) => x.trim()).find((x) => x && !NOT_TITLE.test(x)) || '').slice(0, 300);
   const queueId = (i, title) => `spq:${i}:${title}`;
-  // Spotify's queue shows 64 px covers (ab67616d00004851...); the same picture at 300 px is the same
-  // address with 00001e02, which Up next needs to look sharp (blurry covers, 2026-12-05).
-  const sharper = (src) => src.replace(/^(https:\/\/i\.scdn\.co\/image\/ab67616d0000)(?:4851|1e02)/, '$1' + '1e02');
+  // Spotify's queue shows 64 px covers (ab67616d00004851..., since 2026-12 ab67616d000011eb...); the same
+  // picture at 300 px is the same address with 00001e02, which Up next needs to look sharp. Whatever the
+  // small size's code is, it's the four after ab67616d0000 (blurry covers, 2026-12-05 and 2026-12-10).
+  const sharper = (src) => src.replace(/^(https:\/\/i\.scdn\.co\/image\/ab67616d0000)[0-9a-f]{4}(?=[0-9a-f]{24}$)/, '$1' + '1e02');
   const queueSongs = () => {
     const now = ms && ms.metadata ? ms.metadata.title : '';
     return queueRows().map((r, i) => {
