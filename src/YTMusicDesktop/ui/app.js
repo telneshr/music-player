@@ -3339,6 +3339,7 @@ $('discordForm').addEventListener('submit', (e) => {
   saveDiscord();
 });
 $('discordPortal').addEventListener('click', () => send('openDiscordPortal'));
+$('discordGuide').addEventListener('click', () => send('openDiscordGuide'));
 function openLyricsPage() {
   if (wordUnison) openUnisonPage(wordUnison);
   else if (wordLrcRed) send('openLrcRed', 0, wordLrcRed);
@@ -4094,7 +4095,11 @@ markSetPart(setGo[0]);
 // try): A, a list with one part open at a time and a preview beside it; B, every part as a card, the
 // preview beside them; C, a preview strip on top of one long page. The same rows in each.
 const SET_LAYS = ['a', 'b', 'c'];
-let setLay = SET_LAYS.includes(stored('setLayout', 'a')) ? stored('setLayout', 'a') : 'a';
+// (Only List shows; Cards and Strip are an easter egg, 2026-12-10: five quick clicks on the "Settings" title
+// bring the layout switch, five more put it away and List back.)
+let layoutsFound = !!stored('setLayoutsFound', false), setLay = 'a';
+const pickLay = () => { const s = stored('setLayout', 'a'); setLay = layoutsFound && SET_LAYS.includes(s) ? s : 'a'; };
+pickLay();
 let setPrevOff = !!stored('setPreviewHidden', false);
 const narrowSettings = matchMedia('(max-width: 1040px)');
 function setLayIs(k) { return setLay === k && !narrowSettings.matches; }
@@ -4104,16 +4109,17 @@ function stickyBelow() {
   const prev = $('setPrev');
   return document.querySelector('.setnav').offsetHeight + (setPrevOff ? 0 : prev.offsetHeight) + 24;
 }
-// Which preview cards go with which part: in A, the open part's; B shows them all; C all but Discord.
-const PREVIEW_OF = { 'set-look': ['player', 'room'], 'set-lyrics': ['lyrics'], 'set-discord': ['discord'] };
+// Which preview cards go with which part: in A, the open part's; B and C show them all.
+const PREVIEW_OF = { 'set-look': ['player', 'room'], 'set-lyrics': ['lyrics'] };
 function showSetPart() {
   all('#view-settings .setsec').forEach((sec) => sec.classList.toggle('cur', sec.id === setCur));
-  const parts = setLayIs('a') ? PREVIEW_OF[setCur] || ['player'] : setLayIs('c') ? ['player', 'lyrics', 'room'] : ['player', 'room', 'lyrics', 'discord'];
+  const parts = setLayIs('a') ? PREVIEW_OF[setCur] || ['player'] : setLayIs('c') ? ['player', 'lyrics', 'room'] : ['player', 'room', 'lyrics'];
   all('#setPrev [data-part]').forEach((c) => { c.hidden = !parts.includes(c.dataset.part); });
 }
 function showSetLayout() {
   SET_LAYS.forEach((k) => setPage.classList.toggle('lay-' + k, k === setLay));
   setPage.classList.toggle('noprev', setPrevOff);
+  $('setLayout').hidden = !layoutsFound;
   all('#setLayout [data-lay]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.lay === setLay)));
   const t = $('setPrevToggle');
   t.querySelector('span').textContent = setPrevOff ? 'Show preview' : 'Hide preview';
@@ -4130,6 +4136,20 @@ all('#setLayout [data-lay]').forEach((b) => b.addEventListener('click', () => {
   setView.scrollTop = 0;
   showSetLayout();
 }));
+let titleTaps = [];
+document.querySelector('.sethead .pageh').addEventListener('click', () => {
+  const now = performance.now();
+  titleTaps = titleTaps.filter((t) => now - t < 2000);
+  titleTaps.push(now);
+  if (titleTaps.length < 5) return;
+  titleTaps = [];
+  layoutsFound = !layoutsFound;
+  store('setLayoutsFound', layoutsFound);
+  pickLay();
+  setView.scrollTop = 0;
+  showSetLayout();
+  toast(layoutsFound ? 'You found two more Settings layouts. Switch them at the top right.' : 'The extra layouts are hidden again.');
+});
 $('setPrevToggle').addEventListener('click', () => { setPrevOff = !setPrevOff; store('setPreviewHidden', setPrevOff); showSetLayout(); });
 narrowSettings.addEventListener('change', showSetLayout);
 
@@ -4147,6 +4167,8 @@ function seekPreview(style) {
   } else s = `<path class="on" d="M2 ${y}H${cut}"/><path class="off" d="M${cut} ${y}H${W - 2}"/>`;
   return `<svg viewBox="0 0 ${W} 16">${s}</svg>`;
 }
+// (The word bars' widths: set here, since the page's rules refuse style written in the HTML.)
+all('#spLyrics [data-w]').forEach((e) => e.style.setProperty('--w', e.dataset.w + 'px'));
 function drawSetPreview() {
   $('spBar').innerHTML = seekPreview(stored('barStyle', 'line'));
   const split = settings.checkStyle === 'split';
@@ -4162,11 +4184,6 @@ function drawSetPreview() {
   ly.classList.toggle('singers', $('speakerColours').checked);
   const ms = Math.round(Number($('offset').value) || 0);
   $('spOffset').textContent = ms > 0 ? `Lyrics show ${ms} ms earlier.` : ms < 0 ? `Lyrics show ${-ms} ms later.` : 'Lyrics show right on time.';
-  $('spDisc').closest('.spcard').classList.toggle('off', !$('discordOn').checked);
-  // (Nothing playing: the bar's name says so, marked data-tr; the preview says "the song" instead.)
-  const show = $('discordShow').value, el = (sel) => { const e = document.querySelector(sel); return e && !e.hasAttribute('data-tr') ? e.textContent.trim() : ''; };
-  $('spDiscShow').textContent = show === 'app' ? 'telnes' : show === 'artist' ? el('#barNow [data-artist]') || 'the artist' : el('#barNow [data-title]') || 'the song';
-  $('spDiscBtn').hidden = !$('discordButton').checked;
 }
 ['change', 'input'].forEach((t) => setView.addEventListener(t, () => drawSetPreview()));
 // (Some settings arrive from the app after this runs, Discord's for one: drawn again when Settings opens.)

@@ -512,6 +512,7 @@
                   <input id="discordId" class="text" type="text" inputmode="numeric" autocomplete="off" spellcheck="false">
                   <button class="btn" type="submit">Save</button>
                   <button class="btn" id="discordPortal" type="button">Get an ID<svg class="ic" aria-hidden="true"><use href="#i-open"/></svg></button>
+                  <button class="btn" id="discordGuide" type="button" title="Step by step, on telnes.de">How to set it up<svg class="ic" aria-hidden="true"><use href="#i-open"/></svg></button>
                 </div>
                 <p class="setstatus" id="discordStatus" role="status"></p>
               </form>
@@ -615,20 +616,16 @@
           </div>
           <div class="spcard" data-part="lyrics">
             <p class="sphead"><span class="spdot"></span>Lyrics</p>
+            <!-- Words as rounded bars (no made-up text): a sung line, the line being sung, a second singer's line. -->
             <div class="splyrics" id="spLyrics" aria-hidden="true">
-              <p class="spl past">The night bus hums along the river<small>Noćni bus bruji uz rijeku</small></p>
-              <p class="spl now"><span class="w">I</span> <span class="w">count</span> <span class="w">the</span> <span class="w">windows</span> <span class="w">going</span> <span class="w">by</span><small>Brojim prozore što prolaze</small></p>
-              <p class="spl next two">Stay a little longer, don't go<small>Ostani još malo, ne idi</small></p>
+              <p class="spl past"><span class="w" data-w="34"></span><span class="w" data-w="22"></span><span class="w" data-w="48"></span><span class="w" data-w="30"></span><span class="w" data-w="40"></span>
+                <span class="trl"><i data-w="40"></i><i data-w="26"></i><i data-w="52"></i><i data-w="30"></i></span></p>
+              <p class="spl now"><span class="w" data-w="14"></span><span class="w" data-w="38"></span><span class="w half" data-w="26"></span><span class="w" data-w="56"></span><span class="w" data-w="36"></span><span class="w" data-w="20"></span>
+                <span class="trl"><i data-w="44"></i><i data-w="58"></i><i data-w="24"></i><i data-w="40"></i></span></p>
+              <p class="spl next two"><span class="w" data-w="30"></span><span class="w" data-w="18"></span><span class="w" data-w="36"></span><span class="w" data-w="44"></span><span class="w" data-w="28"></span>
+                <span class="trl"><i data-w="36"></i><i data-w="30"></i><i data-w="46"></i></span></p>
             </div>
             <p class="spfoot" id="spOffset"></p>
-          </div>
-          <div class="spcard" data-part="discord">
-            <p class="sphead"><span class="spdot"></span>What friends see on Discord</p>
-            <div class="spdisc" id="spDisc">
-              <span class="spdav"></span>
-              <span class="spdtxt"><b>You</b><span class="spdline">Listening to <b id="spDiscShow">telnes</b></span></span>
-            </div>
-            <span class="spdbtn" id="spDiscBtn">Song &amp; Album</span>
           </div>
         </aside>
       </div>

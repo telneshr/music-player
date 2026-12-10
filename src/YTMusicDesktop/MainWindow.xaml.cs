@@ -582,6 +582,9 @@ public partial class MainWindow : Window
             case "openDiscordPortal":
                 Process.Start(new ProcessStartInfo("https://discord.com/developers/applications") { UseShellExecute = true });
                 return;
+            case "openDiscordGuide": // telnes.de's step-by-step page for the Discord status
+                Process.Start(new ProcessStartInfo("https://telnes.de/discord/") { UseShellExecute = true });
+                return;
             case "openGenius":
                 // Always Genius's own search page: only the song's name is passed, as the search words.
                 var words = (id ?? "").Trim();

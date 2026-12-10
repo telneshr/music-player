@@ -199,6 +199,10 @@
   // ---- Settings layouts, preview and LRCLIB list (app.js, 2026-12-10) ----
   Object.assign(hr.exact, {
     'Settings layout': 'Raspored postavki',
+    'How to set it up': 'Kako postaviti',
+    'Step by step, on telnes.de': 'Korak po korak, na telnes.de',
+    'You found two more Settings layouts. Switch them at the top right.': 'Otkrivena su još dva rasporeda postavki. Mijenjaju se gore desno.',
+    'The extra layouts are hidden again.': 'Dodatni rasporedi su opet skriveni.',
     'List': 'Popis',
     'Cards': 'Kartice',
     'Strip': 'Traka',
@@ -209,11 +213,6 @@
     'Show preview': 'Prikaži pregled',
     'Preview': 'Pregled',
     'Changes as you choose': 'Mijenja se dok biraš',
-    'What friends see on Discord': 'Što prijatelji vide na Discordu',
-    'You': 'Ti',
-    'Listening to': 'Sluša',
-    'the song': 'pjesmu',
-    'the artist': 'izvođača',
     'Lyrics show right on time.': 'Tekst se prikazuje točno na vrijeme.',
     'Which uploads': 'Koja slanja',
     'On LRCLIB': 'Na LRCLIB-u',
