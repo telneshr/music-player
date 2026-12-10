@@ -101,6 +101,8 @@ export interface LyricsChoice {
   length: string;
   /** Shown now. */
   current: boolean;
+  /** An LRCLIB upload whose words look like another song's (see otherSongsWords): still offered, marked. */
+  doubt?: boolean;
 }
 // The lyrics a person picked for a song stay its lyrics until they pick "Automatic" (or for this long
 // unplayed: the store keeps the songs played most recently).
@@ -2036,13 +2038,16 @@ export class LyricsEngine implements LyricsHost {
     const auto = (y && y.r) || mine || best || (w && w.r) || null;
     answers = [['Your lyrics', y ? y.r : null], ['Your timing', mine], ['The AI’s words', w ? w.r : null], ...answers];
     const recs = new Map<string, LrcRecord>(), list: LyricsChoice[] = [];
+    // (LRCLIB uploads sharing few words with every curated source: "Anyway", Baby Lasagna, 2026-12-10.)
+    const curated = answers.filter(([s]) => s !== 'LRCLIB' && !s.startsWith('Your') && !s.startsWith('The AI')).map(([, r]) => r);
     const add = (r: LrcRecord | null | undefined, source: string, extra = '') => {
       if (!r || !hasAny(r) || list.length >= OFFER_MAX) return;
       const key = choiceKeyOf(r);
       if (recs.has(key)) return;
       const few = r.unison && !r.unison.api && r.unison.confidence === 'low' ? 'few votes so far' : '';
+      const doubt = source === 'LRCLIB' && otherSongsWords(r, curated);
       recs.set(key, r);
-      list.push({ key, source, detail: [timingText(r), extra, few].filter(Boolean).join(' · '), length: lengthText(r.duration), current: false });
+      list.push({ key, source, detail: [doubt ? 'probably a different song' : '', timingText(r), extra, few].filter(Boolean).join(' · '), length: lengthText(r.duration), current: false, doubt });
     };
     const withLines = (r: LrcRecord | null | undefined, source: string, extra = '') => {
       add(r, source, extra);

@@ -894,7 +894,7 @@ export class LyricsView {
     listBox.setAttribute('role', 'group');
     listBox.setAttribute('aria-label', 'Lyrics for this song');
     for (const ch of list || []) {
-      const b = this.button('smItem', '', () => e.choose(ch.key));
+      const b = this.button('smItem' + (ch.doubt ? ' doubt' : ''), '', () => e.choose(ch.key));
       b.setAttribute('role', 'menuitemradio');
       b.setAttribute('aria-checked', String(ch.current));
       b.title = [ch.source, ch.detail, ch.length].filter(Boolean).join(' · ');

@@ -189,6 +189,7 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .smItem[aria-checked="true"] .dot { border-color: var(--accent, #ffd23f); background: radial-gradient(circle, var(--accent, #ffd23f) 0 36%, transparent 40%); }
 .smItem b { flex: none; color: #fff; font-weight: 650; }
 .smItem i { min-width: 0; font-style: normal; color: rgba(255, 255, 255, .55); overflow: hidden; text-overflow: ellipsis; }
+.smItem.doubt i { color: #ff9a9a; }
 .sm-row { display: flex; align-items: center; gap: .5em; padding: 0 .15em; }
 .sm-btn {
   cursor: pointer; font: 600 1em var(--font); color: rgba(255, 255, 255, .82);

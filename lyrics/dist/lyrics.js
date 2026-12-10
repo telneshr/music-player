@@ -8710,13 +8710,15 @@ ${JSON.stringify(lines)}` }] }],
       const auto = y && y.r || mine || best || w && w.r || null;
       answers = [["Your lyrics", y ? y.r : null], ["Your timing", mine], ["The AI’s words", w ? w.r : null], ...answers];
       const recs = /* @__PURE__ */ new Map(), list = [];
+      const curated = answers.filter(([s]) => s !== "LRCLIB" && !s.startsWith("Your") && !s.startsWith("The AI")).map(([, r]) => r);
       const add = (r, source, extra = "") => {
         if (!r || !hasAny(r) || list.length >= OFFER_MAX) return;
         const key2 = choiceKeyOf(r);
         if (recs.has(key2)) return;
         const few = r.unison && !r.unison.api && r.unison.confidence === "low" ? "few votes so far" : "";
+        const doubt = source === "LRCLIB" && otherSongsWords(r, curated);
         recs.set(key2, r);
-        list.push({ key: key2, source, detail: [timingText(r), extra, few].filter(Boolean).join(" · "), length: lengthText(r.duration), current: false });
+        list.push({ key: key2, source, detail: [doubt ? "probably a different song" : "", timingText(r), extra, few].filter(Boolean).join(" · "), length: lengthText(r.duration), current: false, doubt });
       };
       const withLines = (r, source, extra = "") => {
         add(r, source, extra);
@@ -10213,7 +10215,7 @@ ${JSON.stringify(lines)}` }] }],
       listBox.setAttribute("role", "group");
       listBox.setAttribute("aria-label", "Lyrics for this song");
       for (const ch of list || []) {
-        const b = this.button("smItem", "", () => e.choose(ch.key));
+        const b = this.button("smItem" + (ch.doubt ? " doubt" : ""), "", () => e.choose(ch.key));
         b.setAttribute("role", "menuitemradio");
         b.setAttribute("aria-checked", String(ch.current));
         b.title = [ch.source, ch.detail, ch.length].filter(Boolean).join(" · ");
