@@ -7545,6 +7545,16 @@ ${JSON.stringify(lines)}` }] }],
       if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, timingType: timingTypeOf(s), ...review });
       return null;
     }
+    /** The song shown as telnes.de keys it, and how its lyrics shown are timed (only for lyrics from a source
+     *  the site knows, or a timing made here that the person checked): to fill in a fact the site lacks. */
+    siteFacts() {
+      const asked = this.asked, s = this.showing, key = this.key;
+      if (!key || !asked || !s || this.model.kind !== "synced") return null;
+      const e = s.mine ? this.store.get(this.timingKey(key)) : null;
+      if (s.mine) return e && e.checked ? { key: cacheKeyOf(asked.artist, asked.title), timingType: "word" } : null;
+      const src = this.shownSource();
+      return src && SITE_SOURCES.includes(src) ? { key: cacheKeyOf(asked.artist, asked.title), timingType: timingTypeOf(s) } : null;
+    }
     // Songs whose timing telnes.de was asked for this session (asked once each).
     sharedTried = /* @__PURE__ */ new Set();
     /** Quietly uses telnes.de's timing (approved there, so it shows as telnes sync) for a song with no timing

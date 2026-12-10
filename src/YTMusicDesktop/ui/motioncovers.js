@@ -39,7 +39,7 @@ const MotionCovers = (() => {
         if (img.isConnected && img.motionWant === key && !img.motion) show(img, img.motionAsk);
       }), AGAIN_MS);
     } else answers.set(key, url);
-    (waiting.get(key) || []).forEach((then) => then(url));
+    (waiting.get(key) || []).forEach((then) => then(url, !!m.unknown));
     waiting.delete(key);
   }
 
@@ -206,6 +206,13 @@ const MotionCovers = (() => {
 
   return {
     show, answer, flickerAt,
+    /** Has the song's album an animated cover: true / false, or null when Apple couldn't be asked. */
+    has(a) {
+      return new Promise((resolve) => {
+        const t = setTimeout(() => resolve(null), 20000);
+        ask(a, (url, unknown) => { clearTimeout(t); resolve(unknown ? null : !!url); });
+      });
+    },
     setOn(v) {
       on = !!v;
       if (!on) [...shown].forEach(clear);

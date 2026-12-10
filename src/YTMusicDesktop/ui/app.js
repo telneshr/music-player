@@ -145,7 +145,8 @@ const state = { pos: 0, dur: 0, playing: false, at: 0, seeking: false, volumeHel
 const stored = (key, fallback) => {
   try { const v = localStorage.getItem('telnes.' + key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; }
 };
-const store = (key, value) => { try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
+let testCopy = false; // (set by a test copy, which shares the real data folder)
+const store = (key, value) => { if (testCopy) return; try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
 const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false), checkStyle: stored('checkStyle', 'tile'), devMode: false };
 let telnesDeKeySet = false; // (whether telnes.de's write key is saved: it stays with the app too)
@@ -257,7 +258,8 @@ function wireDev(api) {
   // (Only after the person checked the names and pressed "Upload to LRCLIB" in the lyrics.)
   api.view.onUpload = dev ? (body) => send('lrclibPublish', 0, body) : null;
   // (Only with the site's write key saved: the app holds it and sends.)
-  api.view.onTelnesDe = dev && telnesDeKeySet ? (body) => send('telnesDeSend', 0, body) : null;
+  api.view.onTelnesDe = dev && telnesDeKeySet ? (body) => withSiteFacts(body).then((b) => send('telnesDeSend', 0, b)) : null;
+  startTelnesDeFill();
   if (api.view.update) api.view.update('buttons');
 }
 
@@ -601,6 +603,8 @@ function feedLyrics(s) {
   if (key !== lyricsTrack) {
     lyricsTrack = key;
     seekHold = null;
+    clearTimeout(fillTimingTimer);
+    if (s.title) fillTimingTimer = setTimeout(fillTimingTypeNow, 20000);
     const twin = s.source === 'spotify' && s.title ? twinKey(s) : null;
     api.setTrack(s.title ? { title: s.title, artist: s.artist, album: s.album, duration: s.dur, ...(s.source === 'spotify' ? {} : { videoId: s.id }), ...(twin ? { key: twin } : {}) } : null);
     tellUpcomingSong();
@@ -611,7 +615,7 @@ function feedLyrics(s) {
 // Just after a lyric line is clicked (or the lyrics are moved by the keys), Spotify takes a moment to
 // get there and meanwhile reports where it was: the lyrics jumped back and forth (2026-12-10). For up
 // to 3 s a report far from where it was asked to go is left out; the first one there ends the wait.
-let seekHold = null;
+let seekHold = null, fillTimingTimer = 0;
 function staleAfterSeek(s) {
   const h = seekHold;
   if (!h) return false;
@@ -648,7 +652,8 @@ function noteRealSong(s) {
   if (resuming) { resuming = false; resumeStarted = false; send('setResume', 0, ''); }
   // YouTube doesn't always honour a start time, so the position is checked once the song is there.
   if (resumeTo) {
-    if (s.id !== resumeTo.id) resumeTo = null;
+    // (Spotify still shows the song before for a moment while it moves to the one asked for.)
+    if (s.id !== resumeTo.id) { if (s.playing || s.source !== 'spotify') resumeTo = null; }
     else if (s.dur > 0 && s.playing) {
       if (Math.abs(s.pos - resumeTo.pos) > 3) send('seek', resumeTo.pos);
       resumeTo = null;
@@ -666,8 +671,11 @@ function noteRealSong(s) {
   if (same && (s.playing ? now - lastSongSaved < 5000 : Math.abs(s.pos - lastSong.pos) < 1)) return;
   lastSongSaved = now;
   const links = queueNow.find((t) => t.selected && t.id === s.id) || {};
+  // (A song from Spotify too: telnes kept only YouTube Music's, so after a restart an older song from there
+  // waited instead of the one last heard, 2026-12-10.)
   lastSong = {
     id: s.id, title: s.title, artist: s.artist, album: s.album, art: s.art, pos: s.pos, dur: s.dur, playlistId: s.playlistId || '',
+    ...(s.source === 'spotify' ? { source: 'spotify' } : {}),
     artists: links.artists || [], albumLink: links.album || null,
   };
   store('lastSong', lastSong);
@@ -680,6 +688,13 @@ function resumeNow() {
   setTimeout(() => { resumeStarted = false; }, 8000);
   const pos = lastSong.dur && lastSong.pos > lastSong.dur - 5 ? 0 : Math.floor(lastSong.pos);
   resumeTo = pos > 3 ? { id: lastSong.id, pos } : null;
+  // A Spotify song starts again from its album's page (as a mixed playlist's do), then goes to its place.
+  const sp = lastSong.source === 'spotify' && String(lastSong.id).match(/^sp:([A-Za-z0-9]{22}):(.+)$/);
+  if (sp) {
+    if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so ' + lastSong.title + ' can\'t continue.'); resumeStarted = false; resumeTo = null; return; }
+    send('spotifyPlay', 0, JSON.stringify({ album: sp[1], track: '', title: sp[2] }));
+    return;
+  }
   if (offline) {
     const local = Downloads.endpointFor(lastSong.id);
     if (local) send('play', 0, JSON.stringify(local));
@@ -773,7 +788,7 @@ function applyState(s) {
   if (fromSpotify) lookForTwin(s);
   // A song from Spotify takes the place of the one waiting to continue: play then goes to Spotify.
   if (fromSpotify && resuming) { resuming = false; resumeStarted = false; send('setResume', 0, ''); }
-  if (real && !fromSpotify) noteRealSong(s);
+  if (real) noteRealSong(s);
   else if (waits) {
     if (!resuming) announceResume(s);
     resuming = true;
@@ -3123,12 +3138,93 @@ $('offset').addEventListener('change', () => {
   applyLyricsOptions();
 });
 $('startup').addEventListener('change', () => send('setStartup', $('startup').checked ? 1 : 0));
+// ---------- telnes.de: the song's Spotify track and whether it has an animated cover go along ----------
+// (The site keeps them for later; they aren't shown there yet.)
+let appVersion = '';
+const sitePause = (ms) => new Promise((r) => setTimeout(r, ms));
+// The song's track on Spotify (its 22-letter id), looked for on Spotify's search page; '' when not found.
+function spotifyTrackOf(title, artist, album, waitMs = 25000) {
+  if (!$('spotifyOn').checked || offline || !title || !artist) return Promise.resolve('');
+  const q = `${coreTitleWords(title)} ${String(artist).split(/\s*,\s*/)[0]}`.slice(0, 200).trim();
+  return new Promise((resolve) => {
+    const id = 'sv' + (++spotifyFindTurn);
+    const timer = setTimeout(() => { spotifyFinds.delete(id); resolve(''); }, waitMs);
+    spotifyFinds.set(id, (m) => {
+      clearTimeout(timer);
+      const hit = m && !m.unavailable ? spotifyHit(m.found, { title, album: album ? { name: album } : null }, artist, 0) : null;
+      resolve(hit && /^[A-Za-z0-9]{22}$/.test(hit.track || '') ? hit.track : '');
+    });
+    send('spotifyFind', 0, JSON.stringify({ q, id }));
+  });
+}
+const animatedCoverOf = (title, artist, album) =>
+  (typeof MotionCovers !== 'undefined' && MotionCovers.has && album && artist ? MotionCovers.has({ artist, album, songs: [title] }) : Promise.resolve(null));
+// A send to telnes.de with the Spotify track and the animated cover added (as far as they can be found soon).
+async function withSiteFacts(body) {
+  let b;
+  try { b = JSON.parse(body); } catch { return body; }
+  const [sp, cv] = await Promise.all([spotifyTrackOf(b.title, b.artists, b.album, 10000), animatedCoverOf(b.title, b.artists, b.album)]);
+  if (sp) b.spotify = sp;
+  if (cv != null) b.cover = cv;
+  return JSON.stringify(b);
+}
+// Songs already on telnes.de get the facts they lack (Spotify track, animated cover, timing type) filled in,
+// once, by this version only (asked 2026-12-10: "only on this version, not the next release"). One song at a
+// time, while nothing plays, with a pause between; the site only fills empty facts, never changes others.
+const FILL_VERSION = '1.1.0';
+let fillRun = null;
+function startTelnesDeFill() {
+  if (fillRun || appVersion !== FILL_VERSION || !settings.devMode || !telnesDeKeySet || offline || stored('telnesDeFillDone', false)) return;
+  fillRun = { songs: null, waiting: null };
+  send('telnesDeList');
+}
+const fillTried = () => new Set(stored('telnesDeFillTried', []));
+async function onTelnesDeList(songs) {
+  if (!fillRun || fillRun.songs) return;
+  if (!Array.isArray(songs)) { fillRun = null; return; }
+  fillRun.songs = songs;
+  const tried = fillTried();
+  const todo = songs.filter((s) => s && s.key && (s.spotify == null || s.cover == null) && !tried.has(s.key));
+  for (const s of todo) {
+    while (state.playing || savePop) await sitePause(30000);
+    const facts = {};
+    if (s.spotify == null) { const sp = await spotifyTrackOf(s.title, s.artists, s.album); if (sp) facts.spotify = sp; }
+    if (s.cover == null) { const cv = await animatedCoverOf(s.title, s.artists, s.album); if (cv != null) facts.cover = cv; }
+    if (Object.keys(facts).length) {
+      const ok = await new Promise((resolve) => {
+        fillRun.waiting = resolve;
+        send('telnesDeFill', 0, JSON.stringify({ key: s.key, title: s.title, artists: s.artists, album: s.album || '', fill: true, ...facts }));
+        setTimeout(() => { if (fillRun.waiting === resolve) { fillRun.waiting = null; resolve(false); } }, 30000);
+      });
+      // (Not sent: tried again on a later start, still by this version.)
+      if (!ok) { await sitePause(60000); continue; }
+      Object.assign(s, facts);
+    }
+    tried.add(s.key);
+    store('telnesDeFillTried', [...tried]);
+    await sitePause(8000);
+  }
+  if (songs.every((s) => !s || (s.timingType != null && ((s.spotify != null && s.cover != null) || tried.has(s.key))))) store('telnesDeFillDone', true);
+}
+// The timing type is known only while a song's lyrics show: filled in then, for a song on the site without one.
+function fillTimingTypeNow() {
+  const api = lyricsApi();
+  if (!fillRun || !fillRun.songs || !api || !api.engine.siteFacts) return;
+  const f = api.engine.siteFacts();
+  const s = f && fillRun.songs.find((x) => x && x.key === f.key && x.timingType == null);
+  if (!s) return;
+  s.timingType = f.timingType;
+  send('telnesDeFill', 0, JSON.stringify({ key: s.key, title: s.title, artists: s.artists, album: s.album || '', fill: true, timingType: f.timingType }));
+}
+
 // Updates: the version, what the last check found, and one button that does the next sensible thing.
 let updateInfo = null;
 const showUpdate = (m) => {
   updateInfo = m;
   $('autoUpdate').checked = !!m.auto;
   $('appVersion').textContent = 'telnes ' + m.version;
+  appVersion = String(m.version || '');
+  startTelnesDeFill();
   const btn = $('updateBtn');
   btn.disabled = m.state === 'checking';
   btn.classList.toggle('primary', m.state === 'ready');
@@ -3515,6 +3611,9 @@ window.chrome.webview.addEventListener('message', (e) => {
     const api = lyricsApi();
     if (api) wireDev(api);
   }
+  else if (m.type === 'testCopy') testCopy = true;
+  else if (m.type === 'telnesDeList') onTelnesDeList(m.songs);
+  else if (m.type === 'telnesDeFilled') { const f = fillRun && fillRun.waiting; if (f) { fillRun.waiting = null; f(!!m.ok); } }
   else if (m.type === 'telnesDeResult') {
     const api = lyricsApi();
     if (api && api.view.telnesDeSent) api.view.telnesDeSent(!!m.ok);

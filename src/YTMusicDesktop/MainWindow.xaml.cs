@@ -540,6 +540,11 @@ public partial class MainWindow : Window
         {
             case "ready":
                 uiReady = true;
+#if DEBUG
+                // (A test copy shares the real data folder: its interface then saves nothing there, such as
+                // the song to continue after a restart.)
+                if (probeDir != null) Ui.CoreWebView2.PostWebMessageAsJson("{\"type\":\"testCopy\"}");
+#endif
                 mixOn = false; // (a mixed playlist playing ends with the interface that played it)
                 MotionCovers.Init(dataDir);
                 if (switching) AfterSwitch();
@@ -721,6 +726,13 @@ public partial class MainWindow : Window
             case "telnesDeSend":
                 // Only from the lyrics' "Send to telnes.de" (times only); it waits there to be approved.
                 if (DevMode) _ = SendToTelnesDe(id ?? "");
+                return;
+            case "telnesDeFill":
+                // Facts missing on a song already on telnes.de (its Spotify track, animated cover, timing type).
+                if (DevMode) _ = FillTelnesDe(id ?? "");
+                return;
+            case "telnesDeList":
+                if (DevMode) _ = ListTelnesDe();
                 return;
             case "setLang":
 #if DEBUG
@@ -992,6 +1004,20 @@ public partial class MainWindow : Window
     {
         var ok = await TelnesDe.Send(dataDir, json, Log);
         if (uiReady) Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "telnesDeResult", ok }));
+    }
+
+    async Task FillTelnesDe(string json)
+    {
+#if DEBUG
+        if (probeDir != null) return; // (a test copy never sends)
+#endif
+        var ok = await TelnesDe.Send(dataDir, json, Log);
+        if (uiReady) Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "telnesDeFilled", ok }));
+    }
+    async Task ListTelnesDe()
+    {
+        var songs = await TelnesDe.List(Log);
+        if (uiReady) Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "telnesDeList", songs }));
     }
 
     // The person's uploads to LRCLIB, for the settings (names and numbers only).

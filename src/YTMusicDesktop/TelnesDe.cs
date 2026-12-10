@@ -51,6 +51,18 @@ static class TelnesDe
         var timing = Text("timing", 200_000); var source = Text("source", 40); var video = Text("video", 11);
         if (key == null || title == null || artists == null) return null;
         var o = new Dictionary<string, object?> { ["key"] = key, ["title"] = title, ["artists"] = artists, ["album"] = album };
+        // Facts the site keeps for later (not shown there yet): the song's Spotify track and whether it has an
+        // animated cover.
+        var spotify = Text("spotify", 22);
+        if (spotify != null && System.Text.RegularExpressions.Regex.IsMatch(spotify, "^[A-Za-z0-9]{22}$")) o["spotify"] = spotify;
+        if (r.TryGetProperty("cover", out var cv) && cv.ValueKind is JsonValueKind.True or JsonValueKind.False) o["cover"] = cv.GetBoolean();
+        if (Text("timingType", 5) is "word" or "line" or "plain") o["timingType"] = Text("timingType", 5);
+        // A fill: only facts missing on a song already there (the site sets only those, never anything else).
+        if (r.TryGetProperty("fill", out var fl) && fl.ValueKind == JsonValueKind.True)
+        {
+            o["fill"] = true;
+            return o.Count > 5 ? JsonSerializer.Serialize(o) : null;
+        }
         long lrclib = 0;
         if (r.TryGetProperty("lrclib", out var id) && (id.ValueKind != JsonValueKind.Number || !id.TryGetInt64(out lrclib) || lrclib <= 0)) return null;
         if (lrclib > 0) o["lrclib"] = lrclib;
@@ -65,12 +77,24 @@ static class TelnesDe
         if (source != null) o["source"] = source;
         if (timing == null && source == null) return null;
         if (video != null) o["video"] = video;
-        // How the lyrics are timed (word / line / plain), for the site's search filter.
-        if (Text("timingType", 5) is "word" or "line" or "plain") o["timingType"] = Text("timingType", 5);
         // (The score, and who sings which line by line number: plain values only, checked again by the site.)
         if (r.TryGetProperty("review", out var review) && review.ValueKind == JsonValueKind.Object) o["review"] = review.Clone();
         if (r.TryGetProperty("speakers", out var speakers) && speakers.ValueKind == JsonValueKind.Array) o["speakers"] = speakers.Clone();
         return JsonSerializer.Serialize(o);
+    }
+
+    /// <summary>Every song on telnes.de with its facts (names and plain values only), as the site's search
+    /// lists them; null when it can't be read.</summary>
+    public static async Task<JsonElement?> List(Action<string> log)
+    {
+        try
+        {
+            using var res = await http.GetAsync(Api + "/api/search");
+            if (!res.IsSuccessStatusCode) { log("telnes.de list " + (int)res.StatusCode); return null; }
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            return doc.RootElement.ValueKind == JsonValueKind.Array ? doc.RootElement.Clone() : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { log("telnes.de list failed " + e.GetType().Name); return null; }
     }
 
     public static async Task<bool> Send(string dataDir, string json, Action<string> log)
