@@ -48,27 +48,36 @@ const PlLink = (() => {
     return api;
   }
   const viaApi = () => api.clientId && api.signedIn;
+  // (Spotify may refuse a personal app's changes (403) while still letting it read: then changes go through the
+  // page for the rest of this session, and reading stays on the Web API.)
+  let writesViaPage = false;
   const spSong = (x) => ({ id: x.id, title: x.title, artist: x.artist || '', album: x.album || '', albumId: x.albumId || '', dur: x.dur || 0 });
   const Sp = {
     async lists() {
       if (viaApi()) {
         const m = await ask('spApi', { op: 'playlists' });
         if (m.ok) return { ok: true, lists: m.data.filter((p) => p.mine) };
-        if (m.why !== 'signedOut') return { ok: false, why: m.why };
-        api.signedIn = false;
+        if (m.why !== 'signedOut' && m.why !== 'denied') return { ok: false, why: m.why };
+        if (m.why === 'signedOut') api.signedIn = false;
       }
       const m = await ask('spPage', { op: 'lists' });
       return m.ok ? { ok: true, lists: m.lists } : { ok: false, why: m.why };
     },
     async read(id) {
-      const m = viaApi() ? await ask('spApi', { op: 'read', playlist: id }) : await ask('spPage', { op: 'read', playlist: id }, 300000);
-      return m.ok ? { ok: true, songs: (viaApi() ? m.data : m.songs).map(spSong) } : { ok: false, why: m.why };
+      if (viaApi()) {
+        const m = await ask('spApi', { op: 'read', playlist: id });
+        if (m.ok) return { ok: true, songs: m.data.map(spSong) };
+        if (m.why !== 'denied' && m.why !== 'signedOut') return { ok: false, why: m.why };
+      }
+      const m = await ask('spPage', { op: 'read', playlist: id }, 300000);
+      return m.ok ? { ok: true, songs: m.songs.map(spSong) } : { ok: false, why: m.why };
     },
     async search(song) {
       const q = `${song.title} ${String(song.artist).split(',')[0]}`.slice(0, 200);
       if (viaApi()) {
         const m = await ask('spApi', { op: 'search', q });
-        return m.ok ? m.data.map(spSong) : null;
+        if (m.ok) return m.data.map(spSong);
+        if (m.why !== 'denied') return null;
       }
       const id = 'pl:' + nextRid++;
       const found = await new Promise((resolve) => {
@@ -80,9 +89,10 @@ const PlLink = (() => {
     },
     // Changes: a list of songs at once through the Web API, or one at a time on the page.
     async change(link, songs, add) {
-      if (viaApi()) {
+      if (viaApi() && !writesViaPage) {
         const m = await ask('spApi', { op: add ? 'add' : 'remove', playlist: link.sp.id, tracks: songs.map((s) => s.id) });
-        return songs.map(() => m.ok ? '' : m.why || 'failed');
+        if (m.why !== 'denied') return songs.map(() => m.ok ? '' : m.why || 'failed');
+        writesViaPage = true;
       }
       const out = [];
       for (const s of songs) {
@@ -130,7 +140,7 @@ const PlLink = (() => {
   const button = (text, cls, run) => { const b = make('button', cls && cls.startsWith('textbtn') ? cls : 'btn' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', run); return b; };
   const say = (text, cls = 'spnote') => body().replaceChildren(make('p', cls, text));
   const close = button.bind(null, 'Close', '', () => dlg().close());
-  const how = () => (viaApi() ? 'Through your Spotify app.' : 'Through the Spotify page, song by song. Slower; your Spotify app in Settings makes it faster.');
+  const how = () => (viaApi() && !writesViaPage ? 'Through your Spotify app.' : 'Through the Spotify page, song by song. Slower; your Spotify app in Settings makes it faster.');
 
   async function open(item) {
     const id = browseIdOf(item).replace(/^VL/, '');
