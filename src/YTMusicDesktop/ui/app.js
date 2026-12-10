@@ -204,7 +204,8 @@ function setUpLyricsView() {
     api.view.onSeek = (seconds) => {
       state.pos = seconds; state.at = performance.now();
       seekHold = { to: seconds, at: performance.now(), playing: state.playing };
-      api.setPlayback({ position: seconds, playing: state.playing, at: Date.now() });
+      // (Spotify takes about half a second to get there: the lyrics wait on the line until it has.)
+      api.setPlayback({ position: seconds, playing: state.playing && state.source !== 'spotify', at: Date.now() });
       seekTo(seconds);
     };
     api.engine.reporter = reportToLrclib;

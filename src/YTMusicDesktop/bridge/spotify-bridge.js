@@ -142,13 +142,19 @@
   const liked = () => { const b = likeButton(); return !!b && b.getAttribute('aria-checked') === 'true'; };
 
   // Moves the progress bar's slider the way a person would, which the page answers by seeking.
+  // The slider only stops every 5 seconds (its step), so a lyric line clicked at 1:42 played from 1:40 or
+  // 1:45, a line early or late (2026-12-10). For the move its steps are taken off, and the page seeks to
+  // the exact place.
   const seekTo = (seconds) => {
     const b = bar();
     if (!b) return false;
     const at = Math.round(Math.min(Number(b.max), Math.max(0, seconds * 1000)));
+    const step = b.getAttribute('step');
+    b.step = 'any';
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(b, String(at));
     b.dispatchEvent(new Event('input', { bubbles: true }));
     b.dispatchEvent(new Event('change', { bubbles: true }));
+    if (step == null) b.removeAttribute('step'); else b.setAttribute('step', step);
     return true;
   };
 
