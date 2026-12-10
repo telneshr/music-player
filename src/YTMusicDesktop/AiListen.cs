@@ -107,7 +107,7 @@ sealed class AiListen
         if (!AiTiming.ModelsPresent(model).aligner) { Say(key, "missing", auto); return; }
         var lines = root.GetProperty("lines").EnumerateArray().Select(AiTiming.ReadLine).ToList();
         var length = root.TryGetProperty("length", out var l) && l.ValueKind == JsonValueKind.Number ? l.GetDouble() : 0;
-        lines = AiTiming.ByShownTiming(lines, auto);
+        lines = AiTiming.ToNoteTimes(AiTiming.ByShownTiming(lines, auto));
         var needed = AiTiming.Windows(lines, length);
         if (needed.Count == 0) { if (!auto) Say(key, "failed", false); return; }
         // Asked again with lines marked: only theirs need hearing (with a little around each, as the AI

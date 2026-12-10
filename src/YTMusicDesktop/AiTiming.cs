@@ -619,6 +619,12 @@ public static class AiTiming
         return shown > 0 && shown >= sung * 0.8 ? lines.Select(l => l with { T = l.At }).ToList() : lines;
     }
 
+    /// <summary>A line a note gave a start for ("make it start at 2:26, not 2:06") is looked for there: its
+    /// rough time becomes that time. Before, it was looked for only near where it was, so a time further
+    /// off than the line's window was out of reach, and the line stayed put (Meni Treba, 2026-12-07).</summary>
+    public static List<LineIn> ToNoteTimes(List<LineIn> lines) =>
+        lines.Select(l => l.Start is double s && (l.Word == null || l.WordFixes != null) ? l with { T = s, At = s } : l).ToList();
+
     /// <summary>Every timed line's window, in order: the stretches of the song that must be heard. Lyrics
     /// not timed by line need the whole song (from its start to a few seconds before its end).</summary>
     public static List<(double from, double to)> Windows(IReadOnlyList<LineIn> lines, double length = 0)
@@ -938,6 +944,7 @@ public static class AiTiming
             var over = unheard[k] is { } groups ? Unheard(st, we, groups, next) : null;
             if (over != null) foreach (var (a, b, _) in over) for (int w = a; w <= b; w++) { st[w] = null; we[w] = null; }
             Spread(st, we, next, lines[k]);
+            if (lines[k].WholeWrong("fast") && next is double nx0) next = RoomAfter(st, lines[k], k, nx0, lines.Count, result, ends) ?? next;
             if (lines[k].WholeWrong("fast")) SlowerThanShown(st, we, next, lines[k]);
             int held = lines[k].WholeWrong("long") ? HeldWord(lines[k]) : -1;
             int lastW = Array.FindLastIndex(st, t => t != null);
@@ -1161,6 +1168,37 @@ public static class AiTiming
     // A line marked as a whole as going too fast: its words are spread wider than they were shown, from its
     // first word (where the AI heard it start), by ChangeAtLeast or ChangePart of the line's span, whichever
     // is more, as far as the next line leaves room. Unless the AI already spread them that much.
+    // A line marked as going too fast, wedged in with no room before the next line (a rap line between two
+    // others: Život bez straha line 3, marked three times on 2026-12-09, never changed): the next line moves
+    // later as a whole, by FastPush at most, as far as the line after it lets it (its last word keeps
+    // 2 MinWord at least). Gives the next line's new start, or null when it stays.
+    const double FastPush = 0.5;
+    static double? RoomAfter(double?[] st, LineIn line, int k, double next, int count, IList<double?[]?> result, IList<double?[]?> ends)
+    {
+        if (line.Shown is not { } sh) return null;
+        var idx = Enumerable.Range(0, st.Length).Where(i => st[i] != null && i < sh.Length && sh[i] != null).ToList();
+        if (idx.Count < 2) return null;
+        double first = st[idx[0]]!.Value, span = sh[idx[^1]]!.Value - sh[idx[0]]!.Value;
+        if (span < 0.1) return null;
+        double want = span + Math.Max(ChangeAtLeast, ChangePart * span), room = next - FastMarked - first;
+        if (want <= room + 0.05) return null;
+        int j = k + 1;
+        while (j < count && (result[j] is not { } r || r.All(t => t == null))) j++;
+        if (j >= count || result[j] is not { } nst) return null;
+        double? after = null;
+        for (int q = j + 1; q < count && after == null; q++) after = result[q]?.FirstOrDefault(t => t != null);
+        double lastStart = nst.Where(t => t != null).Max()!.Value;
+        double push = Math.Min(FastPush, want - room);
+        if (after is double af) push = Math.Min(push, af - 2 * MinWord - lastStart);
+        if (push < 0.1) return null;
+        push = Math.Round(push, 2);
+        for (int w = 0; w < nst.Length; w++) if (nst[w] is double s) nst[w] = Math.Round(s + push, 2);
+        if (ends[j] is { } ne)
+            for (int w = 0; w < ne.Length; w++)
+                if (ne[w] is double e) ne[w] = Math.Round(after is double af2 ? Math.Min(e + push, af2 - 0.02) : e + push, 2);
+        return next + push;
+    }
+
     static void SlowerThanShown(double?[] st, double?[] we, double? next, LineIn line)
     {
         if (line.Shown is not { } sh) return;
@@ -1625,7 +1663,7 @@ public static class AiTiming
             bool replay = args[0].EndsWith(".voice.bin", StringComparison.OrdinalIgnoreCase);
             var (l, r, rate) = replay ? ([], [], 16000) : ReadWav(args[0]);
             using var doc = JsonDocument.Parse(File.ReadAllText(args[1]));
-            var lines = ByShownTiming(doc.RootElement.GetProperty("lines").EnumerateArray().Select(ReadLine).ToList(), false); // (as asked from the app)
+            var lines = ToNoteTimes(ByShownTiming(doc.RootElement.GetProperty("lines").EnumerateArray().Select(ReadLine).ToList(), false)); // (as asked from the app)
             var seconds = new Dictionary<string, double>();
             // --cache: what was heard is kept next to the song (<song>.voice.bin), so placing the words
             // can be tried again in a moment.
