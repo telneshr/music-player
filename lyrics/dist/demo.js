@@ -6815,6 +6815,10 @@ ${JSON.stringify(lines)}` }] }],
   var choiceKeyOf = (r) => String(r.id) + (hasWordTiming(r) ? ":w" : hasSynced(r) ? ":l" : ":p");
   var SITE_SOURCES = ["LRCLIB", "Better Lyrics", "Unison", "lrc.red", "AMLL TTML DB"];
   var sourceOf = (r) => r.yourWords ? "Your lyrics" : r.aiWritten ? "The AI’s words" : r.mine ? "Your timing" : !r.unison ? "LRCLIB" : r.unison.lrcred ? "lrc.red" : r.unison.amll != null ? "AMLL TTML DB" : r.unison.api ? "Better Lyrics" : "Unison";
+  function timingTypeOf(r) {
+    const t = r.unison ? r.unison.timing : hasWordTiming(r) ? "word" : hasSynced(r) ? "line" : "plain";
+    return t === "syllable" ? "word" : t;
+  }
   function timingText(r) {
     const t = r.unison ? r.unison.timing : hasWordTiming(r) ? "word" : hasSynced(r) ? "line" : "plain";
     if (r.fit) return "timing fitted from another version";
@@ -7536,9 +7540,9 @@ ${JSON.stringify(lines)}` }] }],
       if (e && f && f.lrclib > 0 && e.checked) {
         const nums = this.lineNumbers(), set = this.speakersFor(key) || {};
         const speakers = Object.entries(set).filter(([k]) => nums.has(k)).map(([k, who]) => ({ line: nums.get(k), who }));
-        return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: "telnes-sync", speakers, ...review });
+        return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: "telnes-sync", timingType: "word", speakers, ...review });
       }
-      if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, ...review });
+      if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, timingType: timingTypeOf(s), ...review });
       return null;
     }
     // Songs whose timing telnes.de was asked for this session (asked once each).

@@ -259,6 +259,11 @@ export const choiceKeyOf = (r: LrcRecord) => String(r.id) + (hasWordTiming(r) ? 
 // The sources telnes.de knows (as sourceOf names them); the person's own words and timings aren't among them.
 const SITE_SOURCES = ['LRCLIB', 'Better Lyrics', 'Unison', 'lrc.red', 'AMLL TTML DB'];
 const sourceOf = (r: LrcRecord) => (r.yourWords ? 'Your lyrics' : r.aiWritten ? 'The AI’s words' : r.mine ? 'Your timing' : !r.unison ? 'LRCLIB' : r.unison.lrcred ? 'lrc.red' : r.unison.amll != null ? 'AMLL TTML DB' : r.unison.api ? 'Better Lyrics' : 'Unison');
+/** How an answer is timed, as telnes.de keeps it (syllable timing counts as word by word). */
+export function timingTypeOf(r: LrcRecord): 'word' | 'line' | 'plain' {
+  const t = r.unison ? r.unison.timing : hasWordTiming(r) ? 'word' : hasSynced(r) ? 'line' : 'plain';
+  return t === 'syllable' ? 'word' : t;
+}
 /** How an answer is timed, in words. */
 export function timingText(r: LrcRecord): string {
   const t = r.unison ? r.unison.timing : hasWordTiming(r) ? 'word' : hasSynced(r) ? 'line' : 'plain';
@@ -980,9 +985,9 @@ export class LyricsEngine implements LyricsHost {
       // taking them all away reaches the site too). Speakers the lyrics name come with LRCLIB's words.
       const nums = this.lineNumbers(), set = this.speakersFor(key) || {};
       const speakers = Object.entries(set).filter(([k]) => nums.has(k)).map(([k, who]) => ({ line: nums.get(k)!, who }));
-      return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: 'telnes-sync', speakers, ...review });
+      return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: 'telnes-sync', timingType: 'word', speakers, ...review });
     }
-    if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, ...review });
+    if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, timingType: timingTypeOf(s), ...review });
     return null;
   }
   // Songs whose timing telnes.de was asked for this session (asked once each).

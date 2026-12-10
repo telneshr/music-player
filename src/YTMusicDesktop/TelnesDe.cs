@@ -65,6 +65,8 @@ static class TelnesDe
         if (source != null) o["source"] = source;
         if (timing == null && source == null) return null;
         if (video != null) o["video"] = video;
+        // How the lyrics are timed (word / line / plain), for the site's search filter.
+        if (Text("timingType", 5) is "word" or "line" or "plain") o["timingType"] = Text("timingType", 5);
         // (The score, and who sings which line by line number: plain values only, checked again by the site.)
         if (r.TryGetProperty("review", out var review) && review.ValueKind == JsonValueKind.Object) o["review"] = review.Clone();
         if (r.TryGetProperty("speakers", out var speakers) && speakers.ValueKind == JsonValueKind.Array) o["speakers"] = speakers.Clone();
