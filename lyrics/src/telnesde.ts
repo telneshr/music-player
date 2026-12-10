@@ -88,8 +88,9 @@ export function readReview(song: unknown): SiteReview | null {
   const s = song as { source?: unknown; review?: unknown };
   const r = s.review as { score?: unknown; notes?: unknown; explicit?: unknown } | null | undefined;
   if (!r || typeof r !== 'object' || typeof s.source !== 'string' || !s.source) return null;
-  const score = Number(r.score);
-  if (!Number.isInteger(score) || score < 1 || score > 10) return null;
+  // (No score, or 0, is a check without one: 2026-12-10.)
+  const score = r.score == null ? 0 : Number(r.score);
+  if (!Number.isInteger(score) || score < 0 || score > 10) return null;
   const notes = (Array.isArray(r.notes) ? r.notes : []).filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, 20);
   return { source: s.source, score, notes, explicit: typeof r.explicit === 'boolean' ? r.explicit : null };
 }

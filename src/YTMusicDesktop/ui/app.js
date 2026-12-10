@@ -1557,8 +1557,8 @@ function tsCheckBox(cls) {
 }
 // The gold label by the cover. Lyrics timed on this PC (by hand or by the AI) get "telnes | sync test"
 // until the person says the timing is right, then "telnes | sync". Lyrics from anywhere else get the
-// t✓ label: quiet until the person scores them (out of 10), then gold and emerald.
-// Either opens the card with the score and the notes.
+// t✓ label: quiet until the person checks the lyrics (looked at them and chose the best source; a score
+// and notes are optional, 2026-12-10), then gold and emerald. Either opens the card.
 function showLocalSync(api = lyricsApi(), wordSynced = false) {
   const e = api && api.engine;
   const dev = settings.devMode;
@@ -1568,7 +1568,7 @@ function showLocalSync(api = lyricsApi(), wordSynced = false) {
   if (!dev && shown && e.loadSiteReview) e.loadSiteReview();
   const review = e ? (dev ? (e.review ? e.review() : null) : (e.siteReview ? e.siteReview() : null)) : null;
   const mine = review && review.current ? review : null;
-  const scored = !!(mine && mine.score);
+  const scored = !!mine; // (checked, with or without a score)
   const flag = $('tsyncFlag');
   // telnes sync stands above t✓: a song timed here shows only "telnes | sync", and its card holds the
   // score and notes too. Every other song with timed lyrics has the t✓ (quiet until it's scored); without
@@ -1589,7 +1589,7 @@ function showLocalSync(api = lyricsApi(), wordSynced = false) {
   }
   // (Nothing shows on hover: the score is only on the card the label opens.)
   flag.setAttribute('aria-label', (local ? (local.checked ? 'telnes-sync' : 'telnes-sync test') : scored ? 'Checked' : 'Not checked yet')
-    + (!dev ? (mine ? '. Open the score and notes' : '') : mine ? '. Open your score and notes' : '. Score these lyrics'));
+    + (!dev ? (mine ? '. Open the check' : '') : mine ? '. Open your check' : '. Check these lyrics'));
   flag.removeAttribute('title');
   all('[data-art]').forEach((x) => { x.classList.toggle('tsync', !!local); x.classList.toggle('checked', scored && !local); x.classList.toggle('wordsync', wordSynced && !local && !scored); });
   // The open card is drawn again only when what it shows changed (the source, the timing made here, the
@@ -1614,8 +1614,8 @@ function fillSyncPop(focus) {
   const body = $('syncPopBody');
   body.replaceChildren();
   $('syncPopHead').textContent = local ? (local.checked ? 'telnes sync' : 'telnes sync test')
-    : !settings.devMode || (review && review.current && review.score) ? 'Checked' : 'Score these lyrics';
-  if (!source) { body.append(make('p', 'spnote', 'No timed lyrics show for this song, so there’s nothing to score.')); return; }
+    : !settings.devMode || (review && review.current) ? 'Checked' : 'Check these lyrics';
+  if (!source) { body.append(make('p', 'spnote', 'No timed lyrics show for this song, so there’s nothing to check.')); return; }
 
   // Where the lyrics come from: the source's logo, its credit line, and its page.
   const card = api.view && api.view.creditCard ? api.view.creditCard() : null;
@@ -1638,7 +1638,8 @@ function fillSyncPop(focus) {
   }
   body.append(from);
   if (!settings.devMode) { fillSiteCard(e, body, local); return; }
-  if (review && !review.current) body.append(make('p', 'scnote', 'You scored the lyrics from ' + review.source + ' before. Saving scores the ones from ' + source + ' instead.'));
+  if (review && !review.current) body.append(make('p', 'scnote', 'You checked the lyrics from ' + review.source + ' before. Saving checks the ones from ' + source + ' instead.'));
+  if (!review || !review.current) body.append(make('p', 'scmuted scwhat', 'Checking means you looked at these lyrics and chose the best source for now. A score and notes are optional.'));
   if (local) {
     const row = make('div', 'sclocal');
     row.append(make('span', 'scmuted', local.checked ? 'Timed on this PC. You said the timing is right.' : 'Timed on this PC, not checked yet.'));
@@ -1650,7 +1651,10 @@ function fillSyncPop(focus) {
   }
   const draft = ctx.draft;
 
-  // The score: a big number, and a slider from 1 to 10 under it.
+  // The score (optional): a big number, and a slider from 1 to 10 under it.
+  const sh = make('div', 'schead');
+  sh.append(make('span', 'sclabel', 'Score'), make('span', 'schint', 'Optional'));
+  body.append(sh);
   const sc = make('div', 'scscore');
   const big = make('div', 'scbig' + (draft.score ? '' : ' none'));
   big.append(make('span', 'scnum', draft.score ? String(draft.score) : '–'), make('span', 'scof', '/10'));
@@ -1684,7 +1688,7 @@ function fillSyncPop(focus) {
   // Notes: plain bullet points. The box under them is the next bullet point: write it, then Add (or Enter).
   const notes = make('div', 'scpart');
   const nh = make('div', 'schead');
-  nh.append(make('span', 'sclabel', 'Notes'), make('span', 'schint', 'One bullet point each'));
+  nh.append(make('span', 'sclabel', 'Notes'), make('span', 'schint', 'Optional, one bullet point each'));
   notes.append(nh);
   const list = make('ul', 'sclist');
   draft.notes.forEach((text, i) => {
@@ -1747,18 +1751,18 @@ function fillSyncPop(focus) {
 
   const foot = make('div', 'scfoot');
   if (review) {
-    const rm = make('button', 'textbtn danger', 'Remove score');
+    const rm = make('button', 'textbtn danger', 'Remove check');
     rm.type = 'button';
-    rm.addEventListener('click', () => { e.setReview(null); ctx.draft = { score: 0, notes: [], explicit: null }; $('syncPopStatus').textContent = 'Score and notes removed.'; });
+    rm.addEventListener('click', () => { e.setReview(null); ctx.draft = { score: 0, notes: [], explicit: null }; $('syncPopStatus').textContent = 'Check removed.'; });
     foot.append(rm);
   }
   foot.append(make('span', 'spacer'));
-  const save = make('button', 'btn primary', review && review.current ? 'Save changes' : 'Save');
+  const save = make('button', 'btn primary', review && review.current ? 'Save changes' : 'Mark as checked');
   save.type = 'button';
   const pending = () => (ctx.addText || '').replace(/\s+/g, ' ').trim();
   const updateSave = () => {
-    save.disabled = !draft.score && !draft.notes.length && !pending() && draft.explicit === null && !review;
-    save.title = save.disabled ? 'Give a score or write a note first' : '';
+    save.disabled = false; // (a check needs nothing more)
+    save.title = '';
   };
   updateSave();
   save.addEventListener('click', () => {
@@ -1766,21 +1770,23 @@ function fillSyncPop(focus) {
     if (pending() && draft.notes.length < 50) draft.notes.push(pending());
     e.setReview({ score: draft.score, notes: draft.notes, explicit: draft.explicit });
     closeSyncPop(true);
-    toast(e.review() ? 'Saved' : 'Score and notes removed');
+    toast(e.review() ? 'Checked' : 'Check removed');
   });
   foot.append(save);
   body.append(foot);
   requestAnimationFrame(placeSyncPop);
 }
-// The card without developer mode: telnes.de's score for the lyrics showing, to read (nothing to change).
+// The card without developer mode: telnes.de's check of the lyrics showing (and its score, if it has one), to read.
 function fillSiteCard(e, body, local) {
   const r = e.siteReview ? e.siteReview() : null;
   if (local) body.append(make('p', 'scnote', local.checked ? 'Timed word by word for telnes.' : 'Timed on this PC, not checked yet.'));
-  if (!r || !r.current || !r.score) {
-    body.append(make('p', 'spnote', 'These lyrics haven’t been scored yet.'));
+  if (!r || !r.current) {
+    body.append(make('p', 'spnote', 'These lyrics haven’t been checked yet.'));
     requestAnimationFrame(placeSyncPop);
     return;
   }
+  body.append(make('p', 'scmuted scwhat', 'Someone looked at these lyrics and chose them as the best source for this song.'));
+  if (r.score) {
   const sc = make('div', 'scscore readonly');
   const big = make('div', 'scbig');
   big.append(make('span', 'scnum', String(r.score)), make('span', 'scof', '/10'));
@@ -1790,6 +1796,7 @@ function fillSiteCard(e, body, local) {
   bar.style.setProperty('--fill', (r.score * 10) + '%');
   sc.append(big, bar);
   body.append(sc);
+  }
   if (r.notes.length) {
     const notes = make('div', 'scpart');
     const nh = make('div', 'schead');
@@ -1806,7 +1813,7 @@ function fillSiteCard(e, body, local) {
     ex.append(make('span', 'sclabel', 'Explicit'), chip);
     body.append(ex);
   }
-  body.append(make('p', 'scmuted scfrom', 'Scored on telnes.de'));
+  body.append(make('p', 'scmuted scfrom', 'Checked on telnes.de'));
   requestAnimationFrame(placeSyncPop);
 }
 function placeSyncPop() {

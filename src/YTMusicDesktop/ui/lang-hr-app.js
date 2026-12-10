@@ -362,10 +362,18 @@
     'They may be wrong: right-click a line to write them again with a hint.': 'Moguće je da su pogrešne: desnom tipkom klikni redak da ih ponovno zapišeš uz natuknicu.',
 
     // ---------- Score card ----------
-    'Score these lyrics': 'Ocijeni ove tekstove',
+    'Check these lyrics': 'Provjeri ove tekstove',
+    'Mark as checked': 'Označi kao provjereno',
+    'Score': 'Ocjena',
+    'Optional': 'Neobavezno',
+    'Checking means you looked at these lyrics and chose the best source for now. A score and notes are optional.': 'Provjera znači da su ovi tekstovi pregledani i da je odabran trenutno najbolji izvor. Ocjena i bilješke nisu obavezne.',
+    'Someone looked at these lyrics and chose them as the best source for this song.': 'Ovi tekstovi su pregledani i odabrani kao najbolji izvor za ovu pjesmu.',
+    'Remove check': 'Ukloni provjeru',
+    'Check removed.': 'Provjera uklonjena.',
+    'Check removed': 'Provjera uklonjena',
     'Checked': 'Provjereno',
     'Not checked yet': 'Još nije provjereno',
-    'No timed lyrics show for this song, so there’s nothing to score.': 'Za ovu pjesmu nema usklađenog teksta, pa nema što ocijeniti.',
+    'No timed lyrics show for this song, so there’s nothing to check.': 'Za ovu pjesmu nema usklađenog teksta, pa nema što provjeriti.',
     'Timed on this PC. You said the timing is right.': 'Usklađeno na ovom računalu. Označeno je da je usklađenost točna.',
     'Timed on this PC, not checked yet.': 'Usklađeno na ovom računalu, još nije provjereno.',
     'Timed word by word for telnes.': 'Usklađeno riječ po riječ za telnes.',
@@ -376,7 +384,7 @@
     'Poor': 'Loše',
     'Perfect': 'Savršeno',
     'Notes': 'Bilješke',
-    'One bullet point each': 'Svaka u svojoj točki',
+    'Optional, one bullet point each': 'Neobavezno, svaka u svojoj točki',
     'Remove this note': 'Ukloni ovu bilješku',
     'Next bullet point': 'Sljedeća točka',
     'Write a bullet point': 'Napiši točku',
@@ -388,8 +396,8 @@
     'Save changes': 'Spremi promjene',
     'Give a score or write a note first': 'Prvo daj ocjenu ili napiši bilješku',
     'Saved': 'Spremljeno',
-    'These lyrics haven’t been scored yet.': 'Ovi tekstovi još nisu ocijenjeni.',
-    'Scored on telnes.de': 'Ocijenjeno na telnes.de',
+    'These lyrics haven’t been checked yet.': 'Ovi tekstovi još nisu provjereni.',
+    'Checked on telnes.de': 'Provjereno na telnes.de',
 
     // ---------- LRCLIB link dialog ----------
     'Link to an LRCLIB entry': 'Poveži s unosom na LRCLIB',
@@ -511,7 +519,7 @@
     .replace(/ To move words yourself, right-click a line and choose “Adjust the timing…”\./, ' Da riječi pomakneš ručno, desnom tipkom klikni redak i odaberi „Prilagodi vrijeme…“.');
   const WHEN = { 'They show now.': 'Prikazuju se odmah.', 'They show the next time it plays.': 'Prikazat će se sljedeći put kad pjesma svira.' };
   const KEY_BASE = { 'telnes-sync': 'telnes-sync', 'telnes-sync test': 'telnes-sync test', 'Checked': 'Provjereno', 'Not checked yet': 'Još nije provjereno' };
-  const KEY_TAIL = { '. Open the score and notes': '. Otvori ocjenu i bilješke', '. Open your score and notes': '. Otvori svoju ocjenu i bilješke', '. Score these lyrics': '. Ocijeni ove tekstove' };
+  const KEY_TAIL = { '. Open the check': '. Otvori provjeru', '. Open your check': '. Otvori svoju provjeru', '. Check these lyrics': '. Provjeri ove tekstove' };
 
   hr.patterns.push(
     // ----- title/aria of links and buttons built from a name -----
@@ -528,9 +536,9 @@
     [/^Line (\d+), yours: (.+)$/, (m, n, t) => 'Redak ' + n + ', tvoje: ' + t],
 
     // ----- score card label: telnes-sync / Checked / Not checked yet, with what a press does -----
-    [/^(telnes-sync|telnes-sync test|Checked|Not checked yet)(\. Open the score and notes|\. Open your score and notes|\. Score these lyrics)?$/,
+    [/^(telnes-sync|telnes-sync test|Checked|Not checked yet)(\. Open the check|\. Open your check|\. Check these lyrics)?$/,
       (m, a, b) => KEY_BASE[a] + (b ? KEY_TAIL[b] : '')],
-    [/^You scored the lyrics from (.+) before\. Saving scores the ones from (.+) instead\.$/, (m, a, b) => 'Ranije su ocijenjeni tekstovi s ' + a + '. Spremanjem se umjesto njih ocjenjuju oni s ' + b + '.'],
+    [/^You checked the lyrics from (.+) before\. Saving checks the ones from (.+) instead\.$/, (m, a, b) => 'Ranije su provjereni tekstovi s ' + a + '. Spremanjem se umjesto njih provjeravaju oni s ' + b + '.'],
 
     // ----- LRCLIB link dialog -----
     [/^Checking LRCLIB entry (\d+)…$/, 'Provjera LRCLIB unosa $1…'],

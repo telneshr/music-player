@@ -980,8 +980,8 @@ export class LyricsEngine implements LyricsHost {
     const names = { key: cacheKeyOf(asked.artist, asked.title), title: this.media.title || asked.title, artists: this.media.artist || asked.artist, album: this.media.album || '', ...(this.media.videoId ? { video: this.media.videoId } : {}) };
     const e = s.mine ? this.store.get<OwnTimingEntry>(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
     const r = this.review(), src = this.shownSource();
-    // The score goes along (what people without developer mode see): at most 20 notes, as telnes.de keeps.
-    const review = r && r.current && r.score ? { review: { score: r.score, notes: r.notes.slice(0, 20), explicit: r.explicit } } : {};
+    // The check goes along, with its score if any (what people without developer mode see): at most 20 notes, as telnes.de keeps.
+    const review = r && r.current ? { review: { score: r.score, notes: r.notes.slice(0, 20), explicit: r.explicit } } : {};
     if (e && f && f.lrclib > 0 && e.checked) {
       // Who sings which line, as set by hand here: by line number, never the words (always sent, so
       // taking them all away reaches the site too). Speakers the lyrics name come with LRCLIB's words.
@@ -989,7 +989,7 @@ export class LyricsEngine implements LyricsHost {
       const speakers = Object.entries(set).filter(([k]) => nums.has(k)).map(([k, who]) => ({ line: nums.get(k)!, who }));
       return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: 'telnes-sync', timingType: 'word', speakers, ...review });
     }
-    if (r && r.current && r.score && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, timingType: timingTypeOf(s), ...review });
+    if (r && r.current && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, timingType: timingTypeOf(s), ...review });
     return null;
   }
   /** The song shown as telnes.de keys it, and how its lyrics shown are timed (only for lyrics from a source
@@ -1635,8 +1635,8 @@ export class LyricsEngine implements LyricsHost {
     return { v: 2, source: r.source, score: Number(r.score) || 0, notes, explicit: typeof r.explicit === 'boolean' ? r.explicit : null, at: r.at, current: r.source === this.shownSource() };
   }
   /** Keeps the score, notes and explicit mark for the source showing now (null forgets them). The score is
-   *  1-10, or 0 for not scored; notes are bullets (at most 50, each up to 300 letters). Nothing to keep
-   *  forgets it too. (It doesn't check a timing made here: that stays the person's own "The timing is right".) */
+   *  1-10, or 0 for not scored; notes are bullets (at most 50, each up to 300 letters). With none of
+   *  them it is still a check. (It doesn't check a timing made here: that stays the person's own "The timing is right".) */
   setReview(r: { score: number; notes: string[]; explicit: boolean | null } | null): void {
     if (!this.key) return;
     const k = 'review:' + this.key;
@@ -1646,7 +1646,7 @@ export class LyricsEngine implements LyricsHost {
     const score = Number(r.score) > 0 ? Math.max(1, Math.min(10, Math.round(Number(r.score)))) : 0;
     const notes = (Array.isArray(r.notes) ? r.notes : []).map((x) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)).filter(Boolean).slice(0, 50);
     const explicit = typeof r.explicit === 'boolean' ? r.explicit : null;
-    if (!score && !notes.length && explicit === null) { this.store.remove(k); this.onChange('lyrics'); return; }
+    // (A check with nothing else is kept: t✓ means the lyrics were looked at and the best source chosen, 2026-12-10.)
     this.store.set(k, { v: 2, source, score, notes, explicit, at: this.now() } satisfies SongReview);
     this.onChange('lyrics');
   }

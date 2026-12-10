@@ -128,8 +128,10 @@ test('Send to telnes.de: a timing made here goes once it is marked right (by han
   assert.equal(scored.source, 'LRCLIB');
   assert.equal(scored.timing, undefined);
   assert.equal(scored.video, 'abcdefghijk'); // (the song's YouTube video, for its page on telnes.de)
-  // Notes only, no score: not checked yet, nothing to send.
+  // No score (2026-12-10): still a check, sent with score 0; forgetting it sends nothing.
   e.setReview({ score: 0, notes: ['ok'], explicit: null });
+  assert.deepEqual(JSON.parse(e.telnesDeDraft()!).review, { score: 0, notes: ['ok'], explicit: null });
+  e.setReview(null);
   assert.equal(e.telnesDeDraft(), null);
   // Timed by the AI: not until the person says the timing is right.
   const req = e.aiRequest()!;

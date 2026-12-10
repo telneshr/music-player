@@ -299,6 +299,7 @@ h1, h2, p { margin: 0; }
 .scchip.on .explicit { background: var(--ink); }
 .scexplicit .scchip.on { align-self: flex-start; }
 .scfrom { margin: 4px 0 0; font-size: 12px; font-weight: 600; }
+.scwhat { margin: 0 0 12px; font-size: 13px; line-height: 1.45; } /* what a check means (2026-12-10) */
 .scchip[aria-checked=true] .explicit::before { color: var(--text); }
 .scchip:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .scfoot { display: flex; align-items: center; gap: 8px; padding: 12px 0 6px; border-top: 1px solid var(--line); }

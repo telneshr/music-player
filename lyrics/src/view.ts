@@ -115,7 +115,7 @@ const MENU_ICONS: [RegExp, string][] = [
   [/timing is right|^Done/, '<path d="M5 12.5l4.5 4.5L19 7.5"/>'],
   [/not checked/, '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>'],
   [/^Link to/, '<path d="M10 14a4.5 4.5 0 006.4 0l3-3a4.5 4.5 0 00-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 00-6.4 0l-3 3a4.5 4.5 0 006.4 6.4l1-1"/>'],
-  [/^Score|score of/, '<circle cx="5" cy="16" r="1.5"/><circle cx="11" cy="14" r="2.5"/><circle cx="18" cy="11" r="3.5"/>'],
+  [/^Score|score of|^Check these lyrics|^Your check/, '<circle cx="5" cy="16" r="1.5"/><circle cx="11" cy="14" r="2.5"/><circle cx="18" cy="11" r="3.5"/>'],
   [/lyrics/, '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'],
   [/^Open on/, '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>'],
   [/^Search again/, '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>'],
@@ -1091,7 +1091,7 @@ export class LyricsView {
       this.onLinkLrclib && e.canLinkLrclib() ? this.menuEntry('Link to an LRCLIB entry…', () => this.onLinkLrclib!()) : null,
       yours && yours.timed ? this.menuEntry('Delete the AI’s timing', () => this.deleteTiming(true, () => e.deleteYourTiming())) : null,
       local && local.checked ? this.menuEntry('Mark the timing as not checked', () => e.checkLocalSync(false)) : null,
-      this.onReview && e.shownSource() ? this.menuEntry(e.review() ? 'Your score and notes…' : 'Score these lyrics…', () => this.onReview!()) : null,
+      this.onReview && e.shownSource() ? this.menuEntry(e.review() ? 'Your check…' : 'Check these lyrics…', () => this.onReview!()) : null,
     ].filter((b): b is HTMLButtonElement => !!b);
   }
   // Who sings these lines: a speaker the lyrics name (or set before), someone else, no one in particular

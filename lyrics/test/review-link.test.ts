@@ -82,13 +82,13 @@ test('setReview: one score, plain notes, explicit; stores under review:<song key
   assert.equal(keysOf(storage, 'review:' + e.key).length, 1);
   e.setReview({ score: 6.6, notes: [], explicit: false });
   assert.deepEqual([e.review()!.score, e.review()!.explicit], [7, false]);
-  // Notes alone, or only the explicit mark, are kept; nothing at all forgets it.
+  // Notes alone, or only the explicit mark, are kept; so is a check with nothing else (2026-12-10).
   e.setReview({ score: 0, notes: ['chorus spot on'], explicit: null });
   assert.deepEqual([e.review()!.score, e.review()!.notes], [0, ['chorus spot on']]);
   e.setReview({ score: 0, notes: [], explicit: true });
   assert.equal(e.review()!.explicit, true);
   e.setReview({ score: 0, notes: [], explicit: null });
-  assert.equal(e.review(), null);
+  assert.deepEqual([e.review()!.score, e.review()!.notes, e.review()!.explicit, e.review()!.current], [0, [], null, true]);
   e.setReview(score);
   e.setReview(null);
   assert.equal(e.review(), null);
