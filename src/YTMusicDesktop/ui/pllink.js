@@ -1,0 +1,435 @@
+'use strict';
+// Linking a YouTube Music playlist with a Spotify playlist (2026-12-10): the window behind the playlist page's
+// "Link with Spotify" button, and the Spotify app setting. What to change is decided in plsync.js; this reads
+// both playlists, looks up the songs missing on the other side, shows the plan (Preview changes: nothing
+// happens before the person presses Sync), carries it out one step at a time with pauses, and keeps an Undo.
+//
+// Spotify is reached two ways: through the person's own Spotify developer app (the Web API, SpotifyApi.cs:
+// fast and sure; Spotify asks its owner to have Premium), or else through Spotify's hidden page (slower,
+// song by song). The link is kept by Spotify's playlist id, so either way can carry on a link the other made.
+const PlLink = (() => {
+  const TEST = 'telnes link test';
+  const links = () => stored('plLinks', []);
+  const keepLinks = (list) => store('plLinks', list);
+  const linkFor = (ytId) => links().find((l) => l.yt.id === ytId) || null;
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // ---------- asking C# (both ways answer by rid) ----------
+  let nextRid = 1;
+  const waiting = new Map();
+  const ask = (cmd, body, limitMs = 120000) => new Promise((resolve) => {
+    const rid = 'pl' + nextRid++;
+    const timer = setTimeout(() => { waiting.delete(rid); resolve({ ok: false, why: 'slow' }); }, limitMs);
+    waiting.set(rid, (m) => { clearTimeout(timer); resolve(m); });
+    send(cmd, 0, JSON.stringify({ ...body, rid }));
+  });
+  function answer(m) {
+    const done = waiting.get(m.rid);
+    if (!done) return false;
+    waiting.delete(m.rid);
+    done(m);
+    return true;
+  }
+  // Spotify's search page answers by the id it was given (the page way of finding a song).
+  const finds = new Map();
+  function onFound(m) {
+    const done = finds.get(m.id);
+    if (!done) return false;
+    finds.delete(m.id);
+    done(m.found || []);
+    return true;
+  }
+
+  // ---------- Spotify: the Web API when signed in, else the page ----------
+  let api = { clientId: false, signedIn: false };
+  async function apiStatus() {
+    const m = await ask('spApi', { op: 'status' }, 10000);
+    if (m.ok && m.data) api = m.data;
+    return api;
+  }
+  const viaApi = () => api.clientId && api.signedIn;
+  const spSong = (x) => ({ id: x.id, title: x.title, artist: x.artist || '', album: x.album || '', albumId: x.albumId || '', dur: x.dur || 0 });
+  const Sp = {
+    async lists() {
+      if (viaApi()) {
+        const m = await ask('spApi', { op: 'playlists' });
+        if (m.ok) return { ok: true, lists: m.data.filter((p) => p.mine) };
+        if (m.why !== 'signedOut') return { ok: false, why: m.why };
+        api.signedIn = false;
+      }
+      const m = await ask('spPage', { op: 'lists' });
+      return m.ok ? { ok: true, lists: m.lists } : { ok: false, why: m.why };
+    },
+    async read(id) {
+      const m = viaApi() ? await ask('spApi', { op: 'read', playlist: id }) : await ask('spPage', { op: 'read', playlist: id }, 300000);
+      return m.ok ? { ok: true, songs: (viaApi() ? m.data : m.songs).map(spSong) } : { ok: false, why: m.why };
+    },
+    async search(song) {
+      const q = `${song.title} ${String(song.artist).split(',')[0]}`.slice(0, 200);
+      if (viaApi()) {
+        const m = await ask('spApi', { op: 'search', q });
+        return m.ok ? m.data.map(spSong) : null;
+      }
+      const id = 'pl:' + nextRid++;
+      const found = await new Promise((resolve) => {
+        const timer = setTimeout(() => { finds.delete(id); resolve(null); }, 25000);
+        finds.set(id, (f) => { clearTimeout(timer); resolve(f); });
+        send('spotifyFind', 0, JSON.stringify({ q, id }));
+      });
+      return found && found.map((x) => ({ id: x.track, title: x.title, artist: (x.artists || []).join(', '), album: x.albumName || '', albumId: x.album, dur: x.dur || 0 })).filter((x) => x.id);
+    },
+    // Changes: a list of songs at once through the Web API, or one at a time on the page.
+    async change(link, songs, add) {
+      if (viaApi()) {
+        const m = await ask('spApi', { op: add ? 'add' : 'remove', playlist: link.sp.id, tracks: songs.map((s) => s.id) });
+        return songs.map(() => m.ok ? '' : m.why || 'failed');
+      }
+      const out = [];
+      for (const s of songs) {
+        const m = await ask('spPage', { op: 'change', playlist: link.sp.id, name: link.sp.name, track: s.id, album: s.albumId || '', title: s.title, on: add }, 60000);
+        out.push(m.ok ? '' : m.why || 'failed');
+        await pause(1200);
+      }
+      return out;
+    },
+  };
+
+  // ---------- YouTube Music ----------
+  const ytArtist = (it) => ((it.artists || []).length ? it.artists.map((a) => a.name).join(', ') : String(it.subtitle || '').split(/\s*[•·]\s*/)[0]);
+  const ytSong = (it) => ({ id: it.id, setVideoId: it.setVideoId || '', title: it.title, artist: ytArtist(it), album: (it.album && it.album.name) || '', dur: lengthIn(it.time) || lengthIn(it.subtitle) });
+  const Yt = {
+    async read(id) {
+      const whole = await Lists.fetchWhole({ kind: 'browse', browseId: 'VL' + id });
+      if (!whole) return { ok: false, why: 'failed' };
+      return { ok: true, songs: whole.shelves.flatMap((s) => s.items).filter((i) => i.id && !(i.endpoint && i.endpoint.browseEndpoint)).map(ytSong) };
+    },
+    async search(song) {
+      const m = await fetchData({ kind: 'search', query: `${song.title} ${String(song.artist).split(',')[0]}`, filter: 'songs', alone: true });
+      return m.ok ? m.shelves.flatMap((s) => s.items).filter((i) => i.id && !i.isVideo).map(ytSong) : null;
+    },
+    async change(link, songs, add) {
+      const out = [];
+      for (const s of songs) {
+        const m = add ? await act({ kind: 'add', playlistId: link.yt.id, videoId: s.id })
+          : s.setVideoId ? await act({ kind: 'remove', playlistId: link.yt.id, videoId: s.id, setVideoId: s.setVideoId }) : { ok: false };
+        out.push(m.ok ? '' : 'failed');
+        await pause(400);
+      }
+      return out;
+    },
+  };
+
+  // (While telnes is tested, a test copy changes only playlists named "telnes link test…", on both services.)
+  const allowed = (link) => !testCopy || (link.yt.name.toLowerCase().startsWith(TEST) && link.sp.name.toLowerCase().startsWith(TEST));
+
+  // ---------- the window ----------
+  const dlg = () => $('plLinkDialog');
+  let ctx = null; // { yt: {id, name}, link, plan, now, run }
+  const body = () => $('plLinkBody');
+  const foot = (...btns) => { const f = $('plLinkFoot'); f.replaceChildren(make('span', 'spacer'), ...btns); };
+  const button = (text, cls, run) => { const b = make('button', cls && cls.startsWith('textbtn') ? cls : 'btn' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', run); return b; };
+  const say = (text, cls = 'spnote') => body().replaceChildren(make('p', cls, text));
+  const close = button.bind(null, 'Close', '', () => dlg().close());
+  const how = () => (viaApi() ? 'Through your Spotify app.' : 'Through the Spotify page, song by song. Slower; your Spotify app in Settings makes it faster.');
+
+  async function open(item) {
+    const id = browseIdOf(item).replace(/^VL/, '');
+    ctx = { yt: { id, name: item.title }, link: linkFor(id), run: 0 };
+    $('plLinkHead').textContent = 'Link with Spotify';
+    $('plLinkWhat').textContent = '';
+    say('Checking Spotify…');
+    foot(close());
+    dlg().showModal();
+    await apiStatus();
+    if (!spotifyIsOn()) { say('Turn on “Play from Spotify too” in Settings and sign in to Spotify first.'); return; }
+    if (ctx.link) showLinked(); else pickList();
+  }
+  const spotifyIsOn = () => $('spotifyOn').checked;
+
+  async function pickList() {
+    const run = ++ctx.run;
+    $('plLinkWhat').textContent = `Pick the Spotify playlist to keep in step with “${ctx.yt.name}”. ${how()}`;
+    say('Getting your Spotify playlists…');
+    const got = await Sp.lists();
+    if (run !== ctx.run || !dlg().open) return;
+    if (!got.ok) { say(whyText(got.why)); return; }
+    const taken = new Set(links().map((l) => l.sp.id));
+    const free = got.lists.filter((p) => !taken.has(p.id));
+    if (!free.length) { say('No Spotify playlist of yours is free to link. Make one in Spotify first.'); return; }
+    const list = make('div', 'pllists');
+    list.setAttribute('role', 'radiogroup');
+    list.setAttribute('aria-label', 'Spotify playlists');
+    let chosen = null;
+    const go = button('Link', 'primary', () => chosen && makeLink(chosen));
+    go.disabled = true;
+    for (const p of free) {
+      const b = make('button', 'plpick');
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', 'false');
+      b.append(make('span', 'plname', p.name), make('span', 'plcount', p.count ? p.count + (p.count === 1 ? ' song' : ' songs') : ''));
+      b.addEventListener('click', () => {
+        chosen = p;
+        list.querySelectorAll('.plpick').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+        go.disabled = false;
+      });
+      list.append(b);
+    }
+    body().replaceChildren(list);
+    foot(button('Cancel', '', () => dlg().close()), go);
+  }
+
+  function makeLink(p) {
+    const link = { yt: ctx.yt, sp: { id: p.id, name: p.name }, mem: { pairs: [], last: null, lonely: { yt: [], sp: [] } }, at: Date.now(), synced: 0 };
+    if (!allowed(link)) { say('This test copy only links playlists named “telnes link test”.'); return; }
+    keepLinks([...links().filter((l) => l.yt.id !== link.yt.id), link]);
+    ctx.link = link;
+    markButton();
+    preview();
+  }
+
+  function showLinked() {
+    const l = ctx.link;
+    $('plLinkWhat').textContent = `Kept in step with “${l.sp.name}” on Spotify. ${how()}`;
+    const when = l.synced ? 'Last synced ' + new Date(l.synced).toLocaleString() + '.' : 'Not synced yet.';
+    body().replaceChildren(make('p', 'spnote', when));
+    foot(button('Unlink', 'textbtn danger', unlink), button('Check for changes', 'primary', preview));
+  }
+
+  function unlink() {
+    keepLinks(links().filter((l) => l.yt.id !== ctx.yt.id));
+    ctx.link = null;
+    markButton();
+    say('Unlinked. Both playlists stay as they are.');
+    foot(close());
+  }
+
+  const whyText = (why) => ({
+    signedOut: 'Spotify isn’t signed in. Sign in on the Spotify page (menu), or again in Settings for your Spotify app.',
+    noClient: 'Your Spotify app’s Client ID is missing. Add it in Settings.',
+    denied: 'Spotify refused this for your Spotify app. telnes will use the Spotify page instead: try again.',
+    busy: 'Spotify asks to slow down. Try again in a minute.',
+    off: 'Turn on “Play from Spotify too” in Settings first.',
+    test: 'This test copy only changes playlists named “telnes link test”.',
+    notFound: 'That playlist wasn’t found. It may have been deleted.',
+  }[why] || 'Something went wrong. Try again in a moment.');
+
+  // ---------- preview: read both, look up what's missing, show the plan ----------
+  async function preview() {
+    const run = ++ctx.run, l = ctx.link;
+    const live = () => run === ctx.run && dlg().open;
+    $('plLinkWhat').textContent = `“${l.yt.name}” on YouTube Music and “${l.sp.name}” on Spotify. ${how()}`;
+    foot(button('Cancel', '', () => { ctx.run++; dlg().close(); }));
+    say('Reading both playlists…');
+    const [yt, sp] = await Promise.all([Yt.read(l.yt.id), Sp.read(l.sp.id)]);
+    if (!live()) return;
+    if (!yt.ok || !sp.ok) {
+      if (!sp.ok && sp.why === 'denied' && viaApi()) api.signedIn = false; // (falls back to the page next time)
+      say(whyText(!yt.ok ? yt.why : sp.why)); foot(close()); return;
+    }
+    const now = { yt: yt.songs, sp: sp.songs };
+    let plan = PlSync.plan(now, l.mem);
+    const answers = new Map();
+    for (let i = 0; i < plan.needTwin.length; i++) {
+      if (!live()) return;
+      const { side, song } = plan.needTwin[i];
+      say(`Looking for ${plan.needTwin.length === 1 ? 'a song' : 'songs'} on ${side === 'yt' ? 'YouTube Music' : 'Spotify'}… ${i + 1} of ${plan.needTwin.length}`);
+      const found = await (side === 'yt' ? Yt.search(song) : Sp.search(song));
+      if (found) answers.set(song.id, found);
+      else answers.set(song.id, null);
+      await pause(side === 'sp' && !viaApi() ? 600 : 250);
+    }
+    if (!live()) return;
+    // (A search that failed isn't "no twin": the song is left out of this sync and looked for next time.)
+    const failed = new Set([...answers].filter(([, v]) => v === null).map(([k]) => k));
+    plan = PlSync.withTwins({ ...plan, needTwin: plan.needTwin.filter((n) => !failed.has(n.song.id)) }, new Map([...answers].filter(([, v]) => v)));
+    ctx.now = now; ctx.plan = plan; ctx.failed = failed.size;
+    showPlan();
+  }
+
+  const sideName = (s) => (s === 'yt' ? 'YouTube Music' : 'Spotify');
+  function showPlan() {
+    const p = ctx.plan, l = ctx.link;
+    const rows = [];
+    const group = (title, items, checked, note) => {
+      if (!items.length) return;
+      const box = make('div', 'plgroup');
+      box.append(make('h3', 'plgh', title + ' (' + items.length + ')'));
+      if (note) box.append(make('p', 'scmuted plnote', note));
+      const ul = make('ul', 'plsongs');
+      for (const it of items) {
+        const li = make('li', 'plsong');
+        if (checked !== null) {
+          const cb = make('input', 'plcheck');
+          cb.type = 'checkbox'; cb.checked = checked;
+          cb.setAttribute('aria-label', it.song.title);
+          rows.push({ cb, it });
+          li.append(cb);
+        }
+        const t = make('span', 'pltxt');
+        t.append(make('b', '', it.song.title), make('span', 'scmuted', [it.song.artist, it.twinOf && it.twinOf.dur && it.song.dur && Math.abs(it.twinOf.dur - it.song.dur) > 3 ? fmt(it.song.dur) + ' on ' + sideName(it.side) + ', ' + fmt(it.twinOf.dur) + ' on ' + sideName(it.side === 'yt' ? 'sp' : 'yt') : ''].filter(Boolean).join(' · ')));
+        li.append(t);
+        ul.append(li);
+      }
+      box.append(ul);
+      body().append(box);
+    };
+    body().replaceChildren();
+    const by = (op, side) => p.steps.filter((s) => s.op === op && s.side === side);
+    group('Add to Spotify', by('add', 'sp'), true);
+    group('Add to YouTube Music', by('add', 'yt'), true);
+    group('Remove from Spotify', by('remove', 'sp'), true, 'Taken off YouTube Music since the last sync.');
+    group('Remove from YouTube Music', by('remove', 'yt'), true, 'Taken off Spotify since the last sync.');
+    const unsure = p.okay.filter((o) => o.why === 'unsure'), many = p.okay.filter((o) => o.why === 'manyRemoved');
+    group('Needs your okay: maybe the same song', unsure, false, 'Same name and artist, but a different length (or the same length, another artist). Tick the ones that are the same song.');
+    group('Needs your okay: many songs taken away', many, false, PlSync.DELETE_GUARD + ' or more songs went on one side at once. Tick the ones to take away on the other side too.');
+    const lonely = p.lonely;
+    if (lonely.length) {
+      const box = make('div', 'plgroup');
+      box.append(make('h3', 'plgh', 'Only on one service (' + lonely.length + ')'));
+      box.append(make('p', 'scmuted plnote', 'No twin was found for these. They stay where they are and are never taken away for that.'));
+      const ul = make('ul', 'plsongs');
+      for (const it of lonely) {
+        const li = make('li', 'plsong');
+        const t = make('span', 'pltxt');
+        t.append(make('b', '', it.song.title), make('span', 'scmuted', it.song.artist));
+        li.append(make('span', 'plonly ' + it.side, 'Only on ' + sideName(it.side)), t);
+        ul.append(li);
+      }
+      box.append(ul);
+      body().append(box);
+    }
+    if (ctx.failed) body().append(make('p', 'scmuted plnote', ctx.failed + (ctx.failed === 1 ? ' song couldn’t be looked up this time; it will be next time.' : ' songs couldn’t be looked up this time; they will be next time.')));
+    const count = () => rows.filter((r) => r.cb.checked).length;
+    const go = button('', 'primary', () => sync(rows.filter((r) => r.cb.checked).map((r) => r.it), rows.filter((r) => !r.cb.checked).map((r) => r.it)));
+    const label = () => { const n = count(); go.textContent = n ? 'Sync ' + n + (n === 1 ? ' change' : ' changes') : 'Save without changes'; };
+    rows.forEach((r) => r.cb.addEventListener('change', label));
+    label();
+    if (!rows.length && !lonely.length) body().replaceChildren(make('p', 'spnote', 'Both playlists already hold the same songs.'));
+    foot(button('Unlink', 'textbtn danger', unlink), button('Cancel', '', () => dlg().close()), go);
+  }
+  const fmt = (s) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+
+  // ---------- carrying it out ----------
+  async function runSteps(steps, link, note) {
+    const done = [], failed = [];
+    const groups = [['sp', true], ['sp', false], ['yt', true], ['yt', false]];
+    let at = 0;
+    for (const [side, add] of groups) {
+      const list = steps.filter((s) => s.side === side && (s.op === 'add') === add);
+      if (!list.length) continue;
+      note(`${add ? 'Adding to' : 'Taking away from'} ${sideName(side)}… ${at + 1}–${at + list.length} of ${steps.length}`);
+      const out = await (side === 'sp' ? Sp : Yt).change(link, list.map((s) => s.song), add);
+      list.forEach((s, i) => (out[i] ? failed : done).push(out[i] ? { ...s, why: out[i] } : s));
+      at += list.length;
+    }
+    return { done, failed };
+  }
+
+  async function sync(chosen, declined) {
+    const l = ctx.link;
+    if (!allowed(l)) { say('This test copy only changes playlists named “telnes link test”.'); foot(close()); return; }
+    ctx.run++;
+    foot();
+    const before = JSON.parse(JSON.stringify(l.mem));
+    const { done, failed } = await runSteps(chosen, l, (t) => say(t));
+    // The link's memory: what both hold now; unsure twins not ticked count as songs on one side only.
+    const mem = PlSync.remember(ctx.now, ctx.plan, done);
+    for (const d of declined) if (d.why === 'unsure' && d.twinOf) mem.lonely[d.side === 'yt' ? 'sp' : 'yt'].push(d.twinOf.id);
+    // (A step that failed is tried again next time: its song isn't remembered as handled.)
+    for (const f of failed) {
+      if (f.op === 'add' && f.twinOf) {
+        const from = f.side === 'yt' ? 'sp' : 'yt';
+        mem.last[from] = mem.last[from].filter((id) => id !== f.twinOf.id);
+      }
+      if (f.op === 'remove') {
+        // (The song taken away on the other side counts as still there, so its going is seen again next time.)
+        const from = f.side === 'yt' ? 'sp' : 'yt';
+        const pair = mem.pairs.find(([y, s]) => (f.side === 'yt' ? y : s) === f.song.id);
+        const gone = pair && (from === 'yt' ? pair[0] : pair[1]);
+        if (gone && !mem.last[from].includes(gone)) mem.last[from].push(gone);
+      }
+    }
+    const fresh = { ...l, mem, synced: Date.now(), undo: { steps: PlSync.undoSteps(done), mem: before } };
+    keepLinks([...links().filter((x) => x.yt.id !== l.yt.id), fresh]);
+    ctx.link = fresh;
+    const added = done.filter((s) => s.op === 'add').length, removed = done.length - added;
+    const parts = [added ? added + ' added' : '', removed ? removed + ' taken away' : ''].filter(Boolean).join(', ');
+    body().replaceChildren(make('p', 'spnote', done.length ? 'Synced: ' + parts + '.' : 'Nothing changed.'));
+    if (failed.length) body().append(make('p', 'scmuted plnote', failed.length + (failed.length === 1 ? ' change didn’t go through: ' : ' changes didn’t go through: ') + whyText(failed[0].why) + ' They will be tried again next time.'));
+    foot(done.length ? button('Undo', '', undo) : make('span'), button('Done', 'primary', () => dlg().close()));
+    toast(done.length ? 'Playlists synced' : 'Nothing to change');
+  }
+
+  async function undo() {
+    const l = ctx.link;
+    if (!l.undo) return;
+    foot();
+    say('Undoing…');
+    // (Songs added on YouTube Music get their place in the playlist only now: read again to take them away.)
+    let steps = l.undo.steps;
+    if (steps.some((s) => s.side === 'yt' && s.op === 'remove')) {
+      const yt = await Yt.read(l.yt.id);
+      if (yt.ok) steps = steps.map((s) => (s.side === 'yt' && s.op === 'remove' ? { ...s, song: yt.songs.find((x) => x.id === s.song.id) || s.song } : s));
+    }
+    const { failed } = await runSteps(steps, l, (t) => say(t.replace(/^Adding to/, 'Putting back on').replace(/^Taking away from/, 'Taking away from')));
+    const back = { ...l, mem: l.undo.mem, undo: null };
+    keepLinks([...links().filter((x) => x.yt.id !== l.yt.id), back]);
+    ctx.link = back;
+    say(failed.length ? 'Undone, except ' + failed.length + (failed.length === 1 ? ' change.' : ' changes.') : 'Undone. Both playlists are as they were.');
+    foot(button('Done', 'primary', () => dlg().close()));
+    toast('Sync undone');
+  }
+
+  // ---------- the playlist page's button ----------
+  let shown = null;
+  function markButton() {
+    const b = $('detailLink');
+    if (!b || !shown) return;
+    const linked = !!linkFor(shown.id);
+    b.classList.toggle('on', linked);
+    const label = linked ? 'Linked with Spotify: sync' : 'Link with Spotify';
+    b.title = label; b.setAttribute('aria-label', label);
+  }
+  /** The playlist page shows this playlist (only the person's own: editable). */
+  function showFor(item, editable) {
+    const b = $('detailLink');
+    const id = browseIdOf(item).replace(/^VL/, '');
+    shown = editable && id !== 'LM' && spotifyIsOn() ? { id, item } : null;
+    b.hidden = !shown;
+    if (!shown) return;
+    b.onclick = () => open(item);
+    markButton();
+  }
+
+  // ---------- Settings: the Spotify app ----------
+  async function showSetting() {
+    $('spApiForm').hidden = !spotifyIsOn();
+    if (!spotifyIsOn()) return;
+    await apiStatus();
+    $('spApiSignIn').hidden = !api.clientId;
+    $('spApiSignIn').textContent = api.signedIn ? 'Sign in again' : 'Sign in';
+    $('spApiStatus').textContent = !api.clientId ? 'Not set: telnes uses the Spotify page for linking playlists.'
+      : api.signedIn ? 'Signed in: telnes uses your Spotify app for linking playlists.' : 'Saved. Sign in to let telnes use it.';
+    if (api.clientId) $('spApiId').placeholder = 'Saved (enter a new one to change it)';
+  }
+  $('spApiForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = $('spApiId').value.trim();
+    if (!v) return;
+    const m = await ask('spApi', { op: 'setClientId', clientId: v }, 10000);
+    if (!m.ok) { $('spApiStatus').textContent = 'That isn’t a Client ID: it is 32 letters and digits, on your app’s Settings page.'; return; }
+    $('spApiId').value = '';
+    await showSetting();
+  });
+  $('spApiSignIn').addEventListener('click', async () => {
+    $('spApiStatus').textContent = 'Sign in in the window that opened…';
+    const m = await ask('spApi', { op: 'signIn' }, 600000);
+    $('spApiStatus').textContent = m.ok ? 'Signed in.' : m.why === 'cancelled' ? 'Sign-in cancelled.' : 'Sign-in didn’t work. Check the Redirect URI in your Spotify app: http://127.0.0.1:43117/callback';
+    if (m.ok) setTimeout(showSetting, 1500);
+  });
+  $('spApiDash').addEventListener('click', () => send('openSpotifyDashboard'));
+  $('spotifyOn').addEventListener('change', () => setTimeout(showSetting, 300));
+
+  return { open, showFor, answer, onFound, showSetting };
+})();

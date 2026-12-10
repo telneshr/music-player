@@ -120,6 +120,7 @@ public partial class MainWindow
         if (type == "found") { SpotifyFound(root); return; }
         if (type == "queued") { SpotifyQueued(root); return; }
         if (type == "savedIn") { SpotifySavedInAnswer(root); return; }
+        if (type is "plLists" or "plRead" or "plChange") { SpPageAnswer(type, root); return; }
         if (type == "queue")
         {
             spotifyQueue = json;

@@ -1128,3 +1128,28 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .linkresult li .scmuted { display: block; font-size: 12px; }
 /* Developer mode turning on: the telnes logo built from dots, over a dim screen. */
 .devdots { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--scrim, rgba(0, 0, 0, .68)); pointer-events: none; }
+
+/* ---------- linking a playlist with Spotify (pllink.js, 2026-12-10) ---------- */
+.pllink { width: min(560px, calc(100vw - 48px)); }
+.plbody { max-height: min(56vh, 520px); overflow-y: auto; margin: 4px -8px 0; padding: 0 8px; }
+.plbody .spnote { margin: 8px 0; }
+.pllists { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.plpick { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 10px; color: var(--text); background: transparent; font: inherit; font-weight: 700; text-align: left; cursor: pointer; transition: background .12s ease; }
+.plpick:hover { background: var(--hover); }
+.plpick[aria-checked="true"] { background: var(--raise); box-shadow: inset 0 0 0 2px var(--accent); }
+.plpick .plname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plpick .plcount { color: var(--muted); font-size: 13px; font-weight: 600; }
+.plgroup { margin-top: 16px; }
+.plgh { margin: 0 0 4px; font-size: 14px; font-weight: 800; }
+.plnote { margin: 0 0 6px; font-size: 13px; line-height: 1.45; }
+.plsongs { list-style: none; margin: 0; padding: 0; }
+.plsong { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 8px; border-radius: 10px; }
+.plsong:hover { background: var(--hover); }
+.plcheck { flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
+.pltxt { display: flex; flex-direction: column; min-width: 0; }
+.pltxt b, .pltxt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pltxt b { font-weight: 700; }
+.pltxt span { font-size: 13px; }
+.plonly { flex: none; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--text-2); background: var(--raise); }
+.plonly.sp { color: #1ed760; }
+#detailLink.on { color: #1ed760; }

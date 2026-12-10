@@ -147,5 +147,5 @@ const Lists = (() => {
     ['liked', 'browse:VLLM'].forEach((key) => { const kept = memory.get(key); if (kept) kept.at = 0; });
   }
 
-  return { ready, keyOf, get: (key) => memory.get(key), refresh, preload, changed, likedChanged, ask };
+  return { ready, keyOf, get: (key) => memory.get(key), refresh, preload, changed, likedChanged, ask, fetchWhole };
 })();

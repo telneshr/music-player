@@ -579,6 +579,9 @@ public partial class MainWindow : Window
                 SaveDiscord(id);
                 SendDiscord();
                 return;
+            case "openSpotifyDashboard": // where the person makes their own Spotify app (for linking playlists)
+                Process.Start(new ProcessStartInfo("https://developer.spotify.com/dashboard") { UseShellExecute = true });
+                return;
             case "openDiscordPortal":
                 Process.Start(new ProcessStartInfo("https://discord.com/developers/applications") { UseShellExecute = true });
                 return;
@@ -765,6 +768,12 @@ public partial class MainWindow : Window
                 return;
             case "spotifyBack":
                 SpotifyBack(id);
+                return;
+            case "spApi": // Spotify's Web API, through the person's own developer app (SpotifyApi.cs)
+                SpApi(id);
+                return;
+            case "spPage": // the same through Spotify's hidden page, without the Web API
+                SpPage(id);
                 return;
             case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "shuffle" or "repeat" or "djNext":
                 Log("cmd " + cmd);

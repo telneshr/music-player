@@ -2880,6 +2880,7 @@ function fillDetail(item, scrollTo = 0) {
   const isPlaylist = browseId.startsWith('VL');
   const playlistKey = browseId.replace(/^VL/, '');
   $('detailDelete').hidden = true;
+  $('detailLink').hidden = true;
   Downloads.showList('');
   load({ kind: 'browse', browseId, params: item.endpoint.browseEndpoint.params }, $('detailBody'), (shelves, editable, header, listDownload) => {
     Downloads.showList(listDownload || '', item.title, Math.max(shelves.reduce((sum, s) => sum + s.items.length, 0), Downloads.songsIn(item.subtitle)));
@@ -2896,6 +2897,8 @@ function fillDetail(item, scrollTo = 0) {
     }
     const shown = shelves.reduce((sum, s) => sum + s.items.length, 0);
     $('detailFilterBox').hidden = shown < 12 && !shelves.some((s) => s.more);
+    // A playlist of the person's own can be linked with a Spotify playlist (pllink.js).
+    if (isPlaylist && !item.notYours) PlLink.showFor(item, editable);
     // Liked songs is a built-in list, so it can't be deleted.
     if (isPlaylist && playlistKey !== 'LM' && !item.notYours) {
       $('detailDelete').hidden = false;
@@ -3574,14 +3577,15 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'spotifyPlayed') { if (!onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
-  else if (m.type === 'spotifyFound') { if (!onSpotifySaveFound(m) && !onSpotifyQueueFound(m)) onSpotifyFound(m); }
+  else if (m.type === 'spApi' || m.type === 'spPage') PlLink.answer(m);
+  else if (m.type === 'spotifyFound') { if (!PlLink.onFound(m) && !onSpotifySaveFound(m) && !onSpotifyQueueFound(m)) onSpotifyFound(m); }
   else if (m.type === 'spotifyQueued') spotifyQueueDone(m.id, m.ok, m.why);
   else if (m.type === 'spotifySaved') onSpotifySaved(m);
   else if (m.type === 'mix') Mixes.onKey(m.cmd);
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'motionCover') MotionCovers.answer(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
-  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = !m.on; }
+  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = !m.on; PlLink.showSetting(); }
   else if (m.type === 'devMode') {
     const was = settings.devMode;
     settings.devMode = !!m.on;

@@ -576,8 +576,147 @@
     closeSheet();
   };
 
+  // ---------- linking playlists without the Web API (2026-12-10; the Web API needs Premium) ----------
+  // The person's playlists from the library beside the page; a playlist's songs from its page, scrolled to
+  // the end (Spotify shows only the rows in view); a song added from its row's "More options" → "Add to
+  // playlist" (on its album page), taken away from its row on the playlist's page ("Remove from this
+  // playlist"). One ask at a time; names, ids and lengths go back, nothing else.
+  const idIn = (a, kind) => (a ? ((a.getAttribute('href') || '').match(new RegExp(kind + '/([A-Za-z0-9]{22})')) || [])[1] || '' : '');
+  const go = async (path, ready, still) => {
+    if (location.pathname !== path) {
+      history.pushState({}, '', path);
+      dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+      await wait(900);
+    }
+    for (let i = 0; i < 48 && still(); i++) { if (location.pathname === path && ready()) return true; await wait(250); }
+    return false;
+  };
+  const rowSong = (r) => {
+    const t = r.querySelector('a[href*="/track/"]'), al = r.querySelector('a[href*="/album/"]');
+    const time = [...r.querySelectorAll('div, span')].map((x) => x.childElementCount ? '' : x.textContent.trim()).find((x) => /^\d{1,2}:\d{2}$/.test(x)) || '';
+    const [m, sec] = time.split(':').map(Number);
+    return {
+      id: idIn(t, 'track'), title: t ? t.textContent.slice(0, 300) : '',
+      artist: [...r.querySelectorAll('a[href*="/artist/"]')].map((a) => a.textContent).slice(0, 6).join(', '),
+      album: al ? al.textContent.slice(0, 300) : '', albumId: idIn(al, 'album'), dur: time ? m * 60 + sec : 0,
+    };
+  };
+  const scrollerOf = (el) => { for (let x = el; x; x = x.parentElement) { const s = getComputedStyle(x); if (/(auto|scroll)/.test(s.overflowY) && x.scrollHeight > x.clientHeight + 4) return x; } return null; };
+  const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+  const menuItem = (re) => { const menu = document.querySelector('#context-menu'); return menu && [...menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], button')].find((x) => re.test((x.innerText || x.textContent || '').trim().split('\n')[0].trim())); };
+  let plTurn = 0;
+  const plLists = async (rid) => {
+    const lib = () => [...document.querySelectorAll('a[href^="/playlist/"]')].filter((a) => a.closest('nav, aside, [aria-label*="Library" i]'));
+    await until(() => lib().length > 0, 5000);
+    const seen = new Map();
+    const box = lib()[0] && scrollerOf(lib()[0]);
+    for (let round = 0, still = 0; round < 60 && still < 3; round++) {
+      const before = seen.size;
+      for (const a of lib()) {
+        const id = idIn(a, 'playlist');
+        const row = a.closest('[role="row"], li') || a;
+        const name = (a.getAttribute('aria-label') || a.innerText || row.innerText || '').trim().split('\n')[0].slice(0, 150);
+        if (id && name && !seen.has(id)) seen.set(id, { id, name });
+      }
+      still = seen.size === before ? still + 1 : 0;
+      if (!box) break;
+      box.scrollTop += box.clientHeight * 0.8;
+      await wait(250);
+    }
+    if (box) box.scrollTop = 0;
+    post({ type: 'plLists', rid, ok: true, lists: [...seen.values()].slice(0, 500) });
+  };
+  const plRead = async (c) => {
+    const turn = ++plTurn, still = () => turn === plTurn;
+    const rows = () => [...document.querySelectorAll('[data-testid="tracklist-row"]')];
+    const onIt = () => rows().length > 0 || /\b0 songs\b/i.test(document.body.innerText.slice(0, 4000));
+    if (!await go('/playlist/' + c.playlist, onIt, still)) { if (still()) post({ type: 'plRead', rid: c.rid, ok: false, why: 'notFound', songs: [] }); return; }
+    await wait(600);
+    const songs = new Map();
+    const box = rows()[0] && scrollerOf(rows()[0]);
+    for (let round = 0, same = 0; round < 400 && same < 4 && still() && songs.size < 5000; round++) {
+      const before = songs.size;
+      for (const r of rows()) {
+        const at = Number((r.closest('[aria-rowindex]') || r).getAttribute('aria-rowindex')) || 0;
+        const s = rowSong(r);
+        if (s.id && s.title) songs.set(at ? 'i' + at : s.id, s);
+      }
+      same = songs.size === before ? same + 1 : 0;
+      if (!box) break;
+      box.scrollTop += box.clientHeight * 0.7;
+      await wait(300);
+    }
+    if (box) box.scrollTop = 0;
+    if (still()) post({ type: 'plRead', rid: c.rid, ok: true, name: (document.querySelector('main h1') || {}).textContent || '', songs: [...songs.values()] });
+  };
+  const plChange = async (c) => {
+    const turn = ++plTurn, still = () => turn === plTurn;
+    const reply = (ok, why) => { if (still()) post({ type: 'plChange', rid: c.rid, ok, why: why || '' }); };
+    let row = null;
+    if (c.on) {
+      const found = await albumRow({ album: c.album, track: c.track, title: c.title }, still);
+      row = found && found.hit && found.hit.r;
+    } else {
+      // On the playlist's own page (its name checked), the song's row, scrolled into view.
+      const rows = () => [...document.querySelectorAll('[data-testid="tracklist-row"]')];
+      if (!await go('/playlist/' + c.playlist, () => rows().length > 0, still)) return reply(false, 'notFound');
+      const h1 = document.querySelector('main h1');
+      if (!h1 || h1.textContent.trim() !== c.name) return reply(false, 'notFound');
+      const box = scrollerOf(rows()[0]);
+      for (let i = 0; i < 400 && still() && !row; i++) {
+        row = rows().find((r) => idIn(r.querySelector('a[href*="/track/"]'), 'track') === c.track) || null;
+        if (row || !box) break;
+        const top = box.scrollTop;
+        box.scrollTop += box.clientHeight * 0.7;
+        await wait(300);
+        if (box.scrollTop === top) break;
+      }
+    }
+    if (!still()) return;
+    if (!row) return reply(false, 'notFound');
+    row.scrollIntoView({ block: 'center' });
+    hover(row);
+    await wait(150);
+    const more = row.querySelector('[data-testid="more-button"]');
+    if (!more) return reply(false, 'noMenu');
+    more.click();
+    if (!c.on) {
+      if (!await until(() => !!menuItem(/^remove from this playlist$/i), 2500)) { escape(); return reply(false, 'noMenu'); }
+      const it = menuItem(/^remove from this playlist$/i);
+      (it.querySelector('button') || it).click();
+      return reply(true);
+    }
+    if (!await until(() => !!menuItem(/^add to playlist$/i), 2500)) { escape(); return reply(false, 'noMenu'); }
+    const add = menuItem(/^add to playlist$/i);
+    hover(add); (add.querySelector('button') || add).click();
+    // (The playlists open as a second menu, with a search box: the name is typed there when it isn't in view.)
+    const pick = () => [...document.querySelectorAll('#context-menu [role="menuitem"], [data-tippy-root] [role="menuitem"]')].find((x) => (x.innerText || '').trim().split('\n')[0].trim() === c.name);
+    if (!await until(() => !!pick(), 2500)) {
+      const box = document.querySelector('#context-menu input, [data-tippy-root] input');
+      if (box) {
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        set.call(box, c.name); box.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      if (!await until(() => !!pick(), 2500)) { escape(); escape(); return reply(false, 'notFound'); }
+    }
+    const p = pick();
+    (p.querySelector('button') || p).click();
+    reply(true);
+  };
+
   window.chrome.webview.addEventListener('message', (e) => {
     const c = e.data;
+    if (c && c.cmd === 'plLists') { plLists(String(c.rid || '').slice(0, 40)).catch(() => post({ type: 'plLists', rid: c.rid, ok: false, lists: [] })); return; }
+    if (c && c.cmd === 'plRead' && /^[A-Za-z0-9]{22}$/.test(c.playlist || '')) {
+      plRead({ playlist: c.playlist, rid: String(c.rid || '').slice(0, 40) }).catch(() => post({ type: 'plRead', rid: c.rid, ok: false, why: 'failed', songs: [] }));
+      return;
+    }
+    if (c && c.cmd === 'plChange' && /^[A-Za-z0-9]{22}$/.test(c.playlist || '') && /^[A-Za-z0-9]{22}$/.test(c.track || '') && typeof c.name === 'string' && c.name) {
+      if (c.on && !/^[A-Za-z0-9]{22}$/.test(c.album || '')) { post({ type: 'plChange', rid: c.rid, ok: false, why: 'notFound' }); return; }
+      plChange({ playlist: c.playlist, track: c.track, album: c.album || '', title: String(c.title || '').slice(0, 300), name: c.name.slice(0, 150), on: !!c.on, rid: String(c.rid || '').slice(0, 40) })
+        .catch(() => { escape(); post({ type: 'plChange', rid: c.rid, ok: false, why: 'failed' }); });
+      return;
+    }
     if (c && c.cmd === 'savedIn') {
       const ask = { name: typeof c.name === 'string' ? c.name : '', on: !!c.on, like: !!c.like, rid: String(c.rid || '').slice(0, 40) };
       if (c.album !== undefined && c.album !== '') {
