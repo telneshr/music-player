@@ -1309,7 +1309,7 @@ function onSpotifyFound(m) {
   if (!hit) { spotifyFallBack(a.id); return; }
   a.playing = true;
   clearTimeout(a.timer);
-  a.timer = setTimeout(() => spotifyFallBack(a.id), 9000);
+  a.timer = setTimeout(() => spotifyFallBack(a.id), 15000);
   send('spotifyPlay', 0, JSON.stringify({ album: hit.album, track: hit.track, title: hit.title }));
 }
 // Spotify's answer to playing it: true when it was this one's.

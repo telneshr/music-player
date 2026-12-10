@@ -265,6 +265,16 @@
   };
   const click = (id) => { const b = button(id); if (b) b.click(); };
   const seekHere = (v) => { seekedAt = performance.now(); if (!act('seekto', { seekTime: v, fastSeek: false })) seekTo(v); };
+  // Play pressed in the app: if after 3 s nothing plays here (nor elsewhere), take the playing back (see
+  // claimHere) and press it again.
+  let claimWait = 0;
+  const startedOrClaim = () => {
+    clearTimeout(claimWait);
+    claimWait = setTimeout(async () => {
+      if (playsHere() || playsElsewhere() || otherDevice()) return;
+      if (await claimHere() && !playsHere()) { if (!act('play')) click('control-button-playpause'); }
+    }, 3000);
+  };
   const commands = {
     // The DJ's button in the bar (its logo, or while it talks the unnamed one before Lyrics): its next pick.
     djNext: () => {
@@ -275,9 +285,9 @@
       const b = logo ? logo.closest('button') : djState() === 2 && lyrics > 0 ? buttons[lyrics - 1] : null;
       if (b) b.click();
     },
-    toggle: () => { if (!act(playsHere() ? 'pause' : 'play')) click('control-button-playpause'); },
-    pause: () => { if (playsHere() && !act('pause')) click('control-button-playpause'); },
-    resume: () => { if (!isPlaying() && !act('play')) click('control-button-playpause'); },
+    toggle: () => { const was = playsHere(); if (!act(was ? 'pause' : 'play')) click('control-button-playpause'); if (was) clearTimeout(claimWait); else startedOrClaim(); },
+    pause: () => { clearTimeout(claimWait); if (playsHere() && !act('pause')) click('control-button-playpause'); },
+    resume: () => { if (!isPlaying() && !act('play')) click('control-button-playpause'); startedOrClaim(); },
     next: () => { if (!act('nexttrack')) click('control-button-skip-forward'); },
     prev: () => { if (!act('previoustrack')) click('control-button-skip-back'); },
     seek: (c) => { if (Number.isFinite(c.value) && c.value >= 0) seekHere(c.value); },
@@ -338,6 +348,25 @@
     return { hit: (c.track && info.find((x) => x.id === c.track)) || info.find((x) => x.t === c.title) || info.find((x) => core(x.t) === core(c.title)) };
   };
 
+  // Spotify sometimes sends what's played here to another player: one that has gone (another copy of the
+  // web player, closed) while this page still shows no "Playing on". Play then does nothing, on the app's
+  // button and on Spotify's own (2026-12-10). Picking "This web browser" in Spotify's device list brings it
+  // back. Only when nothing plays elsewhere: a phone that's playing is never taken over.
+  const claimHere = async () => {
+    const bar = $('[data-testid="now-playing-bar"]');
+    const open = bar && [...bar.querySelectorAll('button')].find((b) => /connect to a device|devices? available|playing on/i.test(b.getAttribute('aria-label') || ''));
+    if (!open) return false;
+    const panel = () => document.querySelector('aside[aria-label="Connect to a device"]');
+    if (!panel()) { open.click(); await wait(1500); }
+    const p = panel();
+    const label = p && [...p.querySelectorAll('*')].find((e) => !e.childElementCount && /^this web browser$/i.test(e.textContent.trim()));
+    const item = label && label.closest('button, [role="button"], [role="menuitem"], [role="menuitemradio"], li');
+    if (item) item.click();
+    await wait(1200);
+    if (panel()) open.click();
+    return !!item;
+  };
+
   let playTurn = 0;
   const playTrack = async (c) => {
     const turn = ++playTurn;
@@ -351,10 +380,15 @@
     if (!play || hit.r.getAttribute('aria-disabled') === 'true') return reply(false, 'unavailable', hit.id);
     if (otherDevice()) return reply(false, 'elsewhere');
     play.click();
-    for (let i = 0; i < 28 && turn === playTurn; i++) {
+    for (let i = 0; i < 44 && turn === playTurn; i++) {
       await wait(250);
       const m = navigator.mediaSession.metadata;
       if (playsHere() && m && core(m.title) === core(hit.t)) return reply(true, '', hit.id);
+      // Nothing after 3 s: Spotify may be sending the play to a player that's gone. This page takes it back.
+      if (i === 11 && !playsHere() && !playsElsewhere() && await claimHere() && turn === playTurn) {
+        const again = [...hit.r.querySelectorAll('button')].find((b) => /^play\b/i.test(b.getAttribute('aria-label') || ''));
+        if (again && hit.r.isConnected) again.click();
+      }
     }
     reply(false, 'notStarted', hit.id);
   };
