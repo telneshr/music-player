@@ -203,6 +203,7 @@ function setUpLyricsView() {
     applyLyricsOptions();
     api.view.onSeek = (seconds) => {
       state.pos = seconds; state.at = performance.now();
+      seekHold = { to: seconds, at: performance.now(), playing: state.playing };
       api.setPlayback({ position: seconds, playing: state.playing, at: Date.now() });
       seekTo(seconds);
     };
@@ -598,11 +599,26 @@ function feedLyrics(s) {
   const key = s.title ? JSON.stringify([s.title, s.artist, Math.round(s.dur), s.source]) : '';
   if (key !== lyricsTrack) {
     lyricsTrack = key;
+    seekHold = null;
     const twin = s.source === 'spotify' && s.title ? twinKey(s) : null;
     api.setTrack(s.title ? { title: s.title, artist: s.artist, album: s.album, duration: s.dur, ...(s.source === 'spotify' ? {} : { videoId: s.id }), ...(twin ? { key: twin } : {}) } : null);
     tellUpcomingSong();
   }
-  if (s.title) api.setPlayback({ position: s.pos, playing: s.playing, at: Date.now() });
+  if (s.title && !staleAfterSeek(s)) api.setPlayback({ position: s.pos, playing: s.playing, at: Date.now() });
+}
+
+// Just after a lyric line is clicked (or the lyrics are moved by the keys), Spotify takes a moment to
+// get there and meanwhile reports where it was: the lyrics jumped back and forth (2026-12-10). For up
+// to 3 s a report far from where it was asked to go is left out; the first one there ends the wait.
+let seekHold = null;
+function staleAfterSeek(s) {
+  const h = seekHold;
+  if (!h) return false;
+  const gone = (performance.now() - h.at) / 1000;
+  if (gone > 3) { seekHold = null; return false; }
+  const expected = h.to + (h.playing ? gone : 0);
+  if (Math.abs(s.pos - expected) <= 1.5) { seekHold = null; return false; }
+  return true;
 }
 
 // ---------- picking up where you left off ----------

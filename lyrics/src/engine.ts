@@ -290,6 +290,22 @@ const emptyModel = (kind: LyricsModel['kind']): LyricsModel =>
 
 // How long lyrics LRCLIB has already answered with wait for the other sources' answers (ms).
 const UNISON_GRACE_MS = 1200;
+
+/** Lyrics from LRCLIB that are another song's: their words share hardly any with every other source's
+ *  ("Anyway" by Baby Lasagna: both its LRCLIB entries held his "Rim Tim Tagi Dim", while Better Lyrics
+ *  had the right words). Uploads can be wrong; the other sources are curated. Never for lyrics of the
+ *  person's own. */
+export function otherSongsWords(r: LrcRecord | null, others: (LrcRecord | null | undefined)[]): boolean {
+  if (!r || r.unison || r.mine || r.yourWords || r.aiWritten) return false;
+  const words = (x: LrcRecord) => new Set(textLines(x).join(' ').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').match(/[\p{L}\p{N}']+/gu) || []);
+  const mine = words(r);
+  if (mine.size < 8) return false;
+  const known = others.filter((o): o is LrcRecord => !!o && o !== r).map(words).filter((w) => w.size >= 8);
+  if (!known.length) return false;
+  // (Words in common out of all the words of both: the same song, however timed or spelled, shares far more.)
+  const share = (o: Set<string>) => { let n = 0; for (const w of mine) if (o.has(w)) n++; return n / (mine.size + o.size - n); };
+  return known.every((o) => share(o) < 0.25);
+}
 // How soon "Search again" can be pressed again.
 const SEARCH_AGAIN_GAP_MS = 10000;
 const videoIdOf = (track: TrackInfo | null | undefined) => { const v = String((track && track.videoId) || ''); return /^[\w-]{6,20}$/.test(v) ? v : ''; };
@@ -2188,7 +2204,8 @@ export class LyricsEngine implements LyricsHost {
     const fromAmll = this.amll.find(this.media, signal).then((r) => (h = r));
     const fromLrclib = this.finder.lookup({ title, artist, album: this.media.album }, signal).catch((e) => { failed = true; failure = e; return null; }).then((r) => (l = r));
     const dur = () => this.media.duration;
-    const best = () => chooseLyrics(chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur()), l, dur());
+    const curated = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur());
+    const best = () => { const b = chooseLyrics(curated(), l, dur()); return otherSongsWords(b, [u, a, d, h]) ? curated() || b : b; };
     const all = [fromUnison, fromApi, fromRed, fromAmll, fromLrclib];
     const offer = () => {
       if (signal.aborted || this.key !== key) return;
@@ -2212,7 +2229,9 @@ export class LyricsEngine implements LyricsHost {
       for (const heard of [fromUnison, fromApi, fromRed, fromAmll, fromLrclib]) void heard.then(check);
     });
     const replaceIfBetter = (late: LrcRecord | null) => {
-      if (signal.aborted || this.key !== key || this.ownPick || (this.showing && this.showing.mine) || !late || chooseLyrics(late, this.showing, dur()) !== late) return;
+      if (signal.aborted || this.key !== key || this.ownPick || (this.showing && this.showing.mine) || !late) return;
+      // (A late source also replaces LRCLIB lyrics that turn out to be another song's.)
+      if (chooseLyrics(late, this.showing, dur()) !== late && !otherSongsWords(this.showing, [late])) return;
       this.showing = late;
       this.picker.stop();
       this.model = this.build(late);

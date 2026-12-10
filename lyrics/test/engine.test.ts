@@ -8,7 +8,7 @@ import { handleHostMessage } from '../src/app.ts';
 import { fakeFetch, fakeResponse } from '../demo/fake-lrclib.ts';
 import { DEMO_SONGS } from '../demo/songs.ts';
 import type { FetchLike } from '../src/lrclib.ts';
-import { placeholderLines, times, synced } from './helpers.ts';
+import { placeholderLines, otherPlaceholderLines, times, synced } from './helpers.ts';
 
 const records = DEMO_SONGS.flatMap((s) => s.records);
 const song = (id: string) => DEMO_SONGS.find((s) => s.id === id)!;
@@ -275,4 +275,16 @@ test('setTrack(null) clears everything', async () => {
   e.setTrack(null);
   assert.equal(e.key, '');
   assert.equal(e.model.kind, null);
+});
+
+test('LRCLIB lyrics that are another song: passed over for a source with the right words', async () => {
+  const { otherSongsWords } = await import('../src/engine.ts');
+  const right = placeholderLines(12), wrong = otherPlaceholderLines(12);
+  const lrclib = synced('Paper Boats', 'Demo Band', 120, wrong, times(12));
+  const curated = { ...synced('Paper Boats', 'Demo Band', 120, right, times(12)), unison: { api: true } as never };
+  assert.equal(otherSongsWords(lrclib, [curated]), true);
+  // The same words (timed differently) are the same song; one's own lyrics are never passed over.
+  assert.equal(otherSongsWords(synced('Paper Boats', 'Demo Band', 120, right, times(12, 11)), [curated]), false);
+  assert.equal(otherSongsWords({ ...lrclib, mine: true } as never, [curated]), false);
+  assert.equal(otherSongsWords(lrclib, [null, undefined]), false);
 });

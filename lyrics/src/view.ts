@@ -702,6 +702,9 @@ export class LyricsView {
             shownText[j] = mm[2]; groups[j] = whole;
           }
           if (mm[3]) { host.appendChild(document.createTextNode(' ')); whole = null; }
+          // A hyphen ends the group, so a long chain ("Ha-ha-ha-ha-…") can wrap after one instead of
+          // running off the edge as one unbreakable word.
+          else if (whole && /[-‐‑–]$/.test(mm[2])) whole = null;
         }
         if (under) n.appendChild(under);
         // Held words: their letters move on their own. One timed in syllables is taken apart as a whole.

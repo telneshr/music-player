@@ -6823,6 +6823,20 @@ ${JSON.stringify(lines)}` }] }],
   }
   var emptyModel2 = (kind) => ({ kind, items: [], plain: [], hasWords: false, source: "", matchDuration: 0, trackId: 0, shift: 0, timingEnd: 0, fit: false });
   var UNISON_GRACE_MS = 1200;
+  function otherSongsWords(r, others) {
+    if (!r || r.unison || r.mine || r.yourWords || r.aiWritten) return false;
+    const words2 = (x) => new Set(textLines(x).join(" ").toLowerCase().normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").match(/[\p{L}\p{N}']+/gu) || []);
+    const mine = words2(r);
+    if (mine.size < 8) return false;
+    const known = others.filter((o) => !!o && o !== r).map(words2).filter((w) => w.size >= 8);
+    if (!known.length) return false;
+    const share = (o) => {
+      let n = 0;
+      for (const w of mine) if (o.has(w)) n++;
+      return n / (mine.size + o.size - n);
+    };
+    return known.every((o) => share(o) < 0.25);
+  }
   var SEARCH_AGAIN_GAP_MS = 1e4;
   var videoIdOf = (track) => {
     const v = String(track && track.videoId || "");
@@ -8859,7 +8873,11 @@ ${JSON.stringify(lines)}` }] }],
         return null;
       }).then((r) => l = r);
       const dur = () => this.media.duration;
-      const best = () => chooseLyrics(chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur()), l, dur());
+      const curated = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur());
+      const best = () => {
+        const b = chooseLyrics(curated(), l, dur());
+        return otherSongsWords(b, [u, a, d, h]) ? curated() || b : b;
+      };
       const all = [fromUnison, fromApi, fromRed, fromAmll, fromLrclib];
       const offer = () => {
         if (signal.aborted || this.key !== key) return;
@@ -8895,7 +8913,8 @@ ${JSON.stringify(lines)}` }] }],
         for (const heard of [fromUnison, fromApi, fromRed, fromAmll, fromLrclib]) void heard.then(check);
       });
       const replaceIfBetter = (late) => {
-        if (signal.aborted || this.key !== key || this.ownPick || this.showing && this.showing.mine || !late || chooseLyrics(late, this.showing, dur()) !== late) return;
+        if (signal.aborted || this.key !== key || this.ownPick || this.showing && this.showing.mine || !late) return;
+        if (chooseLyrics(late, this.showing, dur()) !== late && !otherSongsWords(this.showing, [late])) return;
         this.showing = late;
         this.picker.stop();
         this.model = this.build(late);
@@ -9960,7 +9979,7 @@ ${JSON.stringify(lines)}` }] }],
             if (mm[3]) {
               host.appendChild(document.createTextNode(" "));
               whole = null;
-            }
+            } else if (whole && /[-‐‑–]$/.test(mm[2])) whole = null;
           }
           if (under) n.appendChild(under);
           if (it.words) heldWords(it.show).forEach((h, j) => {
