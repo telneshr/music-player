@@ -11724,7 +11724,11 @@ ${JSON.stringify(lines)}` }] }],
         const p = Math.min(1, Math.max(0, (t - w.t) / (w.end - w.t)));
         const sung = p > 0 && t < over + 0.2;
         if (w.letters) this.fillLetters(w, t, p, sung, t < over + 0.2, geo);
-        else s.style.setProperty("--x", (geo && !w.under ? geo.x(w, t) : p * 128 - 14).toFixed(1) + "%");
+        else if (geo && !w.under) s.style.setProperty("--x", geo.x(w, t).toFixed(1) + "%");
+        else {
+          if (s.style.getPropertyValue("--h")) s.style.removeProperty("--h");
+          s.style.setProperty("--x", (p * 128 - 14).toFixed(1) + "%");
+        }
         s.classList.toggle("sung", sung);
         const k = sung ? 1 - Math.pow(1 - Math.min(1, (t - w.t) / 0.45), 3) : 0;
         const lift = k > 0 ? `translateY(${(-0.035 * k).toFixed(4)}em)` : "";
@@ -11750,7 +11754,7 @@ ${JSON.stringify(lines)}` }] }],
     fillLetters(w, t, p, sung, lineOn, geo) {
       const g = this.lettersOf(w), d = w.end - w.t, n = w.letters.length;
       const held = w.held, whole = held.end - held.t;
-      const edge = geo && !w.under ? geo.inWord(w, t) : p * g.total;
+      const edge = geo && !w.under ? geo.inWord(w, t) : -g.h + p * (g.total + 2 * g.h);
       const moving = sung && !this.calm.matches, reach = Math.max(0.16, Math.min(0.42, whole * 0.3));
       w.letters.forEach((el2, i) => {
         const l = el2;
