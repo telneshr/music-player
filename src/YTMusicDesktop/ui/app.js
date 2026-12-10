@@ -3493,10 +3493,47 @@ function restorePlace(text) {
 
 // The person's uploads to LRCLIB, in the settings: each song, when it went, and a button that opens
 // its page on LRCLIB (only its number goes to the host) once LRCLIB lists it.
+// (Grouped by Today / This week / Older, with All / On LRCLIB / Waiting, five at first: 2026-12-10.)
+const UPLOADS_FEW = 5;
+let uploads = [], uploadsWhich = 'all', uploadsAll = false;
+const uploadIdOf = (u) => (/^[1-9]\d{0,11}$/.test(String(u.id || '')) ? String(u.id) : '');
 function showUploads(list) {
+  uploads = (list || []).slice(0, 300);
+  $('uploadsRow').hidden = !uploads.length || !settings.devMode;
+  drawUploads();
+}
+function drawUploads() {
   const ul = $('uploadsList');
-  $('uploadsRow').hidden = !list.length || !settings.devMode;
-  ul.replaceChildren(...list.slice(0, 300).map((u) => {
+  const on = uploads.filter((u) => uploadIdOf(u)).length;
+  const counts = { all: uploads.length, on, wait: uploads.length - on };
+  $('uploadsChips').replaceChildren(...[['all', 'All'], ['on', 'On LRCLIB'], ['wait', 'Waiting']].map(([k, name]) => {
+    const b = make('button', 'chip' + (uploadsWhich === k ? ' on' : ''));
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(uploadsWhich === k));
+    b.append(make('span', '', name), make('span', 'upcount', String(counts[k])));
+    b.addEventListener('click', () => { uploadsWhich = k; uploadsAll = false; drawUploads(); });
+    return b;
+  }));
+  const picked = uploads.filter((u) => uploadsWhich === 'all' || (uploadsWhich === 'on') === !!uploadIdOf(u));
+  const shown = uploadsAll ? picked : picked.slice(0, UPLOADS_FEW);
+  const day = new Date(); day.setHours(0, 0, 0, 0);
+  const groupOf = (u) => { const t = Number(u.at) || 0; return t >= day.getTime() ? 'Today' : t >= day.getTime() - 6 * 86400000 ? 'This week' : 'Older'; };
+  const items = [];
+  let group = '';
+  for (const u of shown) {
+    const g = groupOf(u);
+    if (g !== group) { group = g; items.push(make('li', 'upgroup', g)); }
+    items.push(uploadRow(u));
+  }
+  if (!picked.length) items.push(make('li', 'upnone', uploadsWhich === 'on' ? 'None of these are on LRCLIB yet.' : 'Nothing is waiting. LRCLIB lists them all.'));
+  ul.replaceChildren(...items);
+  const more = $('uploadsMore');
+  more.hidden = picked.length <= UPLOADS_FEW;
+  more.textContent = uploadsAll ? 'Show fewer' : 'Show all ' + picked.length;
+}
+$('uploadsMore').addEventListener('click', () => { uploadsAll = !uploadsAll; drawUploads(); });
+function uploadRow(u) {
+  {
     const li = document.createElement('li');
     const text = document.createElement('span'); text.className = 'uptext';
     const name = document.createElement('span'); name.className = 'upname';
@@ -3505,10 +3542,10 @@ function showUploads(list) {
     const meta = document.createElement('span'); meta.className = 'upmeta';
     const at = new Date(Number(u.at) || 0);
     const when = at.toLocaleDateString(I18N.lang === "hr" ? "hr-HR" : undefined, { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + at.toLocaleTimeString(I18N.lang === "hr" ? "hr-HR" : undefined, { hour: '2-digit', minute: '2-digit' });
-    const id = /^[1-9]\d{0,11}$/.test(String(u.id || '')) ? String(u.id) : '';
+    const id = uploadIdOf(u);
     meta.textContent = 'Uploaded ' + when + (id ? '' : '. LRCLIB doesn’t list it yet.');
     text.append(name, meta);
-    li.append(text);
+    li.append(text, make('span', 'upstate' + (id ? ' on' : ''), id ? 'On LRCLIB' : 'Waiting'));
     if (id) {
       const b = document.createElement('button');
       b.className = 'btn small'; b.type = 'button';
@@ -3519,7 +3556,7 @@ function showUploads(list) {
       li.append(b);
     }
     return li;
-  }));
+  }
 }
 
 window.chrome.webview.addEventListener('message', (e) => {
@@ -3543,7 +3580,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     $('devMode').checked = settings.devMode;
     $('devModeRow').hidden = !settings.devMode;
     $('aiTimingPanel').hidden = !settings.devMode;
-    $('uploadsRow').hidden = !settings.devMode || !$('uploadsList').childElementCount;
+    $('uploadsRow').hidden = !settings.devMode || !uploads.length;
     if (was !== settings.devMode) closeSyncPop(false);
     const api = lyricsApi();
     if (api) wireDev(api);
@@ -3961,7 +3998,8 @@ $('keyList').replaceChildren(...SHORTCUTS.map(([ways, what]) => {
 // Settings: the list on the left jumps to a part and marks the part in view.
 const setView = $('view-settings');
 const setGo = all('[data-set-go]');
-let setPinned = 0;
+const setPage = $('setPage');
+let setPinned = 0, setCur = 'set-play';
 function markSetPart(on) {
   setGo.forEach((b) => {
     b.classList.toggle('on', b === on);
@@ -3970,12 +4008,16 @@ function markSetPart(on) {
 }
 function partInView() {
   if (performance.now() < setPinned) return;
-  const line = setView.getBoundingClientRect().top + Math.min(220, setView.clientHeight * 0.3);
+  if (setLayIs('a') && !setPage.classList.contains('finding')) return; // (A marks the part that's open)
+  const below = stickyBelow();
+  const line = setView.getBoundingClientRect().top + below + Math.min(220, (setView.clientHeight - below) * 0.3);
   // (Parts left out by "Find a setting" don't count.)
   const shown = setGo.filter((b) => !b.classList.contains('setmiss'));
   if (!shown.length) { markSetPart(null); return; }
   let on = shown[0];
-  for (const b of shown) if ($(b.dataset.setGo).getBoundingClientRect().top <= line) on = b;
+  // (The lowest part that has reached the line; in B's columns, parts level with each other go by order.)
+  let at = -Infinity;
+  for (const b of shown) { const top = $(b.dataset.setGo).getBoundingClientRect().top; if (top <= line && top > at + 1) { on = b; at = top; } }
   if (setView.scrollTop + setView.clientHeight >= setView.scrollHeight - 2) on = shown[shown.length - 1];
   markSetPart(on);
 }
@@ -4009,7 +4051,9 @@ function findSetting() {
   setGo.forEach((b) => b.classList.toggle('setmiss', $(b.dataset.setGo).classList.contains('setmiss')));
   $('setNone').hidden = any;
   $('setNone').textContent = any ? '' : `No setting matches “${typed}”. Try another word, like “lyrics” or “colour”.`;
+  setPage.classList.toggle('finding', !!q); // (in A, finding shows every part that has a match)
   setView.scrollTop = 0;
+  if (setLayIs('a') && !q) markSetPart(setGo.find((b) => b.dataset.setGo === setCur));
   partInView();
 }
 $('setFind').addEventListener('input', findSetting);
@@ -4028,16 +4072,106 @@ function syncNeeds() {
 new Set(all('[data-needs]').map((r) => r.dataset.needs)).forEach((id) => $(id).addEventListener('change', syncNeeds));
 syncNeeds();
 setGo.forEach((b) => b.addEventListener('click', () => {
+  if (setLayIs('a') && !setPage.classList.contains('finding')) {
+    setCur = b.dataset.setGo;
+    markSetPart(b);
+    showSetPart();
+    setView.scrollTop = 0;
+    return;
+  }
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // The last parts are short and can't reach the top, so the pressed one stays marked while it scrolls.
   setPinned = performance.now() + (calm ? 100 : 900);
   markSetPart(b);
   // Only the settings page scrolls; scrollIntoView would also shift the whole window.
-  const top = $(b.dataset.setGo).getBoundingClientRect().top - setView.getBoundingClientRect().top + setView.scrollTop - 10;
+  const top = $(b.dataset.setGo).getBoundingClientRect().top - setView.getBoundingClientRect().top + setView.scrollTop - stickyBelow();
   setView.scrollTo({ top, behavior: calm ? 'auto' : 'smooth' });
 }));
 setView.addEventListener('scroll', partInView, { passive: true });
 markSetPart(setGo[0]);
+
+// Three layouts for Settings (2026-12-10: the person couldn't choose from pictures, so all three, to
+// try): A, a list with one part open at a time and a preview beside it; B, every part as a card, the
+// preview beside them; C, a preview strip on top of one long page. The same rows in each.
+const SET_LAYS = ['a', 'b', 'c'];
+let setLay = SET_LAYS.includes(stored('setLayout', 'a')) ? stored('setLayout', 'a') : 'a';
+let setPrevOff = !!stored('setPreviewHidden', false);
+const narrowSettings = matchMedia('(max-width: 1040px)');
+function setLayIs(k) { return setLay === k && !narrowSettings.matches; }
+// What stays on top while the page scrolls under it (C's tabs and preview), so a part jumped to isn't hidden.
+function stickyBelow() {
+  if (!setLayIs('c')) return 10;
+  const prev = $('setPrev');
+  return document.querySelector('.setnav').offsetHeight + (setPrevOff ? 0 : prev.offsetHeight) + 24;
+}
+// Which preview cards go with which part: in A, the open part's; B shows them all; C all but Discord.
+const PREVIEW_OF = { 'set-look': ['player', 'room'], 'set-lyrics': ['lyrics'], 'set-discord': ['discord'] };
+function showSetPart() {
+  all('#view-settings .setsec').forEach((sec) => sec.classList.toggle('cur', sec.id === setCur));
+  const parts = setLayIs('a') ? PREVIEW_OF[setCur] || ['player'] : setLayIs('c') ? ['player', 'lyrics', 'room'] : ['player', 'room', 'lyrics', 'discord'];
+  all('#setPrev [data-part]').forEach((c) => { c.hidden = !parts.includes(c.dataset.part); });
+}
+function showSetLayout() {
+  SET_LAYS.forEach((k) => setPage.classList.toggle('lay-' + k, k === setLay));
+  setPage.classList.toggle('noprev', setPrevOff);
+  all('#setLayout [data-lay]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.lay === setLay)));
+  const t = $('setPrevToggle');
+  t.querySelector('span').textContent = setPrevOff ? 'Show preview' : 'Hide preview';
+  setIcon(t.querySelector('svg'), setPrevOff ? 'show' : 'hide');
+  showSetPart();
+  if (setLayIs('a') && !setPage.classList.contains('finding')) markSetPart(setGo.find((b) => b.dataset.setGo === setCur));
+  else partInView();
+  drawSetPreview();
+}
+all('#setLayout [data-lay]').forEach((b) => b.addEventListener('click', () => {
+  if (setLay === b.dataset.lay) return;
+  setLay = b.dataset.lay;
+  store('setLayout', setLay);
+  setView.scrollTop = 0;
+  showSetLayout();
+}));
+$('setPrevToggle').addEventListener('click', () => { setPrevOff = !setPrevOff; store('setPreviewHidden', setPrevOff); showSetLayout(); });
+narrowSettings.addEventListener('change', showSetLayout);
+
+// The preview: the playing song with the chosen seek bar and checked label, the colour behind the
+// screens, sample lyrics (made up) as they'd show, and what Discord friends see. The theme's own
+// colours reach it by themselves.
+function seekPreview(style) {
+  const W = 300, y = 8, cut = 118;
+  let s = '';
+  if (style === 'dots') for (let x = 4; x < W; x += 9) s += `<circle cx="${x}" cy="${y}" r="${x < cut ? 2.6 : 1.6}" class="${x < cut ? 'on' : 'off'}"/>`;
+  else if (style === 'wave') {
+    let d = 'M2 ' + y;
+    for (let x = 4; x <= cut; x += 2) d += ` L${x} ${(y + 3.4 * Math.sin(x / 5.5)).toFixed(1)}`;
+    s = `<path class="on" d="${d}"/><path class="off" d="M${cut + 8} ${y}H${W - 2}"/>`;
+  } else s = `<path class="on" d="M2 ${y}H${cut}"/><path class="off" d="M${cut} ${y}H${W - 2}"/>`;
+  return `<svg viewBox="0 0 ${W} 16">${s}</svg>`;
+}
+function drawSetPreview() {
+  $('spBar').innerHTML = seekPreview(stored('barStyle', 'line'));
+  const split = settings.checkStyle === 'split';
+  const flag = make('span', 'tsyncflag scored ' + (split ? 'split' : 'tile'));
+  if (split) flag.append(withKids(make('span', 'tsgold'), make('span', 'tsname tsmark', 't')), tsCheckBox('tsgreen'));
+  else flag.append(make('span', 'tsname tsmark', 't'), tsCheckBox('tsknob'));
+  $('spFlag').replaceChildren(flag);
+  const room = $('roomMode').value;
+  all('#spRooms [data-room]').forEach((r) => r.classList.toggle('lit', room === 'all' || (room === 'media' && (r.dataset.room === 'playing' || r.dataset.room === 'album'))));
+  const ly = $('spLyrics');
+  ly.classList.toggle('bylines', $('lineByLine').checked);
+  ly.classList.toggle('tr', $('showTr').checked);
+  ly.classList.toggle('singers', $('speakerColours').checked);
+  const ms = Math.round(Number($('offset').value) || 0);
+  $('spOffset').textContent = ms > 0 ? `Lyrics show ${ms} ms earlier.` : ms < 0 ? `Lyrics show ${-ms} ms later.` : 'Lyrics show right on time.';
+  $('spDisc').closest('.spcard').classList.toggle('off', !$('discordOn').checked);
+  // (Nothing playing: the bar's name says so, marked data-tr; the preview says "the song" instead.)
+  const show = $('discordShow').value, el = (sel) => { const e = document.querySelector(sel); return e && !e.hasAttribute('data-tr') ? e.textContent.trim() : ''; };
+  $('spDiscShow').textContent = show === 'app' ? 'telnes' : show === 'artist' ? el('#barNow [data-artist]') || 'the artist' : el('#barNow [data-title]') || 'the song';
+  $('spDiscBtn').hidden = !$('discordButton').checked;
+}
+['change', 'input'].forEach((t) => setView.addEventListener(t, () => drawSetPreview()));
+// (Some settings arrive from the app after this runs, Discord's for one: drawn again when Settings opens.)
+new MutationObserver(() => { if (!setView.classList.contains('off')) drawSetPreview(); }).observe(setView, { attributes: true, attributeFilter: ['class'] });
+showSetLayout();
 
 function onKey(e) {
   // While the lyrics' word timing is open, its keys (arrows, comma, period, Esc) are its own, wherever the focus is.

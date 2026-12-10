@@ -196,4 +196,38 @@
     // ---- covers.js ----
     [/^Colour (#[0-9A-Fa-f]{3,8})$/, 'Boja $1'],
   );
+  // ---- Settings layouts, preview and LRCLIB list (app.js, 2026-12-10) ----
+  Object.assign(hr.exact, {
+    'Settings layout': 'Raspored postavki',
+    'List': 'Popis',
+    'Cards': 'Kartice',
+    'Strip': 'Traka',
+    'A list of sections, one open at a time, with a preview': 'Popis dijelova, jedan otvoren, uz pregled',
+    'Every section as a card': 'Svaki dio kao kartica',
+    'A preview on top, one long page below': 'Pregled na vrhu, ispod jedna duga stranica',
+    'Hide preview': 'Sakrij pregled',
+    'Show preview': 'Prikaži pregled',
+    'Preview': 'Pregled',
+    'Changes as you choose': 'Mijenja se dok biraš',
+    'What friends see on Discord': 'Što prijatelji vide na Discordu',
+    'You': 'Ti',
+    'Listening to': 'Sluša',
+    'the song': 'pjesmu',
+    'the artist': 'izvođača',
+    'Lyrics show right on time.': 'Tekst se prikazuje točno na vrijeme.',
+    'Which uploads': 'Koja slanja',
+    'On LRCLIB': 'Na LRCLIB-u',
+    'Waiting': 'Čeka',
+    'Today': 'Danas',
+    'This week': 'Ovaj tjedan',
+    'Older': 'Starije',
+    'Show fewer': 'Prikaži manje',
+    'None of these are on LRCLIB yet.': 'Još nijedno nije na LRCLIB-u.',
+    'Nothing is waiting. LRCLIB lists them all.': 'Ništa ne čeka. LRCLIB ih sve prikazuje.',
+  });
+  hr.patterns.push(
+    [/^Show all (\d+)$/, 'Prikaži svih $1'],
+    [/^Lyrics show (\d+) ms earlier\.$/, 'Tekst se prikazuje $1 ms ranije.'],
+    [/^Lyrics show (\d+) ms later\.$/, 'Tekst se prikazuje $1 ms kasnije.'],
+  );
 })();
