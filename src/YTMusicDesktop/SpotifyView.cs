@@ -21,6 +21,11 @@ public partial class MainWindow
     string? spotifyQueue, youTubeQueue;
     bool SpotifyPlays => source == "spotify";
     bool youTubePlayed, spotifyPlayed; // (each page's last report: playing or not)
+    // After a restart Spotify's page holds the song last heard there, paused, with its queue. While that song
+    // waits to continue, Up next is Spotify's, and play continues it there (2026-12-11: telnes started it
+    // again from its album, so Spotify's queue was lost).
+    string spotifyLoadedId = "";
+    bool upNextSpotify;
 
     // A page takes over only as it starts playing, not on every report that it plays: the report sent just
     // before it was paused for the other page would otherwise take it back.
@@ -124,7 +129,7 @@ public partial class MainWindow
         if (type == "queue")
         {
             spotifyQueue = json;
-            if (SpotifyPlays) ShowQueue(json);
+            if (SpotifyPlays || upNextSpotify) ShowQueue(json);
             return;
         }
         if (type != "state") return;
@@ -134,6 +139,12 @@ public partial class MainWindow
         var now = root.TryGetProperty("signedIn", out var si) && si.ValueKind == JsonValueKind.True;
         if (now != spotifySignedIn) { spotifySignedIn = now; Log("spotify signedIn " + now); }
         var playing = root.GetProperty("playing").GetBoolean();
+        var loaded = root.TryGetProperty("id", out var lid) && lid.ValueKind == JsonValueKind.String ? lid.GetString() ?? "" : "";
+        if (loaded != spotifyLoadedId)
+        {
+            spotifyLoadedId = loaded;
+            if (uiReady) Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyLoaded", id = loaded }));
+        }
         if (Started(ref spotifyPlayed, playing) && !SpotifyPlays) UseSource("spotify");
         if (SpotifyPlays) OnSongState(json, root);
     }
@@ -143,6 +154,7 @@ public partial class MainWindow
     {
         if (source == which) return;
         Log("source " + which);
+        upNextSpotify = false;
         var before = source;
         source = which;
         UpdateOwnSound();
@@ -177,6 +189,16 @@ public partial class MainWindow
     static readonly string[] PlayedWhy = ["", "elsewhere", "notFound", "unavailable", "notStarted", "off"];
 
     /// <summary>The interface asks for a song: by its album and title (and its own id, once known).</summary>
+    /// <summary>The song waiting to continue is the one Spotify's page holds (on) or not any more (off).</summary>
+    void SpotifyWaits(bool on)
+    {
+        on = on && spotifyOn && !SpotifyPlays;
+        if (on == upNextSpotify) return;
+        upNextSpotify = on;
+        Log("up next from spotify " + on);
+        if ((on ? spotifyQueue : youTubeQueue) is { } queue) ShowQueue(queue);
+    }
+
     void PlayOnSpotify(string? ask)
     {
         string album = "", track = "", title = "";

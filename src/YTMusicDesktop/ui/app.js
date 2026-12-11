@@ -648,8 +648,20 @@ function announceResume(s) {
   send('setResume', 0, JSON.stringify({ ...resumeState(s), type: 'state' }));
 }
 
+// After a restart Spotify's page holds the song last heard there, paused, with its queue: while that song
+// waits, Up next is Spotify's queue, and play continues it there instead of starting it again from its album
+// (which lost the queue, 2026-12-11).
+let spotifyLoaded = '', spotifyWaitsSent = false;
+const spotifyHolds = () => resuming && !!lastSong && lastSong.source === 'spotify' && !!spotifyLoaded && spotifyLoaded === lastSong.id;
+function checkSpotifyWaits() {
+  const on = spotifyHolds();
+  if (on === spotifyWaitsSent) return;
+  spotifyWaitsSent = on;
+  send('spotifyWaits', on ? 1 : 0);
+}
+
 function noteRealSong(s) {
-  if (resuming) { resuming = false; resumeStarted = false; send('setResume', 0, ''); }
+  if (resuming) { resuming = false; resumeStarted = false; send('setResume', 0, ''); checkSpotifyWaits(); }
   // YouTube doesn't always honour a start time, so the position is checked once the song is there.
   if (resumeTo) {
     // (Spotify still shows the song before for a moment while it moves to the one asked for.)
@@ -692,6 +704,7 @@ function resumeNow() {
   const sp = lastSong.source === 'spotify' && String(lastSong.id).match(/^sp:([A-Za-z0-9]{22}):(.+)$/);
   if (sp) {
     if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so ' + lastSong.title + ' can\'t continue.'); resumeStarted = false; resumeTo = null; return; }
+    if (spotifyHolds()) { send('spotifyResume'); return; }
     send('spotifyPlay', 0, JSON.stringify({ album: sp[1], track: '', title: sp[2] }));
     return;
   }
@@ -787,11 +800,12 @@ function applyState(s) {
   // (Adding it to a playlist and downloading it go by its twin on YouTube Music.)
   if (fromSpotify) lookForTwin(s);
   // A song from Spotify takes the place of the one waiting to continue: play then goes to Spotify.
-  if (fromSpotify && resuming) { resuming = false; resumeStarted = false; send('setResume', 0, ''); }
+  if (fromSpotify && resuming) { resuming = false; resumeStarted = false; send('setResume', 0, ''); checkSpotifyWaits(); }
   if (real) noteRealSong(s);
   else if (waits) {
     if (!resuming) announceResume(s);
     resuming = true;
+    checkSpotifyWaits();
     s = resumeState(s);
   }
   if (parkedAt != null) s = { ...s, pos: parkedAt };
@@ -3579,6 +3593,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'spotifyPlayed') { if (!onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
   else if (m.type === 'spApi' || m.type === 'spPage') PlLink.answer(m);
   else if (m.type === 'spotifyFound') { if (!PlLink.onFound(m) && !onSpotifySaveFound(m) && !onSpotifyQueueFound(m)) onSpotifyFound(m); }
+  else if (m.type === 'spotifyLoaded') { spotifyLoaded = String(m.id || ''); checkSpotifyWaits(); }
   else if (m.type === 'spotifyQueued') spotifyQueueDone(m.id, m.ok, m.why);
   else if (m.type === 'spotifySaved') onSpotifySaved(m);
   else if (m.type === 'mix') Mixes.onKey(m.cmd);

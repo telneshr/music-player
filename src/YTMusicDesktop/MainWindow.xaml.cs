@@ -447,7 +447,11 @@ public partial class MainWindow : Window
                 if (!spotifyPage) ShowPage(!signedIn);
             }
             // A song started here takes over from Spotify's page; until then, this page's state isn't shown.
-            if (Started(ref youTubePlayed, root.GetProperty("playing").GetBoolean()) && SpotifyPlays) UseSource("youtube");
+            if (Started(ref youTubePlayed, root.GetProperty("playing").GetBoolean()))
+            {
+                if (SpotifyPlays) UseSource("youtube");
+                else SpotifyWaits(false);
+            }
             if (SpotifyPlays) return;
             aiListen?.OnSong(root.TryGetProperty("id", out var vid) ? vid.GetString() ?? "" : "");
             OnSongState(json, root);
@@ -458,7 +462,7 @@ public partial class MainWindow : Window
             Log("queue length " + root.GetProperty("items").GetArrayLength());
             // While Spotify plays, Up next is Spotify's; this one shows again when YouTube Music plays.
             youTubeQueue = json;
-            if (SpotifyPlays) return;
+            if (SpotifyPlays || upNextSpotify) return;
         }
         else if (type == "data")
         {
@@ -756,6 +760,12 @@ public partial class MainWindow : Window
                 return;
             case "spotifyFind":
                 FindOnSpotify(id);
+                return;
+            case "spotifyWaits":
+                SpotifyWaits(value == 1);
+                return;
+            case "spotifyResume":
+                if (spotifyOn) Spotify.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "resume" }));
                 return;
             case "spotifyPlay":
                 PlayOnSpotify(id);

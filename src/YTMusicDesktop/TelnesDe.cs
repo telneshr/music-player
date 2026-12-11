@@ -83,6 +83,27 @@ static class TelnesDe
         return JsonSerializer.Serialize(o);
     }
 
+    /// <summary>A song with a Spotify track gets its album cover's image id (40 hex digits on i.scdn.co), from
+    /// Spotify's public link preview. The site can't look it up itself: Spotify refuses its servers. Without it
+    /// the song is sent as it is.</summary>
+    static async Task<string> WithArt(string body, Action<string> log)
+    {
+        try
+        {
+            var o = System.Text.Json.Nodes.JsonNode.Parse(body)!.AsObject();
+            if (o["spotify"]?.GetValue<string>() is not { } id || o.ContainsKey("art")) return body;
+            using var res = await http.GetAsync("https://open.spotify.com/oembed?url=" + Uri.EscapeDataString("https://open.spotify.com/track/" + id));
+            if (!res.IsSuccessStatusCode) { log("telnes.de cover lookup " + (int)res.StatusCode); return body; }
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            var url = doc.RootElement.TryGetProperty("thumbnail_url", out var u) && u.ValueKind == JsonValueKind.String ? u.GetString() ?? "" : "";
+            var m = System.Text.RegularExpressions.Regex.Match(url, "/image/([0-9a-f]{40})$");
+            if (!m.Success) return body;
+            o["art"] = m.Groups[1].Value;
+            return o.ToJsonString();
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { log("telnes.de cover lookup failed " + e.GetType().Name); return body; }
+    }
+
     /// <summary>Every song on telnes.de with its facts (names and plain values only), as the site's search
     /// lists them; null when it can't be read.</summary>
     public static async Task<JsonElement?> List(Action<string> log)
@@ -104,6 +125,7 @@ static class TelnesDe
             var key = ReadKey(dataDir, log);
             var body = Body(json);
             if (key == null || body == null) { log("telnes.de send: " + (key == null ? "no key" : "not valid")); return false; }
+            body = await WithArt(body, log);
             using var req = new HttpRequestMessage(HttpMethod.Post, Api + "/api/submit") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
             req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
             using var res = await http.SendAsync(req);
