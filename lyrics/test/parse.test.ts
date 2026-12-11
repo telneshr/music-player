@@ -116,3 +116,14 @@ test('translations borrowed from another upload fill lines without one', () => {
   assert.equal(out[0].tr, 'Test sun');
   assert.equal(out[1].tr, undefined);
 });
+
+test('Unison\'s [bg:...] mark becomes backing vocals in brackets, never shown as text', () => {
+  const lf = JSON.stringify({ version: '1.0', metadata: {}, lines: [{ text: 'we sail [bg:(far, far)]', start_ms: 1000, words: [
+    { text: 'we ', start_ms: 1000 }, { text: 'sail', start_ms: 1300 }, { text: ' [bg:', start_ms: 1600 },
+    { text: '(far, ', start_ms: 1800 }, { text: 'far)', start_ms: 2100 }, { text: ']', start_ms: 2500 }] }] });
+  const l = parseLyricsfile(lf)!.lines[0];
+  assert.equal(l.text, 'we sail (far, far)');
+  assert.equal(l.words!.length, 4);
+  assert.equal(l.words![3].end, 2.5);
+  assert.equal(parseLRC('[00:01.00]hold on [bg: oh no]')[0].text, 'hold on (oh no)');
+});

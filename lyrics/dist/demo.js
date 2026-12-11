@@ -3023,15 +3023,52 @@ ${exception.mark.snippet}`;
           const t = parseInt(wm[1], 10) * 60 + parseInt(wm[2], 10) + frac;
           if (wm[4] !== "") words2.push({ t, text: wm[4] });
         }
+        const ws = words2.map((w) => ({ t: w.t, end: null, text: w.text }));
+        bgWords(ws);
+        words2 = ws.map((w) => ({ t: w.t, ...w.end != null ? { end: w.end } : {}, text: w.text }));
         body = words2.map((w) => w.text).join("");
         if (!words2.length) words2 = null;
-      }
+      } else body = bgMarks(body);
       for (const t of stamps) out.push({ t: t - offset, text: cleanText(body), words: stamps.length === 1 ? words2 : null });
     }
     out.sort((a, b) => a.t - b.t);
     return out;
   }
   var isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  function bgMarks(text) {
+    return text.replace(/\s*\[bg:\s*([^\]]*)\]/gi, (_m, inner) => {
+      const t = inner.trim();
+      return t ? " " + (/^\(.*\)$/.test(t) ? t : "(" + t + ")") : "";
+    });
+  }
+  function bgWords(ws) {
+    let open = -1;
+    for (let i = 0; i < ws.length; i++) {
+      const w = ws[i];
+      if (open < 0 && /\[bg:/i.test(w.text)) {
+        open = i;
+        w.text = w.text.replace(/\[bg:\s*/i, "");
+      }
+      if (open < 0 || !/\]\s*$/.test(w.text)) continue;
+      w.text = w.text.replace(/\]\s*$/, "");
+      const span = ws.slice(open, i + 1).filter((x) => /\S/.test(x.text));
+      if (span.length && !/^\s*\(/.test(span[0].text)) {
+        span[0].text = span[0].text.replace(/^(\s*)/, "$1(");
+        const last = span[span.length - 1];
+        last.text = last.text.replace(/(\s*)$/, ")$1");
+      }
+      open = -1;
+    }
+    for (let i = ws.length - 1; i >= 0; i--) {
+      if (/\S/.test(ws[i].text)) continue;
+      const prev = ws[i - 1];
+      if (prev) {
+        if (ws[i].text && !/\s$/.test(prev.text)) prev.text += " ";
+        if (prev.end == null && ws[i].t != null && !ws[i].text) prev.end = ws[i].t;
+      }
+      ws.splice(i, 1);
+    }
+  }
   function parseLyricsfile(yamlText) {
     const doc = /^\s*\{/.test(yamlText) ? JSON.parse(yamlText) : load(yamlText, { schema: CORE_SCHEMA });
     if (!isObj(doc)) return null;
@@ -3053,6 +3090,7 @@ ${exception.mark.snippet}`;
           end: typeof w.end_ms === "number" ? w.end_ms / 1e3 - offset : null,
           text: String(w.text)
         }));
+        bgWords(ws);
         for (let i = 0; i < ws.length; i++) {
           if (ws[i].t != null) continue;
           let j = i;
@@ -3064,7 +3102,7 @@ ${exception.mark.snippet}`;
         }
         words2 = ws;
       }
-      const text = words2 ? cleanText(words2.map((w) => w.text).join("")) : cleanText(ln.text);
+      const text = words2 ? cleanText(words2.map((w) => w.text).join("")) : cleanText(bgMarks(String(ln.text ?? "")));
       out.push({ t, end, text, words: words2, ...typeof ln.agent === "string" && /^v\d{1,4}$/.test(ln.agent) ? { agent: ln.agent } : {} });
     }
     out.sort((a, b) => a.t - b.t);

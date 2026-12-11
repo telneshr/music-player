@@ -31,9 +31,12 @@ export function parseLRC(src: string): Line[] {
         const t = parseInt(wm[1], 10) * 60 + parseInt(wm[2], 10) + frac;
         if (wm[4] !== '') words.push({ t, text: wm[4] });
       }
+      const ws = words.map((w) => ({ t: w.t as number | null, end: null as number | null, text: w.text }));
+      bgWords(ws);
+      words = ws.map((w) => ({ t: w.t as number, ...(w.end != null ? { end: w.end } : {}), text: w.text }));
       body = words.map((w) => w.text).join('');
       if (!words.length) words = null;
-    }
+    } else body = bgMarks(body);
     for (const t of stamps) out.push({ t: t - offset, text: cleanText(body), words: stamps.length === 1 ? words : null });
   }
   out.sort((a, b) => a.t - b.t);
@@ -48,6 +51,44 @@ export interface Lyricsfile {
 
 type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => !!x && typeof x === 'object' && !Array.isArray(x);
+
+/* "[bg:(Throne, throne)]", "[bg: oh]": Unison's (Apple Music's) mark for backing vocals inside a line. They become
+   the words in round brackets, as backing vocals are written everywhere else; the mark itself was shown as text
+   ("claim our throne [bg:]", Rise Up by TheFatRat, 2026-12-11). */
+export function bgMarks(text: string): string {
+  return text.replace(/\s*\[bg:\s*([^\]]*)\]/gi, (_m, inner: string) => {
+    const t = inner.trim();
+    return t ? ' ' + (/^\(.*\)$/.test(t) ? t : '(' + t + ')') : '';
+  });
+}
+/** The same for timed words: " [bg:" and "]" may be words of their own, or stuck to the first and last ones. */
+function bgWords(ws: { t: number | null; end: number | null; text: string }[]): void {
+  let open = -1;
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i];
+    if (open < 0 && /\[bg:/i.test(w.text)) { open = i; w.text = w.text.replace(/\[bg:\s*/i, ''); }
+    if (open < 0 || !/\]\s*$/.test(w.text)) continue;
+    w.text = w.text.replace(/\]\s*$/, '');
+    const span = ws.slice(open, i + 1).filter((x) => /\S/.test(x.text));
+    if (span.length && !/^\s*\(/.test(span[0].text)) {
+      span[0].text = span[0].text.replace(/^(\s*)/, '$1(');
+      const last = span[span.length - 1];
+      last.text = last.text.replace(/(\s*)$/, ')$1');
+    }
+    open = -1;
+  }
+  // Marks that were words of their own are left empty: their space goes to the word before; the closing one's
+  // time ends the word before it.
+  for (let i = ws.length - 1; i >= 0; i--) {
+    if (/\S/.test(ws[i].text)) continue;
+    const prev = ws[i - 1];
+    if (prev) {
+      if (ws[i].text && !/\s$/.test(prev.text)) prev.text += ' ';
+      if (prev.end == null && ws[i].t != null && !ws[i].text) prev.end = ws[i].t;
+    }
+    ws.splice(i, 1);
+  }
+}
 
 // LRCLIB's Lyricsfile (YAML): lines with start_ms / end_ms, optionally words with their own times.
 // (Read with the core schema only: an upload is anyone's text, and needs no YAML extras.)
@@ -72,6 +113,7 @@ export function parseLyricsfile(yamlText: string): Lyricsfile | null {
         end: typeof w.end_ms === 'number' ? w.end_ms / 1000 - offset : null,
         text: String(w.text),
       }));
+      bgWords(ws);
       // Fill words without a start time by spacing them between known neighbours.
       for (let i = 0; i < ws.length; i++) {
         if (ws[i].t != null) continue;
@@ -83,7 +125,7 @@ export function parseLyricsfile(yamlText: string): Lyricsfile | null {
       }
       words = ws as Word[];
     }
-    const text = words ? cleanText(words.map((w) => w.text).join('')) : cleanText(ln.text);
+    const text = words ? cleanText(words.map((w) => w.text).join('')) : cleanText(bgMarks(String(ln.text ?? '')));
     out.push({ t, end, text, words, ...(typeof ln.agent === 'string' && /^v\d{1,4}$/.test(ln.agent) ? { agent: ln.agent } : {}) });
   }
   out.sort((a, b) => a.t - b.t);
