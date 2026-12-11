@@ -349,6 +349,12 @@
     // ---------- AI messages ----------
     'The AI times songs played from YouTube Music. Play this one there, and its timing shows here too.': 'AI usklađuje pjesme koje se reproduciraju s YouTube Music. Pusti ovu tamo i njezino će se usklađivanje prikazati i ovdje.',
     "This song wasn't found on YouTube Music, so the AI can't listen to it.": 'Ova pjesma nije pronađena na YouTube Music, pa je AI ne može slušati.',
+    'Looking for this song on YouTube Music, so the AI can listen to it…': 'Tražim ovu pjesmu na YouTube Music, da je AI može slušati…',
+    "Another song started meanwhile, so the AI didn't start.": 'U međuvremenu je počela druga pjesma, pa AI nije počeo.',
+    "YouTube Music didn't start the song, so the AI couldn't listen. Try again.": 'YouTube Music nije pokrenuo pjesmu, pa je AI nije mogao slušati. Pokušaj ponovno.',
+    "The lyrics weren't ready on YouTube Music in time, so the AI didn't start. Try again.": 'Tekst na YouTube Music nije bio spreman na vrijeme, pa AI nije počeo. Pokušaj ponovno.',
+    'Play the song first, so the AI can listen to it.': 'Prvo pusti pjesmu, da je AI može slušati.',
+    'Press play first: the song continues from Spotify, then the AI can listen to it.': 'Prvo pritisni play: pjesma se nastavlja sa Spotifyja, a onda je AI može slušati.',
     'Playing this from YouTube Music, so the AI can listen to it.': 'Pjesma se reproducira s YouTube Music da je AI može slušati.',
     'The AI heard what it needed, so the song goes on from Spotify.': 'AI je čuo što mu je trebalo, pa pjesma nastavlja svirati iz usluge Spotify.',
     'The AI heard the song, so Spotify plays on.': 'AI je čuo pjesmu, pa Spotify svira dalje.',

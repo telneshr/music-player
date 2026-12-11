@@ -298,6 +298,12 @@ function aiJobState(key, st) {
   showAiChip();
 }
 function aiHearsIt(say) {
+  // A Spotify song waiting to continue after a restart: shown, but YouTube Music's page reports, so it looked
+  // like a YouTube Music song and the AI was sent Spotify's id, which it can't play (2026-12-11: nothing happened).
+  if (resuming && lastSong && lastSong.source === 'spotify') {
+    if (say) toast('Press play first: the song continues from Spotify, then the AI can listen to it.');
+    return false;
+  }
   if (state.source !== 'spotify') return true;
   if (say) toast('The AI times songs played from YouTube Music. Play this one there, and its timing shows here too.');
   return false;
@@ -306,14 +312,16 @@ function aiHearsIt(say) {
 // YouTube Music twin, from the same moment) and the timing starts once it plays there.
 const AI_SWITCH_MS = 25000;
 let aiSwitch = null; // { video, pos, seeked, until, fixes, note, from }
+// (Each step says what happened: 2026-12-11, it did nothing visible and nobody could tell where it stopped.)
 async function aiOnYouTube(req) {
   const s = lastStateSeen;
+  toast('Looking for this song on YouTube Music, so the AI can listen to it…', true);
   const twin = await youTubeTwin(s);
   if (!twin || !twin.endpoint || !twin.endpoint.watchEndpoint) {
     toast('This song wasn\'t found on YouTube Music, so the AI can\'t listen to it.');
     return;
   }
-  if (state.id !== s.id) return; // (another song started meanwhile)
+  if (state.id !== s.id) { toast('Another song started meanwhile, so the AI didn\'t start.'); return; }
   // (The lines marked and the note go with it: asked again there, they're marked again. Without them only
   // the whole song was asked for, heard again from the start: 2026-12-04, a word marked held too long.)
   aiSwitch = { video: twin.id, pos: Math.max(0, Number(s.pos) || 0), seeked: false, until: Date.now() + AI_SWITCH_MS,
@@ -326,7 +334,12 @@ async function aiOnYouTube(req) {
 function aiSwitchCheck(s) {
   const w = aiSwitch;
   if (!w) return;
-  if (Date.now() > w.until) { aiSwitch = null; return; }
+  if (Date.now() > w.until) {
+    aiSwitch = null;
+    toast(!w.seeked ? 'YouTube Music didn\'t start the song, so the AI couldn\'t listen. Try again.'
+      : 'The lyrics weren\'t ready on YouTube Music in time, so the AI didn\'t start. Try again.');
+    return;
+  }
   if (s.source === 'spotify' || s.id !== w.video || !s.playing) return;
   if (!w.seeked) { w.seeked = true; if (w.pos > 3) send('seek', w.pos); return; }
   const api = lyricsApi(), made = api && api.engine.aiRequest(w.fixes);
@@ -361,7 +374,8 @@ function aiBackDone(key, st) {
 }
 function askAi(req, auto) {
   if (!auto && state.source === 'spotify') { aiOnYouTube(req); return; }
-  if (!state.id || !aiHearsIt(!auto)) return;
+  if (!state.id) { if (!auto) toast('Play the song first, so the AI can listen to it.'); return; }
+  if (!aiHearsIt(!auto)) return;
   aiAskedFor.add(req.key);
   aiJob(req.key, 'time');
   send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines, title: state.title || '', ...(req.note ? { note: req.note } : {}), model: settings.aiModel }));
