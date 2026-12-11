@@ -1153,3 +1153,9 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .plonly { flex: none; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--text-2); background: var(--raise); }
 .plonly.sp { color: #1ed760; }
 #detailLink.on { color: #1ed760; }
+
+/* The games telnes noticed (Settings > App): one row each, its switch, and Remove. */
+.gamelist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.gameitem { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 10px; background: var(--raise, rgba(255, 255, 255, .04)); }
+.gamename { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; cursor: pointer; }
+.gamename .settext > span:first-child { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -3368,6 +3368,42 @@ $('spotifyOn').addEventListener('change', () => send('setSpotify', $('spotifyOn'
 $('spotifyFirst').checked = !!stored('spotifyFirst', false);
 $('spotifyFirst').addEventListener('change', () => store('spotifyFirst', $('spotifyFirst').checked));
 $('drawMode').addEventListener('change', () => send('setDrawMode', 0, $('drawMode').value));
+// The games telnes noticed: on, it draws lighter while that one runs; off, the game is ignored.
+function showGames(list, now) {
+  const games = Array.isArray(list) ? list : [];
+  $('gamesRow').hidden = !games.length || $('drawMode').value !== 'auto';
+  const ul = $('gameList');
+  ul.replaceChildren(...games.map((g) => {
+    const li = document.createElement('li');
+    li.className = 'gameitem';
+    const label = document.createElement('label');
+    label.className = 'gamename';
+    const name = document.createElement('span');
+    name.textContent = g.title || g.name;
+    name.translate = false;
+    const state = document.createElement('span');
+    state.className = 'setdesc';
+    state.textContent = g.ignore ? 'Ignored' : now && now.toLowerCase() === String(g.name).toLowerCase() ? 'Running now' : 'Lighter drawing while it runs';
+    const text = document.createElement('span');
+    text.className = 'settext';
+    text.append(name, state);
+    const sw = document.createElement('input');
+    sw.type = 'checkbox';
+    sw.className = 'switch';
+    sw.checked = !g.ignore;
+    sw.setAttribute('aria-label', (g.title || g.name) + ': lighter drawing');
+    sw.addEventListener('change', () => send('ignoreGame', sw.checked ? 0 : 1, g.name));
+    label.append(text, sw);
+    const forget = document.createElement('button');
+    forget.type = 'button';
+    forget.className = 'btn small';
+    forget.textContent = 'Remove';
+    forget.title = 'Remove from the list. It comes back if telnes notices it again.';
+    forget.addEventListener('click', () => send('forgetGame', 0, g.name));
+    li.append(label, forget);
+    return li;
+  }));
+}
 const saveDiscord = () => send('setDiscord', 0, JSON.stringify({
   enabled: $('discordOn').checked, appId: $('discordId').value.trim(),
   skipSpotify: $('discordSkipSpotify').checked, show: $('discordShow').value, button: $('discordButton').checked,
@@ -3643,6 +3679,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'drawMode') {
     $('drawMode').value = m.mode;
     $('drawModeNow').textContent = m.mode === 'auto' ? (m.light ? 'On now: a game is running.' : 'Off now: no game is running.') : '';
+    showGames(m.games, m.game);
     // (The lyrics blur fewer lines while drawing lighter.)
     lightDrawing = !!m.light;
     MotionCovers.setLight(lightDrawing); // (no animated covers during games)

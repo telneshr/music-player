@@ -263,6 +263,12 @@
     "Draws the screens on the processor instead of the graphics card, so games don't slow down lyrics and visualizers.":
       'Ekrane crta procesorom umjesto grafičkom karticom, da igre ne bi usporavale tekstove i vizualizatore.',
     'When a game is running': 'Kad je igra pokrenuta',
+    'Games telnes noticed': 'Igre koje je telnes primijetio',
+    'Turn one off and telnes no longer treats it as a game: animated covers and full drawing stay on while it runs.': 'Isključi jednu i telnes je više ne smatra igrom: animirani omoti i puno crtanje ostaju uključeni dok radi.',
+    'Ignored': 'Zanemareno',
+    'Running now': 'Sada radi',
+    'Lighter drawing while it runs': 'Lakše crtanje dok radi',
+    'Remove from the list. It comes back if telnes notices it again.': 'Ukloni s popisa. Vraća se ako ga telnes ponovno primijeti.',
     'Always': 'Uvijek',
     'On now: a game is running.': 'Uključeno: igra je pokrenuta.',
     'Off now: no game is running.': 'Isključeno: nijedna igra nije pokrenuta.',

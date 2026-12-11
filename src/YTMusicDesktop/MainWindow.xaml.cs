@@ -571,6 +571,12 @@ public partial class MainWindow : Window
             case "setDrawMode":
                 SetDrawMode(id);
                 return;
+            case "ignoreGame":
+                SetGameIgnored(id, value != 0);
+                return;
+            case "forgetGame":
+                ForgetGame(id);
+                return;
             case "openMini":
                 OpenMini();
                 return;

@@ -36,7 +36,11 @@ public partial class MainWindow
     // The page's last reports, for an interface that starts again: it only reports what changes.
     readonly Dictionary<string, string> lastFromPage = new();
 
-    record DrawSettings(string Mode);
+    // Games seen while telnes ran, by program name; an ignored one is never taken for a game (Settings).
+    record GameSeen(string Name, string Title, bool Ignore);
+    record DrawSettings(string Mode, List<GameSeen>? Games = null);
+    List<GameSeen> games = new();
+    volatile HashSet<string> ignoredGames = new(StringComparer.OrdinalIgnoreCase);
     string DrawFile => Path.Combine(dataDir, "drawing.json");
     string MovedFile => Path.Combine(dataDir, "ui-data-moved.txt");
     string UiFolder => Path.Combine(AppContext.BaseDirectory, "ui");
@@ -47,15 +51,61 @@ public partial class MainWindow
         {
             var s = JsonSerializer.Deserialize<DrawSettings>(File.ReadAllText(DrawFile));
             if (s?.Mode is "off" or "auto" or "on") drawMode = s.Mode;
+            games = (s?.Games ?? new()).Where((g) => !string.IsNullOrWhiteSpace(g.Name)).ToList();
+            ignoredGames = new(games.Where((g) => g.Ignore).Select((g) => g.Name), StringComparer.OrdinalIgnoreCase);
         }
         catch { /* not chosen yet */ }
+    }
+
+    void SaveDrawSettings()
+    {
+        try { File.WriteAllText(DrawFile, JsonSerializer.Serialize(new DrawSettings(drawMode, games))); } catch { /* kept for now */ }
+    }
+
+    // A game found: kept in the list with its own name (Roblox, not RobloxPlayerBeta) when it's new.
+    void RememberGame(int pid, string name)
+    {
+        if (games.Any((g) => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase))) return;
+        var title = name;
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            string? product = null;
+            try { var v = p.MainModule?.FileVersionInfo; product = !string.IsNullOrWhiteSpace(v?.ProductName) ? v!.ProductName : v?.FileDescription; } catch { /* not readable */ }
+            if (!string.IsNullOrWhiteSpace(product)) title = product.Trim();
+            else if (!string.IsNullOrWhiteSpace(p.MainWindowTitle)) title = p.MainWindowTitle.Trim();
+        }
+        catch { /* closed already */ }
+        if (title.Length > 60) title = title[..60];
+        games.Add(new GameSeen(name, title, false));
+        SaveDrawSettings();
+    }
+
+    void SetGameIgnored(string? name, bool ignore)
+    {
+        var at = games.FindIndex((g) => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (at < 0 || games[at].Ignore == ignore) return;
+        games[at] = games[at] with { Ignore = ignore };
+        ignoredGames = new(games.Where((g) => g.Ignore).Select((g) => g.Name), StringComparer.OrdinalIgnoreCase);
+        SaveDrawSettings();
+        Log((ignore ? "game ignored: " : "game watched again: ") + games[at].Name);
+        if (ignore && gamePid != 0 && string.Equals(gameName, games[at].Name, StringComparison.OrdinalIgnoreCase)) gamePid = 0;
+        UpdateDrawing(now: true);
+    }
+
+    void ForgetGame(string? name)
+    {
+        if (games.RemoveAll((g) => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase)) == 0) return;
+        ignoredGames = new(games.Where((g) => g.Ignore).Select((g) => g.Name), StringComparer.OrdinalIgnoreCase);
+        SaveDrawSettings();
+        SendDrawMode();
     }
 
     void SetDrawMode(string? mode)
     {
         if (mode is not ("off" or "auto" or "on") || mode == drawMode) return;
         drawMode = mode;
-        try { File.WriteAllText(DrawFile, JsonSerializer.Serialize(new DrawSettings(mode))); } catch { /* kept for now */ }
+        SaveDrawSettings();
         Log("drawing mode " + mode);
         // Chosen in Settings, so it switches at once.
         UpdateDrawing(now: true);
@@ -63,7 +113,12 @@ public partial class MainWindow
 
     void SendDrawMode()
     {
-        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "drawMode", mode = drawMode, light = uiLight }));
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        {
+            type = "drawMode", mode = drawMode, light = uiLight,
+            game = gamePid != 0 ? gameName : null,
+            games = games.Select((g) => new { name = g.Name, title = g.Title, ignore = g.Ignore }),
+        }));
     }
 
     bool WantLight => drawMode == "on" || (drawMode == "auto" && gamePid != 0);
@@ -305,6 +360,7 @@ public partial class MainWindow
                     lastRead = null;
                     suspectReads = 0;
                     Log($"game found: {name} at {load:0}%");
+                    RememberGame(pid, name);
                 }
             }
             else suspectReads = 0;
@@ -340,7 +396,7 @@ public partial class MainWindow
             string name;
             try { using var p = Process.GetProcessById(pid); name = p.ProcessName; }
             catch { continue; }
-            if (!NotGames.Contains(name)) return (pid, name, load);
+            if (!NotGames.Contains(name) && !ignoredGames.Contains(name)) return (pid, name, load);
         }
         return (0, "", 0);
     }
