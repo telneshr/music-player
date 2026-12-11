@@ -101,11 +101,20 @@ const PAIR_CARET = /^(.+?)\s*\^\s*(.+)$/; // "original^translation"
 export function splitTranslations<T extends { text: string; tr?: string; t?: number; words?: Word[] | null }>(lines: T[], timed: boolean): T[] {
   let out = lines.slice();
   if (timed) {
-    // Original + translation sharing one timestamp.
+    // Original + translation sharing one timestamp. A line with its own word timing is never a translation:
+    // two such lines starting together are two sung lines (2026-12-11, Stereo Hearts on Better Lyrics: two
+    // lines 0.007 s apart, one shown small under the other as its translation). The one that ends first
+    // goes first.
+    const wordTimed = (l: T | undefined) => !!(l && l.words && l.words.some((w) => w.text.trim()));
+    const endOf = (l: T) => Math.max(...l.words!.map((w) => (w.end ?? w.t) as number));
+    for (let i = 0; i + 1 < out.length; i++) {
+      const a = out[i], b = out[i + 1];
+      if (wordTimed(a) && wordTimed(b) && Math.abs((b.t as number) - (a.t as number)) < 0.05 && endOf(b) < endOf(a)) { out[i] = b; out[i + 1] = a; }
+    }
     const merged: T[] = [];
     for (let i = 0; i < out.length; i++) {
       const a = out[i], b = out[i + 1];
-      if (b && a.text && b.text && Math.abs((b.t as number) - (a.t as number)) < 0.02 && norm(a.text) !== norm(b.text)) {
+      if (b && a.text && b.text && !wordTimed(b) && Math.abs((b.t as number) - (a.t as number)) < 0.02 && norm(a.text) !== norm(b.text)) {
         merged.push({ ...a, tr: b.text }); i++;
       } else merged.push(a);
     }
