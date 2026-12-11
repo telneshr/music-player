@@ -1133,3 +1133,26 @@ test('timing by hand opens on the upload the AI timed, even when the song now fi
   assert.equal(e.timing!.from, 'ai');
   assert.deepEqual(e.timing!.starts[0], [2.0, 2.3, 2.6, 2.9, 3.2]);
 });
+
+test("the upload a song was timed on is found by its id when LRCLIB's search misses it", async () => {
+  // (2026-12-11, MILION: the video's title found nothing on LRCLIB, so the AI-timed upload was nowhere among
+  // the lyrics found, though the song showed "Timed by AI, words from LRCLIB".)
+  const storage = new MemoryStorage();
+  const a = engine(storage);
+  a.setTrack(song);
+  await until(() => a.model.kind === 'synced');
+  assert.equal(a.saveAiTiming(a.aiRequest()!.key, [[2.0, 2.3, 2.6, 2.9, 3.2], [], [6.0, 6.4]]), true);
+  for (let i = storage.length - 1; i >= 0; i--) { const k = storage.key(i)!; if (!/mytiming|pick/.test(k)) storage.removeItem(k); }
+  const asked: string[] = [];
+  const fetch = (async (url: string) => {
+    asked.push(url);
+    if (/\/get\/123456/.test(url)) return fakeResponse({ status: 200, body: upload });
+    if (url.includes('lrclib')) return fakeResponse({ status: url.includes('/search') ? 200 : 404, body: url.includes('/search') ? [] : {} });
+    return fakeResponse({ status: 404, body: {} });
+  }) as unknown as FetchLike;
+  const e = new LyricsEngine({ fetch, storage, debounceMs: 0, durationWaitMs: 0 });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced' && !!e.choices && !e.gathering);
+  assert.ok(asked.some((u) => /\/get\/123456/.test(u)));
+  assert.ok(e.choices!.some((c) => c.source === 'LRCLIB'));
+});

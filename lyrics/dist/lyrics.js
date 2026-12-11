@@ -7246,15 +7246,20 @@ ${JSON.stringify(lines)}` }] }],
       if (!key || !id || this.yoursToTime()) return;
       const b = this.timingBase();
       if (b && Number(b.id) === id) return;
+      const r = await this.uploadById(id, new AbortController().signal);
+      if (r && this.key === key) this.timedUpload = { key, r };
+    }
+    /** One LRCLIB upload by its id, or null (none, no words, or LRCLIB not answering). */
+    async uploadById(id, signal) {
       let got;
       try {
-        got = await this.lrclib.byId(id, new AbortController().signal);
+        got = await this.lrclib.byId(id, signal);
       } catch {
-        return;
+        return null;
       }
-      if (!got || typeof got !== "object" || this.key !== key) return;
+      if (!got || typeof got !== "object") return null;
       const r = { id: Number(got.id) || id, trackName: got.trackName, artistName: got.artistName, albumName: got.albumName, duration: got.duration, instrumental: !!got.instrumental, plainLyrics: got.plainLyrics ?? null, syncedLyrics: got.syncedLyrics ?? null };
-      if (textLines(r).length) this.timedUpload = { key, r };
+      return textLines(r).length ? r : null;
     }
     // The person's own lyrics shown: those are timed by hand (with what the AI timed of them), not LRCLIB's.
     yoursToTime() {
@@ -8915,11 +8920,12 @@ ${JSON.stringify(lines)}` }] }],
       const fromApi = this.betterApi.find(this.media, signal).then((r) => a = r);
       const fromRed = this.lrcRed.find(this.media, signal).then((r) => d = r);
       const fromAmll = this.amll.find(this.media, signal).then((r) => h = r);
+      const timedId = this.key === key ? this.ownTimingUpload() : 0;
       const fromLrclib = this.finder.lookup({ title, artist, album: this.media.album }, signal).catch((e) => {
         failed = true;
         failure = e;
         return null;
-      }).then((r) => l = r);
+      }).then(async (r) => l = !r && !failed && timedId > 0 ? await this.uploadById(timedId, signal) : r);
       const dur = () => this.media.duration;
       const curated = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur());
       const best = () => {
