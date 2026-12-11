@@ -409,7 +409,9 @@ function onAiMessage(m) {
   aiBackDone(m.key, m.type === 'aiStatus' ? m.state : 'done');
   if (m.type === 'aiTimed') {
     const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends);
-    if (kept) twins.clear(); // (a Spotify song may have a twin now: see twinKey)
+    // (A Spotify song may have a twin now, see twinKey: the song on is looked at again at its next report,
+    // so it shows the timing the AI just made on its twin. Smack That, 2026-12-11: it kept its own lyrics.)
+    if (kept) { twins.clear(); lyricsTrack = null; }
     // (Never nothing at all when asked: an answer that couldn't be kept is said.)
     if (!kept && !m.auto && api) { api.view.toast('The AI timed ' + aiSong(m.key) + ' again, but its timing couldn’t be kept: the lyrics shown for it changed meanwhile. Try again with the song on.', 8000); return; }
     const same = kept && api.engine.aiSameAsBefore ? api.engine.aiSameAsBefore(m.key) : false;
