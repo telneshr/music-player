@@ -4238,6 +4238,12 @@ function onKey(e) {
   if (document.querySelector('dialog[open]') || SongMenu.isOpen() || !$('navMenu').hidden || (savePopIsOpen() && e.key.toLowerCase() !== 'l') || syncPopIsOpen()) return;
   const ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && e.key.toLowerCase() === 'f') { e.preventDefault(); openSearch(); return; }
+  // The seek bar after a click: its own arrow keys moved 1 s (its step), so they skip as everywhere else.
+  if (e.target.matches && e.target.matches('input[data-seek]') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !ctrl && !e.altKey) {
+    e.preventDefault();
+    seekBy((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 30 : 5));
+    return;
+  }
   // Typing, and sliders using their own arrow keys, come first.
   if (e.target.closest && e.target.closest('input, select, textarea')) return;
   if (ctrl && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
