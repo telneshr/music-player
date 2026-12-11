@@ -6005,7 +6005,9 @@ ${JSON.stringify(lines)}` }] }],
     if (!(r && r.unison)) for (const n of writtenSpeakers(lines.map((l) => l.text || ""))) names.add(n);
     if (!names.size) return lines;
     const isLabel = (txt) => {
-      const t = norm(txt.replace(/^[\[\(]|[\]\)]:?$|:$/g, ""));
+      const bare = txt.replace(/^[\[\(]|[\]\)]:?$|:$/g, "");
+      if (/[!?…]\s*$|\.\.\s*$/.test(bare)) return false;
+      const t = norm(bare);
       if (!t) return false;
       const toks = t.split(" ");
       if (toks.length > 6 || !toks.some((x) => names.has(x)) || !toks.every((x) => names.has(x) || LABEL_JOIN.has(x))) return false;

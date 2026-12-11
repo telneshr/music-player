@@ -155,6 +155,12 @@ test('singer labels: an artist calling out their own name is a sung line, not a 
   const record = { unison: { id: 0, video: '', name: '', key: '', confidence: 'high', timing: 'line', api: true } } as never;
   const theirs = singerLabels([{ t: 1, text: 'Ana' }, { t: 2, text: 'a line' }, { t: 3, text: 'Marko' }, { t: 4, text: 'a line' }], record, media);
   assert.deepEqual(texts(theirs), [['Ana', ''], ['a line', ''], ['Marko', ''], ['a line', '']]);
+  // A name shouted ("Akon!", Smack That) is sung, even where the song labels its singers by bare names.
+  const shout = singerLabels([
+    { t: 1, text: 'Marko' }, { t: 2, text: 'his line' }, { t: 3, text: 'Ana' }, { t: 4, text: 'her line' },
+    { t: 5, text: 'Ana!' }, { t: 6, text: 'his line again' },
+  ], null, media);
+  assert.deepEqual(texts(shout), [['his line', 'Marko'], ['her line', 'Ana'], ['Ana!', ''], ['his line again', '']]);
 });
 
 test('speakers the lyrics name themselves (not credited): names not lit, the first on the left, others on the right, until a break', () => {
