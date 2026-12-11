@@ -148,7 +148,7 @@ const stored = (key, fallback) => {
 let testCopy = false; // (set by a test copy, which shares the real data folder)
 const store = (key, value) => { if (testCopy) return; try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false), checkStyle: stored('checkStyle', 'tile'), devMode: false };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false), checkStyle: stored('checkStyle', 'tile'), devMode: false };
 let telnesDeKeySet = false; // (whether telnes.de's write key is saved: it stays with the app too)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '', mistralKey = '';
@@ -3137,6 +3137,8 @@ $('showTr').addEventListener('change', () => {
 });
 $('aiModel').value = settings.aiModel;
 $('aiModel').addEventListener('change', () => { settings.aiModel = $('aiModel').value; store('aiModel', settings.aiModel); });
+$('letterEffect').value = ['pop', 'trail'].includes(settings.letterEffect) ? settings.letterEffect : 'off';
+$('letterEffect').addEventListener('change', () => { settings.letterEffect = $('letterEffect').value; store('letterEffect', settings.letterEffect); applyLyricsOptions(); });
 $('checkStyle').value = settings.checkStyle;
 $('checkStyle').addEventListener('change', () => { settings.checkStyle = $('checkStyle').value; store('checkStyle', settings.checkStyle); showLocalSync(); });
 $('aiAuto').checked = settings.aiAuto;

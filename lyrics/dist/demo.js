@@ -6874,7 +6874,7 @@ ${JSON.stringify(lines)}` }] }],
     model = emptyModel2(null);
     showing = null;
     // the record behind the model
-    options = { translateTo: "English", showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false, speakerColours: true };
+    options = { translateTo: "English", showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false, speakerColours: true, letterEffect: "off" };
     tr = { key: "", on: null, busy: false };
     trFill = null;
     searchedAgainAt = -Infinity;
@@ -7079,6 +7079,7 @@ ${JSON.stringify(lines)}` }] }],
       if (typeof o.latinLetters === "boolean") this.options.latinLetters = o.latinLetters;
       if (typeof o.lineByLine === "boolean") this.options.lineByLine = o.lineByLine;
       if (typeof o.speakerColours === "boolean") this.options.speakerColours = o.speakerColours;
+      if (o.letterEffect === "off" || o.letterEffect === "pop" || o.letterEffect === "trail") this.options.letterEffect = o.letterEffect;
       this.onChange("translation");
     }
     /** Text as it's shown: in Latin letters when that's turned on. Only ever for showing, never for looking up lyrics. */
@@ -10005,6 +10006,14 @@ ${JSON.stringify(lines)}` }] }],
             });
             if (ws.length > 1) box.classList.add("held");
           });
+          const fx = e.options.letterEffect;
+          if (fx !== "off") {
+            n.classList.add("fx-" + fx);
+            it.show.forEach((w, j) => {
+              if (w.letters || !w.el || w.under || w.bg || !shownText[j] || !this.lettersApart([shownText[j]])) return;
+              w.letters = this.splitLetters(w.el, shownText[j]);
+            });
+          }
         } else {
           n.className = "line";
           n.textContent = e.shown(it.text);
@@ -11162,6 +11171,8 @@ ${JSON.stringify(lines)}` }] }],
           for (const s of Array.from(n2.querySelectorAll(".wg.glow"))) s.classList.remove("glow");
           for (const s of Array.from(n2.querySelectorAll(".l"))) {
             s.style.transform = "";
+            s.style.opacity = "";
+            s.classList.remove("lg");
             s.lwWave = "";
           }
         }
@@ -11720,7 +11731,7 @@ ${JSON.stringify(lines)}` }] }],
         if (!s) continue;
         const p = Math.min(1, Math.max(0, (t - w.t) / (w.end - w.t)));
         const sung = p > 0 && t < over + 0.2;
-        if (w.letters) this.fillLetters(w, t, p, sung, t < over + 0.2, geo);
+        if (w.letters) this.fillLetters(w, t, p, sung, t < over + 0.2, geo, Math.min(1, Math.max(0, (t - item.t + 0.4) / 0.3)));
         else if (geo && !w.under) s.style.setProperty("--x", geo.x(w, t).toFixed(1) + "%");
         else {
           if (s.style.getPropertyValue("--h")) s.style.removeProperty("--h");
@@ -11748,23 +11759,39 @@ ${JSON.stringify(lines)}` }] }],
     // A held word: the fill runs through its letters as it does through a word, a wave lifts each letter
     // as the fill reaches it, and the word glows while it's held. Timed in syllables, each syllable's
     // letters go at that syllable's time, and the wave and the glow are the whole word's.
-    fillLetters(w, t, p, sung, lineOn, geo) {
+    // With a letter effect on, every word's letters also go one by one: 'pop' (each letter waits a little
+    // low and dim, and rises into place as it's sung, as Unison does) or 'trail' (each letter glows as it's
+    // sung and fades, so a soft trail follows the fill).
+    fillLetters(w, t, p, sung, lineOn, geo, lineIn = 1) {
       const g = this.lettersOf(w), d = w.end - w.t, n = w.letters.length;
-      const held = w.held, whole = held.end - held.t;
+      const held = w.held, whole = held ? held.end - held.t : 0, fx = this.engine.options.letterEffect;
       const edge = geo && !w.under ? geo.inWord(w, t) : -g.h + p * (g.total + 2 * g.h);
       const moving = sung && !this.calm.matches, reach = Math.max(0.16, Math.min(0.42, whole * 0.3));
       w.letters.forEach((el2, i) => {
         const l = el2;
         const hp = 100 * g.h / g.widths[i];
-        l.style.setProperty("--x", Math.max(-hp - 1, Math.min(100 + hp + 1, 100 * (edge - g.lefts[i] + g.pad) / g.widths[i])).toFixed(1) + "%");
-        const u = (t - (w.t + d * (i + 0.5) / n)) / reach, b = moving ? Math.exp(-u * u) : 0;
-        const wave = b > 0.01 ? `translateY(${(-0.06 * b).toFixed(4)}em) scale(${(1 + 0.07 * b).toFixed(3)})` : "";
-        if (l.lwWave !== wave) {
-          l.lwWave = wave;
+        const x = Math.max(-hp - 1, Math.min(100 + hp + 1, 100 * (edge - g.lefts[i] + g.pad) / g.widths[i]));
+        l.style.setProperty("--x", x.toFixed(1) + "%");
+        const since = t - (w.t + d * (i + 0.5) / n);
+        const u = since / reach, b = held && moving ? Math.exp(-u * u) : 0;
+        let y = b > 0.01 ? -0.06 * b : 0, look = "";
+        if (fx === "pop" && lineOn) {
+          const k = since <= -0.03 ? 0 : 1 - Math.pow(1 - Math.min(1, (since + 0.03) / 0.3), 3), wait = (1 - k) * lineIn;
+          if (!this.calm.matches) y += 0.11 * wait;
+          look = (1 - 0.5 * wait).toFixed(2);
+        }
+        const wave = (y ? `translateY(${y.toFixed(4)}em)` : "") + (b > 0.01 ? ` scale(${(1 + 0.07 * b).toFixed(3)})` : "");
+        const lg = fx === "trail" && lineOn && since >= 0 ? Math.min(1, since / 0.06) * Math.exp(-since / 0.45) : 0;
+        const key = wave + "|" + look + "|" + lg.toFixed(2);
+        if (l.lwWave !== key) {
+          l.lwWave = key;
           l.style.transform = wave;
+          l.style.opacity = look === "1.00" ? "" : look;
+          l.classList.toggle("lg", lg > 0.02);
+          if (lg > 0.02) l.style.setProperty("--lg", lg.toFixed(2));
         }
       });
-      if (held.first !== w) return;
+      if (!held || held.first !== w) return;
       const rise = Math.min(1, Math.max(0, (t - held.t) / 0.25)), fall = Math.min(1, Math.max(0, (held.end + 0.35 - t) / 0.6));
       const glow = lineOn && t > held.t && !this.calm.matches ? rise * fall * Math.min(1, (whole - 0.3) / 0.6) : 0;
       held.el.classList.toggle("glow", glow > 0.01);

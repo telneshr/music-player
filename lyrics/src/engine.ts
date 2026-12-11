@@ -344,7 +344,7 @@ export class LyricsEngine implements LyricsHost {
   key = '';
   model: LyricsModel = emptyModel(null);
   private showing: LrcRecord | null = null; // the record behind the model
-  options: Required<LyricsOptions> = { translateTo: 'English', showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false, speakerColours: true };
+  options: Required<LyricsOptions> = { translateTo: 'English', showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false, speakerColours: true, letterEffect: 'off' };
   private tr = { key: '', on: null as boolean | null, busy: false };
   private trFill: unknown = null;
   private searchedAgainAt = -Infinity;
@@ -547,6 +547,7 @@ export class LyricsEngine implements LyricsHost {
     if (typeof o.latinLetters === 'boolean') this.options.latinLetters = o.latinLetters;
     if (typeof o.lineByLine === 'boolean') this.options.lineByLine = o.lineByLine;
     if (typeof o.speakerColours === 'boolean') this.options.speakerColours = o.speakerColours;
+    if (o.letterEffect === 'off' || o.letterEffect === 'pop' || o.letterEffect === 'trail') this.options.letterEffect = o.letterEffect;
     this.onChange('translation');
   }
 

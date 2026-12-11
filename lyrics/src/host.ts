@@ -38,7 +38,11 @@ export interface LyricsOptions {
   lineByLine?: boolean;
   /** Singers named by hand light up in a colour of their own (default true). */
   speakerColours?: boolean;
+  /** Every sung word's letters, one by one (default 'off'): 'pop' rises and brightens each letter as it's sung;
+      'trail' lets each sung letter glow and fade, a soft trail behind the fill. */
+  letterEffect?: LetterEffect;
 }
+export type LetterEffect = 'off' | 'pop' | 'trail';
 
 /** Everything the host can call. */
 export interface LyricsHost {

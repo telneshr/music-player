@@ -13,7 +13,7 @@ export interface Word {
   from?: boolean;
   /** Set by the view: the word's element. */
   el?: HTMLElement;
-  /** Set by the view: a word held long enough for its letters to move on their own. */
+  /** Set by the view: the word's letters, each its own element (a held word, or every word with a letter effect on). */
   letters?: HTMLElement[];
   /** Set by the view: the held word this is (part of), and the element that glows for it. */
   held?: { t: number; end: number; el: HTMLElement; first: Word };
