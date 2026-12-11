@@ -95,12 +95,14 @@ test('translations: a second line with the same timestamp', () => {
 test('two word-timed lines starting together are two lines, not a line and its translation', () => {
   const w = (t: number, end: number, text: string) => ({ t, end, text });
   const lines: Line[] = [
-    { t: 19.261, text: 'right there baby', words: [w(19.261, 19.54, 'right '), w(19.54, 20.06, 'there '), w(21.09, 22.64, 'baby')] },
+    { t: 19.261, text: 'right there baby', words: [w(19.261, 19.54, 'right '), w(19.54, 20.06, 'there '), w(21.09, 21.34, 'a '), w(21.34, 21.58, 'b '), w(21.58, 22.06, 'c '), w(22.06, 22.64, 'baby')] },
     { t: 19.268, text: 'just sing along', words: [w(19.268, 19.4, 'just '), w(19.4, 19.66, 'sing '), w(19.66, 21.51, 'along')] },
     { t: 23, text: 'next line' },
   ];
   const out = splitTranslations(lines, true);
   assert.deepEqual(out.map((l) => [l.text, l.tr]), [['just sing along', undefined], ['right there baby', undefined], ['next line', undefined]]);
+  // ("right there" was timed at the other line's start: it moves to just before "baby", in time order)
+  close(out[1].t as number, 20.291); close(out[1].words![0].t, 20.291); close(out[1].words![1].end as number, 21.09); close(out[1].words![2].t, 21.09);
 });
 
 test('translations: a few slashes are not a translation', () => {

@@ -3078,14 +3078,25 @@ ${exception.mark.snippet}`;
     let out = lines.slice();
     if (timed2) {
       const wordTimed = (l) => !!(l && l.words && l.words.some((w) => w.text.trim()));
-      const endOf = (l) => Math.max(...l.words.map((w) => w.end ?? w.t));
+      const lateStart = (l) => {
+        const ws = l.words;
+        for (let k = 1; k <= ws.length / 2; k++) {
+          const gap = ws[k].t - (ws[k - 1].end ?? ws[k - 1].t);
+          if (gap >= 0.5) return { ...l, t: l.t + gap, words: ws.map((w, j) => j < k ? { ...w, t: w.t + gap, end: w.end == null ? w.end : w.end + gap } : w) };
+        }
+        return null;
+      };
       for (let i = 0; i + 1 < out.length; i++) {
         const a = out[i], b = out[i + 1];
-        if (wordTimed(a) && wordTimed(b) && Math.abs(b.t - a.t) < 0.05 && endOf(b) < endOf(a)) {
+        if (!wordTimed(a) || !wordTimed(b) || Math.abs(b.t - a.t) >= 0.05) continue;
+        const lb = lateStart(b), la = lb ? null : lateStart(a);
+        if (lb) out[i + 1] = lb;
+        else if (la) {
           out[i] = b;
-          out[i + 1] = a;
+          out[i + 1] = la;
         }
       }
+      out.sort((x, y) => (x.t ?? 0) - (y.t ?? 0));
       const merged = [];
       for (let i = 0; i < out.length; i++) {
         const a = out[i], b = out[i + 1];
