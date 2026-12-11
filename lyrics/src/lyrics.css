@@ -605,6 +605,6 @@ html.big .lpicker, html.big .lmark { bottom: 112px; }
   .gap.active, .line .tr, .expl { animation: none; }
 }
 /* Letter effects (off by default, Settings): every sung word goes letter by letter.
-   Pop: each letter waits low and dim, and rises into place as it's sung (the view sets both).
+   Pop: each letter lifts a little as it's sung and stays slightly up, as Unison does (the view sets it).
    Trail: each sung letter glows, and the glow fades (the view sets --lg), a soft trail behind the fill. */
 .line.words.active .l.lg { filter: drop-shadow(0 0 .22em color-mix(in srgb, var(--fill, #fff) calc(var(--lg, 0) * 85%), transparent)); }

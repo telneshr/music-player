@@ -171,7 +171,7 @@
     'times.': 'trenucima.',
     'Colour each singer': 'Obojaj svakog pjevača',
     'Letter effect': 'Efekt slova',
-    'Sung words light up letter by letter. Pop in: each letter rises into place. Glowing trail: each letter glows, then fades.': 'Otpjevane riječi pale se slovo po slovo. Iskakanje: svako slovo se podigne na mjesto. Svjetleći trag: svako slovo zasvijetli, pa izblijedi.',
+    'Sung words light up letter by letter. Pop in: each letter lifts gently as it\'s sung, as on Unison. Glowing trail: each letter glows, then fades.': 'Otpjevane riječi pale se slovo po slovo. Iskakanje: svako slovo se nježno podigne dok se pjeva, kao na Unisonu. Svjetleći trag: svako slovo zasvijetli, pa izblijedi.',
     'Pop in': 'Iskakanje',
     'Glowing trail': 'Svjetleći trag',
     'Gives each named singer their own colour. Off, all lines use the usual colour, still on their own sides.': 'Svaki imenovani pjevač dobiva svoju boju. Kad je isključeno, svi retci imaju uobičajenu boju, i dalje na svojim stranama.',

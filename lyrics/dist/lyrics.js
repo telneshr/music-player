@@ -11171,7 +11171,6 @@ ${JSON.stringify(lines)}` }] }],
           for (const s of Array.from(n2.querySelectorAll(".wg.glow"))) s.classList.remove("glow");
           for (const s of Array.from(n2.querySelectorAll(".l"))) {
             s.style.transform = "";
-            s.style.opacity = "";
             s.classList.remove("lg");
             s.lwWave = "";
           }
@@ -11731,7 +11730,7 @@ ${JSON.stringify(lines)}` }] }],
         if (!s) continue;
         const p = Math.min(1, Math.max(0, (t - w.t) / (w.end - w.t)));
         const sung = p > 0 && t < over + 0.2;
-        if (w.letters) this.fillLetters(w, t, p, sung, t < over + 0.2, geo, Math.min(1, Math.max(0, (t - item.t + 0.4) / 0.3)));
+        if (w.letters) this.fillLetters(w, t, p, sung, t < over + 0.2, geo);
         else if (geo && !w.under) s.style.setProperty("--x", geo.x(w, t).toFixed(1) + "%");
         else {
           if (s.style.getPropertyValue("--h")) s.style.removeProperty("--h");
@@ -11759,10 +11758,11 @@ ${JSON.stringify(lines)}` }] }],
     // A held word: the fill runs through its letters as it does through a word, a wave lifts each letter
     // as the fill reaches it, and the word glows while it's held. Timed in syllables, each syllable's
     // letters go at that syllable's time, and the wave and the glow are the whole word's.
-    // With a letter effect on, every word's letters also go one by one: 'pop' (each letter waits a little
-    // low and dim, and rises into place as it's sung, as Unison does) or 'trail' (each letter glows as it's
-    // sung and fades, so a soft trail follows the fill).
-    fillLetters(w, t, p, sung, lineOn, geo, lineIn = 1) {
+    // With a letter effect on, every word's letters also go one by one: 'pop' (as Unison does, seen on its
+    // page 2026-12-11: as it's sung each letter lifts 0.04 em over 0.3 s, then settles 0.015 em up and stays
+    // there for the rest of the line; 0.75 s in all) or 'trail' (each letter glows as it's sung and fades,
+    // so a soft trail follows the fill).
+    fillLetters(w, t, p, sung, lineOn, geo) {
       const g = this.lettersOf(w), d = w.end - w.t, n = w.letters.length;
       const held = w.held, whole = held ? held.end - held.t : 0, fx = this.engine.options.letterEffect;
       const edge = geo && !w.under ? geo.inWord(w, t) : -g.h + p * (g.total + 2 * g.h);
@@ -11774,19 +11774,23 @@ ${JSON.stringify(lines)}` }] }],
         l.style.setProperty("--x", x.toFixed(1) + "%");
         const since = t - (w.t + d * (i + 0.5) / n);
         const u = since / reach, b = held && moving ? Math.exp(-u * u) : 0;
-        let y = b > 0.01 ? -0.06 * b : 0, look = "";
-        if (fx === "pop" && lineOn) {
-          const k = since <= -0.03 ? 0 : 1 - Math.pow(1 - Math.min(1, (since + 0.03) / 0.3), 3), wait = (1 - k) * lineIn;
-          if (!this.calm.matches) y += 0.11 * wait;
-          look = (1 - 0.5 * wait).toFixed(2);
+        let y = b > 0.01 ? -0.06 * b : 0;
+        if (fx === "pop" && lineOn && since > 0 && !this.calm.matches) {
+          const s = since / 0.75, up = 0.4;
+          if (s < up) {
+            const a = s / up;
+            y -= 0.04 * (a < 0.5 ? 2 * a * a : 1 - Math.pow(-2 * a + 2, 2) / 2);
+          } else {
+            const a = Math.min(1, (s - up) / (1 - up));
+            y -= 0.04 - 0.025 * (1 - Math.pow(1 - a, 3));
+          }
         }
         const wave = (y ? `translateY(${y.toFixed(4)}em)` : "") + (b > 0.01 ? ` scale(${(1 + 0.07 * b).toFixed(3)})` : "");
         const lg = fx === "trail" && lineOn && since >= 0 ? Math.min(1, since / 0.06) * Math.exp(-since / 0.45) : 0;
-        const key = wave + "|" + look + "|" + lg.toFixed(2);
+        const key = wave + "|" + lg.toFixed(2);
         if (l.lwWave !== key) {
           l.lwWave = key;
           l.style.transform = wave;
-          l.style.opacity = look === "1.00" ? "" : look;
           l.classList.toggle("lg", lg > 0.02);
           if (lg > 0.02) l.style.setProperty("--lg", lg.toFixed(2));
         }
