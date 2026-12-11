@@ -171,13 +171,19 @@
     return b && !b.getAttribute('aria-label') && !b.getAttribute('data-testid') && b.style.background ? 2 : 0;
   };
 
+  // The song's name as the player bar shows it: after the page opens, Spotify holds the last song paused
+  // and may give Windows its name only once it plays (2026-12-11: so telnes didn't know which it was).
+  const barTitle = () => {
+    const w = nowPlaying(), a = w && (w.querySelector('[data-testid="context-item-link"]') || w.querySelector('a[href*="/track/"]'));
+    return a ? (a.textContent || '').trim() : '';
+  };
   const sendState = () => {
     const m = ms && ms.metadata, art = (m && m.artwork) || [];
     const big = art.reduce((a, b) => ((parseInt(b.sizes, 10) || 0) > (parseInt(a && a.sizes, 10) || 0) ? b : a), null);
     post({
       type: 'state',
       source: 'spotify',
-      id: songId(m ? m.title : ''),
+      id: songId(m && m.title ? m.title : barTitle()),
       playlistId: '',
       repeat: repeatMode(), repeatLabel: '',
       shuffle: shuffleOn(),

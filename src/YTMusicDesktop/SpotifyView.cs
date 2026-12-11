@@ -25,6 +25,7 @@ public partial class MainWindow
     // waits to continue, Up next is Spotify's, and play continues it there (2026-12-11: telnes started it
     // again from its album, so Spotify's queue was lost).
     string spotifyLoadedId = "";
+    bool spotifyLoadedTold;
     bool upNextSpotify;
 
     // A page takes over only as it starts playing, not on every report that it plays: the report sent just
@@ -140,10 +141,12 @@ public partial class MainWindow
         if (now != spotifySignedIn) { spotifySignedIn = now; Log("spotify signedIn " + now); }
         var playing = root.GetProperty("playing").GetBoolean();
         var loaded = root.TryGetProperty("id", out var lid) && lid.ValueKind == JsonValueKind.String ? lid.GetString() ?? "" : "";
-        if (loaded != spotifyLoadedId)
+        // (Told again once the interface is there: Spotify's page often reports before it is, at start.)
+        if (loaded != spotifyLoadedId || !spotifyLoadedTold)
         {
             spotifyLoadedId = loaded;
-            if (uiReady) Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyLoaded", id = loaded }));
+            spotifyLoadedTold = uiReady && Ui.CoreWebView2 != null;
+            if (spotifyLoadedTold) Ui.CoreWebView2!.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyLoaded", id = loaded }));
         }
         if (Started(ref spotifyPlayed, playing) && !SpotifyPlays) UseSource("spotify");
         if (SpotifyPlays) OnSongState(json, root);
