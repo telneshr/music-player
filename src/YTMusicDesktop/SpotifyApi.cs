@@ -371,8 +371,8 @@ public partial class MainWindow
 #if DEBUG
         // (While telnes is being made, its test copies never change a real playlist.)
         if (!known.name.StartsWith(SpTestPrefix, StringComparison.OrdinalIgnoreCase)) throw new SpFail("test");
-#endif
         if (probeDir != null && !known.name.StartsWith(SpTestPrefix, StringComparison.OrdinalIgnoreCase)) throw new SpFail("test");
+#endif
         var uris = tracks.Select(t => "spotify:track:" + t).ToArray();
         for (var i = 0; i < uris.Length; i += 100)
         {
@@ -418,7 +418,7 @@ public partial class MainWindow
                 return;
             case "change" when SpotifyIdShape.IsMatch(playlist) && SpotifyIdShape.IsMatch(track) && name.Length is > 0 and <= 150:
             {
-                var test = probeDir != null;
+                var test = false;
 #if DEBUG
                 test = true; // (while telnes is being made, its test copies never change a real playlist)
 #endif
