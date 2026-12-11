@@ -5965,9 +5965,14 @@ ${JSON.stringify(lines)}` }] }],
   var MUSIC_END_MIN = 2;
   var GAP_MIN = 5;
   var LABEL_JOIN = /* @__PURE__ */ new Set(["i", "and", "und", "y", "e", "et", "x", "feat", "ft", "featuring", "with", "sa", "all", "both", "svi", "oba", "oboje", "zajedno"]);
+  var BREAK_MARK = /^[\s.…·•*~♪♫♩♬-]+$/u;
   function dropMarks(lines) {
     const out = [];
     for (const l of lines) {
+      if (l.text && BREAK_MARK.test(l.text) && /[.…♪♫♩♬]/u.test(l.text)) {
+        out.push({ t: l.t, text: "" });
+        continue;
+      }
       const text = sungPart(l.text || "");
       if (text == null) continue;
       if (text === l.text) {

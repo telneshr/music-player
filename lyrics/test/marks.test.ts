@@ -41,3 +41,9 @@ test('section headings are not sung, also pasted with their brackets doubled', (
   for (const h of ['[Strofa1:Some Singer]', '[Verse2: Ana]', '[Intro:Some Singer]', '[Chorus]']) assert.equal(SECTION.test(h), true, h);
   for (const l of ['[Breakers: Ana]', 'Hooked on paper boats']) assert.equal(SECTION.test(l), false, l);
 });
+
+test('a line of only dots or music marks is a break, as an empty line is', () => {
+  // (Ego: LRCLIB's own copy leaves "..." out; the AI's timing, made on the plain LRC, showed it.)
+  const out = dropMarks([{ t: 1, text: '...' }, { t: 10, text: 'one two' }, { t: 16, text: '…' }, { t: 20, text: '♪ ♪' }, { t: 30, text: 'Wait...' }, { t: 33, text: '-' }]);
+  assert.deepEqual(out.map((l) => [l.t, l.text]), [[1, ''], [10, 'one two'], [16, ''], [20, ''], [30, 'Wait...'], [33, '-']]);
+});

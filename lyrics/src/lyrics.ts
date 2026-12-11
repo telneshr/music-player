@@ -16,9 +16,14 @@ const LABEL_JOIN = new Set(['i', 'and', 'und', 'y', 'e', 'et', 'x', 'feat', 'ft'
 // What the lyrics say but no one sings is left out: a heading written out ("Ref.", "Pripjev x2"), a repeat
 // mark alone or at a line's end ("x4"), a heading's name at its start ("Ref: ..."). A line marked to be
 // sung again keeps its last word lit through the repeats, as long as the mark was timed (the AI does).
+// A line of only dots or music marks ("...", "…", "♪") stands for a part with no singing, as an empty line
+// does: LRCLIB's own cleaned-up copy leaves them out, so its lyrics showed a break there, while the AI's timing
+// (made on the plain LRC) showed "..." (2026-12-11, Ego).
+const BREAK_MARK = /^[\s.…·•*~♪♫♩♬-]+$/u;
 export function dropMarks(lines: Line[]): Line[] {
   const out: Line[] = [];
   for (const l of lines) {
+    if (l.text && BREAK_MARK.test(l.text) && /[.…♪♫♩♬]/u.test(l.text)) { out.push({ t: l.t, text: '' }); continue; }
     const text = sungPart(l.text || '');
     if (text == null) continue;
     if (text === l.text) { out.push(l); continue; }
