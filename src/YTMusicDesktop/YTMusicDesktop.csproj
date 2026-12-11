@@ -10,7 +10,7 @@
     <AssemblyName>telnes</AssemblyName>
     <!-- The version: raise it for every release (the GitHub release is tagged v + this), so updates find it.
          The setup program (src\TelnesSetup) carries the same number. -->
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <RootNamespace>YTMusicDesktop</RootNamespace>
     <ApplicationIcon>telnes.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
