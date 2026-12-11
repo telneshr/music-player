@@ -100,9 +100,9 @@ test('two word-timed lines starting together are two lines, not a line and its t
     { t: 23, text: 'next line' },
   ];
   const out = splitTranslations(lines, true);
-  assert.deepEqual(out.map((l) => [l.text, l.tr]), [['just sing along', undefined], ['right there baby', undefined], ['next line', undefined]]);
-  // ("right there" was timed at the other line's start: it moves to just before "baby", in time order)
-  close(out[1].t as number, 20.291); close(out[1].words![0].t, 20.291); close(out[1].words![1].end as number, 21.09); close(out[1].words![2].t, 21.09);
+  // (sung at once, as an ad-lib over the chorus: both stay, in time order, with their own times)
+  assert.deepEqual(out.map((l) => [l.text, l.tr]), [['right there baby', undefined], ['just sing along', undefined], ['next line', undefined]]);
+  close(out[0].t as number, 19.261); close(out[0].words![0].t, 19.261);
 });
 
 test('translations: a few slashes are not a translation', () => {

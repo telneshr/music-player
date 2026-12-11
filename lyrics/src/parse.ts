@@ -103,27 +103,9 @@ export function splitTranslations<T extends { text: string; tr?: string; t?: num
   if (timed) {
     // Original + translation sharing one timestamp. A line with its own word timing is never a translation:
     // two such lines starting together are two sung lines (2026-12-11, Stereo Hearts on Better Lyrics: two
-    // lines 0.007 s apart, one shown small under the other as its translation).
-    // Of two such lines, one often has its first words timed too early, at the other's start, and the rest
-    // after a gap: those first words go to just before the rest of their line, so it starts where it's
-    // really sung and the lines stay in time order (the view follows that order).
+    // lines 0.007 s apart, one shown small under the other as its translation). Both are sung at once
+    // there (an ad-lib over the chorus), so both stay as they are, each lit by its own words' times.
     const wordTimed = (l: T | undefined) => !!(l && l.words && l.words.some((w) => w.text.trim()));
-    const lateStart = (l: T): T | null => {
-      const ws = l.words!;
-      for (let k = 1; k <= ws.length / 2; k++) {
-        const gap = ws[k].t - ((ws[k - 1].end ?? ws[k - 1].t) as number);
-        if (gap >= 0.5) return { ...l, t: (l.t as number) + gap, words: ws.map((w, j) => j < k ? { ...w, t: w.t + gap, end: w.end == null ? w.end : (w.end as number) + gap } : w) };
-      }
-      return null;
-    };
-    for (let i = 0; i + 1 < out.length; i++) {
-      const a = out[i], b = out[i + 1];
-      if (!wordTimed(a) || !wordTimed(b) || Math.abs((b.t as number) - (a.t as number)) >= 0.05) continue;
-      const lb = lateStart(b), la = lb ? null : lateStart(a);
-      if (lb) out[i + 1] = lb;
-      else if (la) { out[i] = b; out[i + 1] = la; }
-    }
-    out.sort((x, y) => (x.t ?? 0) - (y.t ?? 0));
     const merged: T[] = [];
     for (let i = 0; i < out.length; i++) {
       const a = out[i], b = out[i + 1];
