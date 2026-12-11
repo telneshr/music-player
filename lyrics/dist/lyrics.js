@@ -7215,11 +7215,39 @@ ${JSON.stringify(lines)}` }] }],
       const e = song ? this.store.get(this.timingKey(song)) : null;
       return e && e.r && e.r.mine ? e.r : null;
     }
-    // The LRCLIB upload whose words can be timed: the one shown, or the one LRCLIB found for the song.
+    // The LRCLIB upload whose words can be timed: the one shown, then the one this song's timing here was made
+    // on, then the one LRCLIB found for the song. (2026-12-11: the one found can be another upload than the
+    // AI timed, as for another spelling of the artist, and then the hand timer opened with none of its times.)
     timingBase() {
       const lrclibOne = (r) => r && !r.unison && !r.mine && Number(r.id) > 0 && textLines(r).length ? r : null;
       const saved = this.asked ? this.store.get(cacheKeyOf(this.asked.artist, this.asked.title)) : null;
-      return lrclibOne(this.showing) || lrclibOne(saved && saved.r);
+      const id = this.ownTimingUpload(), t = this.timedUpload;
+      const timed2 = t && t.key === this.key && Number(t.r.id) === id ? t.r : null;
+      return lrclibOne(this.showing) || timed2 || lrclibOne(saved && saved.r);
+    }
+    /** The upload fetched for the timing here, when the one found for the song is another (see timingBase). */
+    timedUpload = null;
+    // The LRCLIB upload this song's timing here was made on (0: none).
+    ownTimingUpload() {
+      const e = this.key ? this.store.get(this.timingKey(this.key)) : null;
+      const f = e ? parseTiming(e.file) : null;
+      return f && f.lrclib > 0 ? f.lrclib : 0;
+    }
+    /** Before timing by hand: fetches the upload this song's timing was made on, when the one at hand is another. */
+    async fetchTimedUpload() {
+      const key = this.key, id = this.ownTimingUpload();
+      if (!key || !id || this.yoursToTime()) return;
+      const b = this.timingBase();
+      if (b && Number(b.id) === id) return;
+      let got;
+      try {
+        got = await this.lrclib.byId(id, new AbortController().signal);
+      } catch {
+        return;
+      }
+      if (!got || typeof got !== "object" || this.key !== key) return;
+      const r = { id: Number(got.id) || id, trackName: got.trackName, artistName: got.artistName, albumName: got.albumName, duration: got.duration, instrumental: !!got.instrumental, plainLyrics: got.plainLyrics ?? null, syncedLyrics: got.syncedLyrics ?? null };
+      if (textLines(r).length) this.timedUpload = { key, r };
     }
     // The person's own lyrics shown: those are timed by hand (with what the AI timed of them), not LRCLIB's.
     yoursToTime() {
@@ -7228,7 +7256,7 @@ ${JSON.stringify(lines)}` }] }],
     }
     /** Can the words be timed here (LRCLIB has the song's text, or the person's own lyrics are shown)? */
     canTimeWords() {
-      return !!this.key && !this.timing && (!!this.yoursToTime() || !!this.timingBase());
+      return !!this.key && !this.timing && (!!this.yoursToTime() || !!this.timingBase() || !!this.ownTimingUpload());
     }
     /** Opens timing by hand, with what was timed here before for this song. */
     startTiming() {
@@ -10894,8 +10922,12 @@ ${JSON.stringify(lines)}` }] }],
     markChosen() {
       this.startMarking([...this.chosen].sort((a, b) => a - b));
     }
-    startTiming(item) {
-      if (!this.engine.startTiming()) return;
+    async startTiming(item) {
+      await this.engine.fetchTimedUpload();
+      if (!this.engine.startTiming()) {
+        this.toast("LRCLIB's lyrics for this song couldn't be loaded, so they can't be timed now. Try again.", 5e3);
+        return;
+      }
       const q2 = item != null ? this.engine.timingLineOf(item) : null;
       if (q2 != null) this.pickedLine(q2);
       this.toast(q2 != null ? "Click a word to mark where it starts and ends" : "Pick a line, then click a word to mark where it starts and ends", 5e3);

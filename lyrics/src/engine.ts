@@ -688,11 +688,35 @@ export class LyricsEngine implements LyricsHost {
     const e = song ? this.store.get<OwnTimingEntry>(this.timingKey(song)) : null;
     return e && e.r && e.r.mine ? e.r : null;
   }
-  // The LRCLIB upload whose words can be timed: the one shown, or the one LRCLIB found for the song.
+  // The LRCLIB upload whose words can be timed: the one shown, then the one this song's timing here was made
+  // on, then the one LRCLIB found for the song. (2026-12-11: the one found can be another upload than the
+  // AI timed, as for another spelling of the artist, and then the hand timer opened with none of its times.)
   private timingBase(): LrcRecord | null {
     const lrclibOne = (r: LrcRecord | null | undefined) => (r && !r.unison && !r.mine && Number(r.id) > 0 && textLines(r).length ? r : null);
     const saved = this.asked ? this.store.get<CacheEntry>(cacheKeyOf(this.asked.artist, this.asked.title)) : null;
-    return lrclibOne(this.showing) || lrclibOne(saved && saved.r);
+    const id = this.ownTimingUpload(), t = this.timedUpload;
+    const timed = t && t.key === this.key && Number(t.r.id) === id ? t.r : null;
+    return lrclibOne(this.showing) || timed || lrclibOne(saved && saved.r);
+  }
+  /** The upload fetched for the timing here, when the one found for the song is another (see timingBase). */
+  private timedUpload: { key: string; r: LrcRecord } | null = null;
+  // The LRCLIB upload this song's timing here was made on (0: none).
+  private ownTimingUpload(): number {
+    const e = this.key ? this.store.get<OwnTimingEntry>(this.timingKey(this.key)) : null;
+    const f = e ? parseTiming(e.file) : null;
+    return f && f.lrclib > 0 ? f.lrclib : 0;
+  }
+  /** Before timing by hand: fetches the upload this song's timing was made on, when the one at hand is another. */
+  async fetchTimedUpload(): Promise<void> {
+    const key = this.key, id = this.ownTimingUpload();
+    if (!key || !id || this.yoursToTime()) return;
+    const b = this.timingBase();
+    if (b && Number(b.id) === id) return;
+    let got: any;
+    try { got = await this.lrclib.byId(id, new AbortController().signal); } catch { return; }
+    if (!got || typeof got !== 'object' || this.key !== key) return;
+    const r: LrcRecord = { id: Number(got.id) || id, trackName: got.trackName, artistName: got.artistName, albumName: got.albumName, duration: got.duration, instrumental: !!got.instrumental, plainLyrics: got.plainLyrics ?? null, syncedLyrics: got.syncedLyrics ?? null };
+    if (textLines(r).length) this.timedUpload = { key, r };
   }
   // The person's own lyrics shown: those are timed by hand (with what the AI timed of them), not LRCLIB's.
   private yoursToTime(): YourWordsEntry | null {
@@ -700,7 +724,7 @@ export class LyricsEngine implements LyricsHost {
     return s && s.yourWords && this.key ? this.yourWordsFor(this.key) : null;
   }
   /** Can the words be timed here (LRCLIB has the song's text, or the person's own lyrics are shown)? */
-  canTimeWords(): boolean { return !!this.key && !this.timing && (!!this.yoursToTime() || !!this.timingBase()); }
+  canTimeWords(): boolean { return !!this.key && !this.timing && (!!this.yoursToTime() || !!this.timingBase() || !!this.ownTimingUpload()); }
 
   /** Opens timing by hand, with what was timed here before for this song. */
   startTiming(): boolean {

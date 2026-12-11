@@ -1101,3 +1101,35 @@ test('the AI’s timing kept once another song is on clears a source picked befo
   await until(() => again.model.kind === 'synced' && !!again.model.mine);
   assert.equal(again.model.items.find((it) => it.words)!.words![0].t, 2.1);
 });
+
+test('timing by hand opens on the upload the AI timed, even when the song now finds another', async () => {
+  // (2026-12-11, Barbaras Rhabarberbar: the AI timed one upload; another spelling of the artist found another,
+  // so the hand timer opened with none of the AI's times.)
+  const storage = new MemoryStorage();
+  const a = engine(storage);
+  a.setTrack(song);
+  await until(() => a.model.kind === 'synced');
+  const req = a.aiRequest()!;
+  assert.equal(a.saveAiTiming(req.key, [[2.0, 2.3, 2.6, 2.9, 3.2], [], [6.0, 6.4]]), true);
+  // Later the song finds another upload (other lines), but LRCLIB still has the one timed.
+  const other: LrcRecord = { ...upload, id: 777, syncedLyrics: '[00:02.00]Something else entirely\n[00:06.00]and more\n[00:09.00]', plainLyrics: 'Something else entirely\nand more' };
+  for (let i = storage.length - 1; i >= 0; i--) { const k = storage.key(i)!; if (!/mytiming|pick/.test(k)) storage.removeItem(k); }
+  const asked: string[] = [];
+  const fetch = (async (url: string) => {
+    asked.push(url);
+    if (/\/get\/123456/.test(url)) return fakeResponse({ status: 200, body: upload });
+    if (url.includes('lrclib')) return fakeResponse({ status: 200, body: url.includes('/search') ? [other] : other });
+    return fakeResponse({ status: 404, body: {} });
+  }) as unknown as FetchLike;
+  const e = new LyricsEngine({ fetch, storage, debounceMs: 0, durationWaitMs: 0 });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  assert.equal(e.ownTimingMade(e.key), 'ai');
+  assert.equal(e.canTimeWords(), true);
+  await e.fetchTimedUpload();
+  assert.ok(asked.some((u) => /\/get\/123456/.test(u)));
+  assert.equal(e.startTiming(), true);
+  assert.equal(e.timing!.base.id, 123456);
+  assert.equal(e.timing!.from, 'ai');
+  assert.deepEqual(e.timing!.starts[0], [2.0, 2.3, 2.6, 2.9, 3.2]);
+});

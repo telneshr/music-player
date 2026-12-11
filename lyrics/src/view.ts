@@ -1487,8 +1487,9 @@ export class LyricsView {
     this.startMarking([...this.chosen].sort((a, b) => a - b));
   }
 
-  private startTiming(item?: number) {
-    if (!this.engine.startTiming()) return;
+  private async startTiming(item?: number) {
+    await this.engine.fetchTimedUpload();
+    if (!this.engine.startTiming()) { this.toast('LRCLIB\'s lyrics for this song couldn\'t be loaded, so they can\'t be timed now. Try again.', 5000); return; }
     // From a line's menu: that line is picked (and the song goes to it).
     const q = item != null ? this.engine.timingLineOf(item) : null;
     if (q != null) this.pickedLine(q);
