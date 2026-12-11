@@ -7230,7 +7230,8 @@ ${JSON.stringify(lines)}` }] }],
       const saved = this.asked ? this.store.get(cacheKeyOf(this.asked.artist, this.asked.title)) : null;
       const id = this.ownTimingUpload(), t = this.timedUpload;
       const timed2 = t && t.key === this.key && Number(t.r.id) === id ? t.r : null;
-      return lrclibOne(this.showing) || timed2 || lrclibOne(saved && saved.r);
+      const found = lrclibOne(saved && saved.r);
+      return lrclibOne(this.showing) || timed2 || (found && (!id || Number(found.id) === id) ? found : null);
     }
     /** The upload fetched for the timing here, when the one found for the song is another (see timingBase). */
     timedUpload = null;
@@ -8886,6 +8887,9 @@ ${JSON.stringify(lines)}` }] }],
         this.showing = shown;
         this.model = this.build(shown);
         this.markCurrent();
+        if (shown && shown.mine) void this.fetchTimedUpload().then(() => {
+          if (this.key === key) this.onChange("timing");
+        });
         if (this.model.kind === "synced" && !fixed && !shown.mine && !shown.aiWritten && !shown.yourWords) this.picker.start(shown, cacheKeyOf(artist, title));
         else this.picker.stop();
       } catch (err) {

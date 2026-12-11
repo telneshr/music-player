@@ -1134,6 +1134,27 @@ test('timing by hand opens on the upload the AI timed, even when the song now fi
   assert.deepEqual(e.timing!.starts[0], [2.0, 2.3, 2.6, 2.9, 3.2]);
 });
 
+test('timed again by the AI, a song keeps the upload it was timed on, not the one its other name finds', async () => {
+  // (2026-12-11, Smack That: lines marked on Spotify, as "Akon, Eminem", went to the AI on the upload that name
+  // finds, and the answer replaced the timing made on the upload "Akon" finds on YouTube Music.)
+  const storage = new MemoryStorage();
+  const a = engine(storage);
+  a.setTrack(song);
+  await until(() => a.model.kind === 'synced');
+  assert.equal(a.saveAiTiming(a.aiRequest()!.key, [[2.0, 2.3, 2.6, 2.9, 3.2], [], [6.0, 6.4]]), true);
+  const other: LrcRecord = { ...upload, id: 777, syncedLyrics: '[00:02.00]Something else entirely\n[00:06.00]and more\n[00:09.00]', plainLyrics: 'Something else entirely\nand more' };
+  for (let i = storage.length - 1; i >= 0; i--) { const k = storage.key(i)!; if (!/mytiming|pick/.test(k)) storage.removeItem(k); }
+  const fetch = (async (url: string) => {
+    if (/\/get\/123456/.test(url)) return fakeResponse({ status: 200, body: upload });
+    if (url.includes('lrclib')) return fakeResponse({ status: 200, body: url.includes('/search') ? [other] : other });
+    return fakeResponse({ status: 404, body: {} });
+  }) as unknown as FetchLike;
+  const e = new LyricsEngine({ fetch, storage, debounceMs: 0, durationWaitMs: 0 });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced' && e.aiRequest(null, true) != null);
+  assert.equal(e.aiRequest(null, true)!.lrclib, 123456);
+});
+
 test("the upload a song was timed on is found by its id when LRCLIB's search misses it", async () => {
   // (2026-12-11, MILION: the video's title found nothing on LRCLIB, so the AI-timed upload was nowhere among
   // the lyrics found, though the song showed "Timed by AI, words from LRCLIB".)
