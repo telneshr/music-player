@@ -10016,9 +10016,10 @@ ${JSON.stringify(lines)}` }] }],
               host.appendChild(whole);
             }
             if (mm[2]) {
-              const s = el("span", w.bg ? "bgv" : w.bgTimed ? "w bgs" : "w", mm[2]);
+              const plain = w.bg && !w.under;
+              const s = el("span", plain ? "bgv" : w.bg || w.bgTimed ? "w bgs" : "w", mm[2]);
               (whole || host).appendChild(s);
-              if (!w.bg) w.el = s;
+              if (!plain) w.el = s;
               shownText[j] = mm[2];
               groups[j] = whole;
             }

@@ -694,11 +694,13 @@ export class LyricsView {
           // Syllables of one word stay together when the line wraps.
           const next = it.show[j + 1];
           if (!whole && !mm[3] && next && !/^\s/.test(next.text)) { whole = el('span', 'wg'); host.appendChild(whole); }
-          // Background vocals (in parentheses) aren't highlighted: shown as they are, a little quieter.
+          // Background vocals (in parentheses) inside the line aren't highlighted: shown as they are, a little
+          // quieter. On their own row under it they light up as they're sung, guessed times or not.
           if (mm[2]) {
-            const s = el('span', w.bg ? 'bgv' : w.bgTimed ? 'w bgs' : 'w', mm[2]);
+            const plain = w.bg && !w.under;
+            const s = el('span', plain ? 'bgv' : w.bg || w.bgTimed ? 'w bgs' : 'w', mm[2]);
             (whole || host).appendChild(s);
-            if (!w.bg) w.el = s;
+            if (!plain) w.el = s;
             shownText[j] = mm[2]; groups[j] = whole;
           }
           if (mm[3]) { host.appendChild(document.createTextNode(' ')); whole = null; }
