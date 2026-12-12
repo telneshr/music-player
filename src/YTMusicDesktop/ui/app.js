@@ -167,6 +167,47 @@ let wordTrack = ''; // the LRCLIB upload shown, when it is timed word by word (s
 let wordUnison = ''; // or its page on Unison
 let wordLrcRed = ''; // or the song's page on lrc.red (its ISRC)
 const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
+// The song's name has gone unseen under the cover three times (Rhinestone Eyes, then two Balkan songs on
+// Spotify, 2026-12-12), with its place kept and the text there: nothing found in the code hides it. Once
+// a second, the name on screen is checked; if it can't be seen it's noted (how it looked, never the name)
+// and put back: its movements stopped, its own style cleared, the text written anew.
+let titleCheckAt = 0, titleNoted = '';
+function checkTitleShown(text) {
+  const now = performance.now();
+  if (now - titleCheckAt < 1000) return;
+  titleCheckAt = now;
+  for (const e of all('[data-title]')) {
+    if (e.closest('.view.off, .pane.off, [hidden]') || !e.isConnected) continue;
+    // (a place switched off on purpose, like the full-screen bar when it isn't showing)
+    let off = false;
+    for (let p = e.parentElement; p && !off; p = p.parentElement) off = getComputedStyle(p).display === 'none';
+    if (off) continue;
+    const anims = e.getAnimations({ subtree: true });
+    // (a song change fades it in for a third of a second: only what is still going on after that counts)
+    if (anims.some((a) => a.playState === 'running' && (Number(a.currentTime) || 0) < 1000)) continue;
+    const cs = getComputedStyle(e), r = e.getBoundingClientRect();
+    const seen = typeof e.checkVisibility === 'function' ? e.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) : true;
+    const bad = !seen || r.width < 2 || r.height < 2 || e.textContent !== text || Number(cs.opacity) < 0.5;
+    if (!bad) continue;
+    const up = [];
+    for (let p = e; p && p !== document.body && up.length < 6; p = p.parentElement) {
+      const ps = getComputedStyle(p);
+      up.push((p.id ? '#' + p.id : '') + '.' + [...p.classList].join('.') + '{' + [ps.display, ps.visibility, ps.opacity, ps.contentVisibility || '', Math.round(p.getBoundingClientRect().width) + 'x' + Math.round(p.getBoundingClientRect().height)].join(',') + (p.style.cssText ? ';style=' + p.style.cssText.slice(0, 80) : '') + (p.getAttribute('aria-hidden') ? ';aria-hidden' : '') + '}');
+    }
+    const note = [
+      'title unseen', 'src=' + state.source, 'view=' + current, 'light=' + lightDrawing, 'seen=' + seen,
+      'rect=' + Math.round(r.x) + ',' + Math.round(r.y) + ',' + Math.round(r.width) + 'x' + Math.round(r.height),
+      'len=' + e.textContent.length + '/' + text.length, 'nodes=' + e.childNodes.length, 'color=' + cs.color, 'font=' + cs.fontFamily.slice(0, 40) + '/' + cs.fontWeight,
+      'anims=' + anims.map((a) => a.playState + '@' + Math.round(Number(a.currentTime) || 0)).join('|'), 'up=' + up.join(' < '),
+    ].join(' ');
+    const key = String(state.id) + ':' + up[0];
+    if (titleNoted !== key) { titleNoted = key; send('uiProblem', 0, note); }
+    anims.forEach((a) => a.cancel());
+    e.removeAttribute('style');
+    e.textContent = '';
+    e.textContent = text;
+  }
+}
 
 // Sets up the lyrics view once per page it loads. The view can finish loading before this script
 // runs (it loads quickly once cached), so start.js calls this too, and not only the load event:
@@ -891,6 +932,7 @@ function applyState(s) {
   // (With no song, the words there are the app's own: marked data-tr so they're translated.)
   all('[data-title], [data-artist]').forEach((e) => e.toggleAttribute('data-tr', !s.title));
   all('[data-title]').forEach((e) => setText(e, latinName(s.title) || 'Nothing playing'));
+  if (s.title) checkTitleShown(latinName(s.title));
   const artistLine = s.title ? latinName([s.artist, s.album].filter(Boolean).join(' · ')) : 'Pick a song to start';
   const nowItem = s.title ? currentItem() : null, lineItem = nowItem ? { ...latinLinks(nowItem), explicit: nowItem.explicit } : null;
   const lineKey = JSON.stringify([artistLine, lineItem && lineItem.artists, lineItem && lineItem.album, lineItem && lineItem.explicit]);

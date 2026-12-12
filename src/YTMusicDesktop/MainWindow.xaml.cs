@@ -729,6 +729,18 @@ public partial class MainWindow : Window
             case "log":
                 Log(id ?? "");
                 return;
+            case "uiProblem":
+                // The song's name found unseen on screen (2026-12-12, twice before): how it looked, never the
+                // name itself, kept small in the data folder so the cause can be found.
+                try
+                {
+                    var f = Path.Combine(dataDir, "ui-problems.txt");
+                    if (File.Exists(f) && new FileInfo(f).Length > 100_000) File.Delete(f);
+                    var line = (id ?? "").Length > 1500 ? id![..1500] : id ?? "";
+                    File.AppendAllText(f, DateTime.Now.ToString("MM-dd HH:mm:ss ") + line.Replace('\n', ' ') + Environment.NewLine);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                return;
             case "lrclibFlag":
                 // Only from the lyrics' Report button, after the person confirmed it.
                 if (value >= 1 && value < 1e12 && value == Math.Floor(value) && id is { Length: > 1 and < 20 } && id[0] == 'r' && id.Skip(1).All(char.IsAsciiDigit))
