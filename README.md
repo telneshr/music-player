@@ -46,7 +46,8 @@ If telnes says the WebView2 Runtime is missing (it sometimes goes when apps like
 ## How it treats your account
 
 - You sign in on YouTube's own page, inside the app. telnes never asks for your password and never copies cookies from your browsers.
-- Music plays through YouTube's own player. Nothing downloads or extracts the audio, and ads aren't blocked.
+- Music plays through YouTube's own player. Nothing downloads or extracts the audio.
+- Ads are blocked by uBlock Origin Lite, on unless you switch it off in Settings. It comes from that project's own GitHub releases and keeps itself up to date.
 - There is no local server or open port.
 - Your Gemini key is stored encrypted for your Windows user and is never written to logs. Lyrics are never logged either.
 - LRCLIB is asked one request at a time, with gaps between them, and its Retry-After is respected.

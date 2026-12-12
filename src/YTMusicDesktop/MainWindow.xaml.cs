@@ -917,7 +917,8 @@ public partial class MainWindow : Window
     }
 
     // ---------- lyrics from lrc.red ----------
-    // Its terms ask apps to name themselves, with a link and a way to reach whoever made them, and to
+    // Its terms ask apps to name themselves, with a link and a way to reach whoever made them (the
+    // project's public Issues page: no email address, 2026-12-12), and to
     // link to lrc.red wherever its lyrics show (the lyrics' credit line does). Only a search by the
     // song's name and artist, or one song's lyrics file, is asked for; the lyrics aren't logged.
     static readonly HttpClient lrcRedHttp = CreateLrcRedHttp();
@@ -925,7 +926,7 @@ public partial class MainWindow : Window
     static HttpClient CreateLrcRedHttp()
     {
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(7), MaxResponseContentBufferSize = 2_000_000 };
-        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "telnes/1.0 (+https://github.com/telneshr; itanafygk@mozmail.com)");
+        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "telnes/1.0 (+https://github.com/telneshr/music-player/issues)");
         return http;
     }
 
