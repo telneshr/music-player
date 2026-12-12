@@ -262,7 +262,8 @@ export const choiceKeyOf = (r: LrcRecord) => String(r.id) + (hasWordTiming(r) ? 
 const SITE_SOURCES = ['LRCLIB', 'Better Lyrics', 'Unison', 'lrc.red', 'AMLL TTML DB'];
 const sourceOf = (r: LrcRecord) => (r.yourWords ? 'Your lyrics' : r.aiWritten ? 'The AI’s words' : r.mine ? 'Your timing' : !r.unison ? 'LRCLIB' : r.unison.lrcred ? 'lrc.red' : r.unison.amll != null ? 'AMLL TTML DB' : r.unison.api ? 'Better Lyrics' : 'Unison');
 /** How an answer is timed, as telnes.de keeps it (syllable timing counts as word by word). */
-export function timingTypeOf(r: LrcRecord): 'word' | 'line' | 'plain' {
+export function timingTypeOf(r: LrcRecord): 'word' | 'line' | 'plain' | 'instrumental' {
+  if (r.instrumental && !hasSynced(r) && !r.plainLyrics) return 'instrumental';
   const t = r.unison ? r.unison.timing : hasWordTiming(r) ? 'word' : hasSynced(r) ? 'line' : 'plain';
   return t === 'syllable' ? 'word' : t;
 }
@@ -1010,7 +1011,8 @@ export class LyricsEngine implements LyricsHost {
    *  Null for anything else (and the person's own words never go: they aren't on LRCLIB). */
   telnesDeDraft(): string | null {
     const key = this.key, asked = this.asked, s = this.showing;
-    if (!key || !asked || !s || this.model.kind !== 'synced') return null;
+    // (an instrumental the person checked goes too: its source and score, marked as instrumental)
+    if (!key || !asked || !s || (this.model.kind !== 'synced' && this.model.kind !== 'instrumental')) return null;
     const names = { key: cacheKeyOf(asked.artist, asked.title), title: this.media.title || asked.title, artists: this.media.artist || asked.artist, album: this.media.album || '', ...(this.media.videoId ? { video: this.media.videoId } : {}) };
     const e = s.mine ? this.store.get<OwnTimingEntry>(this.timingKey(key)) : null, f = e ? parseTiming(e.file) : null;
     const r = this.review(), src = this.shownSource();
@@ -1028,9 +1030,9 @@ export class LyricsEngine implements LyricsHost {
   }
   /** The song shown as telnes.de keys it, and how its lyrics shown are timed (only for lyrics from a source
    *  the site knows, or a timing made here that the person checked): to fill in a fact the site lacks. */
-  siteFacts(): { key: string; timingType: 'word' | 'line' | 'plain' } | null {
+  siteFacts(): { key: string; timingType: 'word' | 'line' | 'plain' | 'instrumental' } | null {
     const asked = this.asked, s = this.showing, key = this.key;
-    if (!key || !asked || !s || this.model.kind !== 'synced') return null;
+    if (!key || !asked || !s || (this.model.kind !== 'synced' && this.model.kind !== 'instrumental')) return null;
     const e = s.mine ? this.store.get<OwnTimingEntry>(this.timingKey(key)) : null;
     if (s.mine) return e && e.checked ? { key: cacheKeyOf(asked.artist, asked.title), timingType: 'word' } : null;
     const src = this.shownSource();

@@ -56,7 +56,7 @@ static class TelnesDe
         var spotify = Text("spotify", 22);
         if (spotify != null && System.Text.RegularExpressions.Regex.IsMatch(spotify, "^[A-Za-z0-9]{22}$")) o["spotify"] = spotify;
         if (r.TryGetProperty("cover", out var cv) && cv.ValueKind is JsonValueKind.True or JsonValueKind.False) o["cover"] = cv.GetBoolean();
-        if (Text("timingType", 5) is "word" or "line" or "plain") o["timingType"] = Text("timingType", 5);
+        if (Text("timingType", 12) is "word" or "line" or "plain" or "instrumental") o["timingType"] = Text("timingType", 12);
         // A fill: only facts missing on a song already there (the site sets only those, never anything else).
         if (r.TryGetProperty("fill", out var fl) && fl.ValueKind == JsonValueKind.True)
         {

@@ -273,3 +273,18 @@ test('a whole entry moved by hand: only that entry of that song, sent along, and
   e2.setHandShift(0);
   assert.equal(first(e2), 2);
 });
+
+test('Send to telnes.de: a checked instrumental goes too, marked instrumental', async () => {
+  const instr: LrcRecord = { id: 777, trackName: 'Quiet Hall', artistName: 'Demo Band', duration: 30, instrumental: true, syncedLyrics: null, plainLyrics: null };
+  const fetch = (async (url: string) => url.includes('lrclib') ? fakeResponse({ status: 200, body: url.includes('/search') ? [instr] : instr }) : fakeResponse({ status: 404, body: {} })) as unknown as FetchLike;
+  const e = new LyricsEngine({ fetch, storage: new MemoryStorage(), debounceMs: 0, durationWaitMs: 0 });
+  e.setTrack({ ...song, title: 'Quiet Hall' });
+  await until(() => e.model.kind === 'instrumental');
+  assert.equal(e.telnesDeDraft(), null); // (nothing checked yet)
+  e.setReview({ score: 10, notes: [], explicit: null });
+  const d = JSON.parse(e.telnesDeDraft()!);
+  assert.equal(d.source, 'LRCLIB');
+  assert.equal(d.timingType, 'instrumental');
+  assert.equal(d.review.score, 10);
+  assert.equal(e.siteFacts()!.timingType, 'instrumental');
+});
