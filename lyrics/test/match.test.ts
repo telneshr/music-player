@@ -343,3 +343,16 @@ test('the cache keeps only the most recently played songs', () => {
   assert.ok(store.get('artist|song 319'));
   assert.ok(store.get('tr:english:x'), 'translations stay');
 });
+
+test("Spotify's version after a dash is the version in brackets (Old Town Road - Remix)", async () => {
+  const { nameToAsk } = await import('../src/unison.ts');
+  const { versionTag } = await import('../src/text.ts');
+  const spotify = { title: 'Old Town Road (feat. Billy Ray Cyrus) - Remix', artist: 'Lil Nas X, Billy Ray Cyrus' };
+  const ytm = { title: 'Old Town Road (Remix) (feat. Billy Ray Cyrus)', artist: 'Lil Nas X' };
+  assert.deepEqual(nameToAsk(spotify as never), nameToAsk(ytm as never));
+  assert.equal(nameToAsk(spotify as never)!.t, 'Old Town Road (Remix)');
+  assert.equal(versionTag(spotify.title), 'remix');
+  // A remaster is the song itself.
+  assert.equal(versionTag('Here Comes the Sun - Remastered 2009'), '');
+  assert.equal(nameToAsk({ title: 'Here Comes the Sun - Remastered 2009', artist: 'The Beatles' } as never)!.t, 'Here Comes the Sun');
+});

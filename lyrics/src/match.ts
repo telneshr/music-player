@@ -1,5 +1,5 @@
 /* Candidate titles, and scoring LRCLIB results against what is playing. */
-import { cleanText, core, FEAT, jaccard, jaccardCore, NOISE, norm, tagMatch, tokens, variantOf } from './text.ts';
+import { cleanText, core, dashVersion, FEAT, jaccard, jaccardCore, NOISE, norm, tagMatch, tokens, variantOf } from './text.ts';
 import { hasAny, hasSynced, hasWordTiming, lyricsText } from './record.ts';
 import { overruns } from './timing.ts';
 import type { LrcRecord } from './types.ts';
@@ -19,11 +19,11 @@ export function candidates(title: string, artist: string): Cand[] {
   };
   const a0 = cleanText(artist).replace(/\s*-\s*topic$/i, '').replace(/vevo$/i, '').trim();
   add(title, artist);
-  const t1 = title.replace(NOISE, '').replace(/\s*\|.*$/, '').trim();
+  const t1 = dashVersion(title).replace(NOISE, '').replace(/\s*\|.*$/, '').trim();
   add(t1, a0);
   const t2 = t1.replace(FEAT, '').replace(/\s+[-–]\s+.*(remaster|version|edit|mix|live).*$/i, '').trim();
   add(t2, a0);
-  const firstArtist = a0.split(/\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\band\b)\s*/i)[0];
+  const firstArtist = a0.split(/\s*(?:,|&|\s+x\s+|\bfeat\.?|\bft\.?|\bfeaturing\b|\band\b)\s*/i)[0];
   add(t2, firstArtist);
   // "Song - Official Music Video - Some Contest 2023": after the dash comes the video's name, not the song's.
   const t3 = t2.replace(VIDEO_TAIL, '').trim();

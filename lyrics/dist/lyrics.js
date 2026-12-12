@@ -358,8 +358,13 @@
     return labels.size >= 2 ? [...found] : [];
   }
   var SECTION = /^[\[\(]?\s*(verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)(?:\b|(?=\d))[^\]\)]*[\]\)]?:?$/i;
+  var DASH_VERSION = /\s+[-–—]\s+([^-–—()[\]]*\b(remix|mix|edit|version|versi[oó]n|live|acoustic|unplugged|instrumental|karaoke|sped up|slowed|rework|bootleg|vip|extended|club|dub|demo)\b[^-–—()[\]]*)$/i;
+  function dashVersion(t) {
+    const s = String(t || "");
+    return /remaster/i.test(s.match(DASH_VERSION)?.[1] || "") ? s : s.replace(DASH_VERSION, " ($1)");
+  }
   function core(s) {
-    return norm(String(s || "").replace(/\s*[\(\[\{][^\)\]\}]*[\)\]\}]/g, " "));
+    return norm(dashVersion(s).replace(/\s*[\(\[\{][^\)\]\}]*[\)\]\}]/g, " "));
   }
   function tokens(s) {
     return new Set(s.split(" ").filter(Boolean));
@@ -377,14 +382,15 @@
     return jaccard(f(a), f(b));
   }
   function searchTitle(t) {
+    t = dashVersion(t);
     return t.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, "").trim() || t;
   }
   function versionTag(t) {
-    const s = String(t || "").replace(NOISE, " ").replace(FEAT, " ");
+    const s = dashVersion(t).replace(NOISE, " ").replace(FEAT, " ");
     return norm((s.match(/[\(\[\{][^\)\]\}]*[\)\]\}]/g) || []).join(" "));
   }
   function taggedTitle(t) {
-    return String(t || "").replace(NOISE, "").replace(FEAT, "").replace(/\s*\|.*$/, "").replace(/\s+/g, " ").trim();
+    return dashVersion(t).replace(NOISE, "").replace(FEAT, "").replace(/\s*\|.*$/, "").replace(/\s+/g, " ").trim();
   }
   function tagMatch(want, title) {
     const Q = tokens(versionTag(want));
@@ -3800,11 +3806,11 @@ ${exception.mark.snippet}`;
     };
     const a0 = cleanText(artist).replace(/\s*-\s*topic$/i, "").replace(/vevo$/i, "").trim();
     add(title, artist);
-    const t1 = title.replace(NOISE, "").replace(/\s*\|.*$/, "").trim();
+    const t1 = dashVersion(title).replace(NOISE, "").replace(/\s*\|.*$/, "").trim();
     add(t1, a0);
     const t2 = t1.replace(FEAT, "").replace(/\s+[-–]\s+.*(remaster|version|edit|mix|live).*$/i, "").trim();
     add(t2, a0);
-    const firstArtist = a0.split(/\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\band\b)\s*/i)[0];
+    const firstArtist = a0.split(/\s*(?:,|&|\s+x\s+|\bfeat\.?|\bft\.?|\bfeaturing\b|\band\b)\s*/i)[0];
     add(t2, firstArtist);
     const t3 = t2.replace(VIDEO_TAIL, "").trim();
     add(t3, a0);
@@ -4075,7 +4081,8 @@ ${exception.mark.snippet}`;
   function nameToAsk(m) {
     const lead = cleanText(m.artist).replace(/\s*-\s*topic$/i, "").replace(/vevo$/i, "").trim().split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i)[0];
     const all = candidates(m.title, m.artist).filter((c) => c.a);
-    return all.filter((c) => norm(c.a) === norm(lead)).pop() || all[0] || null;
+    const given = norm(cleanText(m.artist).replace(/\s*-\s*topic$/i, "").replace(/vevo$/i, "").trim());
+    return all.filter((c) => norm(c.a) === norm(lead)).pop() || all.filter((c) => norm(c.a) === given).pop() || all[0] || null;
   }
   function lengthKnown(media, signal, waitMs, now) {
     return new Promise((resolve) => {

@@ -220,7 +220,9 @@ type Answer = { same: true } | { data: any; etag: string } | null;
 export function nameToAsk(m: Media) {
   const lead = cleanText(m.artist).replace(/\s*-\s*topic$/i, '').replace(/vevo$/i, '').trim().split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i)[0];
   const all = candidates(m.title, m.artist).filter((c) => c.a);
-  return all.filter((c) => norm(c.a) === norm(lead)).pop() || all[0] || null;
+  // (No name the lead artist alone: the last with the artists as given, its title cleaned the most.)
+  const given = norm(cleanText(m.artist).replace(/\s*-\s*topic$/i, '').replace(/vevo$/i, '').trim());
+  return all.filter((c) => norm(c.a) === norm(lead)).pop() || all.filter((c) => norm(c.a) === given).pop() || all[0] || null;
 }
 
 /** Done when the song's length is known, or after waitMs. */

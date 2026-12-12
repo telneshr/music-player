@@ -58,9 +58,19 @@ export function writtenSpeakers(texts: string[]): string[] {
 // (A number may follow with no space: "[Strofa1: Iggy Biznis]".)
 export const SECTION =/^[\[\(]?\s*(verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)(?:\b|(?=\d))[^\]\)]*[\]\)]?:?$/i;
 
+// A version after a dash, as Spotify names it, in brackets, as YouTube Music and LRCLIB do:
+// "Old Town Road (feat. Billy Ray Cyrus) - Remix" -> "Old Town Road (feat. Billy Ray Cyrus) (Remix)".
+// (Read as nothing, Spotify's remix found the original's lyrics, without the verse added: 2026-12-13.)
+// A remaster isn't another version: "- Remastered 2011" stays, and goes where a title's tail goes.
+const DASH_VERSION = /\s+[-–—]\s+([^-–—()[\]]*\b(remix|mix|edit|version|versi[oó]n|live|acoustic|unplugged|instrumental|karaoke|sped up|slowed|rework|bootleg|vip|extended|club|dub|demo)\b[^-–—()[\]]*)$/i;
+export function dashVersion(t: unknown): string {
+  const s = String(t || '');
+  return /remaster/i.test(s.match(DASH_VERSION)?.[1] || '') ? s : s.replace(DASH_VERSION, ' ($1)');
+}
+
 // Title without anything in brackets ("Song (Some Version)" -> "song").
 export function core(s: unknown): string {
-  return norm(String(s || '').replace(/\s*[\(\[\{][^\)\]\}]*[\)\]\}]/g, ' '));
+  return norm(dashVersion(s).replace(/\s*[\(\[\{][^\)\]\}]*[\)\]\}]/g, ' '));
 }
 export function tokens(s: string): Set<string> {
   return new Set(s.split(' ').filter(Boolean));
@@ -81,6 +91,7 @@ export function jaccardCore(a: string, b: string): number {
 
 // The title LRCLIB's field search is asked with: without anything in brackets.
 export function searchTitle(t: string): string {
+  t = dashVersion(t);
   return t.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, '').trim() || t;
 }
 
@@ -88,12 +99,12 @@ export function searchTitle(t: string): string {
 // without featured artists, "Official Video", "Explicit" and the like. Spelt differently it can be
 // another recording (one spelling sung in English, the other in Spanish).
 export function versionTag(t: unknown): string {
-  const s = String(t || '').replace(NOISE, ' ').replace(FEAT, ' ');
+  const s = dashVersion(t).replace(NOISE, ' ').replace(FEAT, ' ');
   return norm((s.match(/[\(\[\{][^\)\]\}]*[\)\]\}]/g) || []).join(' '));
 }
 // The title with its version name but without featured artists and the like.
 export function taggedTitle(t: unknown): string {
-  return String(t || '').replace(NOISE, '').replace(FEAT, '').replace(/\s*\|.*$/, '').replace(/\s+/g, ' ').trim();
+  return dashVersion(t).replace(NOISE, '').replace(FEAT, '').replace(/\s*\|.*$/, '').replace(/\s+/g, ' ').trim();
 }
 // Does a result carry the version name we asked for? 1 yes, 0 nothing asked, -1 has none, -2 has another.
 export function tagMatch(want: unknown, title: unknown): -2 | -1 | 0 | 1 {
