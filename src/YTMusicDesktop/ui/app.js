@@ -359,7 +359,7 @@ async function aiOnYouTube(req) {
   toast('Looking for this song on YouTube Music, so the AI can listen to it…', true);
   const twin = await youTubeTwin(s);
   if (!twin || !twin.endpoint || !twin.endpoint.watchEndpoint) {
-    toast('This song wasn\'t found on YouTube Music, so the AI can\'t listen to it.');
+    toast(twinSearchFailed ? 'YouTube Music didn\'t answer the search. Try again in a moment.' : 'This song wasn\'t found on YouTube Music, so the AI can\'t listen to it.');
     return;
   }
   if (state.id !== s.id) { toast('Another song started meanwhile, so the AI didn\'t start.'); return; }
@@ -615,11 +615,14 @@ const lengthIn = (text) => {
   return m ? (Number(m[1] || 0) * 60 + Number(m[2])) * 60 + Number(m[3]) : 0;
 };
 const ytTwins = new Map();
+// (Set when YouTube Music's page didn't answer the last search, so not found isn't said wrongly.)
+let twinSearchFailed = false;
 function youTubeTwin(s) {
   if (!s || s.source !== 'spotify' || !s.id || !s.title) return Promise.resolve(null);
   if (!ytTwins.has(s.id)) ytTwins.set(s.id, (async () => {
     const core = coreTitle(s.title), mine = artistsOf(s.artist);
     const m = await fetchData({ kind: 'search', query: `${s.title} ${String(s.artist).split(',')[0]}`, filter: 'songs', alone: true });
+    twinSearchFailed = !m.ok;
     if (!m.ok) { ytTwins.delete(s.id); return null; } // (looked for again next time)
     let best = null, bestOff = Infinity;
     for (const it of m.shelves.flatMap((sh) => sh.items)) {

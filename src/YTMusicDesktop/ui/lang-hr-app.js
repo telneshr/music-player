@@ -355,6 +355,7 @@
     // ---------- AI messages ----------
     'The AI times songs played from YouTube Music. Play this one there, and its timing shows here too.': 'AI usklađuje pjesme koje se reproduciraju s YouTube Music. Pusti ovu tamo i njezino će se usklađivanje prikazati i ovdje.',
     "This song wasn't found on YouTube Music, so the AI can't listen to it.": 'Ova pjesma nije pronađena na YouTube Music, pa je AI ne može slušati.',
+    "YouTube Music didn't answer the search. Try again in a moment.": 'YouTube Music nije odgovorio na pretragu. Pokušaj ponovno za trenutak.',
     'Looking for this song on YouTube Music, so the AI can listen to it…': 'Tražim ovu pjesmu na YouTube Music, da je AI može slušati…',
     "Another song started meanwhile, so the AI didn't start.": 'U međuvremenu je počela druga pjesma, pa AI nije počeo.',
     "YouTube Music didn't start the song, so the AI couldn't listen. Try again.": 'YouTube Music nije pokrenuo pjesmu, pa je AI nije mogao slušati. Pokušaj ponovno.',

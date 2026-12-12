@@ -958,6 +958,49 @@
     songAsked = id;
     song.click();
   };
+  // YouTube's own pop-ups over the page: "Are you still there?" (it pauses the song) and offers of
+  // Premium. Nobody sees the page, so they sat there: the song stayed paused and the page half stopped
+  // answering, and searching on it by hand did nothing (2026-12-12). They're answered by themselves:
+  // "Yes" to still being there (and the song goes on), "No thanks" to an offer. telnes itself opens no
+  // dialog on the page (everything goes through YouTube's own requests), so only these are touched.
+  const STILL_THERE = 'ytmusic-you-there-renderer, yt-confirm-dialog-renderer.ytmusic-you-there-renderer';
+  const OFFERS = 'ytmusic-mealbar-promo-renderer, yt-mealbar-promo-renderer, ytmusic-upsell-dialog-renderer, yt-upsell-dialog-renderer, ytmusic-premium-upsell-renderer, ytmusic-statement-banner-renderer';
+  const NO_THANKS = /^(no,? thanks|no thanks|not now|dismiss|close|skip|maybe later|nein,? danke|nicht jetzt|schlie(ß|ss)en|später|ne,? hvala|ne sada|zatvori)$/i;
+  const YES = /^(yes|continue|keep (listening|watching)|ja|weiter|da|nastavi)$/i;
+  const shown = (e) => !!e && e.isConnected && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const buttonsIn = (root) => [...root.querySelectorAll('button, tp-yt-paper-button, a[role=button], yt-button-shape button')].filter(shown);
+  const labelOf = (b) => [b.textContent || '', b.getAttribute('aria-label') || ''].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const answerPopups = () => {
+    let did = '';
+    // Still there: its button says yes; then the song plays on if it was stopped by it.
+    for (const r of document.querySelectorAll(STILL_THERE)) {
+      if (!shown(r)) continue;
+      const box = r.closest('tp-yt-paper-dialog') || r;
+      const b = buttonsIn(box).find((x) => labelOf(x).some((t) => YES.test(t))) || buttonsIn(box)[0];
+      if (b) { b.click(); did = 'stillThere'; }
+      const v = video(), p = player();
+      if (v && v.paused && p && p.playVideo) setTimeout(() => { const w = video(); if (w && w.paused) p.playVideo(); }, 400);
+    }
+    // Offers of Premium: in the bar at the bottom or in a dialog.
+    const offers = [...document.querySelectorAll(OFFERS)].filter(shown);
+    for (const d of document.querySelectorAll('tp-yt-paper-dialog')) {
+      if (!shown(d) || d.querySelector(STILL_THERE) || offers.some((o) => d.contains(o))) continue;
+      if (/premium/i.test(d.textContent || '') && buttonsIn(d).some((x) => labelOf(x).some((t) => NO_THANKS.test(t)))) offers.push(d);
+    }
+    for (const o of offers) {
+      const box = o.closest('tp-yt-paper-dialog') || o;
+      const b = buttonsIn(box).find((x) => labelOf(x).some((t) => NO_THANKS.test(t))) || box.querySelector('#dismiss-button button, #dismiss-button, [aria-label="Close"]');
+      if (b) b.click();
+      else if (box.tagName === 'TP-YT-PAPER-DIALOG' && typeof box.close === 'function') box.close();
+      else box.remove();
+      did = did || 'offer';
+    }
+    // A dark layer left over the page with no dialog under it blocks every click on it.
+    if (did || ![...document.querySelectorAll('tp-yt-paper-dialog')].some(shown)) {
+      for (const bd of document.querySelectorAll('tp-yt-iron-overlay-backdrop.opened')) if (![...document.querySelectorAll('tp-yt-paper-dialog')].some(shown)) bd.remove();
+    }
+  };
+  setInterval(answerPopups, 1500);
   setInterval(preferSong, 1000);
   setInterval(sendState, 500);
   setInterval(sendQueue, 1500);
