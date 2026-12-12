@@ -1146,7 +1146,7 @@ export class LyricsEngine implements LyricsHost {
    *  fixes: lines shown (model.items) the person marked as timed wrong, and what's wrong with each
    *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently.
    *  marking: asked for lines marked (a timing by hand may be, for those lines only). */
-  aiRequest(fixes?: { item: number; fix: string[]; word?: number; start?: number }[] | null, marking = !!(fixes && fixes.length)): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[]; shown?: (number | null)[]; shownEnd?: (number | null)[] }[] } | null {
+  aiRequest(fixes?: { item: number; fix: string[]; word?: number; start?: number }[] | null, marking = !!(fixes && fixes.length)): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[]; shown?: (number | null)[]; shownEnd?: (number | null)[]; guess?: boolean }[] } | null {
     const key = this.key;
     if (!key || this.timing || !this.aiMayTime(key, marking)) return null;
     const base = this.aiBase(key);
@@ -1168,7 +1168,7 @@ export class LyricsEngine implements LyricsHost {
       return s == null ? undefined : Math.round((s + sh) * 100) / 100;
     };
     this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
-    const out: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[]; shown?: (number | null)[]; shownEnd?: (number | null)[] }[] = lines.map((l, i) => {
+    const out: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[]; shown?: (number | null)[]; shownEnd?: (number | null)[]; guess?: boolean }[] = lines.map((l, i) => {
       if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: [] };
       let words = wordsOf(l).map((w) => (UNSUNG.test(w.trim()) ? '' : toLatin(w.trim())));
       if (reps[i] > 1) { const sung = words.slice(0, -1); words = Array.from({ length: reps[i] }, () => sung).flat(); }
@@ -1183,6 +1183,20 @@ export class LyricsEngine implements LyricsHost {
       of.forEach((q, i) => {
         const it = this.model.items[i];
         if (q == null || !it || !out[q] || out[q].at != null || !out[q].words.length) return;
+        // A line with no time of its own (added to the lyrics after they were timed): what's shown is only
+        // a guess, the lines around it spread evenly, so it goes from where the line before ends, marked a
+        // guess: the AI looks for it in the whole gap to the next line, not around the guess (Catch Me If
+        // You Can, 2026-12-13: two lines added were looked for in 2 s each, and placed wrong).
+        if (times[q] == null && !(it.words && it.words.length) && this.model.items.some((x) => x.words && x.words.length)) {
+          for (let j = i - 1; j >= 0; j--) {
+            const p = this.model.items[j];
+            if (!p || p.gap || !p.text || !Number.isFinite(p.t) || !(p.words && p.words.length)) continue;
+            const lw = p.words && p.words.length ? p.words[p.words.length - 1] : null;
+            const end = p.end ?? (lw ? lw.end ?? lw.t + 0.3 : p.t + 1);
+            if (Number.isFinite(end)) out[q] = { ...out[q], at: Math.round(end * 100) / 100, guess: true };
+            return;
+          }
+        }
         const at = it.words && it.words.length ? it.words[0].t : it.t;
         if (Number.isFinite(at)) out[q] = { ...out[q], at: Math.round(at * 100) / 100 };
       });

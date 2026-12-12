@@ -7796,6 +7796,16 @@ ${JSON.stringify(lines)}` }] }],
         of.forEach((q2, i) => {
           const it = this.model.items[i];
           if (q2 == null || !it || !out[q2] || out[q2].at != null || !out[q2].words.length) return;
+          if (times[q2] == null && !(it.words && it.words.length) && this.model.items.some((x) => x.words && x.words.length)) {
+            for (let j = i - 1; j >= 0; j--) {
+              const p = this.model.items[j];
+              if (!p || p.gap || !p.text || !Number.isFinite(p.t) || !(p.words && p.words.length)) continue;
+              const lw = p.words && p.words.length ? p.words[p.words.length - 1] : null;
+              const end = p.end ?? (lw ? lw.end ?? lw.t + 0.3 : p.t + 1);
+              if (Number.isFinite(end)) out[q2] = { ...out[q2], at: Math.round(end * 100) / 100, guess: true };
+              return;
+            }
+          }
           const at = it.words && it.words.length ? it.words[0].t : it.t;
           if (Number.isFinite(at)) out[q2] = { ...out[q2], at: Math.round(at * 100) / 100 };
         });

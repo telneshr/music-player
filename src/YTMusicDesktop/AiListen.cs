@@ -113,7 +113,11 @@ sealed class AiListen
         // Asked again with lines marked: only theirs need hearing (with a little around each, as the AI
         // may find a line a second or so off LRCLIB's time); the other lines keep their timing.
         var marked = auto ? [] : Enumerable.Range(0, lines.Count).Where(k => lines[k].Fix != null)
-            .Select(k => AiTiming.Window(lines, k, length)).OfType<(double from, double to)>().ToList();
+            .Select(k => AiTiming.Window(lines, k, length) is var (f, t) && (lines[k].Wrong("again") || lines[k].Guess) && AiTiming.Gap(lines, k, length) is var (gf, gt)
+                // (Timed again, or with no time of its own: the whole stretch between the lines around it
+                // that aren't asked about, a minute at most, as it may be sung anywhere in it.)
+                ? (Math.Min(f, Math.Max(gf - 0.5, t - 60)), Math.Max(t, Math.Min(gt + 0.5, f + 60)))
+                : AiTiming.Window(lines, k, length)).OfType<(double from, double to)>().ToList();
         bool some = marked.Count > 0;
         bool again = some && lines.Any(x => x.AnyWrong("again"));
         if (some)

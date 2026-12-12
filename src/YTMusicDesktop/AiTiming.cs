@@ -47,7 +47,7 @@ public static class AiTiming
     /// shown, for a line marked as a whole (null where not known), so the mark changes it from that.</remarks>
     public sealed record LineIn(double? T, string[] Words, double? Stop = null, string[]? Fix = null, double? Was = null, int? Word = null, double? At = null,
         WordFix[]? WordFixes = null, string[]? LineFix = null, double? Start = null, double? WasEnd = null, double? LookFrom = null,
-        double?[]? Shown = null, double?[]? ShownEnd = null)
+        double?[]? Shown = null, double?[]? ShownEnd = null, bool Guess = false)
     {
         /// <summary>Marked as a whole as that ("long", "fast"), with no word of it named.</summary>
         public bool WholeWrong(string what) => Word == null && WordFixes == null && Wrong(what);
@@ -90,7 +90,8 @@ public static class AiTiming
             fix is { Length: > 0 } && wordFixes == null ? word : null, Num(e, "at"), wordFixes, wordFixes != null ? Fixes(e, "lineFix") ?? [] : null,
             fix is { Length: > 0 } && Num(e, "start") is >= 0 and var st ? st : null,
             fix is { Length: > 0 } && wordFixes == null && Num(e, "wasEnd") is double we && we > (Num(e, "was") ?? double.MaxValue) ? we : null,
-            null, shown, shownEnd);
+            null, shown, shownEnd,
+            e.TryGetProperty("guess", out var g) && g.ValueKind == JsonValueKind.True);
     }
 
     /// <summary>Per line, per word: when it starts (seconds), or null (not placed). A line is null when
@@ -177,11 +178,12 @@ public static class AiTiming
                 // it's looked for from there (LRCLIB's times can be a second off here and there); farther
                 // off, the pass went astray (an echo of the line elsewhere), and LRCLIB's time is kept.
                 var r = rough;
-                lines = lines.Select((l, k) => l.T is double t && r[k] is double f && Math.Abs(f - t) <= 1.5 ? l with { T = f } : l).ToList();
+                lines = lines.Select((l, k) => !l.Guess && l.T is double t && r[k] is double f && Math.Abs(f - t) <= 1.5 ? l with { T = f } : l).ToList();
             }
             seconds["find lines"] = Math.Round(clock.Elapsed.TotalSeconds, 2); clock.Restart();
         }
-        var expect = given.Select(g => g is double x ? x + shift : (double?)null).ToArray();
+        // (A guess isn't a time it's expected at: free anywhere in its gap.)
+        var expect = given.Select((g, k) => g is double x && !lines[k].Guess ? x + shift : (double?)null).ToArray();
         // Lines marked starting too late, or to be timed again, are looked for farther back (see Reached).
         var moved = lines.ToList();
         // (Found there: it's looked for and expected from there. Else it keeps its time, which the line
@@ -189,14 +191,14 @@ public static class AiTiming
         // where it was shown says by when, see PlaceLines. Its time moved, the line before it, Don't
         // Worry's 101, was squeezed into a second.)
         for (int k = 0; k < moved.Count; k++)
-            if (Reached(moved, k, rough, covered) is double t2 && moved[k].T is double t0 && Math.Abs(t2 - t0) > 0.05)
+            if (Reached(moved, k, rough, covered, length) is double t2 && moved[k].T is double t0 && Math.Abs(t2 - t0) > 0.05)
             {
                 bool found = rough?[k] is double r && Math.Abs(r - t2) < 0.01;
                 moved[k] = found ? moved[k] with { T = t2 } : moved[k] with { LookFrom = t2 };
                 expect[k] = found ? t2 : null;
             }
         lines = moved;
-        var (starts, ends, score) = PlaceLines(voice.Letters, lines, vocab, covered, length, voice.Separated ? voice.Level : null, expect, out int again);
+        var (starts, ends, score, again) = PlaceRuns(voice.Letters, lines, vocab, covered, length, voice.Separated ? voice.Level : null, expect);
         PlacedAgain = again;
         seconds["place words"] = Math.Round(clock.Elapsed.TotalSeconds, 2);
         var report = lines.Select((l, k) => new LineReport(given[k], rough?[k], l.T, score[k])).ToArray();
@@ -560,11 +562,16 @@ public static class AiTiming
     /// whole-song pass found the first 2.2 s earlier, too far off its time to be used, and a line's window
     /// began half a second before its time: marked late, it moved 0.3 s once, then not at all, and "time
     /// again" changed nothing.)</remarks>
-    static double? Reached(IReadOnlyList<LineIn> lines, int k, double?[]? rough, IReadOnlyList<(double from, double to)>? covered)
+    static double? Reached(IReadOnlyList<LineIn> lines, int k, double?[]? rough, IReadOnlyList<(double from, double to)>? covered, double length = 0)
     {
         var l = lines[k];
         if (l.T is not double t || l.Fix == null || l.Start != null || (l.Word != null && l.WordFixes == null)) return null;
         bool late = l.Wrong("late"), again = l.Wrong("again");
+        // Timed again, or with no time of its own: where the whole-song pass found it anywhere between the
+        // lines around it that aren't asked about, in order. (Catch Me If You Can, 2026-12-13: lines added
+        // to the lyrics took the old last line's timing and guesses past the song's end; the pass found
+        // all three where they're sung, 6 to 13 s off, and it was thrown away as more than 3 s off.)
+        if ((again || l.Guess) && !l.Wrong("early") && rough?[k] is double rk && InGap(lines, k, rk, rough, length)) return Math.Abs(rk - t) > 0.05 ? rk : null;
         if (!(late || again) || l.Wrong("early")) return null;
         double was = l.Was ?? t;
         double floor = 0;
@@ -583,15 +590,93 @@ public static class AiTiming
     }
     const double MarkedReach = 3.0;
 
+    /// <summary>The stretch between the lines around line k that aren't asked about (marked, or a guess):
+    /// from the end of the one before to the start of the one after (the song's end).</summary>
+    public static (double from, double to) Gap(IReadOnlyList<LineIn> lines, int k, double length)
+    {
+        static bool Asked(LineIn x) => x.Fix != null || x.Guess;
+        double from = 0, to = length > 0 ? length : double.MaxValue;
+        for (int j = k - 1; j >= 0; j--) if (!Asked(lines[j]) && lines[j].T is double tj) { from = tj + Math.Max(0.5, 0.3 * lines[j].Words.Length); break; }
+        for (int j = k + 1; j < lines.Count; j++) if (!Asked(lines[j]) && lines[j].T is double tj) { to = tj; break; }
+        return (from, to);
+    }
+
+    /// <summary>Is r, where the whole-song pass found line k, inside its Gap and after where it found the
+    /// asked-about lines before it in that gap (so lines alike keep their order)?</summary>
+    static bool InGap(IReadOnlyList<LineIn> lines, int k, double r, double?[]? rough, double length)
+    {
+        var (from, to) = Gap(lines, k, length);
+        if (r < from || r >= to) return false;
+        for (int j = k - 1; j >= 0 && (lines[j].Fix != null || lines[j].Guess); j--)
+            if (rough?[j] is double rj) return rj >= from && r > rj + 0.3 * lines[j].Words.Length;
+        return true;
+    }
+
+    /// <summary>Lines with no time of their own next to each other (Guess, a line with words, the same
+    /// start): placed as one line, so they keep their order in their gap. Placed one by one, two alike
+    /// ("Catch me if you can" twice) could each take the same sound, or swap. Then split back.</summary>
+    static (double?[]?[] starts, double?[]?[] ends, double?[] score, int again) PlaceRuns(float[,] em, IReadOnlyList<LineIn> lines, Dictionary<char, int> vocab,
+        IReadOnlyList<(double from, double to)>? covered, double length, float[]? level, double?[] expect)
+    {
+        var runs = new List<(int a, int b)>();
+        for (int k = 0; k < lines.Count; k++)
+        {
+            if (!lines[k].Guess || lines[k].T == null || lines[k].Words.Length == 0) continue;
+            int b = k;
+            while (b + 1 < lines.Count && lines[b + 1].Guess && lines[b + 1].T == lines[k].T && lines[b + 1].Words.Length > 0 && lines[b + 1].Start == null) b++;
+            if (b > k && lines[k].Start == null) runs.Add((k, b));
+            k = b;
+        }
+        if (runs.Count == 0)
+        {
+            var (s0, e0, sc0) = PlaceLines(em, lines, vocab, covered, length, level, expect, out int ag0);
+            return (s0, e0, sc0, ag0);
+        }
+        // One line for each run (its words one after another, marked as the first is, any of them marked).
+        var joined = new List<LineIn>(); var ex = new List<double?>(); var map = new List<(int a, int b)>();
+        for (int k = 0; k < lines.Count; k++)
+        {
+            var run = runs.FirstOrDefault(r => r.a == k);
+            if (run.b > run.a)
+            {
+                var part = lines.Skip(run.a).Take(run.b - run.a + 1).ToList();
+                var fix = part.Where(l => l.Fix != null).SelectMany(l => l.Fix!).Distinct().ToArray();
+                joined.Add(lines[k] with { Words = part.SelectMany(l => l.Words).ToArray(), Fix = fix.Length > 0 ? fix : null, Word = null, WordFixes = null, LineFix = null, Shown = null, ShownEnd = null, Stop = part[^1].Stop });
+                ex.Add(null); map.Add(run); k = run.b;
+            }
+            else { joined.Add(lines[k]); ex.Add(expect[k]); map.Add((k, k)); }
+        }
+        var (s, e, sc) = PlaceLines(em, joined, vocab, covered, length, level, ex.ToArray(), out int again);
+        var starts = new double?[]?[lines.Count]; var ends = new double?[]?[lines.Count]; var score = new double?[lines.Count];
+        for (int j = 0; j < joined.Count; j++)
+        {
+            var (a, b) = map[j];
+            int at = 0;
+            for (int k = a; k <= b; k++)
+            {
+                int n = lines[k].Words.Length;
+                starts[k] = s[j] is { } js && js.Length >= at + n ? js[at..(at + n)] : null;
+                ends[k] = e[j] is { } je && je.Length >= at + n ? je[at..(at + n)] : null;
+                if (starts[k] != null && starts[k]!.All(x => x == null)) { starts[k] = null; ends[k] = null; }
+                score[k] = sc[j];
+                at += n;
+            }
+        }
+        return (starts, ends, score, again);
+    }
+
     public static (double from, double to)? Window(IReadOnlyList<LineIn> lines, int k, double length = 0)
     {
         if (lines[k].T is not double t0) return null;
         double? next = null;
-        for (int j = k + 1; j < lines.Count; j++) if (lines[j].T is double tj && tj > t0) { next = tj; break; }
+        // (A line with no time of its own, Guess: from where the line before ends, to the next line that has
+        // a time, past any other such lines after it: see Runs.)
+        for (int j = k + 1; j < lines.Count; j++) if (lines[j].T is double tj && (lines[k].Guess ? !lines[j].Guess && tj >= t0 : tj > t0)) { next = tj; break; }
         double from = Math.Max(0, Math.Min(t0, lines[k].LookFrom ?? t0) - 0.5);
         // (A line sung several times over, sent with its words that many times, gets longer: about a
         // second a word.)
         double most = Math.Max(15, 0.9 * lines[k].Words.Length);
+        if (lines[k].Guess) for (int j = k + 1; j < lines.Count && lines[j].Guess; j++) most += 0.9 * lines[j].Words.Length;
         double to = Math.Min(next is double nx ? nx + 0.5 : from + 12, from + most);
         // (Where LRCLIB marks the singing stopping after the line, it isn't looked for in what follows: an
         // instrumental part can carry sounds the model takes for words, a sax in the vocals.)
