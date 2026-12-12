@@ -82,6 +82,19 @@ export async function siteSong(fetchFn: FetchLike, key: string, lrclib: number, 
   return song;
 }
 
+/** A whole lyrics entry moved by hand: which entry (its id, as "lrcred:…" or an LRCLIB number) and by how
+ *  much (ms, later when more than 0). The site keeps one per song. */
+export interface SiteShift { entry: string; ms: number }
+export const SHIFT_MAX_MS = 30000;
+export function readShift(song: unknown): SiteShift | null {
+  if (!song || typeof song !== 'object') return null;
+  const x = (song as { shift?: unknown }).shift as { entry?: unknown; ms?: unknown } | null | undefined;
+  if (!x || typeof x !== 'object' || typeof x.entry !== 'string' || !/^[\w:.|-]{1,80}$/.test(x.entry)) return null;
+  const ms = Number(x.ms);
+  if (!Number.isInteger(ms) || ms === 0 || Math.abs(ms) > SHIFT_MAX_MS) return null;
+  return { entry: x.entry, ms };
+}
+
 /** A song answer's review, checked; null when it has none (or it's odd). */
 export function readReview(song: unknown): SiteReview | null {
   if (!song || typeof song !== 'object') return null;

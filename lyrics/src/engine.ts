@@ -7,7 +7,7 @@ import { Amll } from './amll.ts';
 import { FIRST_AMLL, FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics, rankOf } from './unison.ts';
 import { asLineTimed } from './timing.ts';
 import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming, type WordTime } from './owntiming.ts';
-import { readReview, readSpeakers, sharedTiming, siteSong, type SiteReview, type SiteSpeakers } from './telnesde.ts';
+import { readReview, readShift, readSpeakers, sharedTiming, siteSong, SHIFT_MAX_MS, type SiteReview, type SiteShift, type SiteSpeakers } from './telnesde.ts';
 import { toLyricsfile } from './unison.ts';
 import { parseLRC, parseLyricsfile } from './parse.ts';
 import type { UploadDraft } from './publish.ts';
@@ -1023,7 +1023,7 @@ export class LyricsEngine implements LyricsHost {
       const speakers = Object.entries(set).filter(([k]) => nums.has(k)).map(([k, who]) => ({ line: nums.get(k)!, who }));
       return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: 'telnes-sync', timingType: 'word', speakers, ...review });
     }
-    if (r && r.current && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, timingType: timingTypeOf(s), ...review });
+    if (r && r.current && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, timingType: timingTypeOf(s), ...review, ...this.shiftDraft() });
     return null;
   }
   /** The song shown as telnes.de keys it, and how its lyrics shown are timed (only for lyrics from a source
@@ -1702,6 +1702,11 @@ export class LyricsEngine implements LyricsHost {
     const id = shown && Number(shown.id) > 0 ? Number(shown.id) : 0;
     const song = this.key;
     siteSong(this.fetchFn, k, id).then((answer) => {
+      const shift = readShift(answer);
+      if (shift && song) {
+        this.siteShifts.set(song, shift);
+        if (this.key === song && this.showing && String(this.showing.id) === shift.entry && this.handShift().site) this.rebuildShown();
+      }
       const sp = readSpeakers(answer);
       if (sp && song) { this.siteSpeakers.set(song, sp); this.useSiteSpeakers(); }
       const r = readReview(answer);
@@ -1854,7 +1859,58 @@ export class LyricsEngine implements LyricsHost {
     const e = song ? this.store.get<{ at: number; set: Record<string, string> }>(this.speakersKey(song)) : null;
     return e && e.set && typeof e.set === 'object' ? e.set : null;
   }
-  private build(r: LrcRecord | null): LyricsModel { return buildLyrics(r, this.media, this.speakersFor(this.key), this.musicFor(this.key)); }
+  private build(r: LrcRecord | null): LyricsModel {
+    const sh = this.handShiftOf(r);
+    const m = buildLyrics(r && sh ? { ...r, shift: (r.shift || 0) + sh } : r, this.media, this.speakersFor(this.key), this.musicFor(this.key));
+    if (r && sh) m.shift = r.shift || 0; // (moved by hand, not fitted to another version: not said as such)
+    return m;
+  }
+
+  // ---------- a whole entry moved by hand (Fireball's lrc.red lines all came late, 2026-12-12) ----------
+  // Kept per song, for one entry (its id): other entries of the song, and other songs, aren't moved.
+  // telnes.de can hold one too (approved there); one set here goes before it, 0 included.
+  private handShiftKey(song: string) { return 'hshift:' + song; }
+  private siteShifts = new Map<string, SiteShift>();
+  private static shiftable(r: LrcRecord | null): r is LrcRecord {
+    return !!r && r.id != null && r.id !== '' && !r.mine && !r.yourWords && !r.aiWritten;
+  }
+  private handShiftMs(r: LrcRecord | null): { ms: number; site: boolean } {
+    if (!LyricsEngine.shiftable(r) || !this.key) return { ms: 0, site: false };
+    const entry = String(r.id);
+    const own = this.store.get<{ at: number; entry: string; ms: number }>(this.handShiftKey(this.key));
+    if (own && own.entry === entry && Number.isFinite(own.ms)) return { ms: own.ms, site: false };
+    const site = this.siteShifts.get(this.key);
+    return site && site.entry === entry ? { ms: site.ms, site: true } : { ms: 0, site: false };
+  }
+  private handShiftOf(r: LrcRecord | null): number { return this.handShiftMs(r).ms / 1000; }
+  /** Can the lyrics shown be moved as a whole (timed lyrics from a source, not a timing made here)? */
+  canShift(): boolean { return this.model.kind === 'synced' && LyricsEngine.shiftable(this.showing); }
+  /** How far the lyrics shown are moved (ms, later when more than 0), and whether telnes.de's move is the one used. */
+  handShift(): { ms: number; site: boolean } { return this.handShiftMs(this.showing); }
+  /** Moves the lyrics shown by ms in all (null: back to none here, telnes.de's if it has one). */
+  setHandShift(ms: number | null): void {
+    const r = this.showing, key = this.key;
+    if (!key || !this.canShift() || !r) return;
+    if (ms == null) this.store.remove(this.handShiftKey(key));
+    else {
+      const v = Math.max(-SHIFT_MAX_MS, Math.min(SHIFT_MAX_MS, Math.round(ms / 10) * 10));
+      this.store.set(this.handShiftKey(key), { at: this.now(), entry: String(r.id), ms: v });
+    }
+    this.rebuildShown();
+  }
+  private rebuildShown(): void {
+    this.model = this.build(this.showing);
+    this.markCurrent();
+    this.applyCachedTr();
+    this.onChange('lyrics');
+  }
+  /** The move to send to telnes.de with the song: the one set here for the entry shown, if any. */
+  private shiftDraft(): { shift: SiteShift } | Record<string, never> {
+    const r = this.showing;
+    if (!this.key || !LyricsEngine.shiftable(r)) return {};
+    const own = this.store.get<{ entry: string; ms: number }>(this.handShiftKey(this.key));
+    return own && own.entry === String(r.id) ? { shift: { entry: own.entry, ms: own.ms } } : {};
+  }
 
   /** The speakers named in this song's lyrics now, in order, and any set by hand before. */
   speakerNames(): string[] {

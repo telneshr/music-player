@@ -232,3 +232,44 @@ test('speakers: sent as line numbers (never words), and taken from telnes.de onl
   assert.equal(e.setSpeaker([drift], null), true);
   assert.deepEqual(JSON.parse(e.telnesDeDraft()!).speakers, []);
 });
+
+test('a whole entry moved by hand: only that entry of that song, sent along, and telnes.de\'s used where none is set here', async () => {
+  let shift: { entry: string; ms: number } | null = null;
+  const fetch = (async (url: string) => {
+    const answer = (status: number, body: string) => ({ status, ok: status === 200, headers: { get: () => null }, json: async () => JSON.parse(body), text: async () => body });
+    if (url.startsWith(TELNES_DE + '/api/song')) return shift ? answer(200, JSON.stringify({ source: 'lrclib', shift })) : answer(404, '{}');
+    if (url.startsWith(TELNES_DE)) return answer(404, '');
+    if (url.includes('lrclib')) return fakeResponse({ status: 200, body: url.includes('/search') ? [upload] : upload });
+    return fakeResponse({ status: 404, body: {} });
+  }) as unknown as FetchLike;
+  const first = (e: LyricsEngine) => e.model.kind === 'synced' ? e.model.items.find((it) => !it.gap && /Paper/.test(it.text || ''))!.t : NaN;
+  const e = new LyricsEngine({ fetch, storage: new MemoryStorage(), debounceMs: 0, durationWaitMs: 0 });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  assert.equal(e.canShift(), true);
+  assert.equal(first(e), 2);
+  e.setHandShift(500);
+  assert.equal(first(e), 2.5);
+  assert.deepEqual(e.handShift(), { ms: 500, site: false });
+  assert.equal(e.model.kind === 'synced' && e.model.shift, 0); // (not said as "another version")
+  assert.deepEqual((e as unknown as { shiftDraft(): unknown }).shiftDraft(), { shift: { entry: '123456', ms: 500 } });
+  e.setHandShift(-123456);
+  assert.deepEqual(e.handShift(), { ms: -30000, site: false });
+  e.setHandShift(null);
+  assert.equal(first(e), 2);
+  // telnes.de's move, for another entry: not used; for this one: used, and one set here goes first.
+  shift = { entry: '999', ms: 700 };
+  e.loadSiteReview();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(first(e), 2);
+  const e2 = new LyricsEngine({ fetch, storage: new MemoryStorage(), debounceMs: 0, durationWaitMs: 0 });
+  shift = { entry: '123456', ms: 700 };
+  e2.setTrack(song);
+  await until(() => e2.model.kind === 'synced');
+  e2.loadSiteReview();
+  await until(() => first(e2) === 2.7);
+  assert.deepEqual(e2.handShift(), { ms: 700, site: true });
+  assert.deepEqual((e2 as unknown as { shiftDraft(): unknown }).shiftDraft(), {}); // (the site's isn't sent back)
+  e2.setHandShift(0);
+  assert.equal(first(e2), 2);
+});

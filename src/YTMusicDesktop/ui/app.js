@@ -1599,8 +1599,9 @@ function showLocalSync(api = lyricsApi(), wordSynced = false) {
   const dev = settings.devMode;
   const local = e && e.localSync ? e.localSync() : null;
   const shown = !!(e && e.shownSource && e.shownSource());
-  // (Without developer mode the score is telnes.de's, asked for once a song: nobody else scores.)
-  if (!dev && shown && e.loadSiteReview) e.loadSiteReview();
+  // (Without developer mode the score is telnes.de's, asked for once a song: nobody else scores. Asked in
+  // developer mode too, for a song's whole-timing move approved there.)
+  if (shown && e.loadSiteReview) e.loadSiteReview();
   const review = e ? (dev ? (e.review ? e.review() : null) : (e.siteReview ? e.siteReview() : null)) : null;
   const mine = review && review.current ? review : null;
   const scored = !!mine; // (checked, with or without a score)

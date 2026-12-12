@@ -128,6 +128,11 @@
     'Undo': 'Poništi',
     'Play the line': 'Pusti redak',
     'Done': 'Gotovo',
+    'Shift the whole timing…': 'Pomakni cijeli tajming…',
+    'Moves every line of these lyrics. Kept for this song and these lyrics only.': 'Pomiče svaki redak ovog teksta. Čuva se samo za ovu pjesmu i ovaj tekst.',
+    'Not moved': 'Nije pomaknuto',
+    'Reset': 'Poništi',
+    'As telnes.de has it for these lyrics.': 'Kako ga telnes.de ima za ovaj tekst.',
     'Click a word, then move it earlier or later.': 'Klikni riječ, pa je pomakni ranije ili kasnije.',
     'It can’t start before the word before it.': 'Ne može početi prije prethodne riječi.',
     'It can’t start after the next word.': 'Ne može početi nakon sljedeće riječi.',
@@ -355,6 +360,7 @@
   });
 
   hr.patterns.push(
+    [/^([\d.]+) s (later|earlier)$/, (m, n, w) => n.replace('.', ',') + ' s ' + (w === 'later' ? 'kasnije' : 'ranije')],
     // ---- LRCLIB busy
     [/^LRCLIB is busy: try again in (\d+) min\.$/, 'LRCLIB je zauzet: pokušaj ponovo za $1 min.'],
 

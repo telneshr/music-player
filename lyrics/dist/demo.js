@@ -4833,6 +4833,15 @@ ${exception.mark.snippet}`;
     }
     return song;
   }
+  var SHIFT_MAX_MS = 3e4;
+  function readShift(song) {
+    if (!song || typeof song !== "object") return null;
+    const x = song.shift;
+    if (!x || typeof x !== "object" || typeof x.entry !== "string" || !/^[\w:.|-]{1,80}$/.test(x.entry)) return null;
+    const ms3 = Number(x.ms);
+    if (!Number.isInteger(ms3) || ms3 === 0 || Math.abs(ms3) > SHIFT_MAX_MS) return null;
+    return { entry: x.entry, ms: ms3 };
+  }
   function readReview(song) {
     if (!song || typeof song !== "object") return null;
     const s = song;
@@ -6892,7 +6901,7 @@ ${JSON.stringify(lines)}` }] }],
     const v = String(track && track.videoId || "");
     return /^[\w-]{6,20}$/.test(v) ? v : "";
   };
-  var LyricsEngine = class {
+  var LyricsEngine = class _LyricsEngine {
     store;
     lrclib;
     gemini;
@@ -7623,7 +7632,7 @@ ${JSON.stringify(lines)}` }] }],
         const speakers = Object.entries(set).filter(([k]) => nums.has(k)).map(([k, who]) => ({ line: nums.get(k), who }));
         return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: "telnes-sync", timingType: "word", speakers, ...review });
       }
-      if (r && r.current && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, timingType: timingTypeOf(s), ...review });
+      if (r && r.current && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, timingType: timingTypeOf(s), ...review, ...this.shiftDraft() });
       return null;
     }
     /** The song shown as telnes.de keys it, and how its lyrics shown are timed (only for lyrics from a source
@@ -8376,6 +8385,11 @@ ${JSON.stringify(lines)}` }] }],
       const id = shown && Number(shown.id) > 0 ? Number(shown.id) : 0;
       const song = this.key;
       siteSong(this.fetchFn, k, id).then((answer) => {
+        const shift = readShift(answer);
+        if (shift && song) {
+          this.siteShifts.set(song, shift);
+          if (this.key === song && this.showing && String(this.showing.id) === shift.entry && this.handShift().site) this.rebuildShown();
+        }
         const sp = readSpeakers(answer);
         if (sp && song) {
           this.siteSpeakers.set(song, sp);
@@ -8551,7 +8565,63 @@ ${JSON.stringify(lines)}` }] }],
       return e && e.set && typeof e.set === "object" ? e.set : null;
     }
     build(r) {
-      return buildLyrics(r, this.media, this.speakersFor(this.key), this.musicFor(this.key));
+      const sh = this.handShiftOf(r);
+      const m = buildLyrics(r && sh ? { ...r, shift: (r.shift || 0) + sh } : r, this.media, this.speakersFor(this.key), this.musicFor(this.key));
+      if (r && sh) m.shift = r.shift || 0;
+      return m;
+    }
+    // ---------- a whole entry moved by hand (Fireball's lrc.red lines all came late, 2026-12-12) ----------
+    // Kept per song, for one entry (its id): other entries of the song, and other songs, aren't moved.
+    // telnes.de can hold one too (approved there); one set here goes before it, 0 included.
+    handShiftKey(song) {
+      return "hshift:" + song;
+    }
+    siteShifts = /* @__PURE__ */ new Map();
+    static shiftable(r) {
+      return !!r && r.id != null && r.id !== "" && !r.mine && !r.yourWords && !r.aiWritten;
+    }
+    handShiftMs(r) {
+      if (!_LyricsEngine.shiftable(r) || !this.key) return { ms: 0, site: false };
+      const entry = String(r.id);
+      const own = this.store.get(this.handShiftKey(this.key));
+      if (own && own.entry === entry && Number.isFinite(own.ms)) return { ms: own.ms, site: false };
+      const site = this.siteShifts.get(this.key);
+      return site && site.entry === entry ? { ms: site.ms, site: true } : { ms: 0, site: false };
+    }
+    handShiftOf(r) {
+      return this.handShiftMs(r).ms / 1e3;
+    }
+    /** Can the lyrics shown be moved as a whole (timed lyrics from a source, not a timing made here)? */
+    canShift() {
+      return this.model.kind === "synced" && _LyricsEngine.shiftable(this.showing);
+    }
+    /** How far the lyrics shown are moved (ms, later when more than 0), and whether telnes.de's move is the one used. */
+    handShift() {
+      return this.handShiftMs(this.showing);
+    }
+    /** Moves the lyrics shown by ms in all (null: back to none here, telnes.de's if it has one). */
+    setHandShift(ms3) {
+      const r = this.showing, key = this.key;
+      if (!key || !this.canShift() || !r) return;
+      if (ms3 == null) this.store.remove(this.handShiftKey(key));
+      else {
+        const v = Math.max(-SHIFT_MAX_MS, Math.min(SHIFT_MAX_MS, Math.round(ms3 / 10) * 10));
+        this.store.set(this.handShiftKey(key), { at: this.now(), entry: String(r.id), ms: v });
+      }
+      this.rebuildShown();
+    }
+    rebuildShown() {
+      this.model = this.build(this.showing);
+      this.markCurrent();
+      this.applyCachedTr();
+      this.onChange("lyrics");
+    }
+    /** The move to send to telnes.de with the song: the one set here for the entry shown, if any. */
+    shiftDraft() {
+      const r = this.showing;
+      if (!this.key || !_LyricsEngine.shiftable(r)) return {};
+      const own = this.store.get(this.handShiftKey(this.key));
+      return own && own.entry === String(r.id) ? { shift: { entry: own.entry, ms: own.ms } } : {};
     }
     /** The speakers named in this song's lyrics now, in order, and any set by hand before. */
     speakerNames() {
@@ -9440,6 +9510,7 @@ ${JSON.stringify(lines)}` }] }],
   var ADJUST_STEP = 0.1;
   var MIN_ADJUSTED = 0.05;
   var MENU_ICONS = [
+    [/^Shift the whole/, '<path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/>'],
     [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
     [/music part/, '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'],
     [/^Explain/, '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'],
@@ -10506,6 +10577,57 @@ ${JSON.stringify(lines)}` }] }],
       this.uploading = false;
       this.toast(ok ? "Uploaded to LRCLIB. Thanks! It’s listed in Settings, under Lyrics." : wait > 0 ? "LRCLIB is busy: try again in " + Math.ceil(wait / 60) + " min." : "The upload to LRCLIB didn’t go through. Nothing was published.", 5e3);
     }
+    // Moving every line of the lyrics shown at once, a tenth of a second a press, heard as it plays. Kept for
+    // this song and these lyrics only (another source of the song keeps its own timing).
+    openShift(near) {
+      const e = this.engine;
+      if (!e.canShift()) return;
+      this.closeMenu();
+      const say = (ms3) => ms3 === 0 ? "Not moved" : (Math.abs(ms3) / 1e3).toFixed(1).replace(/\.0$/, "") + " s " + (ms3 > 0 ? "later" : "earlier");
+      const now = el("div", "lshift-now");
+      now.setAttribute("aria-live", "polite");
+      const from = el("div", "lmenu-note lshift-from");
+      const draw = () => {
+        const h = e.handShift();
+        now.textContent = say(h.ms);
+        from.textContent = h.site ? "As telnes.de has it for these lyrics." : "";
+        from.hidden = !h.site;
+        reset.disabled = h.site || h.ms === 0;
+      };
+      const by = (d) => {
+        e.setHandShift(e.handShift().ms + d);
+        draw();
+      };
+      const earlier = this.button("lmenu-item lshift-btn", "Earlier", () => by(-100));
+      const later = this.button("lmenu-item lshift-btn", "Later", () => by(100));
+      const reset = this.button("lmenu-item", "Reset", () => {
+        e.setHandShift(null);
+        draw();
+      });
+      const done = this.button("lmenu-item lmenu-go", "Done", () => this.closeMenu());
+      const row = el("div", "lshift-row");
+      row.append(earlier, now, later);
+      row.addEventListener("keydown", (ev) => {
+        if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          by(ev.key === "ArrowLeft" ? -100 : 100);
+        }
+      });
+      this.menu.replaceChildren(
+        el("div", "lmenu-note", "Moves every line of these lyrics. Kept for this song and these lyrics only."),
+        row,
+        from,
+        reset,
+        done
+      );
+      draw();
+      this.menu.hidden = false;
+      const r = this.menu.getBoundingClientRect();
+      this.menu.style.left = Math.max(8, Math.min(near.left, innerWidth - r.width - 8)) + "px";
+      this.menu.style.top = Math.max(8, Math.min(near.bottom + 6, innerHeight - r.height - 8)) + "px";
+      later.focus({ preventScroll: true });
+    }
     // A box to type in, in the small menu, with a button that takes what's in it.
     textMenu(near, o) {
       const single = o.rows === 1;
@@ -10550,6 +10672,7 @@ ${JSON.stringify(lines)}` }] }],
         this.onAiTime && e.aiRequest() ? this.menuEntry(again ? "Time the words with AI again" : "Time the words with AI", () => this.aiTime()) : null,
         e.canTimeWords() ? this.menuEntry(mine ? "Time the words again yourself" : "Time the words yourself", () => this.startTiming(item)) : null,
         mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
+        e.canShift() ? this.menuEntry("Shift the whole timing…", () => this.openShift(near())) : null,
         this.onUpload && e.uploadDraft() ? this.menuEntry("Upload to LRCLIB…", () => this.openUpload(near())) : null,
         this.onTelnesDe && e.telnesDeDraft() ? this.menuEntry("Send to telnes.de", () => {
           const d = e.telnesDeDraft();

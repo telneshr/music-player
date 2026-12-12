@@ -103,6 +103,7 @@ const CANT_MARK = 'That line can’t be matched to the lyrics the AI timed.';
 const ADJUST_STEP = 0.1, MIN_ADJUSTED = 0.05;
 
 const MENU_ICONS: [RegExp, string][] = [
+  [/^Shift the whole/, '<path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/>'],
   [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
   [/music part/, '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'],
   [/^Explain/, '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'],
@@ -1064,6 +1065,45 @@ export class LyricsView {
     this.toast(ok ? 'Uploaded to LRCLIB. Thanks! It’s listed in Settings, under Lyrics.' : wait > 0 ? 'LRCLIB is busy: try again in ' + Math.ceil(wait / 60) + ' min.' : 'The upload to LRCLIB didn’t go through. Nothing was published.', 5000);
   }
 
+  // Moving every line of the lyrics shown at once, a tenth of a second a press, heard as it plays. Kept for
+  // this song and these lyrics only (another source of the song keeps its own timing).
+  private openShift(near: DOMRect) {
+    const e = this.engine;
+    if (!e.canShift()) return;
+    this.closeMenu();
+    const say = (ms: number) => ms === 0 ? 'Not moved' : (Math.abs(ms) / 1000).toFixed(1).replace(/\.0$/, '') + ' s ' + (ms > 0 ? 'later' : 'earlier');
+    const now = el('div', 'lshift-now');
+    now.setAttribute('aria-live', 'polite');
+    const from = el('div', 'lmenu-note lshift-from');
+    const draw = () => {
+      const h = e.handShift();
+      now.textContent = say(h.ms);
+      from.textContent = h.site ? 'As telnes.de has it for these lyrics.' : '';
+      from.hidden = !h.site;
+      reset.disabled = h.site || h.ms === 0;
+    };
+    const by = (d: number) => { e.setHandShift(e.handShift().ms + d); draw(); };
+    const earlier = this.button('lmenu-item lshift-btn', 'Earlier', () => by(-100));
+    const later = this.button('lmenu-item lshift-btn', 'Later', () => by(100));
+    const reset = this.button('lmenu-item', 'Reset', () => { e.setHandShift(null); draw(); });
+    const done = this.button('lmenu-item lmenu-go', 'Done', () => this.closeMenu());
+    const row = el('div', 'lshift-row');
+    row.append(earlier, now, later);
+    row.addEventListener('keydown', (ev) => {
+      if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { ev.preventDefault(); ev.stopPropagation(); by(ev.key === 'ArrowLeft' ? -100 : 100); }
+    });
+    this.menu.replaceChildren(
+      el('div', 'lmenu-note', 'Moves every line of these lyrics. Kept for this song and these lyrics only.'),
+      row, from, reset, done,
+    );
+    draw();
+    this.menu.hidden = false;
+    const r = this.menu.getBoundingClientRect();
+    this.menu.style.left = Math.max(8, Math.min(near.left, innerWidth - r.width - 8)) + 'px';
+    this.menu.style.top = Math.max(8, Math.min(near.bottom + 6, innerHeight - r.height - 8)) + 'px';
+    later.focus({ preventScroll: true });
+  }
+
   // A box to type in, in the small menu, with a button that takes what's in it.
   private textMenu(near: DOMRect, o: { note: string; value: string; rows: number; max: number; wide?: boolean; placeholder: string; label: string; go: string; onGo: (text: string) => void }) {
     const single = o.rows === 1;
@@ -1096,6 +1136,7 @@ export class LyricsView {
       this.onAiTime && e.aiRequest() ? this.menuEntry(again ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
       e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again yourself' : 'Time the words yourself', () => this.startTiming(item)) : null,
       mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
+      e.canShift() ? this.menuEntry('Shift the whole timing…', () => this.openShift(near())) : null,
       this.onUpload && e.uploadDraft() ? this.menuEntry('Upload to LRCLIB…', () => this.openUpload(near())) : null,
       this.onTelnesDe && e.telnesDeDraft() ? this.menuEntry('Send to telnes.de', () => { const d = e.telnesDeDraft(); if (d && this.onTelnesDe) this.onTelnesDe(d); }) : null,
       mine ? this.menuEntry(byAi ? 'Delete the AI’s timing' : 'Delete your timing', () => this.deleteTiming(byAi, () => e.deleteOwnTiming())) : null,
