@@ -69,6 +69,7 @@ sealed class AiListen
         public bool Ending; // (the song is over: its last pieces are awaited)
         public readonly List<(double from, double to)> Heard = [];
         public double JumpedTo = -1; // (where the song was last moved to)
+        public int Waits; // (pieces come in while the song's last seconds are waited for; see AddAudio)
     }
 
     sealed record Kept(string Video, AiTiming.Voice Voice, List<(double from, double to)> Heard, DateTime At);
@@ -219,7 +220,19 @@ sealed class AiListen
         if (n <= 0) return;
         for (int i = 0; i < n; i++) { j.L[start + i] = pcm[2 * i] / 32768f; j.R[start + i] = pcm[2 * i + 1] / 32768f; }
         AddRange(j.Heard, (at, at + n / (double)rate));
-        if (j.Want.Needed.All(w => Covers(j.Heard, w, j.Want.Jump))) { Finish(j); return; }
+        if (j.Want.Needed.All(w => Covers(j.Heard, w, j.Want.Jump)))
+        {
+            // What's needed reaches the song's last seconds (heard only as far as they surely come, see
+            // AiTiming.Hearable): the rest is listened to as it comes, until the song ends, another starts,
+            // or no more comes for a while. (In Corpore Sano, 2026-12-13: heard to 2:56 of 2:59, its last
+            // four lines, sung to the end, were squeezed into what was heard.)
+            double heardTo = j.Heard.Max(h => h.to), len = j.Want.Length;
+            bool toEnd = len > 0 && j.Want.Needed.Any(w => w.to >= len - AiTiming.EndUnheard - 0.1);
+            if (!toEnd || j.Ending || heardTo >= len - 0.75) { Finish(j); return; }
+            int mark = ++j.Waits;
+            _ = Task.Delay(TimeSpan.FromSeconds(TailWait)).ContinueWith(_ => toUiThread(() => { if (job == j && j.Waits == mark) Finish(j); }));
+            return;
+        }
         if (j.Want.Jump) JumpTo(j, at + n / (double)rate);
     }
 
@@ -227,6 +240,8 @@ sealed class AiListen
     // (3.5: a line marked late, or to be timed again, is looked for up to 3 s before where it was shown;
     // see AiTiming.Reached.)
     const double Around = 3.5;
+    // (Waiting for the song's last seconds: this long after the last piece came, it's taken as all.)
+    const double TailWait = 10;
 
     // Listening to some lines only: the song goes to the next stretch not heard yet, when it plays
     // elsewhere (now: where it is, -1 not known), and plays.
