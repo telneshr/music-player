@@ -1339,13 +1339,18 @@ const albumWords = (t) => String(t || '').normalize('NFKD').toLowerCase().replac
 const albumOfItem = (item) => (item.album && item.album.name)
   || (current === 'detail' && detailItem && /^MPRE/.test(browseIdOf(detailItem)) ? detailItem.title : '');
 function spotifyHit(found, item, artist, dur) {
+  return spotifyHits(found, item, artist, dur)[0];
+}
+// Every release of the song Spotify showed, the song's own album first.
+function spotifyHits(found, item, artist, dur) {
   const core = coreTitle(item.title), mine = artistsOf(artist);
   const same = (found || []).filter((x) => coreTitle(x.title) === core
     && artistsOf(x.artists.join(', ')).some((n) => mine.includes(n))
     && (!dur || !x.dur || Math.abs(x.dur - dur) <= 3));
   const album = albumWords(albumOfItem(item)), bare = albumWords(coreTitle(albumOfItem(item)));
-  return (album && (same.find((x) => albumWords(x.albumName) === album)
+  const first = (album && (same.find((x) => albumWords(x.albumName) === album)
     || same.find((x) => albumWords(coreTitle(x.albumName || '')) === bare))) || same[0];
+  return first ? [first, ...same.filter((x) => x !== first)] : [];
 }
 function onSpotifyFound(m) {
   const a = spotifyAsk;
@@ -2270,10 +2275,19 @@ const askSpotifySaved = (q) => new Promise((resolve) => {
 const spotifyTurn = (ctx, job) => (ctx.spChain = ctx.spChain.then(() => (savePop === ctx ? job() : null), () => null));
 
 // ref: null for the song Spotify is playing, or {album, track, title} for another one found there.
-async function loadSpotifySection(ctx, sec, ref) {
+// others: the song's other releases on Spotify. Spotify ticks a playlist only for the very release in it, so
+// when the first one is in none of them, these are asked too, and the one in a playlist is shown (Bones: the
+// single on YouTube Music, Mercury – Acts 1 & 2 in the Spotify playlist, 2026-12-12).
+async function loadSpotifySection(ctx, sec, ref, others = []) {
   sec.loading();
-  const m = await spotifyTurn(ctx, () => askSpotifySaved({ ...(ref || {}) }));
+  let m = await spotifyTurn(ctx, () => askSpotifySaved({ ...(ref || {}) }));
   if (savePop !== ctx || !m) return;
+  const inSome = (x) => !!(x && x.ok && !x.bare && (x.lists || []).some((l) => l.on));
+  for (const alt of inSome(m) || !m.ok ? [] : others) {
+    const m2 = await spotifyTurn(ctx, () => askSpotifySaved({ ...alt }));
+    if (savePop !== ctx) return;
+    if (inSome(m2)) { ref = alt; m = m2; break; }
+  }
   if (!m.ok) {
     if (m.why === 'off' || m.why === 'signedOut') { sec.el.remove(); placeSavePop(); return; }
     sec.note(m.why === 'elsewhere' ? 'Spotify is playing on another device, so its list can\'t be read from here.'
@@ -2324,9 +2338,11 @@ async function spotifyForSong(ctx, sec, song) {
   }));
   if (savePop !== ctx || !m) return;
   if (m.unavailable) { sec.el.remove(); placeSavePop(); return; }
-  const hit = spotifyHit(m.found, { title: song.title, album: song.album ? { name: song.album } : null }, song.artist, song.dur);
-  if (!hit) { sec.note('Not found on Spotify.'); return; }
-  loadSpotifySection(ctx, sec, { album: hit.album, track: hit.track || '', title: hit.title });
+  const hits = spotifyHits(m.found, { title: song.title, album: song.album ? { name: song.album } : null }, song.artist, song.dur);
+  if (!hits.length) { sec.note('Not found on Spotify.'); return; }
+  const refOf = (h) => ({ album: h.album, track: h.track || '', title: h.title });
+  const others = hits.slice(1).filter((h, i, l) => h.album !== hits[0].album && l.findIndex((x) => x.album === h.album) === i).slice(0, 3);
+  loadSpotifySection(ctx, sec, refOf(hits[0]), others.map(refOf));
 }
 
 // ---- the popover itself ----
