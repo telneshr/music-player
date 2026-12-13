@@ -9971,7 +9971,9 @@ ${JSON.stringify(lines)}` }] }],
           ev.preventDefault();
         }
       }, true);
-      window.addEventListener("blur", () => this.closeMenu());
+      window.addEventListener("blur", () => {
+        if (!this.menu.querySelector("textarea, input")) this.closeMenu();
+      });
       window.addEventListener("keydown", (ev) => this.onKey(ev), true);
       window.addEventListener("resize", () => {
         this.geoKey++;

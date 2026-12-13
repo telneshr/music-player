@@ -512,7 +512,9 @@ export class LyricsView {
     window.addEventListener('click', (ev) => {
       if (this.swallowClick) { this.swallowClick = false; ev.stopPropagation(); ev.preventDefault(); }
     }, true);
-    window.addEventListener('blur', () => this.closeMenu());
+    // (Not a panel being typed in, the lyrics being changed or a note: clicking another app to copy
+    // something from it closed it, and what was typed went, 2026-12-13.)
+    window.addEventListener('blur', () => { if (!this.menu.querySelector('textarea, input')) this.closeMenu(); });
     // Ahead of the app's own keys, so Esc closes these instead of leaving the screen.
     window.addEventListener('keydown', (ev) => this.onKey(ev), true);
     window.addEventListener('resize', () => { this.geoKey++; if (engine.model.kind === 'synced') this.layoutTo(this.idx); if (engine.timing) this.placeTimingPop(); if (this.menu.classList.contains('srcmenu')) this.placeSourceMenu(); });
