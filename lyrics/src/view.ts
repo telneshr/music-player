@@ -497,6 +497,9 @@ export class LyricsView {
     root.addEventListener('wheel', (ev) => this.onWheel(ev), { passive: false });
     root.addEventListener('mousemove', () => { if (this.free && this.returnTimer) this.armReturn(); });
     this.track.addEventListener('contextmenu', (ev) => this.onLineMenu(ev));
+    // Off the lines (an instrumental song shows none): the menu for the song itself.
+    this.np.addEventListener('contextmenu', (ev) => this.onSongMenu(ev));
+    this.stage.addEventListener('contextmenu', (ev) => this.onSongMenu(ev));
     // While choosing, a click picks the line instead of moving the song to it.
     this.track.addEventListener('click', (ev) => {
       if (!this.choosing) return;
@@ -1917,6 +1920,24 @@ export class LyricsView {
     ];
     const kept = groups.map((g) => g.filter((b): b is HTMLElement => !!b)).filter((g) => g.length);
     this.menu.replaceChildren(...kept.flatMap((g, n) => (n ? [this.sep(), ...g] : g)));
+    this.menu.hidden = false;
+    const r = this.menu.getBoundingClientRect();
+    this.menu.style.left = Math.max(8, Math.min(ev.clientX, innerWidth - r.width - 8)) + 'px';
+    this.menu.style.top = Math.max(8, Math.min(ev.clientY, innerHeight - r.height - 8)) + 'px';
+    (this.menu.firstElementChild as HTMLElement).focus({ preventScroll: true });
+  }
+
+  // Right-click where there's no line: what the song itself offers (its lyrics and its timing, such as
+  // sending it to telnes.de), none of the entries that need a line.
+  private onSongMenu(ev: MouseEvent) {
+    ev.preventDefault();
+    if (this.choosing || !this.engine.key) return;
+    const near = new DOMRect(ev.clientX, ev.clientY, 0, 0);
+    const lyrics = this.lyricsEntries(near), timing = this.timingEntries(() => near);
+    if (!lyrics.length && !timing.length) return;
+    this.closeMenu();
+    const groups = [lyrics, timing].filter((g) => g.length);
+    this.menu.replaceChildren(...groups.flatMap((g, n) => (n ? [this.sep(), ...g] : g)), this.sep(), this.menuEntry('Cancel', () => {}));
     this.menu.hidden = false;
     const r = this.menu.getBoundingClientRect();
     this.menu.style.left = Math.max(8, Math.min(ev.clientX, innerWidth - r.width - 8)) + 'px';
