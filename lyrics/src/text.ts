@@ -61,11 +61,14 @@ export const SECTION =/^[\[\(]?\s*(verse|chorus|hook|bridge|intro|outro|refren|r
 // A version after a dash, as Spotify names it, in brackets, as YouTube Music and LRCLIB do:
 // "Old Town Road (feat. Billy Ray Cyrus) - Remix" -> "Old Town Road (feat. Billy Ray Cyrus) (Remix)".
 // (Read as nothing, Spotify's remix found the original's lyrics, without the verse added: 2026-12-13.)
-// A remaster isn't another version: "- Remastered 2011" stays, and goes where a title's tail goes.
+// A remaster, a radio edit or a single version isn't another song: "- Remastered 2011", "- Radio Edit" stay,
+// and go where a title's tail goes. (Toca Toca - Radio Edit, 2026-12-13: asked for as "Toca Toca (Radio Edit)",
+// Unison's "Toca Toca" was turned down as another version.)
+const SAME_SONG = /\b(remaster|radio|single|original|album\s+version|mono|stereo|clean|explicit)/i;
 const DASH_VERSION = /\s+[-–—]\s+([^-–—()[\]]*\b(remix|mix|edit|version|versi[oó]n|live|acoustic|unplugged|instrumental|karaoke|sped up|slowed|rework|bootleg|vip|extended|club|dub|demo)\b[^-–—()[\]]*)$/i;
 export function dashVersion(t: unknown): string {
   const s = String(t || '');
-  return /remaster/i.test(s.match(DASH_VERSION)?.[1] || '') ? s : s.replace(DASH_VERSION, ' ($1)');
+  return SAME_SONG.test(s.match(DASH_VERSION)?.[1] || '') ? s : s.replace(DASH_VERSION, ' ($1)');
 }
 
 // Title without anything in brackets ("Song (Some Version)" -> "song").

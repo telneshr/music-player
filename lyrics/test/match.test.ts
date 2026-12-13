@@ -356,3 +356,12 @@ test("Spotify's version after a dash is the version in brackets (Old Town Road -
   assert.equal(versionTag('Here Comes the Sun - Remastered 2009'), '');
   assert.equal(nameToAsk({ title: 'Here Comes the Sun - Remastered 2009', artist: 'The Beatles' } as never)!.t, 'Here Comes the Sun');
 });
+
+test('a radio edit after a dash is the song itself (Toca Toca - Radio Edit)', async () => {
+  const { nameToAsk } = await import('../src/unison.ts');
+  const { variantOf } = await import('../src/text.ts');
+  const c = nameToAsk({ title: 'Toca Toca - Radio Edit', artist: 'Fly Project' } as never)!;
+  assert.equal(c.t, 'Toca Toca');
+  assert.equal(variantOf(c.t), variantOf('Toca Toca'));
+  assert.equal(nameToAsk({ title: 'Song - Single Version', artist: 'A' } as never)!.t, 'Song');
+});
