@@ -2871,11 +2871,12 @@ function homeChoice() {
   const c = stored('homeRows', null) || {};
   const list = (v) => (Array.isArray(v) ? v : []);
   return {
+    v: 2,
     listenAgain: c.listenAgain !== false,
     recent: c.recent !== false,
-    topSongs: c.topSongs !== false,
-    topArtists: c.topArtists !== false,
-    liked: c.liked !== false,
+    topSongs: c.v === 2 && c.topSongs === true, // (off unless chosen; v2: choices saved before 2026-12-14 kept these on by default)
+    topArtists: c.v === 2 && c.topArtists === true,
+    liked: c.v === 2 && c.liked === true,
     myLists: c.myLists !== false,
     topAll: c.topAll === true,
     playlists: list(c.playlists),
@@ -3158,7 +3159,7 @@ function coverBox(e, cls, size) {
   return ph;
 }
 
-// ---------- Quick picks: 3 rows of tiles beside the song playing (3 across on a wide window) ----------
+// ---------- Quick picks: six big tiles beside the song playing (3 across and 2 down on a wide window) ----------
 const quickCols = () => ($('homeWrap').clientWidth >= 1500 ? 3 : 2); // (the width the styles switch at)
 let quickColsNow = 2;
 function quickEntries(want) {
@@ -3177,7 +3178,7 @@ function quickEntries(want) {
 }
 function renderQuickPicks() {
   const cols = quickColsNow = quickCols();
-  let picks = quickEntries(cols * 3);
+  let picks = quickEntries(6);
   // A full last row, never a hole: 7 picks across 3 columns show 6.
   if (picks.length > cols) picks = picks.slice(0, picks.length - (picks.length % cols));
   const sig = cols + '|' + picks.map((p) => p.key).join(',');

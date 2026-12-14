@@ -564,14 +564,16 @@ input[data-volume]:active::-webkit-slider-thumb { width: 2px; }
   .hero { min-height: 212px; }
   .quickhead { margin-top: 0; }
 }
-/* A big monitor: Quick picks are 3 tiles across (the script asks for 9 of them), the song gets a bigger cover, and rows show bigger covers. */
+/* A big monitor: Quick picks are 3 big tiles across and 2 down, the song gets a bigger cover, and rows show bigger covers with more room. */
 @container home (min-width: 1500px) {
   .hero { gap: 28px; padding: 24px; }
   .heroart { width: 200px; height: 200px; }
   .herotitle { font-size: 28px; }
   .heroplay { right: 24px; bottom: 24px; }
-  .quicktile .quickname { font-size: 15px; }
-  .sqrow { --sq: 176px; }
+  .quicktile { gap: 16px; padding-right: 16px; }
+  .quicktile .quickname { font-size: 16px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .homewrap .sqrow { --sq: 200px; gap: 24px; }
+  .homewrap .homerow { margin-top: 40px; }
 }
 @container home (max-width: 520px) { .heroart { width: 120px; height: 120px; } .hero { gap: 16px; } }
 
