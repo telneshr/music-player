@@ -521,19 +521,41 @@ input[data-volume]:active::-webkit-slider-thumb { width: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- home: the current song leads, the rest follows ---------- */
-.homehead { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 2.1fr); gap: 28px; align-items: stretch; }
+.homebar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.homegreet { min-width: 0; margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .herowrap { position: relative; min-width: 0; }
-.hero { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 16px; width: 100%; height: 100%; padding: 22px; overflow: hidden; border-radius: 22px; background: var(--panel); }
+.hero { position: relative; display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 28px; width: 100%; padding: 24px 24px 24px 24px; overflow: hidden; border-radius: 22px; background: var(--panel); text-align: left; }
 .heroglow { position: absolute; inset: -30%; width: 160%; height: 160%; max-width: none; object-fit: cover; filter: blur(46px) saturate(1.5) brightness(.6); }
 .hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--bg) 55%, transparent)); }
-.heroart { position: relative; z-index: 1; display: block; width: 150px; height: 150px; flex: none; object-fit: cover; border-radius: 10px; box-shadow: 0 14px 40px rgba(0, 0, 0, .45); }
-.herotext { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 3px; width: 100%; min-width: 0; padding-right: 70px; }
+.heroart { position: relative; z-index: 1; display: block; width: 190px; height: 190px; flex: none; object-fit: cover; border-radius: 10px; box-shadow: 0 14px 40px rgba(0, 0, 0, .45); }
+.herotext { position: relative; z-index: 1; display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; padding-right: 92px; }
 .herolabel { color: var(--text); font-weight: 600; }
-.herotitle { font-size: 24px; font-weight: 800; letter-spacing: -.01em; }
+.herotitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; font-size: 30px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
 .heroartist { color: var(--text); font-size: 14px; }
-.heroplay { position: absolute; right: 20px; bottom: 20px; z-index: 2; width: 60px; height: 60px; }
+.heroprog { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+.herotime { flex: none; color: var(--text-2); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.herobar { position: relative; flex: 1; height: 4px; overflow: hidden; border-radius: 999px; background: rgba(255, 255, 255, .22); }
+.herobar i { position: absolute; inset: 0; width: 100%; border-radius: 999px; background: var(--accent); transform-origin: 0 50%; scale: var(--p, 0) 1; transition: scale .3s linear; }
+.nosong .heroprog { display: none; }
+.heroplay { position: absolute; right: 28px; top: 50%; z-index: 2; width: 68px; height: 68px; translate: 0 -50%; }
 .hometiles { min-width: 0; }
-.hometiles .sec { margin-top: 0; }
+.hometiles .sec { margin-top: 30px; }
+.homequick .sec { margin-top: 30px; }
+.quickgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+/* (Fewer than a row: the tiles share the width, no empty column beside them.) */
+.quickgrid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.quickgrid:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.quicktile { display: flex; align-items: center; gap: 12px; min-width: 0; height: 48px; padding-right: 12px; overflow: hidden; border-radius: 10px; background: var(--panel); color: var(--text); text-align: left; transition: background-color .12s ease; }
+.quicktile:hover { background: var(--raise); }
+.quicktile .quickart { display: block; flex: none; width: 48px; height: 48px; object-fit: cover; background: var(--raise); }
+.quicktile .quickname { min-width: 0; flex: 1; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.homerow .shelfhead { margin-top: 30px; }
+.homerow .shelfhead .sec { margin: 0 0 14px; }
+.homerow .shelf .sec { margin-top: 30px; }
+.homepick .setpanel { margin-top: 8px; }
+.homepick .setrow { min-height: 52px; padding: 8px 0; }
+.homepick .addfrom { margin: 20px 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.homepick .setname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tilegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 4px 16px; }
 .tilegrid .thumb { width: 60px; height: 60px; }
 
@@ -1044,7 +1066,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 @media (prefers-reduced-motion: reduce) {
   .ambient, .ambientveil, .toast, .bigbar { transition: none; }
   .ib.dlbusy .ic, .aidot { animation: none; }
-  .switch, .switch::before, .choicebtn, .choicearrow, .vistile { transition: none; }
+  .quicktile, .herobar i, .switch, .switch::before, .choicebtn, .choicearrow, .vistile { transition: none; }
   .choicelist:popover-open { animation: none; }
   .app, .nav.on .ic, [data-iplay], [data-ipause], .menu, .editor[open], .editor[open]::backdrop, .statbar, .addrow .t2 .ic { animation: none; }
   .ib, .btn, .chip, .tab, .pb, input[data-volume]::-webkit-slider-thumb { transition: none; }
@@ -1069,11 +1091,9 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 }
 
 @media (max-width: 1180px) {
-  .homehead { grid-template-columns: minmax(0, 1fr); }
-  .hero { flex-direction: row; align-items: center; justify-content: flex-start; gap: 20px; }
-  .heroart { width: 120px; height: 120px; }
-  .herotext { flex: 1; width: auto; padding-right: 76px; }
-  .heroplay { top: 50%; bottom: auto; transform: translateY(-50%); }
+  .heroart { width: 140px; height: 140px; }
+  .hero { gap: 20px; }
+  .quickgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .libgrid { grid-template-columns: minmax(0, 1fr); }
   .libside { position: static; }
   .libscroll { max-height: 460px; }

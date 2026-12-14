@@ -121,26 +121,33 @@
 
   <div class="views">
     <section class="view scroll off" id="view-home" aria-label="Home">
-      <h1 class="sr">Home</h1>
-      <div class="homehead">
-        <div class="herowrap">
-          <button class="hero" id="heroOpen" type="button" aria-label="Open now playing">
-            <img class="heroglow" data-art alt="" hidden>
-            <img class="heroart" data-art alt="" hidden>
-            <span class="heroart empty" data-noart></span>
-            <span class="herotext">
-              <span class="herolabelrow"><span class="minibars"></span><span class="t2 herolabel" id="heroLabel" data-tr>Pick up where you left off</span></span>
-              <span class="t1 herotitle" data-title>Nothing playing</span>
-              <span class="t2 heroartist" data-artist></span>
-            </span>
-          </button>
-          <button class="pb heroplay" data-toggle type="button" aria-label="Play">
-            <svg class="fi" data-iplay aria-hidden="true"><use href="#i-play"/></svg>
-            <svg class="fi" data-ipause hidden aria-hidden="true"><use href="#i-pause"/></svg>
-          </button>
-        </div>
-        <div id="homeTiles" class="hometiles"></div>
+      <div class="homebar">
+        <h1 class="homegreet" id="homeGreet">Good evening</h1>
+        <button class="btn" id="homeCustomize" type="button"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Customize Home</button>
       </div>
+      <div class="herowrap">
+        <button class="hero" id="heroOpen" type="button" aria-label="Open now playing">
+          <img class="heroglow" data-art alt="" hidden>
+          <img class="heroart" data-art alt="" hidden>
+          <span class="heroart empty" data-noart></span>
+          <span class="herotext">
+            <span class="herolabelrow"><span class="minibars"></span><span class="t2 herolabel" id="heroLabel" data-tr>Pick up where you left off</span></span>
+            <span class="t1 herotitle" data-title>Nothing playing</span>
+            <span class="t2 heroartist" data-artist></span>
+            <span class="heroprog"><span class="t2 herotime" data-pos>0:00</span><span class="herobar"><i data-heroprog></i></span><span class="t2 herotime" data-dur>0:00</span></span>
+          </span>
+        </button>
+        <button class="pb heroplay" data-toggle type="button" aria-label="Play">
+          <svg class="fi" data-iplay aria-hidden="true"><use href="#i-play"/></svg>
+          <svg class="fi" data-ipause hidden aria-hidden="true"><use href="#i-pause"/></svg>
+        </button>
+      </div>
+      <section id="homeQuick" class="homequick" aria-labelledby="homeQuickH" hidden>
+        <h2 class="sec" id="homeQuickH">Quick picks</h2>
+        <div id="homeQuickGrid" class="quickgrid"></div>
+      </section>
+      <div id="homeTiles" class="hometiles"></div>
+      <div id="homeRows"></div>
       <div id="homeBody"></div>
     </section>
 
@@ -856,6 +863,12 @@
   </form>
 </dialog>
 
+<dialog id="homeDialog" class="editor small homepick" aria-labelledby="homeDialogH">
+  <h2 class="sec first" id="homeDialogH">Customize Home</h2>
+  <p class="t2 wrap">Choose which rows Home shows under Quick picks.</p>
+  <div id="homeDialogBody"></div>
+  <div class="editbtns"><span class="spacer"></span><button class="btn primary" id="homeDialogDone" type="button">Done</button></div>
+</dialog>
 <dialog id="confirmDialog" class="editor small" aria-labelledby="confirmHead">
   <h2 class="sec first" id="confirmHead"></h2>
   <p class="t2 wrap" id="confirmText"></p>
