@@ -121,34 +121,40 @@
 
   <div class="views">
     <section class="view scroll off" id="view-home" aria-label="Home">
-      <div class="homebar">
-        <h1 class="homegreet" id="homeGreet">Good evening</h1>
-        <button class="btn" id="homeCustomize" type="button"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Customize Home</button>
+      <h1 class="sr">Home</h1>
+      <div class="homewrap">
+        <div class="hometop" id="homeTop">
+          <p class="homegreet" id="homeGreet">Good evening</p>
+          <div class="quickhead">
+            <h2 class="sec" id="homeQuickH" hidden>Quick picks</h2>
+            <button class="btn small" id="homeCustomize" type="button"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Customize Home</button>
+          </div>
+          <div class="herowrap">
+            <button class="hero" id="heroOpen" type="button" aria-label="Open now playing">
+              <img class="heroglow" data-art alt="" hidden>
+              <img class="heroart" data-art alt="" hidden>
+              <span class="heroart empty" data-noart></span>
+              <span class="herotext">
+                <span class="herolabelrow"><span class="minibars"></span><span class="t2 herolabel" id="heroLabel" data-tr>Pick up where you left off</span></span>
+                <span class="t1 herotitle" data-title>Nothing playing</span>
+                <span class="t2 heroartist" data-artist></span>
+                <span class="t2 herofrom" id="heroFrom" hidden><span data-tr>From</span> <span id="heroFromName" data-notr></span></span>
+                <span class="heroprog"><span class="t2 herotime" data-pos>0:00</span><span class="herobar"><i data-heroprog></i></span><span class="t2 herotime" data-dur>0:00</span></span>
+              </span>
+            </button>
+            <button class="pb heroplay" data-toggle type="button" aria-label="Play">
+              <svg class="fi" data-iplay aria-hidden="true"><use href="#i-play"/></svg>
+              <svg class="fi" data-ipause hidden aria-hidden="true"><use href="#i-pause"/></svg>
+            </button>
+          </div>
+          <section id="homeQuick" class="homequick" aria-labelledby="homeQuickH" hidden>
+            <div id="homeQuickGrid" class="quickgrid"></div>
+          </section>
+        </div>
+        <div id="homeTiles" class="homeslot"></div>
+        <div id="homeRows" class="homeslot"></div>
+        <div id="homeBody" class="homeslot"></div>
       </div>
-      <div class="herowrap">
-        <button class="hero" id="heroOpen" type="button" aria-label="Open now playing">
-          <img class="heroglow" data-art alt="" hidden>
-          <img class="heroart" data-art alt="" hidden>
-          <span class="heroart empty" data-noart></span>
-          <span class="herotext">
-            <span class="herolabelrow"><span class="minibars"></span><span class="t2 herolabel" id="heroLabel" data-tr>Pick up where you left off</span></span>
-            <span class="t1 herotitle" data-title>Nothing playing</span>
-            <span class="t2 heroartist" data-artist></span>
-            <span class="heroprog"><span class="t2 herotime" data-pos>0:00</span><span class="herobar"><i data-heroprog></i></span><span class="t2 herotime" data-dur>0:00</span></span>
-          </span>
-        </button>
-        <button class="pb heroplay" data-toggle type="button" aria-label="Play">
-          <svg class="fi" data-iplay aria-hidden="true"><use href="#i-play"/></svg>
-          <svg class="fi" data-ipause hidden aria-hidden="true"><use href="#i-pause"/></svg>
-        </button>
-      </div>
-      <section id="homeQuick" class="homequick" aria-labelledby="homeQuickH" hidden>
-        <h2 class="sec" id="homeQuickH">Quick picks</h2>
-        <div id="homeQuickGrid" class="quickgrid"></div>
-      </section>
-      <div id="homeTiles" class="hometiles"></div>
-      <div id="homeRows"></div>
-      <div id="homeBody"></div>
     </section>
 
     <section class="view scroll off" id="view-search" aria-label="Search">

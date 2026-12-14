@@ -404,7 +404,7 @@ h1, h2, p { margin: 0; }
 @keyframes tickpop { 50% { scale: 1.18; } }
 @keyframes skelpulse { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) {
-  .savepop, .saverow.flip .tick, .spskel { animation: none; }
+  .savepop, .saverow.flip .tick, .spskel, .skelcard { animation: none; }
   .saverow .tick, .saverow .tick .ic { transition: none; }
 }
 .addfrom { margin: 16px 0 0; font-size: 13px; font-weight: 700; color: var(--muted); }
@@ -520,38 +520,78 @@ input[data-volume]:active::-webkit-slider-thumb { width: 2px; }
 
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* ---------- home: the current song leads, the rest follows ---------- */
-.homebar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
-.homegreet { min-width: 0; margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.herowrap { position: relative; min-width: 0; }
-.hero { position: relative; display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 28px; width: 100%; padding: 24px 24px 24px 24px; overflow: hidden; border-radius: 22px; background: var(--panel); text-align: left; }
+/* ---------- home: the current song and Quick picks side by side, then rows of square covers ---------- */
+.homewrap { container: home / inline-size; max-width: 1680px; margin: 0 auto; }
+.hometop { max-width: 1500px; }
+/* (Stacked: greeting, the song, the Quick picks heading with its pill, the tiles.) */
+.hometop { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "greet" "hero" "qh" "quick"; gap: 12px 28px; }
+.homegreet { grid-area: greet; margin: 4px 0 0; color: var(--muted); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quickhead { grid-area: qh; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 8px; }
+.quickhead .sec { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quickhead .btn { margin-left: auto; }
+.herowrap { grid-area: hero; position: relative; min-width: 0; }
+.homequick { grid-area: quick; display: flex; flex-direction: column; min-width: 0; }
+.hero { position: relative; display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 24px; width: 100%; height: 100%; padding: 20px; overflow: hidden; border-radius: 22px; background: var(--panel); text-align: left; }
 .heroglow { position: absolute; inset: -30%; width: 160%; height: 160%; max-width: none; object-fit: cover; filter: blur(46px) saturate(1.5) brightness(.6); }
 .hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--bg) 55%, transparent)); }
-.heroart { position: relative; z-index: 1; display: block; width: 190px; height: 190px; flex: none; object-fit: cover; border-radius: 10px; box-shadow: 0 14px 40px rgba(0, 0, 0, .45); }
-.herotext { position: relative; z-index: 1; display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; padding-right: 92px; }
+.heroart { position: relative; z-index: 1; display: block; width: 180px; height: 180px; flex: none; object-fit: cover; border-radius: 10px; box-shadow: 0 14px 40px rgba(0, 0, 0, .45); }
+.herotext { position: relative; z-index: 1; display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; align-self: stretch; }
 .herolabel { color: var(--text); font-weight: 600; }
-.herotitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; font-size: 30px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.herotitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; font-size: 24px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
 .heroartist { color: var(--text); font-size: 14px; }
-.heroprog { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+.herofrom { color: var(--text-2); font-size: 13px; }
+.heroprog { display: flex; align-items: center; gap: 12px; margin: 16px 66px 0 0; }
 .herotime { flex: none; color: var(--text-2); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .herobar { position: relative; flex: 1; height: 4px; overflow: hidden; border-radius: 999px; background: rgba(255, 255, 255, .22); }
 .herobar i { position: absolute; inset: 0; width: 100%; border-radius: 999px; background: var(--accent); transform-origin: 0 50%; scale: var(--p, 0) 1; transition: scale .3s linear; }
 .nosong .heroprog { display: none; }
-.heroplay { position: absolute; right: 28px; top: 50%; z-index: 2; width: 68px; height: 68px; translate: 0 -50%; }
-.hometiles { min-width: 0; }
-.hometiles .sec { margin-top: 30px; }
-.homequick .sec { margin-top: 30px; }
-.quickgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-/* (Fewer than a row: the tiles share the width, no empty column beside them.) */
-.quickgrid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
-.quickgrid:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.quicktile { display: flex; align-items: center; gap: 12px; min-width: 0; height: 48px; padding-right: 12px; overflow: hidden; border-radius: 10px; background: var(--panel); color: var(--text); text-align: left; transition: background-color .12s ease; }
+.heroplay { position: absolute; right: 20px; bottom: 20px; z-index: 2; width: 50px; height: 50px; border-radius: 25px; }
+.homeslot { min-width: 0; }
+
+.quickgrid { display: grid; grid-template-columns: repeat(var(--qc, 2), minmax(0, 1fr)); grid-auto-rows: 56px; gap: 12px; }
+.quicktile { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 0; height: 100%; padding-right: 12px; overflow: hidden; border-radius: 10px; background: var(--panel); color: var(--text); text-align: left; transition: background-color .12s ease; }
 .quicktile:hover { background: var(--raise); }
-.quicktile .quickart { display: block; flex: none; width: 48px; height: 48px; object-fit: cover; background: var(--raise); }
+.quicktile .quickart { display: block; flex: none; width: auto; height: 100%; aspect-ratio: 1; object-fit: cover; background: var(--raise); contain: size; }
+/* (contain: size — the picture's own pixel size must not decide how tall the tile is.) */
 .quicktile .quickname { min-width: 0; flex: 1; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.homerow .shelfhead { margin-top: 30px; }
-.homerow .shelfhead .sec { margin: 0 0 14px; }
-.homerow .shelf .sec { margin-top: 30px; }
+
+/* Wide enough for the song and the tiles side by side: the tiles' three rows share the card's height. */
+@container home (min-width: 960px) {
+  .hometop { grid-template-columns: minmax(380px, min(40%, 640px)) minmax(0, 1fr); grid-template-areas: "greet qh" "hero quick"; }
+  .quickgrid { flex: 1; grid-template-rows: repeat(var(--qr, 3), minmax(56px, 1fr)); grid-auto-rows: auto; align-content: start; }
+  .hometop.noquick { grid-template-areas: "greet qh" "hero ."; }
+  .hero { min-height: 212px; }
+  .quickhead { margin-top: 0; }
+}
+@container home (max-width: 520px) { .heroart { width: 120px; height: 120px; } .hero { gap: 16px; } }
+
+/* One row of square covers: arrows in the heading, no scrollbar, a play button on the cover. */
+.homerow { margin-top: 30px; min-width: 0; }
+.rowhead { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.rowhead .sec { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rowhead .textbtn { margin: 0 8px 0 0; flex: none; }
+.ib.round.rowarrow { width: 36px; height: 36px; }
+.rowarrow .ic { rotate: 90deg; }
+.rowarrow.next .ic { rotate: -90deg; }
+.rowarrow:disabled { opacity: .5; cursor: default; }
+.rowarrow:disabled:hover { background: var(--hover-2); color: var(--text-2); }
+.sqrow { --sq: 160px; display: flex; gap: 20px; overflow-x: auto; padding: 4px 0 6px; scrollbar-width: none; overscroll-behavior-x: contain; }
+.sqrow::-webkit-scrollbar { display: none; }
+.sq { position: relative; flex: none; width: var(--sq); }
+.sq .card { width: 100%; text-align: left; }
+.sq .cardart { transition: filter .12s ease; }
+.sq:hover .cardart, .sq:has(:focus-visible) .cardart { filter: brightness(1.08); }
+.sq .txt { gap: 2px; }
+.sqplay { position: absolute; left: calc(var(--sq) - 52px); top: calc(var(--sq) - 52px); display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: var(--text); color: var(--ink); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); opacity: 0; translate: 0 6px; transition: opacity .16s ease, translate .22s var(--ease), scale .12s ease; }
+.sqplay .fi { width: 24px; height: 24px; }
+.sq:hover .sqplay, .sq:has(:focus-visible) .sqplay { opacity: 1; translate: 0 0; }
+.sqplay:hover { scale: 1.06; }
+.sqplay:active { scale: .93; }
+.skelcard { pointer-events: none; animation: skelpulse 1.4s ease-in-out infinite; }
+.skelcard i { display: block; background: var(--raise); }
+.skelcard .skelart { width: var(--sq); height: var(--sq); border-radius: 10px; }
+.skelcard .skelln { height: 12px; margin-top: 10px; border-radius: 6px; }
+.skelcard .skelln.short { width: 60%; margin-top: 8px; }
 .homepick .setpanel { margin-top: 8px; }
 .homepick .setrow { min-height: 52px; padding: 8px 0; }
 .homepick .addfrom { margin: 20px 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
@@ -1066,7 +1106,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 @media (prefers-reduced-motion: reduce) {
   .ambient, .ambientveil, .toast, .bigbar { transition: none; }
   .ib.dlbusy .ic, .aidot { animation: none; }
-  .quicktile, .herobar i, .switch, .switch::before, .choicebtn, .choicearrow, .vistile { transition: none; }
+  .quicktile, .sq .cardart, .sqplay, .herobar i, .switch, .switch::before, .choicebtn, .choicearrow, .vistile { transition: none; }
   .choicelist:popover-open { animation: none; }
   .app, .nav.on .ic, [data-iplay], [data-ipause], .menu, .editor[open], .editor[open]::backdrop, .statbar, .addrow .t2 .ic { animation: none; }
   .ib, .btn, .chip, .tab, .pb, input[data-volume]::-webkit-slider-thumb { transition: none; }
@@ -1091,9 +1131,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 }
 
 @media (max-width: 1180px) {
-  .heroart { width: 140px; height: 140px; }
-  .hero { gap: 20px; }
-  .quickgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .libgrid { grid-template-columns: minmax(0, 1fr); }
   .libside { position: static; }
   .libscroll { max-height: 460px; }

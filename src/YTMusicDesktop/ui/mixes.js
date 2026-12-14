@@ -229,8 +229,10 @@ const Mixes = (() => {
     return wrap;
   }
 
+  const listeners = [];
   function changed() {
     renderLibrary();
+    listeners.forEach((f) => f());
     if (current === 'detail' && detailItem && detailItem.mix) fill(detailItem, $('view-detail').scrollTop);
   }
   window.addEventListener('storage', (e) => { if (e.key === 'telnes.' + KEY) changed(); });
@@ -372,5 +374,5 @@ const Mixes = (() => {
     });
   }
 
-  return { fill, fillAdd, savedIn, setIn, entryOfNow, entryOfVideo, renderLibrary, onState, onSpotifyPlayed, onKey, onPlayAsked, get playing() { return !!run; } };
+  return { fill, fillAdd, savedIn, setIn, list: all, coverOf, play, open, onChange(fn) { listeners.push(fn); }, entryOfNow, entryOfVideo, renderLibrary, onState, onSpotifyPlayed, onKey, onPlayAsked, get playing() { return !!run; }, get playingName() { return run ? run.name : ''; } };
 })();

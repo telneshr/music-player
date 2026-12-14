@@ -141,6 +141,24 @@ const Stats = (() => {
     };
   }
 
+  // The songs heard lately, newest first: the latest day first, and within a day the song heard for the
+  // first time that day last (the days keep songs in that order, so a song played twice in one day stays
+  // where it first came). Songs from Spotify are in too (their ids start with "sp:").
+  function recent(max = 20) {
+    const seen = new Set(), list = [];
+    for (const day of Object.keys(data.days).sort().reverse()) {
+      const ids = Object.keys(data.days[day]).reverse();
+      for (const id of ids) {
+        const song = data.songs[id];
+        if (!song || !song.t || seen.has(id)) continue;
+        seen.add(id);
+        list.push({ id, title: song.t, artist: song.a || '', art: song.art || '', artists: song.ar || [] });
+        if (list.length >= max) return list;
+      }
+    }
+    return list;
+  }
+
   const timeText = (secs) => {
     const m = Math.round(secs / 60);
     if (m < 1) return 'under a minute';
@@ -251,5 +269,5 @@ const Stats = (() => {
   }));
   window.addEventListener('beforeunload', save);
 
-  return { note, render, save, handOver, takeOver };
+  return { note, render, save, handOver, takeOver, recent };
 })();
