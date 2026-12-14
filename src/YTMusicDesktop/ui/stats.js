@@ -159,6 +159,16 @@ const Stats = (() => {
     return list;
   }
 
+  // Most played first (songs and artists), for Home: this month (days = 30) or all time (days = 0). A song
+  // needs one counted play; plays decide, listening time breaks a tie.
+  function top(days, max = 20) {
+    const sum = summary(days);
+    const songs = sum.songs.filter((x) => x.p > 0).sort((a, b) => b.p - a.p || b.s - a.s).slice(0, max)
+      .map((x) => ({ id: x.id, title: x.song.t, artist: x.song.a || '', art: x.song.art || '', artists: x.song.ar || [], plays: x.p }));
+    const artists = sum.artists.slice(0, max).map((a) => ({ name: a.name, browseId: a.browseId || '', art: a.art || '', secs: a.s }));
+    return { songs, artists };
+  }
+
   const timeText = (secs) => {
     const m = Math.round(secs / 60);
     if (m < 1) return 'under a minute';
@@ -269,5 +279,5 @@ const Stats = (() => {
   }));
   window.addEventListener('beforeunload', save);
 
-  return { note, render, save, handOver, takeOver, recent };
+  return { note, render, save, handOver, takeOver, recent, top };
 })();

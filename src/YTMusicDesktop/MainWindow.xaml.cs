@@ -797,6 +797,9 @@ public partial class MainWindow : Window
             case "spotifyBack":
                 SpotifyBack(id);
                 return;
+            case "spotifyList": // Home: a playlist of the person's, opened on the Spotify page (nothing is played)
+                OpenSpotifyList(id);
+                return;
             case "spApi": // Spotify's Web API, through the person's own developer app (SpotifyApi.cs)
                 SpApi(id);
                 return;
@@ -1367,7 +1370,7 @@ public partial class MainWindow : Window
         await ui.ExecuteScriptAsync("document.querySelector('#libPlaylists .grid .card').click();");
         await Task.Delay(3500);
         WindowState = WindowState.Normal;
-        foreach (var (w, h, size) in new[] { (1600, 950, "wide"), (1100, 720, "normal") })
+        foreach (var (w, h, size) in new[] { (2000, 1100, "xwide"), (1600, 950, "wide"), (1100, 720, "normal") })
         {
             Width = w; Height = h;
             await Task.Delay(1000);

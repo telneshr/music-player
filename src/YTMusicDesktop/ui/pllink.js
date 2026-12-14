@@ -441,5 +441,17 @@ const PlLink = (() => {
   $('spApiDash').addEventListener('click', () => send('openSpotifyDashboard'));
   $('spotifyOn').addEventListener('change', () => setTimeout(showSetting, 300));
 
-  return { open, showFor, answer, onFound, showSetting };
+  // ---------- for Home: the person's Spotify playlists, and one playlist's songs (nothing is changed) ----------
+  // The Web API when the person's own Spotify app is signed in, else the library beside the Spotify page.
+  async function homeLists() {
+    if (!spotifyIsOn()) return { ok: false, why: 'off' };
+    await apiStatus();
+    return Sp.lists();
+  }
+  async function homeSongs(id) {
+    if (!spotifyIsOn()) return { ok: false, why: 'off' };
+    await apiStatus();
+    return Sp.read(id);
+  }
+  return { open, showFor, answer, onFound, showSetting, homeLists, homeSongs };
 })();

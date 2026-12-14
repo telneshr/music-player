@@ -221,6 +221,21 @@ public partial class MainWindow
         Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "playTrack", album, track, title }));
     }
 
+    /// <summary>Home: a Spotify playlist is opened on the Spotify page, {playlist}. Nothing is played.</summary>
+    void OpenSpotifyList(string? ask)
+    {
+        var playlist = "";
+        try
+        {
+            using var doc = JsonDocument.Parse(ask ?? "{}");
+            playlist = doc.RootElement.TryGetProperty("playlist", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() ?? "" : "";
+        }
+        catch (JsonException) { }
+        if (!SpotifyIdShape.IsMatch(playlist) || !spotifyOn || Spotify.CoreWebView2 == null) return;
+        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "openPlaylist", playlist }));
+        ShowPage(true, true);
+    }
+
     // ---------- finding a song on Spotify ("Play from Spotify when it has the song") ----------
     /// <summary>The interface asks what Spotify has for these words: {q, id}. Its search page is read; nothing is played.</summary>
     void FindOnSpotify(string? ask)

@@ -712,6 +712,8 @@
 
   window.chrome.webview.addEventListener('message', (e) => {
     const c = e.data;
+    // Home: a playlist of the person's is opened on this page (only its page; nothing is played).
+    if (c && c.cmd === 'openPlaylist' && /^[A-Za-z0-9]{22}$/.test(c.playlist || '')) { go('/playlist/' + c.playlist, () => true, () => true).catch(() => {}); return; }
     if (c && c.cmd === 'plLists') { plLists(String(c.rid || '').slice(0, 40)).catch(() => post({ type: 'plLists', rid: c.rid, ok: false, lists: [] })); return; }
     if (c && c.cmd === 'plRead' && /^[A-Za-z0-9]{22}$/.test(c.playlist || '')) {
       plRead({ playlist: c.playlist, rid: String(c.rid || '').slice(0, 40) }).catch(() => post({ type: 'plRead', rid: c.rid, ok: false, why: 'failed', songs: [] }));

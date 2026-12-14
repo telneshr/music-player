@@ -12,6 +12,7 @@
 <!-- Google's Material Symbols (Apache License 2.0), drawn wherever <use href="#i-…"> points. -->
 <svg class="sprite" aria-hidden="true">
   <symbol id="i-search" viewBox="0 -960 960 960"><path d="M380-320q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l224 224q11 11 11 28t-11 28q-11 11-28 11t-28-11L532-372q-30 24-69 38t-83 14Zm0-80q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400Z"/></symbol>
+  <symbol id="i-spotify" viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></symbol>
   <symbol id="i-menu" viewBox="0 -960 960 960"><path d="M160-240q-17 0-28.5-11.5T120-280q0-17 11.5-28.5T160-320h640q17 0 28.5 11.5T840-280q0 17-11.5 28.5T800-240H160Zm0-200q-17 0-28.5-11.5T120-480q0-17 11.5-28.5T160-520h640q17 0 28.5 11.5T840-480q0 17-11.5 28.5T800-440H160Zm0-200q-17 0-28.5-11.5T120-680q0-17 11.5-28.5T160-720h640q17 0 28.5 11.5T840-680q0 17-11.5 28.5T800-640H160Z"/></symbol>
   <symbol id="i-playing" viewBox="0 -960 960 960"><path d="M287-167q-47-47-47-113t47-113q47-47 113-47 23 0 42.5 5.5T480-418v-382q0-17 11.5-28.5T520-840h160q17 0 28.5 11.5T720-800v80q0 17-11.5 28.5T680-680H560v400q0 66-47 113t-113 47q-66 0-113-47Z"/></symbol>
   <symbol id="i-playlists" viewBox="0 -960 960 960"><path d="M640-160q-50 0-85-35t-35-85q0-50 35-85t85-35q11 0 21 1.5t19 6.5v-288q0-17 11.5-28.5T720-720h120q17 0 28.5 11.5T880-680q0 17-11.5 28.5T840-640h-80v360q0 50-35 85t-85 35ZM160-320q-17 0-28.5-11.5T120-360q0-17 11.5-28.5T160-400h240q17 0 28.5 11.5T440-360q0 17-11.5 28.5T400-320H160Zm0-160q-17 0-28.5-11.5T120-520q0-17 11.5-28.5T160-560h400q17 0 28.5 11.5T600-520q0 17-11.5 28.5T560-480H160Zm0-160q-17 0-28.5-11.5T120-680q0-17 11.5-28.5T160-720h400q17 0 28.5 11.5T600-680q0 17-11.5 28.5T560-640H160Z"/></symbol>
@@ -122,9 +123,8 @@
   <div class="views">
     <section class="view scroll off" id="view-home" aria-label="Home">
       <h1 class="sr">Home</h1>
-      <div class="homewrap">
+      <div class="homewrap" id="homeWrap">
         <div class="hometop" id="homeTop">
-          <p class="homegreet" id="homeGreet">Good evening</p>
           <div class="quickhead">
             <h2 class="sec" id="homeQuickH" hidden>Quick picks</h2>
             <button class="btn small" id="homeCustomize" type="button"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Customize Home</button>
@@ -151,7 +151,6 @@
             <div id="homeQuickGrid" class="quickgrid"></div>
           </section>
         </div>
-        <div id="homeTiles" class="homeslot"></div>
         <div id="homeRows" class="homeslot"></div>
         <div id="homeBody" class="homeslot"></div>
       </div>
@@ -871,7 +870,7 @@
 
 <dialog id="homeDialog" class="editor small homepick" aria-labelledby="homeDialogH">
   <h2 class="sec first" id="homeDialogH">Customize Home</h2>
-  <p class="t2 wrap">Choose which rows Home shows under Quick picks.</p>
+  <p class="t2 wrap">Choose which rows Home shows under Quick picks, and in what order.</p>
   <div id="homeDialogBody"></div>
   <div class="editbtns"><span class="spacer"></span><button class="btn primary" id="homeDialogDone" type="button">Done</button></div>
 </dialog>
