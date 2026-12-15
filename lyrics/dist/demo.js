@@ -357,7 +357,11 @@
     }
     return labels.size >= 2 ? [...found] : [];
   }
-  var SECTION = /^[\[\(]?\s*(verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)(?:\b|(?=\d))[^\]\)]*[\]\)]?:?$/i;
+  var SECTION_WORD = "(?:verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)";
+  var SECTION = new RegExp(
+    `^(?:[\\[\\(]\\s*${SECTION_WORD}(?:\\b|(?=\\d))[^\\]\\)]*[\\]\\)]\\s*:?|${SECTION_WORD}\\s*\\d*\\s*\\(?(?:[x×]\\s*\\d+)?\\)?\\s*(?::.*)?)$`,
+    "i"
+  );
   var SAME_SONG = /\b(remaster|radio|single|original|album\s+version|mono|stereo|clean|explicit)/i;
   var DASH_VERSION = /\s+[-–—]\s+([^-–—()[\]]*\b(remix|mix|edit|version|versi[oó]n|live|acoustic|unplugged|instrumental|karaoke|sped up|slowed|rework|bootleg|vip|extended|club|dub|demo)\b[^-–—()[\]]*)$/i;
   function dashVersion(t) {

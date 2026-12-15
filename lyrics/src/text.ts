@@ -55,8 +55,14 @@ export function writtenSpeakers(texts: string[]): string[] {
   }
   return labels.size >= 2 ? [...found] : [];
 }
-// (A number may follow with no space: "[Strofa1: Iggy Biznis]".)
-export const SECTION =/^[\[\(]?\s*(verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)(?:\b|(?=\d))[^\]\)]*[\]\)]?:?$/i;
+// (A number may follow with no space: "[Strofa1: Iggy Biznis]".) Without brackets a heading is the word
+// alone, a number or "x2" after it, or a name after a colon ("Verse 2", "Chorus:", "Verse 1: Iggy"): a sung
+// line that starts with one of the words isn't one ("Break it down by shapes and sizes", My Type by Saint
+// Motel, 2026-12-15: it was hidden as a heading, in every source's lyrics and in the user's own).
+const SECTION_WORD = '(?:verse|chorus|hook|bridge|intro|outro|refren|refrain|strofa|pre-?chorus|post-?chorus|coro|estribillo|interlude|drop|break)';
+export const SECTION = new RegExp(
+  `^(?:[\\[\\(]\\s*${SECTION_WORD}(?:\\b|(?=\\d))[^\\]\\)]*[\\]\\)]\\s*:?` +
+  `|${SECTION_WORD}\\s*\\d*\\s*\\(?(?:[x×]\\s*\\d+)?\\)?\\s*(?::.*)?)$`, 'i');
 
 // A version after a dash, as Spotify names it, in brackets, as YouTube Music and LRCLIB do:
 // "Old Town Road (feat. Billy Ray Cyrus) - Remix" -> "Old Town Road (feat. Billy Ray Cyrus) (Remix)".

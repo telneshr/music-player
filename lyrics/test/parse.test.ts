@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLRC, parseLyricsfile, splitTranslations, borrowedTr } from '../src/parse.ts';
-import { norm } from '../src/text.ts';
+import { norm, SECTION } from '../src/text.ts';
 import type { Line } from '../src/types.ts';
 import { toLyricsfile } from '../demo/songs.ts';
 
@@ -126,4 +126,11 @@ test('Unison\'s [bg:...] mark becomes backing vocals in brackets, never shown as
   assert.equal(l.words!.length, 4);
   assert.equal(l.words![3].end, 2.5);
   assert.equal(parseLRC('[00:01.00]hold on [bg: oh no]')[0].text, 'hold on (oh no)');
+});
+
+test('a sung line starting with a section word is not a heading (My Type: "Break it down…")', () => {
+  for (const s of ['Chorus', 'Verse 2', 'Chorus:', 'Verse 1: Iggy', '[Strofa1: Iggy Biznis]', '(Bridge)', 'Hook x2', 'Chorus (x2)', '[Break]', 'Drop'])
+    assert.ok(SECTION.test(s), s);
+  for (const s of ['Break it down by shapes and sizes', "Drop it like it's hot", 'Hook me up', 'Intro to love'])
+    assert.ok(!SECTION.test(s), s);
 });
