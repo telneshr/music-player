@@ -7739,7 +7739,7 @@ ${JSON.stringify(lines)}` }] }],
     /** Can lines of the lyrics shown be marked as timed wrong, to be timed again: the AI timed them. */
     canMarkWrong() {
       const s = this.showing, key = this.key;
-      if (!s || !key || this.model.kind !== "synced" || !this.aiRequest(null, true)) return false;
+      if (!s || !key || this.model.kind !== "synced" || !this.aiCanTime(true)) return false;
       if (s.yourWords) {
         const y = this.yourWordsShown();
         return !!(y && y.timed);
@@ -7765,6 +7765,22 @@ ${JSON.stringify(lines)}` }] }],
         return null;
       });
     }
+    /** Whether the AI may time the words shown (what aiRequest would ask for), without asking: only
+     *  looks. (aiRequest notes what it asked for, to check the answer against: menus asking it only to
+     *  offer the AI replaced that note, so when the lyrics shown changed while the AI listened, its answer
+     *  was refused. Run Away, 2026-12-16: back on Spotify, no timing came.) */
+    aiCanTime(marking = false) {
+      return !!this.aiTimable(marking);
+    }
+    aiTimable(marking) {
+      const key = this.key;
+      if (!key || this.timing || !this.aiMayTime(key, marking)) return null;
+      const base = this.aiBase(key);
+      if (!base) return null;
+      const all = toLatin(textLines(base).join(" ")).normalize("NFKD").toLowerCase().replace(/\s+/g, "");
+      if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
+      return base;
+    }
     /** What the AI needs to time this song's words: LRCLIB's lines, each with when it starts (as shown, so
      *  in the song's own time; null for lyrics not timed by line: then the AI finds the lines itself, from
      *  the whole song), split into words as a timing numbers them. Null when it mustn't: only over
@@ -7775,13 +7791,9 @@ ${JSON.stringify(lines)}` }] }],
      *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently.
      *  marking: asked for lines marked (a timing by hand may be, for those lines only). */
     aiRequest(fixes, marking = !!(fixes && fixes.length)) {
-      const key = this.key;
-      if (!key || this.timing || !this.aiMayTime(key, marking)) return null;
-      const base = this.aiBase(key);
-      if (!base) return null;
+      const key = this.key, base = this.aiTimable(marking);
+      if (!key || !base) return null;
       const lines = textLines(base), times = textLineTimes(base), sh = base.shift || 0;
-      const all = toLatin(lines.join(" ")).normalize("NFKD").toLowerCase().replace(/\s+/g, "");
-      if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
       const reps = lines.map((l) => HEADING.test(l) ? 1 : repeatsOf(wordsOf(l)));
       const empty = base.syncedLyrics ? parseLRC(base.syncedLyrics).filter((l) => !(l.text || "").trim()).map((l) => l.t) : [];
       const stopOf = (i) => {
@@ -7849,10 +7861,10 @@ ${JSON.stringify(lines)}` }] }],
           if (!words.length) out[q2] = { ...out[q2], fix: [...line], was: lineWas, ...start != null ? { start } : {} };
           else if (words.length === 1 && !line.size) out[q2] = { ...out[q2], fix: [...words[0].fix], was: words[0].was, ...words[0].end != null ? { wasEnd: words[0].end } : {}, word: words[0].at, ...words[0].start != null ? { start: words[0].start } : {} };
           else {
-            const all2 = /* @__PURE__ */ new Set([...line, ...words.flatMap((w) => [...w.fix])]);
+            const all = /* @__PURE__ */ new Set([...line, ...words.flatMap((w) => [...w.fix])]);
             out[q2] = {
               ...out[q2],
-              fix: [...all2],
+              fix: [...all],
               was: lineWas,
               lineFix: [...line],
               ...start != null ? { start } : {},
@@ -10525,7 +10537,7 @@ ${JSON.stringify(lines)}` }] }],
             this.toast("Those lyrics couldn’t be kept: no lines in them.", 4e3);
             return;
           }
-          this.toast(this.onAiTime && e.aiRequest() ? "Lyrics saved on this PC. Right-click a line to time the words with AI." : "Lyrics saved on this PC.", 5e3);
+          this.toast(this.onAiTime && e.aiCanTime() ? "Lyrics saved on this PC. Right-click a line to time the words with AI." : "Lyrics saved on this PC.", 5e3);
         }
       });
     }
@@ -10696,7 +10708,7 @@ ${JSON.stringify(lines)}` }] }],
           e.checkLocalSync(true);
           this.toast("Timing checked: telnes-sync", 2500);
         }) : null,
-        this.onAiTime && e.aiRequest() ? this.menuEntry(again ? "Time the words with AI again" : "Time the words with AI", () => this.aiTime()) : null,
+        this.onAiTime && e.aiCanTime() ? this.menuEntry(again ? "Time the words with AI again" : "Time the words with AI", () => this.aiTime()) : null,
         e.canTimeWords() ? this.menuEntry(mine ? "Time the words again yourself" : "Time the words yourself", () => this.startTiming(item)) : null,
         mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
         e.canShift() ? this.menuEntry("Shift the whole timing…", () => this.openShift(near())) : null,

@@ -1117,7 +1117,7 @@ export class LyricsEngine implements LyricsHost {
   /** Can lines of the lyrics shown be marked as timed wrong, to be timed again: the AI timed them. */
   canMarkWrong(): boolean {
     const s = this.showing, key = this.key;
-    if (!s || !key || this.model.kind !== 'synced' || !this.aiRequest(null, true)) return false;
+    if (!s || !key || this.model.kind !== 'synced' || !this.aiCanTime(true)) return false;
     if (s.yourWords) { const y = this.yourWordsShown(); return !!(y && y.timed); }
     return !!s.mine && this.ownTimingMade(key) != null;
   }
@@ -1137,6 +1137,22 @@ export class LyricsEngine implements LyricsHost {
       return null;
     });
   }
+  /** Whether the AI may time the words shown (what aiRequest would ask for), without asking: only
+   *  looks. (aiRequest notes what it asked for, to check the answer against: menus asking it only to
+   *  offer the AI replaced that note, so when the lyrics shown changed while the AI listened, its answer
+   *  was refused. Run Away, 2026-12-16: back on Spotify, no timing came.) */
+  aiCanTime(marking = false): boolean { return !!this.aiTimable(marking); }
+  private aiTimable(marking: boolean): LrcRecord | null {
+    const key = this.key;
+    if (!key || this.timing || !this.aiMayTime(key, marking)) return null;
+    const base = this.aiBase(key);
+    if (!base) return null;
+    // Lyrics in Cyrillic or Greek go to the AI in Latin letters, the only ones it knows (shown as they are):
+    // the Serbian upload of Igraj i pobedi, all Cyrillic, wasn't offered at all (2026-12-03).
+    const all = toLatin(textLines(base).join(' ')).normalize('NFKD').toLowerCase().replace(/\s+/g, '');
+    if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
+    return base;
+  }
   /** What the AI needs to time this song's words: LRCLIB's lines, each with when it starts (as shown, so
    *  in the song's own time; null for lyrics not timed by line: then the AI finds the lines itself, from
    *  the whole song), split into words as a timing numbers them. Null when it mustn't: only over
@@ -1147,15 +1163,9 @@ export class LyricsEngine implements LyricsHost {
    *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently.
    *  marking: asked for lines marked (a timing by hand may be, for those lines only). */
   aiRequest(fixes?: { item: number; fix: string[]; word?: number; start?: number }[] | null, marking = !!(fixes && fixes.length)): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[]; shown?: (number | null)[]; shownEnd?: (number | null)[]; guess?: boolean }[] } | null {
-    const key = this.key;
-    if (!key || this.timing || !this.aiMayTime(key, marking)) return null;
-    const base = this.aiBase(key);
-    if (!base) return null;
+    const key = this.key, base = this.aiTimable(marking);
+    if (!key || !base) return null;
     const lines = textLines(base), times = textLineTimes(base), sh = base.shift || 0;
-    // Lyrics in Cyrillic or Greek go to the AI in Latin letters, the only ones it knows (shown as they are):
-    // the Serbian upload of Igraj i pobedi, all Cyrillic, wasn't offered at all (2026-12-03).
-    const all = toLatin(lines.join(' ')).normalize('NFKD').toLowerCase().replace(/\s+/g, '');
-    if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
     // A line marked to be sung more than once ("Doso ovdje x4"): its words go that many times over.
     const reps = lines.map((l) => (HEADING.test(l) ? 1 : repeatsOf(wordsOf(l))));
     // Where the singing stops after a line, as LRCLIB marks it (an empty timed line before the next one).

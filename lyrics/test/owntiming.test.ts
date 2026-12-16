@@ -1177,3 +1177,16 @@ test("the upload a song was timed on is found by its id when LRCLIB's search mis
   assert.ok(asked.some((u) => /\/get\/123456/.test(u)));
   assert.ok(e.choices!.some((c) => c.source === 'LRCLIB'));
 });
+
+test('asking whether the AI may time a song only looks: it doesn\'t change what an answer is checked against', async () => {
+  const e = engine();
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  // (Nothing asked yet: an answer is refused, also after the menus looked.)
+  assert.equal(e.aiCanTime(), true);
+  assert.equal(e.canMarkWrong(), false);
+  assert.equal(e.saveAiTiming(e.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]]), false);
+  const req = e.aiRequest()!;
+  assert.equal(e.aiCanTime(), true);
+  assert.equal(e.saveAiTiming(req.key, [[2.1, 2.5, 2.9, 3.2, 3.6], [], [6.2, 6.7]]), true);
+});

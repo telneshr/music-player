@@ -1004,7 +1004,7 @@ export class LyricsView {
       onGo: (text) => {
         if (!text.trim()) { if (before) { e.deleteYourWords(); this.toast('Your lyrics for this song are deleted.', 4000); } return; }
         if (!e.saveYourWords(text)) { this.toast('Those lyrics couldn’t be kept: no lines in them.', 4000); return; }
-        this.toast(this.onAiTime && e.aiRequest() ? 'Lyrics saved on this PC. Right-click a line to time the words with AI.' : 'Lyrics saved on this PC.', 5000);
+        this.toast(this.onAiTime && e.aiCanTime() ? 'Lyrics saved on this PC. Right-click a line to time the words with AI.' : 'Lyrics saved on this PC.', 5000);
       },
     });
   }
@@ -1138,7 +1138,7 @@ export class LyricsView {
     const again = mine || !!(yours && yours.timed), local = e.localSync();
     return [
       local && !local.checked ? this.menuEntry('The timing is right', () => { e.checkLocalSync(true); this.toast('Timing checked: telnes-sync', 2500); }) : null,
-      this.onAiTime && e.aiRequest() ? this.menuEntry(again ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
+      this.onAiTime && e.aiCanTime() ? this.menuEntry(again ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
       e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again yourself' : 'Time the words yourself', () => this.startTiming(item)) : null,
       mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
       e.canShift() ? this.menuEntry('Shift the whole timing…', () => this.openShift(near())) : null,
