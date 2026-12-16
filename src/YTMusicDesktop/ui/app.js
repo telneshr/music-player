@@ -638,6 +638,19 @@ function youTubeTwin(s) {
   })());
   return ytTwins.get(s.id);
 }
+// Spotify's page got stuck on a song (it says it plays, no sound comes, the time stays at 0:00; Sofia by
+// Alvaro Soler, 2026-12-16): the same song plays from YouTube Music instead.
+async function onSpotifyStuck(m) {
+  toast('Spotify couldn\'t start this song. Looking for it on YouTube Music…', true);
+  const twin = await youTubeTwin({ ...m, id: m.id || 'stuck:' + m.title });
+  if (!twin || !twin.endpoint || !twin.endpoint.watchEndpoint) {
+    toast(twinSearchFailed ? 'Spotify couldn\'t start this song, and YouTube Music didn\'t answer the search. Try playing it again.'
+      : 'Spotify couldn\'t start this song, and it wasn\'t found on YouTube Music. Try playing it again.');
+    return;
+  }
+  toast('Spotify couldn\'t start this song, so it plays from YouTube Music.');
+  send('play', 0, JSON.stringify({ watchEndpoint: twin.endpoint.watchEndpoint }));
+}
 // The twin of the Spotify song playing, once found (item: null while looking, or when there is none).
 let spotifyTwin = { id: '', item: null, looking: false };
 function lookForTwin(s) {
@@ -4300,6 +4313,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'spotifyPlayed') { if (!onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
+  else if (m.type === 'spotifyStuck') onSpotifyStuck(m);
   else if (m.type === 'spApi' || m.type === 'spPage') PlLink.answer(m);
   else if (m.type === 'spotifyFound') { if (!PlLink.onFound(m) && !onSpotifySaveFound(m) && !onSpotifyQueueFound(m)) onSpotifyFound(m); }
   else if (m.type === 'spotifyLoaded') { spotifyLoaded = String(m.id || ''); checkSpotifyWaits(); }

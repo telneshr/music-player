@@ -207,6 +207,33 @@
     });
   };
 
+  // ---------- a song that never starts ----------
+  // Spotify's button says it plays here (no "Playing on" another device), yet no sound comes and the bar
+  // stays put: the page is stuck on that song (Sofia by Alvaro Soler, 2026-12-16: 0:00 with "pause" shown,
+  // while the app showed "play"; other songs played). After 5 s it's pressed again once; after 12 s the page
+  // is paused and the app is told, so it plays the song from YouTube Music instead. Once per song.
+  let stuck = { key: '', bar: -1, since: 0, tried: false, told: false };
+  const watchStuck = () => {
+    const m = ms && ms.metadata, title = (m && m.title) || barTitle(), b = bar();
+    const at = b ? Number(b.value) : -1, key = songId(title) || title, now = performance.now();
+    if (key !== stuck.key || at !== stuck.bar || !playsElsewhere() || otherDevice()) {
+      if (key !== stuck.key) stuck = { key, bar: at, since: now, tried: false, told: false };
+      else { stuck.bar = at; stuck.since = now; }
+      return;
+    }
+    const hung = now - stuck.since;
+    if (hung > 5000 && !stuck.tried) {
+      stuck.tried = true;
+      // (Spotify's own button, off and on: the sound element kept may still be the song before's.)
+      click('control-button-playpause');
+      setTimeout(() => { if (!playsElsewhere() && !playsHere()) click('control-button-playpause'); }, 800);
+    } else if (hung > 12000 && !stuck.told && title) {
+      stuck.told = true;
+      click('control-button-playpause');
+      post({ type: 'stuck', source: 'spotify', id: songId(title), title, artist: m ? m.artist : '', album: m ? m.album : '', dur: songLength(), pos: Math.max(0, at / 1000) });
+    }
+  };
+
   // ---------- Up next: what Spotify's own queue panel lists ----------
   // The panel is opened on this hidden page (once, and again if it closes) and read as it changes: the
   // song playing, then what's next. Its rows have no song addresses, so a song is known by its place and
@@ -755,4 +782,5 @@
 
   setInterval(sendState, 500);
   setInterval(sendQueue, 1000);
+  setInterval(watchStuck, 1000);
 })();

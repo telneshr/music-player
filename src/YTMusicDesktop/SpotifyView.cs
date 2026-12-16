@@ -123,6 +123,15 @@ public partial class MainWindow
         var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
         if (type == "error") { Log("spotify command failed " + json); return; }
         if (type == "played") { SpotifyPlayed(root); return; }
+        // (A song the page never started: the interface plays it from YouTube Music. Names and times only.)
+        if (type == "stuck")
+        {
+            Log("spotify song never started");
+            string Str(string n) => root.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? (v.GetString() ?? "")[..Math.Min(300, (v.GetString() ?? "").Length)] : "";
+            double Num(string n) => root.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
+            if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyStuck", source = "spotify", id = Str("id"), title = Str("title"), artist = Str("artist"), album = Str("album"), dur = Num("dur"), pos = Num("pos") }));
+            return;
+        }
         if (type == "found") { SpotifyFound(root); return; }
         if (type == "queued") { SpotifyQueued(root); return; }
         if (type == "savedIn") { SpotifySavedInAnswer(root); return; }
