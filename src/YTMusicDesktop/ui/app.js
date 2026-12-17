@@ -172,6 +172,21 @@ const setText = (e, text) => { if (e.textContent !== text) e.textContent = text;
 // a second, the name on screen is checked; if it can't be seen it's noted (how it looked, never the name)
 // and put back: its movements stopped, its own style cleared, the text written anew.
 let titleCheckAt = 0, titleNoted = '';
+// Which style rules that match the name set how it shows (selectors only), to find what hides it.
+function titleRules(e) {
+  const out = [];
+  const walk = (rules) => {
+    for (const r of rules || []) {
+      if (r.cssRules && !r.selectorText) { walk(r.cssRules); continue; }
+      if (!r.selectorText || !/visibility|opacity|content-visibility|display/.test(r.style ? r.style.cssText : '')) continue;
+      try { if (e.matches(r.selectorText)) out.push(r.selectorText.slice(0, 60)); } catch { /* (a selector this page can't test) */ }
+    }
+  };
+  for (const s of [...document.styleSheets, ...(document.adoptedStyleSheets || [])]) {
+    try { walk(s.cssRules); } catch { out.push('(unreadable sheet)'); }
+  }
+  return out.slice(0, 8).join('|') || 'none';
+}
 function checkTitleShown(text) {
   const now = performance.now();
   if (now - titleCheckAt < 1000) return;
@@ -199,6 +214,7 @@ function checkTitleShown(text) {
       'rect=' + Math.round(r.x) + ',' + Math.round(r.y) + ',' + Math.round(r.width) + 'x' + Math.round(r.height),
       'len=' + e.textContent.length + '/' + text.length, 'nodes=' + e.childNodes.length, 'color=' + cs.color, 'font=' + cs.fontFamily.slice(0, 40) + '/' + cs.fontWeight,
       'anims=' + anims.map((a) => a.playState + '@' + Math.round(Number(a.currentTime) || 0)).join('|'), 'up=' + up.join(' < '),
+      'attrs=' + [...e.attributes].map((a) => a.name).join(','), 'rules=' + titleRules(e),
     ].join(' ');
     const key = String(state.id) + ':' + up[0];
     if (titleNoted !== key) { titleNoted = key; send('uiProblem', 0, note); }
@@ -206,6 +222,10 @@ function checkTitleShown(text) {
     e.removeAttribute('style');
     e.textContent = '';
     e.textContent = text;
+    // Clearing its style and text wasn't enough: from 2026-12-17 the name itself read visibility:hidden
+    // with no rule of telnes' own saying so, and stayed hidden on every song. So it's made seen outright.
+    e.style.setProperty('visibility', 'visible', 'important');
+    e.style.setProperty('opacity', '1', 'important');
   }
 }
 
