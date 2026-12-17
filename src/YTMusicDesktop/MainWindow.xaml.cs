@@ -1714,6 +1714,10 @@ public partial class MainWindow : Window
 
     public void ShowFromTray()
     {
+        // Started with --minimized, ShowActivated stayed false; WPF refuses to Show a maximized window
+        // that way and the app crashed when opened from the tray after closing it to the tray
+        // (2026-12-15/16). Opening it here is meant to take the focus anyway.
+        ShowActivated = true;
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
