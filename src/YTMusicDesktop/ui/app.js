@@ -721,6 +721,9 @@ function staleAfterSeek(s) {
 
 // ---------- picking up where you left off ----------
 // Nothing is playing when the app opens, so the last song waits, ready to continue when you press play.
+// When the music stopped (a switch in Settings, off unless turned on; for falling asleep to it): the last
+// moment a song was heard playing, kept every 5 s while one plays, so it's right to within seconds.
+let stopTimeOn = stored('stopTimeOn', false);
 let lastSong = stored('lastSong', null), resuming = false, resumeStarted = false, resumeTo = null, lastSongSaved = 0;
 // YouTube often reloads the last queue itself when the page opens, but from the start of the song.
 // The song then waits at its saved place, and goes there once it starts: seeking earlier would start it.
@@ -775,6 +778,7 @@ function noteRealSong(s) {
   const now = performance.now(), same = lastSong && s.id === lastSong.id;
   if (same && (s.playing ? now - lastSongSaved < 5000 : Math.abs(s.pos - lastSong.pos) < 1)) return;
   lastSongSaved = now;
+  if (s.playing && stopTimeOn) store('heardAt', Date.now());
   const links = queueNow.find((t) => t.selected && t.id === s.id) || {};
   // (A song from Spotify too: telnes kept only YouTube Music's, so after a restart an older song from there
   // waited instead of the one last heard, 2026-12-10.)
@@ -2952,8 +2956,21 @@ function playingFrom(s) {
   const known = [...railItems, ...homeRecent].find((i) => browseIdOf(i).replace(/^VL/, '') === id);
   return known ? known.title : '';
 }
-// "Playing", "Paused · 1:24 left", or the invitation to carry on.
+const STOP_SHOWN_AFTER_MS = 10 * 60 * 1000; // (a pause of a moment is still just "Paused")
+function stoppedLabel() {
+  const at = Number(stored('heardAt', 0));
+  if (!stopTimeOn || !at) return '';
+  const when = new Date(at), today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = Math.round((today - new Date(when.getFullYear(), when.getMonth(), when.getDate())) / 86400000);
+  const time = when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (days === 0) return `Stopped today at ${time}`;
+  if (days === 1) return `Stopped yesterday at ${time}`;
+  return `Stopped on ${when.getDate()}.${when.getMonth() + 1}. at ${time}`;
+}
+// "Playing", "Paused · 1:24 left", when it stopped, or the invitation to carry on.
 function heroContext(s) {
+  const stopped = !s.playing && (resuming || !s.title || Date.now() - Number(stored('heardAt', 0)) > STOP_SHOWN_AFTER_MS) ? stoppedLabel() : '';
+  if (stopped) return stopped;
   if (!s.title || resuming) return 'Pick up where you left off';
   if (s.playing) return 'Playing';
   return s.dur > 0 ? 'Paused · ' + fmt(Math.max(0, Math.round(s.dur - s.pos))) + ' left' : 'Paused';
@@ -3966,6 +3983,15 @@ const showUpdate = (m) => {
     : 'Checks for new versions on its own.';
 };
 $('autoUpdate').addEventListener('change', () => send('setAutoUpdate', $('autoUpdate').checked ? 1 : 0));
+// (Turned off, the time kept is forgotten too.)
+$('stopTimeOn').checked = stopTimeOn;
+$('stopTimeOn').addEventListener('change', () => {
+  stopTimeOn = $('stopTimeOn').checked;
+  store('stopTimeOn', stopTimeOn);
+  if (stopTimeOn && state.playing) store('heardAt', Date.now());
+  if (!stopTimeOn) store('heardAt', 0);
+  if (lastStateSeen) showHeroContext(lastStateSeen);
+});
 
 // The language (see i18n.js): the app keeps it (setup or Windows' own language picks it at first); this
 // copy shows it straight away at the next start, before the app has said.
