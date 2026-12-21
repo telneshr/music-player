@@ -159,3 +159,66 @@ test('Clear stats also empties the database', async () => {
 });
 
 module.exports = { load, song, day };
+
+const SP = (n, title) => `sp:${String(n).padEnd(22, 'A')}:${title}`;
+// One play of each song today, in this order, 40 s each unless given.
+function heard(list, extra = {}) {
+  const songs = {}, today = {};
+  list.forEach(([id, t, a, s = 40]) => { songs[id] = song(t, a, s, 1); today[id] = [s, 1]; });
+  return load({ songs, days: { [day(0)]: today } }, extra);
+}
+const ids = (list) => plain(list.map((x) => x.id));
+
+test('the same song from YouTube Music and Spotify shows once, added together', () => {
+  const app = heard([['yt1', 'Paper Boats (Official Video)', 'Demo Band', 100], [SP(1, 'Paper Boats'), 'Paper Boats - Remastered 2011', 'Demo Band', 60]]);
+  for (const days of [7, 30, 0]) {
+    const top = app.stats.top(days);
+    assert.deepEqual(plain(top.songs.map((x) => [x.id, x.plays])), [['yt1', 2]], `days = ${days}`);
+    assert.deepEqual(plain(top.artists.map((a) => [a.name, a.secs])), [['Demo Band', 160]]);
+  }
+  assert.deepEqual(ids(app.stats.recent()), [SP(1, 'Paper Boats')]); // (heard last)
+});
+
+test('a guest or a soundtrack credit written differently is still the same song', () => {
+  const app = heard([
+    ['yt1', 'Stone River (feat. Guest Act)', 'Demo Band'], [SP(1, 'x'), 'Stone River', 'Demo Band, Guest Act'],
+    ['yt2', 'Glass House', 'Other Act'], [SP(2, 'y'), 'Glass House - From the series "Made Up"', 'Other Act'],
+    ['yt3', 'Demo Band - Night Bus (Official Audio)', 'Demo Band'], [SP(3, 'z'), 'Night Bus', 'Demo Band'],
+  ]);
+  assert.deepEqual(ids(app.stats.top(7).songs).sort(), ['yt1', 'yt2', 'yt3']);
+  assert.equal(app.stats.recent().length, 3);
+});
+
+test('remixes, live versions, other artists, other guests and two YouTube uploads stay apart', () => {
+  const list = [
+    ['yt1', 'Paper Boats', 'Demo Band'], [SP(1, 'a'), 'Paper Boats (Some DJ Remix)', 'Demo Band'],
+    [SP(2, 'b'), 'Paper Boats - Live at the Hall', 'Demo Band'], [SP(3, 'c'), 'Paper Boats', 'Cover Act'],
+    [SP(4, 'd'), 'Paper Boats (with Guest Act)', 'Demo Band, Guest Act'], [SP(5, 'e'), 'Paper Boats', 'Cover Act, Demo Band'],
+    ['yt2', 'Paper Boats (Live)', 'Demo Band'], ['yt3', 'Paper Boats', 'Demo Band'],
+    ['yt4', '???', 'Demo Band'], [SP(6, 'f'), '!!!', 'Demo Band'],
+    // (A guest named only among the artists, and a live session that says where it is from.)
+    ['yt5', 'Night Bus', 'Demo Band, Guest Act, Some Show'], [SP(7, 'g'), 'Night Bus', 'Demo Band, Some Show'],
+    ['yt6', 'Glass House', 'Demo Band'], [SP(8, 'h'), 'Glass House (From the Basement)', 'Demo Band'],
+  ];
+  const app = heard(list);
+  assert.equal(app.stats.top(7).songs.length, list.length);
+  assert.equal(app.stats.recent().length, list.length);
+});
+
+test('a Spotify row on the Stats page plays through Spotify and has no YouTube id', () => {
+  const app = heard([[SP(1, 'Only There'), 'Only There', 'Demo Band', 90], ['yt1', 'Only Here', 'Demo Band', 40]]);
+  app.stats.render();
+  const [spotify, youtube] = app.rows.filter((r) => r.item.title.startsWith('Only'));
+  assert.equal(spotify.item.id, undefined);
+  assert.equal(spotify.item.endpoint, undefined);
+  spotify.onClick();
+  youtube.onClick();
+  assert.deepEqual(app.played, [['sp', SP(1, 'Only There')], ['yt', 'yt1']]);
+});
+
+test('nothing saved is changed by joining', () => {
+  const app = heard([['yt1', 'Paper Boats', 'Demo Band'], [SP(1, 'a'), 'Paper Boats', 'Demo Band']]);
+  const before = app.saved();
+  app.stats.top(0); app.stats.top(7); app.stats.recent(); app.stats.save();
+  assert.deepEqual(app.saved(), before);
+});

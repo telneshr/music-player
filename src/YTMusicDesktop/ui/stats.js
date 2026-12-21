@@ -153,6 +153,59 @@ const Stats = (() => {
     lastAt = 0;
   }
 
+  // ---------- one song heard on YouTube Music and on Spotify ----------
+  // Shown once, its time and plays added together. Only when read: what's saved stays as counted. Stats has
+  // no lengths, so names have to agree closely: the same title once the parts that don't change the
+  // recording are left out (anything else, such as "Remix" or "Live", keeps songs apart), each one's first
+  // artist among the other's, and a guest named in a title known to the other too. Where both name more
+  // than one artist, they have to name the same ones ("Enemy" with JID and without).
+  const SAME_RECORDING = /^(?:from\s+(?:["“'‘]|.*\b(?:series|soundtrack|motion picture|film|movie)\b).*|(?:\d{4}\s)?(?:digital(?:ly)?\s)?remaster(?:ed)?(?:\s\d{4})?(?:\sversion)?|radio edit|official(?:\s(?:music|lyrics?))?\s(?:video|audio)|official|lyrics?(?:\svideo)?|audio|visuali[sz]er)$/i;
+  const GUEST = /^(?:feat\.?|ft\.?|featuring|with)\s+(.+)$/i;
+  const names = new Map(); // title and artist → what they're compared by
+  function nameOf(song) {
+    const key = song.t + '\n' + song.a;
+    let n = names.get(key);
+    if (n) return n;
+    const artists = artistsOf(song.a || ''), guests = [];
+    let title = String(song.t || '');
+    const dash = title.indexOf(' - '); // (a music video is often "Artist - Title")
+    if (dash > 0 && artistsOf(title.slice(0, dash)).some((a) => artists.includes(a))) title = title.slice(dash + 3);
+    const same = (part) => {
+      const g = GUEST.exec(part.trim());
+      if (g) guests.push(...artistsOf(g[1]));
+      return !!g || SAME_RECORDING.test(part.trim());
+    };
+    title = title.replace(/[([]([^()[\]]*)[)\]]/g, (whole, inside) => (same(inside) ? ' ' : whole));
+    const [head, ...rest] = title.split(/\s+-\s+/);
+    const bare = head.replace(/\s(?:feat\.|ft\.|featuring)\s+(.+)$/i, (whole, who) => { guests.push(...artistsOf(who)); return ''; });
+    n = { core: foldName([bare, ...rest.filter((part) => !same(part))].join(' ')), first: artists[0], guests, all: new Set([...artists, ...guests]) };
+    names.set(key, n);
+    return n;
+  }
+  const sameSong = (a, b) => !!a.core && a.core === b.core && b.all.has(a.first) && a.all.has(b.first)
+    && a.guests.every((g) => b.all.has(g)) && b.guests.every((g) => a.all.has(g))
+    && (a.all.size < 2 || b.all.size < 2 || (a.all.size === b.all.size && [...a.all].every((n) => b.all.has(n))));
+
+  // Spotify's entries are added to the YouTube Music one of the same song (the most listened, where there
+  // are several), which keeps its id, cover and links: its row has the whole menu.
+  function joined(entries) {
+    const youtube = new Map(); // title → the YouTube Music entries
+    entries.filter((x) => !isSpotifyId(x.id)).sort((a, b) => b.song.s - a.song.s || (a.id < b.id ? -1 : 1)).forEach((x) => {
+      const core = nameOf(x.song).core;
+      youtube.set(core, [...(youtube.get(core) || []), x]);
+    });
+    return entries.filter((x) => {
+      if (!isSpotifyId(x.id)) return true;
+      const mine = nameOf(x.song), twin = (youtube.get(mine.core) || []).find((y) => sameSong(mine, nameOf(y.song)));
+      if (!twin) return true;
+      twin.s += x.s;
+      twin.p += x.p;
+      return false;
+    });
+  }
+  // (A song that gave up its artist links has names only: nothing to open.)
+  const linksOf = (song) => (song.ar || []).filter((a) => a.browseId);
+
   function summary(days) {
     const perSong = new Map();
     const bars = [];
@@ -175,7 +228,7 @@ const Stats = (() => {
         bars.push({ date: new Date(k + 'T12:00:00'), secs: Object.values(data.days[k]).reduce((sum, [s]) => sum + s, 0) });
       });
     }
-    const songs = [...perSong.entries()].map(([id, e]) => ({ id, ...e, song: data.songs[id] })).filter((x) => x.song).sort((a, b) => b.s - a.s);
+    const songs = joined([...perSong.entries()].map(([id, e]) => ({ id, ...e, song: data.songs[id] })).filter((x) => x.song)).sort((a, b) => b.s - a.s);
     const artists = new Map();
     songs.forEach((x) => {
       const names = x.song.ar && x.song.ar.length ? x.song.ar : [{ name: x.song.a, browseId: '' }];
@@ -197,14 +250,18 @@ const Stats = (() => {
   // first time that day last (the days keep songs in that order, so a song played twice in one day stays
   // where it first came). Songs from Spotify are in too (their ids start with "sp:").
   function recent(max = 20) {
-    const seen = new Set(), list = [];
+    const seen = new Set(), list = [], listed = [];
     for (const day of Object.keys(data.days).sort().reverse()) {
       const ids = Object.keys(data.days[day]).reverse();
       for (const id of ids) {
         const song = data.songs[id];
         if (!song || !song.t || seen.has(id)) continue;
         seen.add(id);
-        list.push({ id, title: song.t, artist: song.a || '', art: song.art || '', artists: song.ar || [] });
+        // (Heard on the other service too: listed once, where it was heard last.)
+        const spotify = isSpotifyId(id), name = nameOf(song);
+        if (listed.some((x) => x.spotify !== spotify && sameSong(x.name, name))) continue;
+        listed.push({ spotify, name });
+        list.push({ id, title: song.t, artist: song.a || '', art: song.art || '', artists: linksOf(song) });
         if (list.length >= max) return list;
       }
     }
@@ -216,7 +273,7 @@ const Stats = (() => {
   function top(days, max = 20) {
     const sum = summary(days);
     const songs = sum.songs.filter((x) => x.p > 0).sort((a, b) => b.p - a.p || b.s - a.s).slice(0, max)
-      .map((x) => ({ id: x.id, title: x.song.t, artist: x.song.a || '', art: x.song.art || '', artists: x.song.ar || [], plays: x.p }));
+      .map((x) => ({ id: x.id, title: x.song.t, artist: x.song.a || '', art: x.song.art || '', artists: linksOf(x.song), plays: x.p }));
     const artists = sum.artists.slice(0, max).map((a) => ({ name: a.name, browseId: a.browseId || '', art: a.art || '', secs: a.s }));
     return { songs, artists };
   }
@@ -304,9 +361,12 @@ const Stats = (() => {
     const songs = make('div', 'statlist');
     songs.append(...sum.songs.slice(0, 15).map((x) => {
       const item = {
-        id: x.id, title: x.song.t, subtitle: `${x.song.a} · ${x.p} ${x.p === 1 ? 'play' : 'plays'} · ${timeText(x.s)}`, art: x.song.art || '',
-        artists: x.song.ar || [], album: null, endpoint: { watchEndpoint: { videoId: x.id } },
+        title: x.song.t, subtitle: `${x.song.a} · ${x.p} ${x.p === 1 ? 'play' : 'plays'} · ${timeText(x.s)}`, art: x.song.art || '',
+        artists: linksOf(x.song), album: null,
       };
+      // A Spotify song has no YouTube id: given one, its row and menu would send YouTube a wrong one.
+      if (isSpotifyId(x.id)) return songRow(item, () => playSpotifyId({ id: x.id }));
+      Object.assign(item, { id: x.id, endpoint: { watchEndpoint: { videoId: x.id } } });
       return songRow(item, () => playItem(item));
     }));
     right.append(songs);
