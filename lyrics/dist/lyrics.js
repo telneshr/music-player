@@ -4894,6 +4894,7 @@ ${exception.mark.snippet}`;
   var CACHE_PREFIX = "yl1:";
   var KEEP_SONGS = 300;
   var SONG_DATA = /^(ai):/;
+  var KEPT = /^([a-z0-9]+:|pick\|)/;
   var Store = class {
     storage;
     constructor(storage) {
@@ -4942,7 +4943,7 @@ ${exception.mark.snippet}`;
           extra.push(k);
           continue;
         }
-        if (/^[a-z0-9]+:/.test(rest)) continue;
+        if (KEPT.test(rest)) continue;
         let at = 0;
         try {
           at = JSON.parse(this.storage.getItem(k) || "null").at || 0;

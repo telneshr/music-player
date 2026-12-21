@@ -24,6 +24,10 @@ export const CACHE_PREFIX = 'yl1:'; // bumped when matching changes, so old (pos
 // storage never fills up. Other entries (translations) stay.
 export const KEEP_SONGS = 300;
 const SONG_DATA = /^(ai):/; // per-song lookups that are cheap to redo
+// Never dropped: "mytiming:…", "review:…", "tr:…" and the like, and "pick|…", the lyrics the person chose for
+// a song. Picks used to count as saved lyrics, and every source keeps an entry of its own for each song, so a
+// pick was gone after some 60 other songs.
+const KEPT = /^([a-z0-9]+:|pick\|)/;
 
 export class Store {
   readonly storage: KeyValueStorage;
@@ -55,7 +59,7 @@ export class Store {
       if (!k.startsWith(CACHE_PREFIX)) continue;
       const rest = k.slice(CACHE_PREFIX.length);
       if (SONG_DATA.test(rest)) { extra.push(k); continue; }
-      if (/^[a-z0-9]+:/.test(rest)) continue; // tr: ...
+      if (KEPT.test(rest)) continue;
       let at = 0;
       try { at = JSON.parse(this.storage.getItem(k) || 'null').at || 0; } catch { /* unreadable: goes first */ }
       songs.push([at, k]);

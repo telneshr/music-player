@@ -344,6 +344,18 @@ test('the cache keeps only the most recently played songs', () => {
   assert.ok(store.get('tr:english:x'), 'translations stay');
 });
 
+test('lyrics picked by hand are kept however many songs play after', () => {
+  const store = new Store(new MemoryStorage());
+  store.set('pick|artist|old song', { at: 1, r: { id: 7 }, k: 'lrclib:7' });
+  store.set('artist|old song', { hit: true, at: 1, r: { id: 8 } });
+  for (let i = 0; i < 400; i++) for (const source of ['', 'amll|', 'lrcred|', 'unison3|', 'betterapi|']) store.set(source + 'artist|song ' + i, { at: 1000 + i, r: { id: i } });
+  store.prune(0);
+  assert.ok(store.get('pick|artist|old song'), 'after the usual clean-up');
+  store.prune(0.0001);
+  assert.ok(store.get('pick|artist|old song'), 'and when the storage is full');
+  assert.equal(store.get('artist|old song'), null, 'the lyrics looked up for it still go');
+});
+
 test("Spotify's version after a dash is the version in brackets (Old Town Road - Remix)", async () => {
   const { nameToAsk } = await import('../src/unison.ts');
   const { versionTag } = await import('../src/text.ts');
