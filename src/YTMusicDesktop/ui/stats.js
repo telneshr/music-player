@@ -27,7 +27,11 @@ async function fetchArtistPics(top, list) {
 
 // What you listened to, counted here and kept only in this app's storage on this PC.
 const Stats = (() => {
-  const MAX_SONGS = 3000, KEEP_DAYS = 90, SAVE_EVERY = 30000;
+  // The last 90 days are kept here; older days move to an IndexedDB database (see archive) and are never
+  // deleted. Songs are never deleted either: past MAX_SONGS the least heard give up their cover and artist
+  // links, which are most of their size, and get them back when heard again. (localStorage is small and
+  // shared with the lyrics: two years of days alone are about 2 million characters.)
+  const MAX_SONGS = 3000, LOCAL_DAYS = 90, SAVE_EVERY = 30000;
   const empty = () => ({ songs: {}, days: {} });
   let data = stored('stats', null) || empty();
   let on = stored('statsOn', true);
@@ -36,17 +40,65 @@ const Stats = (() => {
 
   const dayKey = (d = new Date()) => d.toLocaleDateString('sv');
 
+  // (Songs heard in the days kept here stay whole: they're on Home and in the views.)
+  function slim(max) {
+    const full = Object.keys(data.songs).filter((id) => 'art' in data.songs[id]);
+    if (full.length <= max) return;
+    const lately = new Set(Object.values(data.days).flatMap((day) => Object.keys(day)));
+    full.filter((id) => !lately.has(id)).sort((a, b) => data.songs[a].s - data.songs[b].s).slice(0, full.length - max).forEach((id) => {
+      const song = data.songs[id];
+      delete song.art;
+      if (song.ar && song.ar.length) song.ar = song.ar.map((a) => ({ name: a.name }));
+    });
+  }
+
+  // Not store(): a save that fails (storage full) has to be noticed.
+  function write() {
+    if (testCopy) return true;
+    try { localStorage.setItem('telnes.stats', JSON.stringify(data)); return true; } catch { return false; }
+  }
+
+  // ---------- older days, one record for each, under its date ----------
+  let db = null, archiving = false;
+  const openArchive = () => db || (db = new Promise((resolve, reject) => {
+    const request = indexedDB.open('telnes-stats', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('days');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => { db = null; reject(request.error); };
+  }));
+  async function inArchive(change) {
+    const tx = (await openArchive()).transaction('days', 'readwrite');
+    change(tx.objectStore('days'));
+    await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error); });
+  }
+
+  // A day leaves this storage only once the database says it has it; until then it's tried at each save.
+  async function archive() {
+    if (archiving || testCopy) return;
+    const cut = dayKey(new Date(Date.now() - LOCAL_DAYS * 86400000)), mine = data;
+    const old = Object.keys(mine.days).filter((k) => k < cut);
+    if (!old.length) return;
+    archiving = true;
+    try {
+      await inArchive((days) => old.forEach((k) => days.put(mine.days[k], k)));
+      if (mine !== data) return; // (cleared meanwhile)
+      old.forEach((k) => delete data.days[k]);
+      write();
+    } catch (e) {
+      console.warn('stats: older days not moved', e);
+    } finally { archiving = false; }
+  }
+
   function save() {
     if (!dirty) return;
     dirty = false;
     savedAt = performance.now();
-    const oldest = new Date(Date.now() - KEEP_DAYS * 86400000);
-    Object.keys(data.days).forEach((k) => { if (k < dayKey(oldest)) delete data.days[k]; });
-    const ids = Object.keys(data.songs);
-    if (ids.length > MAX_SONGS) {
-      ids.sort((a, b) => data.songs[a].s - data.songs[b].s).slice(0, ids.length - MAX_SONGS).forEach((id) => { delete data.songs[id]; });
+    slim(MAX_SONGS);
+    if (!write()) {
+      slim(0);
+      if (!write()) console.warn('stats: not saved, storage is full');
     }
-    store('stats', data);
+    archive();
   }
 
   // A song counts as played after 30 seconds, or half of it if it's shorter than a minute.
@@ -129,7 +181,7 @@ const Stats = (() => {
       const names = x.song.ar && x.song.ar.length ? x.song.ar : [{ name: x.song.a, browseId: '' }];
       names.forEach((a) => {
         if (!a.name) return;
-        const e = artists.get(a.name) || { name: a.name, browseId: '', s: 0, art: x.song.art };
+        const e = artists.get(a.name) || { name: a.name, browseId: '', s: 0, art: x.song.art || '' };
         e.s += x.s;
         e.browseId = e.browseId || a.browseId;
         artists.set(a.name, e);
@@ -252,7 +304,7 @@ const Stats = (() => {
     const songs = make('div', 'statlist');
     songs.append(...sum.songs.slice(0, 15).map((x) => {
       const item = {
-        id: x.id, title: x.song.t, subtitle: `${x.song.a} · ${x.p} ${x.p === 1 ? 'play' : 'plays'} · ${timeText(x.s)}`, art: x.song.art,
+        id: x.id, title: x.song.t, subtitle: `${x.song.a} · ${x.p} ${x.p === 1 ? 'play' : 'plays'} · ${timeText(x.s)}`, art: x.song.art || '',
         artists: x.song.ar || [], album: null, endpoint: { watchEndpoint: { videoId: x.id } },
       };
       return songRow(item, () => playItem(item));
@@ -274,7 +326,10 @@ const Stats = (() => {
   });
   $('statsClear').addEventListener('click', () => askConfirm({
     title: 'Clear your stats?', text: 'Your listening stats will be deleted from this PC. This can\'t be undone. Your YouTube history doesn\'t change.', yes: 'Clear stats',
-    run: async () => ({ ok: true }),
+    run: async () => {
+      if (testCopy) return { ok: true };
+      try { await inArchive((days) => days.clear()); return { ok: true }; } catch { return { ok: false, error: 'Could not delete your stats. Try again in a moment.' }; }
+    },
     done: () => { data = empty(); dirty = false; store('stats', data); toast('Stats cleared'); if (current === 'stats') render(); },
   }));
   window.addEventListener('beforeunload', save);

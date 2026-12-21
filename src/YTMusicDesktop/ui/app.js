@@ -2060,7 +2060,7 @@ function askConfirm({ title, text, yes, run, done }) {
     const result = await run();
     if (result.ok) { $('confirmDialog').close(); done(); return; }
     $('confirmYes').disabled = false;
-    $('confirmError').textContent = 'YouTube didn\'t accept this, so nothing changed. Try again in a moment.';
+    $('confirmError').textContent = result.error || 'YouTube didn\'t accept this, so nothing changed. Try again in a moment.';
   };
   $('confirmDialog').showModal();
 }
