@@ -586,10 +586,28 @@ const latinLinks = (links) => ({
 // A song from Spotify keeps the lyrics and timing made for it on YouTube Music, where its names are often
 // written a little differently: "feat." in the title or among the artists, "- Radio Edit" or "[Radio Edit]".
 // Same title (without what's in brackets or after " - "), an artist in common and, when known, about the
-// same length. Only the names the lyrics are kept under are read, never the lyrics.
+// same length. Only the names the lyrics are kept under are read, never the lyrics. Not a version with a guest the
+// song playing doesn't have (hasOtherGuest): the same name and length, other words.
 const foldName = (s) => String(s).normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const coreTitle = (t) => foldName(String(t).replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''));
 const artistsOf = (a) => String(a).split(/\s*(?:,|&|\+|\bx\b|\bfeat\.?|\bft\.?|\bwith\b|\band\b)\s*/i).map(foldName).filter(Boolean);
+// Does a found song have a guest the one playing doesn't ("Enemy" with JID, for "Enemy - From the series
+// Arcane League of Legends")? A guest is named in its title ("feat.", "with") or, when the song playing names
+// more than one artist, is one more among its artists: a single artist may be all that's said of a song.
+// Compared word by word, as names are joined in many ways ("und", "i", "/"): a word found anywhere in the
+// playing song's artists or title is known, as are those in the found title's own
+// "From ..." words. "(with lyrics)" names nobody.
+const TITLE_GUEST = /[([]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^)\]]+)|[\s-](?:feat\.|ft\.|featuring)\s+([^()[\]|]+)|\s-\s+with\s+([^()[\]|]+)/gi;
+const FROM_WORDS = /(?:\s[-–—]\s+|[([]\s*)from\s+[^()[\]]*/i;
+const JOINING = /^(?:and|und|et|the|feat|ft|featuring|with|topic|music)$/;
+function hasOtherGuest(s, artist, title) {
+  const known = foldName(s.artist + ' ' + s.title), from = foldName((FROM_WORDS.exec(title) || [''])[0]);
+  const guests = [...String(title).matchAll(TITLE_GUEST)].map((m) => (m[1] || m[2] || m[3]).split(/\s+-\s+/)[0])
+    .filter((g) => !/\b(?:lyrics?|subtitles?|video|audio|translation|prevod(?:om)?|tekst(?:om)?)\b/i.test(g));
+  if (artistsOf(s.artist).length > 1) guests.push(String(artist));
+  return guests.join(' ').normalize('NFC').split(/[^\p{L}\p{N}]+/u).map(foldName)
+    .some((w) => w.length > 1 && !JOINING.test(w) && !known.includes(w) && !from.includes(w));
+}
 // A twin found is remembered; "none" only for a few seconds, as one can come at any time: the AI times a
 // Spotify song on its YouTube Music twin, under the twin's names (remembered as none from before, the
 // timing didn't show though the toast said it did: Mešaj mala, 2026-12-04).
@@ -608,6 +626,7 @@ function twinKey(s) {
     if (song === own) { best = null; break; } // (it has its own)
     const at = song.indexOf('|');
     if (at < 0 || coreTitle(song.slice(at + 1)) !== core || !artistsOf(song.slice(0, at)).some((a) => mine.includes(a))) continue;
+    if (hasOtherGuest(s, song.slice(0, at), song.slice(at + 1))) continue;
     let length = 0;
     try { const e = JSON.parse(localStorage.getItem(localStorage.key(i))); length = Number((e && e.r && e.r.duration) || 0); } catch { /* (kept some other way) */ }
     const off = length && s.dur ? Math.abs(length - s.dur) : 1.5;
@@ -648,7 +667,7 @@ function youTubeTwin(s) {
     for (const it of m.shelves.flatMap((sh) => sh.items)) {
       if (!it.id || it.isVideo || coreTitle(it.title) !== core) continue;
       const names = (it.artists || []).length ? it.artists.map((a) => a.name).join(', ') : String(it.subtitle).split(/\s*[•·]\s*/)[0];
-      if (!artistsOf(names).some((a) => mine.includes(a))) continue;
+      if (!artistsOf(names).some((a) => mine.includes(a)) || hasOtherGuest(s, names, it.title)) continue;
       const length = lengthIn(it.time) || lengthIn(it.subtitle);
       const off = length && s.dur ? Math.abs(length - s.dur) : 1.5;
       if (off > 3 || off >= bestOff) continue;
