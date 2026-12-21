@@ -27,7 +27,11 @@ async function fetchArtistPics(top, list) {
 
 // What you listened to, counted here and kept only in this app's storage on this PC.
 const Stats = (() => {
-  const MAX_SONGS = 3000, KEEP_DAYS = 90, SAVE_EVERY = 30000;
+  // The last 90 days are kept here; older days move to an IndexedDB database (see archive) and are never
+  // deleted. Songs are never deleted either: past MAX_SONGS the least heard give up their cover and artist
+  // links, which are most of their size, and get them back when heard again. (localStorage is small and
+  // shared with the lyrics: two years of days alone are about 2 million characters.)
+  const MAX_SONGS = 3000, LOCAL_DAYS = 90, SAVE_EVERY = 30000;
   const empty = () => ({ songs: {}, days: {} });
   let data = stored('stats', null) || empty();
   let on = stored('statsOn', true);
@@ -36,17 +40,65 @@ const Stats = (() => {
 
   const dayKey = (d = new Date()) => d.toLocaleDateString('sv');
 
+  // (Songs heard in the days kept here stay whole: they're on Home and in the views.)
+  function slim(max) {
+    const full = Object.keys(data.songs).filter((id) => 'art' in data.songs[id]);
+    if (full.length <= max) return;
+    const lately = new Set(Object.values(data.days).flatMap((day) => Object.keys(day)));
+    full.filter((id) => !lately.has(id)).sort((a, b) => data.songs[a].s - data.songs[b].s).slice(0, full.length - max).forEach((id) => {
+      const song = data.songs[id];
+      delete song.art;
+      if (song.ar && song.ar.length) song.ar = song.ar.map((a) => ({ name: a.name }));
+    });
+  }
+
+  // Not store(): a save that fails (storage full) has to be noticed.
+  function write() {
+    if (testCopy) return true;
+    try { localStorage.setItem('telnes.stats', JSON.stringify(data)); return true; } catch { return false; }
+  }
+
+  // ---------- older days, one record for each, under its date ----------
+  let db = null, archiving = false;
+  const openArchive = () => db || (db = new Promise((resolve, reject) => {
+    const request = indexedDB.open('telnes-stats', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('days');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => { db = null; reject(request.error); };
+  }));
+  async function inArchive(change) {
+    const tx = (await openArchive()).transaction('days', 'readwrite');
+    change(tx.objectStore('days'));
+    await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error); });
+  }
+
+  // A day leaves this storage only once the database says it has it; until then it's tried at each save.
+  async function archive() {
+    if (archiving || testCopy) return;
+    const cut = dayKey(new Date(Date.now() - LOCAL_DAYS * 86400000)), mine = data;
+    const old = Object.keys(mine.days).filter((k) => k < cut);
+    if (!old.length) return;
+    archiving = true;
+    try {
+      await inArchive((days) => old.forEach((k) => days.put(mine.days[k], k)));
+      if (mine !== data) return; // (cleared meanwhile)
+      old.forEach((k) => delete data.days[k]);
+      write();
+    } catch (e) {
+      console.warn('stats: older days not moved', e);
+    } finally { archiving = false; }
+  }
+
   function save() {
     if (!dirty) return;
     dirty = false;
     savedAt = performance.now();
-    const oldest = new Date(Date.now() - KEEP_DAYS * 86400000);
-    Object.keys(data.days).forEach((k) => { if (k < dayKey(oldest)) delete data.days[k]; });
-    const ids = Object.keys(data.songs);
-    if (ids.length > MAX_SONGS) {
-      ids.sort((a, b) => data.songs[a].s - data.songs[b].s).slice(0, ids.length - MAX_SONGS).forEach((id) => { delete data.songs[id]; });
+    slim(MAX_SONGS);
+    if (!write()) {
+      slim(0);
+      if (!write()) console.warn('stats: not saved, storage is full');
     }
-    store('stats', data);
+    archive();
   }
 
   // A song counts as played after 30 seconds, or half of it if it's shorter than a minute.
@@ -101,6 +153,59 @@ const Stats = (() => {
     lastAt = 0;
   }
 
+  // ---------- one song heard on YouTube Music and on Spotify ----------
+  // Shown once, its time and plays added together. Only when read: what's saved stays as counted. Stats has
+  // no lengths, so names have to agree closely: the same title once the parts that don't change the
+  // recording are left out (anything else, such as "Remix" or "Live", keeps songs apart), each one's first
+  // artist among the other's, and a guest named in a title known to the other too. Where both name more
+  // than one artist, they have to name the same ones ("Enemy" with JID and without).
+  const SAME_RECORDING = /^(?:from\s+(?:["“'‘]|.*\b(?:series|soundtrack|motion picture|film|movie)\b).*|(?:\d{4}\s)?(?:digital(?:ly)?\s)?remaster(?:ed)?(?:\s\d{4})?(?:\sversion)?|radio edit|official(?:\s(?:music|lyrics?))?\s(?:video|audio)|official|lyrics?(?:\svideo)?|audio|visuali[sz]er)$/i;
+  const GUEST = /^(?:feat\.?|ft\.?|featuring|with)\s+(.+)$/i;
+  const names = new Map(); // title and artist → what they're compared by
+  function nameOf(song) {
+    const key = song.t + '\n' + song.a;
+    let n = names.get(key);
+    if (n) return n;
+    const artists = artistsOf(song.a || ''), guests = [];
+    let title = String(song.t || '');
+    const dash = title.indexOf(' - '); // (a music video is often "Artist - Title")
+    if (dash > 0 && artistsOf(title.slice(0, dash)).some((a) => artists.includes(a))) title = title.slice(dash + 3);
+    const same = (part) => {
+      const g = GUEST.exec(part.trim());
+      if (g) guests.push(...artistsOf(g[1]));
+      return !!g || SAME_RECORDING.test(part.trim());
+    };
+    title = title.replace(/[([]([^()[\]]*)[)\]]/g, (whole, inside) => (same(inside) ? ' ' : whole));
+    const [head, ...rest] = title.split(/\s+-\s+/);
+    const bare = head.replace(/\s(?:feat\.|ft\.|featuring)\s+(.+)$/i, (whole, who) => { guests.push(...artistsOf(who)); return ''; });
+    n = { core: foldName([bare, ...rest.filter((part) => !same(part))].join(' ')), first: artists[0], guests, all: new Set([...artists, ...guests]) };
+    names.set(key, n);
+    return n;
+  }
+  const sameSong = (a, b) => !!a.core && a.core === b.core && b.all.has(a.first) && a.all.has(b.first)
+    && a.guests.every((g) => b.all.has(g)) && b.guests.every((g) => a.all.has(g))
+    && (a.all.size < 2 || b.all.size < 2 || (a.all.size === b.all.size && [...a.all].every((n) => b.all.has(n))));
+
+  // Spotify's entries are added to the YouTube Music one of the same song (the most listened, where there
+  // are several), which keeps its id, cover and links: its row has the whole menu.
+  function joined(entries) {
+    const youtube = new Map(); // title → the YouTube Music entries
+    entries.filter((x) => !isSpotifyId(x.id)).sort((a, b) => b.song.s - a.song.s || (a.id < b.id ? -1 : 1)).forEach((x) => {
+      const core = nameOf(x.song).core;
+      youtube.set(core, [...(youtube.get(core) || []), x]);
+    });
+    return entries.filter((x) => {
+      if (!isSpotifyId(x.id)) return true;
+      const mine = nameOf(x.song), twin = (youtube.get(mine.core) || []).find((y) => sameSong(mine, nameOf(y.song)));
+      if (!twin) return true;
+      twin.s += x.s;
+      twin.p += x.p;
+      return false;
+    });
+  }
+  // (A song that gave up its artist links has names only: nothing to open.)
+  const linksOf = (song) => (song.ar || []).filter((a) => a.browseId);
+
   function summary(days) {
     const perSong = new Map();
     const bars = [];
@@ -123,13 +228,13 @@ const Stats = (() => {
         bars.push({ date: new Date(k + 'T12:00:00'), secs: Object.values(data.days[k]).reduce((sum, [s]) => sum + s, 0) });
       });
     }
-    const songs = [...perSong.entries()].map(([id, e]) => ({ id, ...e, song: data.songs[id] })).filter((x) => x.song).sort((a, b) => b.s - a.s);
+    const songs = joined([...perSong.entries()].map(([id, e]) => ({ id, ...e, song: data.songs[id] })).filter((x) => x.song)).sort((a, b) => b.s - a.s);
     const artists = new Map();
     songs.forEach((x) => {
       const names = x.song.ar && x.song.ar.length ? x.song.ar : [{ name: x.song.a, browseId: '' }];
       names.forEach((a) => {
         if (!a.name) return;
-        const e = artists.get(a.name) || { name: a.name, browseId: '', s: 0, art: x.song.art };
+        const e = artists.get(a.name) || { name: a.name, browseId: '', s: 0, art: x.song.art || '' };
         e.s += x.s;
         e.browseId = e.browseId || a.browseId;
         artists.set(a.name, e);
@@ -145,14 +250,18 @@ const Stats = (() => {
   // first time that day last (the days keep songs in that order, so a song played twice in one day stays
   // where it first came). Songs from Spotify are in too (their ids start with "sp:").
   function recent(max = 20) {
-    const seen = new Set(), list = [];
+    const seen = new Set(), list = [], listed = [];
     for (const day of Object.keys(data.days).sort().reverse()) {
       const ids = Object.keys(data.days[day]).reverse();
       for (const id of ids) {
         const song = data.songs[id];
         if (!song || !song.t || seen.has(id)) continue;
         seen.add(id);
-        list.push({ id, title: song.t, artist: song.a || '', art: song.art || '', artists: song.ar || [] });
+        // (Heard on the other service too: listed once, where it was heard last.)
+        const spotify = isSpotifyId(id), name = nameOf(song);
+        if (listed.some((x) => x.spotify !== spotify && sameSong(x.name, name))) continue;
+        listed.push({ spotify, name });
+        list.push({ id, title: song.t, artist: song.a || '', art: song.art || '', artists: linksOf(song) });
         if (list.length >= max) return list;
       }
     }
@@ -164,7 +273,7 @@ const Stats = (() => {
   function top(days, max = 20) {
     const sum = summary(days);
     const songs = sum.songs.filter((x) => x.p > 0).sort((a, b) => b.p - a.p || b.s - a.s).slice(0, max)
-      .map((x) => ({ id: x.id, title: x.song.t, artist: x.song.a || '', art: x.song.art || '', artists: x.song.ar || [], plays: x.p }));
+      .map((x) => ({ id: x.id, title: x.song.t, artist: x.song.a || '', art: x.song.art || '', artists: linksOf(x.song), plays: x.p }));
     const artists = sum.artists.slice(0, max).map((a) => ({ name: a.name, browseId: a.browseId || '', art: a.art || '', secs: a.s }));
     return { songs, artists };
   }
@@ -252,9 +361,12 @@ const Stats = (() => {
     const songs = make('div', 'statlist');
     songs.append(...sum.songs.slice(0, 15).map((x) => {
       const item = {
-        id: x.id, title: x.song.t, subtitle: `${x.song.a} · ${x.p} ${x.p === 1 ? 'play' : 'plays'} · ${timeText(x.s)}`, art: x.song.art,
-        artists: x.song.ar || [], album: null, endpoint: { watchEndpoint: { videoId: x.id } },
+        title: x.song.t, subtitle: `${x.song.a} · ${x.p} ${x.p === 1 ? 'play' : 'plays'} · ${timeText(x.s)}`, art: x.song.art || '',
+        artists: linksOf(x.song), album: null,
       };
+      // A Spotify song has no YouTube id: given one, its row and menu would send YouTube a wrong one.
+      if (isSpotifyId(x.id)) return songRow(item, () => playSpotifyId({ id: x.id }));
+      Object.assign(item, { id: x.id, endpoint: { watchEndpoint: { videoId: x.id } } });
       return songRow(item, () => playItem(item));
     }));
     right.append(songs);
@@ -274,7 +386,10 @@ const Stats = (() => {
   });
   $('statsClear').addEventListener('click', () => askConfirm({
     title: 'Clear your stats?', text: 'Your listening stats will be deleted from this PC. This can\'t be undone. Your YouTube history doesn\'t change.', yes: 'Clear stats',
-    run: async () => ({ ok: true }),
+    run: async () => {
+      if (testCopy) return { ok: true };
+      try { await inArchive((days) => days.clear()); return { ok: true }; } catch { return { ok: false, error: 'Could not delete your stats. Try again in a moment.' }; }
+    },
     done: () => { data = empty(); dirty = false; store('stats', data); toast('Stats cleared'); if (current === 'stats') render(); },
   }));
   window.addEventListener('beforeunload', save);

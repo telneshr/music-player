@@ -3868,6 +3868,17 @@ ${exception.mark.snippet}`;
     if (want.length < 2) return false;
     return [...String(asked || "").matchAll(/[\(\[]([^\(\)\[\]]+)[\)\]]/g)].some((m) => norm(m[1]) === want && !variantOf(`x (${m[1]})`) && !m[0].match(NOISE) && !m[0].match(FEAT));
   }
+  var FROM_CREDIT = /(?:\s[-–—]\s+|[(\[]\s*)from\s+((?:["“'‘]|(?=[^)\]]*\b(?:series|soundtrack|motion picture|film|movie)\b))[^)\]]*)/i;
+  var GUEST_IN_TITLE = /[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^)\]]+)|\s(?:feat\.|ft\.|featuring)\s+([^()[\]]+)/gi;
+  var guestsIn = (title) => [...title.matchAll(GUEST_IN_TITLE)].map((m) => m[1] || m[2]);
+  function extraGuest(title, artist, trackName, artistName) {
+    const from = FROM_CREDIT.exec(title);
+    if (!from) return false;
+    const artists = String(artist).split(/\s*(?:,|;|&|\/|•|\bfeat\.?|\bft\.?)\s*/i).map(norm).filter(Boolean);
+    if (artists.length < 2) return false;
+    const known = new Set(norm([artist, ...guestsIn(title), from[1], "music topic and x feat ft featuring with"].join(" ")).split(" "));
+    return norm([artistName || "", ...guestsIn(String(trackName || ""))].join(" ")).split(" ").some((w) => !!w && !known.has(w));
+  }
   function pick2(results, c, duration) {
     if (!Array.isArray(results)) return null;
     let best = null, bestScore = -Infinity;
@@ -4072,13 +4083,32 @@ ${exception.mark.snippet}`;
   var FIRST_LRCRED = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("lrc.red"));
   var FIRST_AMLL = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("AMLL"));
   var FIRST_LRCLIB = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("LRCLIB"));
+  var placeOf = (r) => r ? LYRICS_PRIORITY.findIndex(([, fits]) => fits(r)) : -1;
   function rankOf(r) {
-    const i = r ? LYRICS_PRIORITY.findIndex(([, fits]) => fits(r)) : -1;
-    return i < 0 ? Infinity : i;
+    const i = placeOf(r);
+    return i < 0 ? Infinity : r.unison?.guest ? i + LYRICS_PRIORITY.length : i;
+  }
+  function markGuest(r, m) {
+    return r && r.unison && extraGuest(m.title, m.artist, r.trackName, r.artistName) ? { ...r, unison: { ...r.unison, guest: true } } : r;
+  }
+  function sameText(a, b) {
+    const words2 = (r) => {
+      let text = String(r.syncedLyrics || r.plainLyrics || "").replace(/\[[^\]]*\]/g, " ");
+      if (!text && r.lyricsfile) try {
+        text = (parseLyricsfile(r.lyricsfile)?.lines || []).map((l) => l.text).join(" ");
+      } catch {
+      }
+      return new Set(norm(text).split(" ").filter(Boolean));
+    };
+    const A = words2(a), B = words2(b);
+    let n = 0;
+    for (const w of A) if (B.has(w)) n++;
+    return n > 0 && n / (A.size + B.size - n) >= 0.75;
   }
   function chooseLyrics(u, l, duration) {
     const usable = (r) => r && !(r.unison && overruns(r, duration)) ? r : null;
     const a = usable(u), b = usable(l);
+    if (a && b && !a.unison?.guest !== !b.unison?.guest && sameText(a, b)) return placeOf(a) < placeOf(b) ? a : b;
     return rankOf(a) < rankOf(b) ? a : b;
   }
   var unisonPage = (c) => "song/" + encodeURIComponent(c.video) + (c.id ? "?variantId=" + c.id : "");
@@ -4295,15 +4325,17 @@ ${exception.mark.snippet}`;
   function pickHit(hits, media, duration) {
     const c = nameToAsk({ title: media.title, artist: media.artist, album: "", duration });
     if (!c || !(duration > 0)) return null;
-    let best = null, bestScore = -Infinity;
+    let best = null, bestScore = -Infinity, bestExtra = true;
     for (const h of hits) {
       if (!h || !isIsrc(h.isrc) || typeof h.title !== "string" || typeof h.artist !== "string") continue;
       const len = Number(h.duration);
       if (!(len > 0) || Math.abs(len - duration) > LENGTH_OFF_S) continue;
       const s = scoreResult({ trackName: h.title, artistName: h.artist, duration: len, plainLyrics: h.title }, c, duration) - Math.abs(len - duration);
-      if (s >= MATCH_MIN && s > bestScore) {
+      const extra = extraGuest(media.title, media.artist, h.title, h.artist);
+      if (s >= MATCH_MIN && (extra === bestExtra ? s > bestScore : !extra)) {
         best = h;
         bestScore = s;
+        bestExtra = extra;
       }
     }
     return best;
@@ -4328,6 +4360,7 @@ ${exception.mark.snippet}`;
       unison: credit
     };
   }
+  var LOOK_VERSION2 = 1;
   var LrcRed = class {
     store;
     fetchFn;
@@ -4355,10 +4388,14 @@ ${exception.mark.snippet}`;
     }
     /** Its lyrics for this song, or null. Never fails: without it, the other sources' answers stand. */
     async find(media, signal) {
+      return markGuest(await this.found(media, signal), media);
+    }
+    async found(media, signal) {
       if (!media.title || !media.artist) return null;
       const m = { ...media }, key = this.keyOf(m);
       const saved = this.store.get(key);
-      if (saved && this.now() - saved.at < (saved.r ? KEEP_MS2 : MISS_MS2)) return saved.r;
+      const stale = !!saved && !!saved.r && saved.v !== LOOK_VERSION2 && extraGuest(media.title, media.artist, saved.r.trackName, saved.r.artistName);
+      if (saved && !stale && this.now() - saved.at < (saved.r ? KEEP_MS2 : MISS_MS2)) return saved.r;
       try {
         if (this.now() < this.pauseUntil) return saved ? saved.r : null;
         if (!(media.duration > 0)) await lengthKnown(media, signal, this.durationWaitMs, this.now);
@@ -4373,7 +4410,7 @@ ${exception.mark.snippet}`;
           r = typeof ttml === "string" ? lrcRedRecordOf(ttml, hit) : null;
         }
         if (signal.aborted) return saved ? saved.r : null;
-        this.store.set(key, { at: this.now(), r });
+        this.store.set(key, { at: this.now(), r, v: LOOK_VERSION2 });
         return r;
       } catch {
         return saved ? saved.r : null;
@@ -4552,6 +4589,9 @@ ${exception.mark.snippet}`;
     }
     /** Its lyrics for this song, or null. Never fails: without it, the other sources' answers stand. */
     async find(media, signal) {
+      return markGuest(await this.found(media, signal), media);
+    }
+    async found(media, signal) {
       if (!media.title || !media.artist) return null;
       const m = { ...media }, key = this.keyOf(m);
       const saved = this.store.get(key);
@@ -5412,6 +5452,7 @@ ${JSON.stringify(lines)}` }] }],
   var SPLIT_VERSION = 1;
   var WORD_VERSION = 1;
   var WORD_LENGTH_VERSION = 1;
+  var GUEST_VERSION = 1;
   var WEEK = 7 * 864e5;
   function lengthNoWorse(x, base, ref) {
     if (!(ref > 0) || !x.duration) return true;
@@ -5428,6 +5469,12 @@ ${JSON.stringify(lines)}` }] }],
     if (!en.length) return false;
     for (let i = 0; i + 1 < st.length && i < en.length; i++) if (st[i + 1] - en[i] > 300) return true;
     return false;
+  }
+  function sameWords(a, b) {
+    const A = lyricWords(a), B = lyricWords(b);
+    let n = 0;
+    for (const w of A) if (B.has(w)) n++;
+    return A.size + B.size > n && n / (A.size + B.size - n) >= 0.75;
   }
   function slimOf(r) {
     const s = {
@@ -5477,8 +5524,11 @@ ${JSON.stringify(lines)}` }] }],
       const slim = slimOf(r);
       if (alts && alts.length) slim.alts = alts.map(slimOf);
       slim.altv = ALT_VERSION;
-      this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0, ws: SPLIT_VERSION, wv: WORD_VERSION, wl: WORD_LENGTH_VERSION });
+      this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0, ws: SPLIT_VERSION, wv: WORD_VERSION, wl: WORD_LENGTH_VERSION, gv: GUEST_VERSION });
       return slim;
+    }
+    hasExtraGuest(x) {
+      return extraGuest(this.media.title, this.media.artist, x.trackName, x.artistName);
     }
     // Is this upload's length clearly different from the song playing (when we know it)?
     lengthOff(d) {
@@ -5519,6 +5569,13 @@ ${JSON.stringify(lines)}` }] }],
         }
         return r2 || onFail(null);
       };
+      if (cached && cached.hit && cached.r && !cached.r.picked && cached.gv !== GUEST_VERSION && extraGuest(meta.title, meta.artist, cached.r.trackName, cached.r.artistName)) {
+        const old = cached.r;
+        return again(() => {
+          store.set(cacheKey, { ...cached, gv: GUEST_VERSION });
+          return old;
+        });
+      }
       if (cached && cached.hit && cached.r && hasSynced(cached.r) && cached.r.altv !== ALT_VERSION) {
         const old = cached.r;
         return again(() => {
@@ -5606,7 +5663,8 @@ ${JSON.stringify(lines)}` }] }],
         const ref = media.duration || r2.duration || 0;
         const lengthFits = (x) => !(ref && x.duration && Math.abs(x.duration - ref) > 3);
         const sameTiming = (x) => closeTiming(r2, asLineTimed(x)) && !overruns(x, media.duration);
-        const fits = (x) => hasWordTiming(x) && !otherRecording(r2, x) && lengthNoWorse(x, r2, ref) && (lengthFits(x) ? scoreResult(x, c, ref) >= 60 : sameTiming(x) && scoreResult(x, c, 0) >= 60);
+        const clean = !this.hasExtraGuest(r2);
+        const fits = (x) => hasWordTiming(x) && !otherRecording(r2, x) && !(clean && this.hasExtraGuest(x) && !sameWords(r2, x)) && lengthNoWorse(x, r2, ref) && (lengthFits(x) ? scoreResult(x, c, ref) >= 60 : sameTiming(x) && scoreResult(x, c, 0) >= 60);
         try {
           const s = await api2("search", { track_name: searchTitle(r2.trackName || c.t), artist_name: r2.artistName || c.a });
           const better = Array.isArray(s) ? s.filter(fits) : [];
@@ -5747,7 +5805,7 @@ ${JSON.stringify(lines)}` }] }],
       const res0 = await api2("search", { track_name: searchTitle(r.trackName || ""), artist_name: r.artistName });
       const more = await freeText;
       if (!Array.isArray(res0)) return { primary: r, alts: [] };
-      const res = res0;
+      let res = res0;
       if (Array.isArray(more)) {
         for (const x of more) if (!res.some((y) => y.id === x.id)) res.push(x);
       }
@@ -5761,6 +5819,10 @@ ${JSON.stringify(lines)}` }] }],
         if (Array.isArray(tagged)) {
           for (const x of tagged) if (!res.some((y) => y.id === x.id)) res.push(x);
         }
+      }
+      if (!this.hasExtraGuest(r)) {
+        const theirs = res.filter((x) => this.hasExtraGuest(x) && !sameWords(x, r));
+        if (theirs.length) res = res.filter((x) => sameWords(x, r) || !theirs.some((y) => y === x || sameWords(x, y)));
       }
       const c = { t: r.trackName || "", a: r.artistName || "" };
       const want = media.title || r.trackName, named = tagMatch(want, r.trackName) > 0;

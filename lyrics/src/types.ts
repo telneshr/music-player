@@ -105,6 +105,8 @@ export interface UnisonCredit {
   lrcred?: string;
   /** From AMLL TTML DB (api is set too): who timed it, as their GitHub login, or ''. */
   amll?: string;
+  /** It credits a guest the song playing doesn't have (see extraGuest): shown only when nothing else is. */
+  guest?: boolean;
   /** Finer than plain word timing: split into syllables, several singers marked, or background vocals timed. */
   detailed?: boolean;
 }

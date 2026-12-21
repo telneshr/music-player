@@ -483,6 +483,7 @@
     "This song wasn't found on YouTube Music, so it can only go in a mixed playlist.": 'Ova pjesma nije pronađena na YouTube Music pa može ići samo u miješanu playlistu.',
     'Loading your playlists…': 'Učitavanje tvojih playlista…',
     'Creating…': 'Stvaranje…',
+    'Could not delete your stats. Try again in a moment.': 'Statistiku nije bilo moguće izbrisati. Pokušaj ponovno za trenutak.',
     'Could not load your playlists. Try again in a moment.': 'Tvoje playliste nije bilo moguće učitati. Pokušaj ponovno za trenutak.',
     'Checking…': 'Provjera…',
     'Already in it': 'Već je u njoj',

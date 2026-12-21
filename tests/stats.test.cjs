@@ -1,0 +1,224 @@
+// Tests for ui/stats.js, the listening stats. Run: node --test tests/stats.test.cjs
+// (made-up songs only; the page, localStorage and IndexedDB are stand-ins)
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ui = path.join(__dirname, '../src/YTMusicDesktop/ui');
+const CODE = fs.readFileSync(path.join(ui, 'stats.js'), 'utf8');
+const APP = fs.readFileSync(path.join(ui, 'app.js'), 'utf8');
+// (The pieces of app.js that stats.js uses, as app.js has them.)
+const fromApp = (name) => APP.match(new RegExp(`^const ${name} = .*$`, 'm'))[0];
+const HELPERS = ['foldName', 'artistsOf', 'isSpotifyId'].map(fromApp).join('\n');
+
+const day = (ago) => new Date(Date.now() - ago * 86400000).toLocaleDateString('sv');
+const tick = () => new Promise((r) => setImmediate(r));
+
+// A stand-in for the older days' database.
+function database() {
+  const rows = new Map();
+  const db = { fail: false, rows };
+  db.indexedDB = {
+    open() {
+      const request = {};
+      request.result = {
+        createObjectStore() {},
+        transaction() {
+          const tx = {}, changes = [];
+          tx.objectStore = () => ({ put: (v, k) => changes.push(() => rows.set(k, structuredClone(v))), clear: () => changes.push(() => rows.clear()) });
+          setImmediate(() => {
+            if (db.fail) { tx.error = new Error('full'); tx.onabort(); return; }
+            changes.forEach((c) => c());
+            tx.oncomplete();
+          });
+          return tx;
+        },
+      };
+      setImmediate(() => request.onsuccess());
+      return request;
+    },
+  };
+  return db;
+}
+
+function load(data, { db = database(), testCopy = false, quota = Infinity } = {}) {
+  const saved = new Map(data ? [['telnes.stats', JSON.stringify(data)]] : []);
+  const rows = [], clicks = {}, asked = [], played = [];
+  const element = () => ({
+    classList: { add() {}, toggle() {} }, style: {}, dataset: {}, children: [], checked: false,
+    append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; }, addEventListener() {}, setAttribute() {},
+  });
+  const elements = {};
+  let now = 100000;
+  const context = vm.createContext({
+    console: { warn() {} }, Intl, structuredClone,
+    indexedDB: db.indexedDB,
+    navigator: {},
+    testCopy,
+    localStorage: {
+      getItem: (k) => (saved.has(k) ? saved.get(k) : null),
+      setItem: (k, v) => { if (v.length > quota) throw new Error('quota'); saved.set(k, v); },
+    },
+    stored: (key, fallback) => (saved.has('telnes.' + key) ? JSON.parse(saved.get('telnes.' + key)) : fallback),
+    store: () => {},
+    $: (id) => (elements[id] = elements[id] || Object.assign(element(), { addEventListener: (type, fn) => { clicks[id] = fn; } })),
+    all: () => [],
+    window: { addEventListener() {} },
+    make: element,
+    emptyState: element,
+    songRow: (item, onClick) => { rows.push({ item, onClick }); return element(); },
+    setCover() {}, fetchArtistPics() {}, I18N: { lang: 'en' },
+    playItem: (item) => played.push(['yt', item.id]),
+    playSpotifyId: (x) => played.push(['sp', x.id]),
+    askConfirm: (ask) => asked.push(ask),
+    toast() {}, current: '',
+    performance: { now: () => now },
+    currentItem: () => ({}),
+    safeArt: (a) => a || '',
+  });
+  vm.runInContext(HELPERS, context);
+  vm.runInContext(CODE, context);
+  const stats = vm.runInContext('Stats', context);
+  return {
+    stats, db, rows, clicks, asked, played,
+    saved: () => JSON.parse(saved.get('telnes.stats')),
+    // The song plays for `secs` seconds, then everything counted is saved.
+    async hear(id, title, artist, secs = 2, art = '') {
+      for (let pos = 0; pos <= secs; pos += 2) { stats.note({ id, title, artist, art, pos, dur: 200, playing: true }); now += 2000; }
+      stats.save();
+      for (let i = 0; i < 6; i++) await tick();
+    },
+  };
+}
+const song = (t, a, s, p, more = {}) => ({ t, a, art: 'https://example.com/' + t, ar: [], s, p, ...more });
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+test('days older than 90 move to the database; nothing is lost', async () => {
+  const data = { songs: { a: song('Old One', 'Demo Band', 100, 1), b: song('New One', 'Demo Band', 50, 1) }, days: { [day(400)]: { a: [100, 1] }, [day(3)]: { b: [50, 1] } } };
+  const app = load(data);
+  await app.hear('b', 'New One', 'Demo Band');
+  assert.deepEqual(plain([...app.db.rows]), [[day(400), { a: [100, 1] }]]);
+  assert.deepEqual(Object.keys(app.saved().days).sort(), [day(3), day(0)]);
+  assert.equal(app.saved().songs.a.s, 100);
+  assert.deepEqual(plain(app.stats.top(0).songs.map((x) => x.id)), ['a', 'b']);
+});
+
+test('a day stays where it is when the database does not take it, and moves later', async () => {
+  const db = database();
+  db.fail = true;
+  const app = load({ songs: { a: song('Old One', 'Demo Band', 100, 1) }, days: { [day(100)]: { a: [100, 1] } } }, { db });
+  await app.hear('b', 'New One', 'Demo Band');
+  assert.ok(app.saved().days[day(100)]);
+  db.fail = false;
+  await app.hear('c', 'Third One', 'Demo Band');
+  assert.equal(app.saved().days[day(100)], undefined);
+  assert.ok(db.rows.has(day(100)));
+});
+
+test('a test copy moves nothing and saves nothing', async () => {
+  const data = { songs: { a: song('Old One', 'Demo Band', 100, 1) }, days: { [day(100)]: { a: [100, 1] } } };
+  const app = load(data, { testCopy: true });
+  await app.hear('b', 'New One', 'Demo Band');
+  assert.equal(app.db.rows.size, 0);
+  assert.deepEqual(app.saved(), data);
+});
+
+test('past 3000 songs the least heard lose their cover, not their listening', async () => {
+  const songs = {};
+  for (let i = 0; i < 3005; i++) songs['id' + i] = song('Song ' + i, 'Demo Band', 100 + i, 1, { ar: [{ name: 'Demo Band', browseId: 'UC1' }] });
+  const app = load({ songs, days: { [day(5)]: { id0: [100, 1] } } });
+  await app.hear('new', 'Just Heard', 'Demo Band', 2, 'https://example.com/n');
+  const after = app.saved().songs;
+  assert.equal(Object.keys(after).length, 3006);
+  assert.equal(Object.values(after).filter((s) => 'art' in s).length, 3000);
+  assert.deepEqual(after.id1, { t: 'Song 1', a: 'Demo Band', ar: [{ name: 'Demo Band' }], s: 101, p: 1 });
+  assert.ok(after.id0.art, 'heard lately, so it stays whole');
+  assert.equal(after.new.art, 'https://example.com/n');
+  const all = app.stats.top(0, 4000);
+  assert.equal(all.songs.length, 3005);
+  assert.equal(all.artists.length, 1);
+});
+
+test('storage full: covers of songs not heard lately are given up and it is saved after all', async () => {
+  const songs = {};
+  for (let i = 0; i < 20; i++) songs['id' + i] = song('Song ' + i, 'Demo Band', 100, 1, { art: 'https://example.com/' + 'x'.repeat(200) });
+  const app = load({ songs, days: {} }, { quota: 2500 });
+  await app.hear('new', 'Just Heard', 'Demo Band');
+  assert.ok(app.saved().songs.new);
+});
+
+test('Clear stats also empties the database', async () => {
+  const app = load({ songs: { a: song('Old One', 'Demo Band', 100, 1) }, days: { [day(100)]: { a: [100, 1] } } });
+  await app.hear('b', 'New One', 'Demo Band');
+  assert.equal(app.db.rows.size, 1);
+  app.clicks.statsClear();
+  assert.deepEqual(plain(await app.asked[0].run()), { ok: true });
+  assert.equal(app.db.rows.size, 0);
+});
+
+module.exports = { load, song, day };
+
+const SP = (n, title) => `sp:${String(n).padEnd(22, 'A')}:${title}`;
+// One play of each song today, in this order, 40 s each unless given.
+function heard(list, extra = {}) {
+  const songs = {}, today = {};
+  list.forEach(([id, t, a, s = 40]) => { songs[id] = song(t, a, s, 1); today[id] = [s, 1]; });
+  return load({ songs, days: { [day(0)]: today } }, extra);
+}
+const ids = (list) => plain(list.map((x) => x.id));
+
+test('the same song from YouTube Music and Spotify shows once, added together', () => {
+  const app = heard([['yt1', 'Paper Boats (Official Video)', 'Demo Band', 100], [SP(1, 'Paper Boats'), 'Paper Boats - Remastered 2011', 'Demo Band', 60]]);
+  for (const days of [7, 30, 0]) {
+    const top = app.stats.top(days);
+    assert.deepEqual(plain(top.songs.map((x) => [x.id, x.plays])), [['yt1', 2]], `days = ${days}`);
+    assert.deepEqual(plain(top.artists.map((a) => [a.name, a.secs])), [['Demo Band', 160]]);
+  }
+  assert.deepEqual(ids(app.stats.recent()), [SP(1, 'Paper Boats')]); // (heard last)
+});
+
+test('a guest or a soundtrack credit written differently is still the same song', () => {
+  const app = heard([
+    ['yt1', 'Stone River (feat. Guest Act)', 'Demo Band'], [SP(1, 'x'), 'Stone River', 'Demo Band, Guest Act'],
+    ['yt2', 'Glass House', 'Other Act'], [SP(2, 'y'), 'Glass House - From the series "Made Up"', 'Other Act'],
+    ['yt3', 'Demo Band - Night Bus (Official Audio)', 'Demo Band'], [SP(3, 'z'), 'Night Bus', 'Demo Band'],
+  ]);
+  assert.deepEqual(ids(app.stats.top(7).songs).sort(), ['yt1', 'yt2', 'yt3']);
+  assert.equal(app.stats.recent().length, 3);
+});
+
+test('remixes, live versions, other artists, other guests and two YouTube uploads stay apart', () => {
+  const list = [
+    ['yt1', 'Paper Boats', 'Demo Band'], [SP(1, 'a'), 'Paper Boats (Some DJ Remix)', 'Demo Band'],
+    [SP(2, 'b'), 'Paper Boats - Live at the Hall', 'Demo Band'], [SP(3, 'c'), 'Paper Boats', 'Cover Act'],
+    [SP(4, 'd'), 'Paper Boats (with Guest Act)', 'Demo Band, Guest Act'], [SP(5, 'e'), 'Paper Boats', 'Cover Act, Demo Band'],
+    ['yt2', 'Paper Boats (Live)', 'Demo Band'], ['yt3', 'Paper Boats', 'Demo Band'],
+    ['yt4', '???', 'Demo Band'], [SP(6, 'f'), '!!!', 'Demo Band'],
+    // (A guest named only among the artists, and a live session that says where it is from.)
+    ['yt5', 'Night Bus', 'Demo Band, Guest Act, Some Show'], [SP(7, 'g'), 'Night Bus', 'Demo Band, Some Show'],
+    ['yt6', 'Glass House', 'Demo Band'], [SP(8, 'h'), 'Glass House (From the Basement)', 'Demo Band'],
+  ];
+  const app = heard(list);
+  assert.equal(app.stats.top(7).songs.length, list.length);
+  assert.equal(app.stats.recent().length, list.length);
+});
+
+test('a Spotify row on the Stats page plays through Spotify and has no YouTube id', () => {
+  const app = heard([[SP(1, 'Only There'), 'Only There', 'Demo Band', 90], ['yt1', 'Only Here', 'Demo Band', 40]]);
+  app.stats.render();
+  const [spotify, youtube] = app.rows.filter((r) => r.item.title.startsWith('Only'));
+  assert.equal(spotify.item.id, undefined);
+  assert.equal(spotify.item.endpoint, undefined);
+  spotify.onClick();
+  youtube.onClick();
+  assert.deepEqual(app.played, [['sp', SP(1, 'Only There')], ['yt', 'yt1']]);
+});
+
+test('nothing saved is changed by joining', () => {
+  const app = heard([['yt1', 'Paper Boats', 'Demo Band'], [SP(1, 'a'), 'Paper Boats', 'Demo Band']]);
+  const before = app.saved();
+  app.stats.top(0); app.stats.top(7); app.stats.recent(); app.stats.save();
+  assert.deepEqual(app.saved(), before);
+});

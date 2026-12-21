@@ -5,8 +5,8 @@
    lyrics show: the credit line links to the song's page there. A song is found with one search by
    name and artist, the hit of the same length is taken, and its TTML file read: two requests. */
 import { norm } from './text.ts';
-import { scoreResult } from './match.ts';
-import { lengthKnown, nameToAsk, parseTTML, timingOf, toLyricsfile } from './unison.ts';
+import { extraGuest, scoreResult } from './match.ts';
+import { lengthKnown, markGuest, nameToAsk, parseTTML, timingOf, toLyricsfile } from './unison.ts';
 import type { FetchLike } from './lrclib.ts';
 import type { Store } from './cache.ts';
 import type { LrcRecord, Media, UnisonCredit } from './types.ts';
@@ -30,7 +30,7 @@ interface Hit { isrc?: unknown; title?: unknown; artist?: unknown; album?: unkno
 export function pickHit(hits: Hit[], media: Pick<Media, 'title' | 'artist'>, duration: number): Hit | null {
   const c = nameToAsk({ title: media.title, artist: media.artist, album: '', duration });
   if (!c || !(duration > 0)) return null;
-  let best: Hit | null = null, bestScore = -Infinity;
+  let best: Hit | null = null, bestScore = -Infinity, bestExtra = true;
   for (const h of hits) {
     if (!h || !isIsrc(h.isrc) || typeof h.title !== 'string' || typeof h.artist !== 'string') continue;
     const len = Number(h.duration);
@@ -38,7 +38,9 @@ export function pickHit(hits: Hit[], media: Pick<Media, 'title' | 'artist'>, dur
     // Scored as an upload whose words hold its own title (the hit has no words yet), so only the
     // name, artist and length count.
     const s = scoreResult({ trackName: h.title, artistName: h.artist, duration: len, plainLyrics: h.title }, c, duration) - Math.abs(len - duration);
-    if (s >= MATCH_MIN && s > bestScore) { best = h; bestScore = s; }
+    // (Among those that are this song, one without a guest the player doesn't name comes first.)
+    const extra = extraGuest(media.title, media.artist, h.title, h.artist);
+    if (s >= MATCH_MIN && (extra === bestExtra ? s > bestScore : !extra)) { best = h; bestScore = s; bestExtra = extra; }
   }
   return best;
 }
@@ -67,7 +69,9 @@ export interface LrcRedOptions {
   /** How long to wait for the song's length before giving up on asking (ms). */
   durationWaitMs?: number;
 }
-interface Saved { at: number; r: LrcRecord | null }
+// (v: set since another version with a guest isn't taken first: one saved before is looked for again.)
+interface Saved { at: number; r: LrcRecord | null; v?: number }
+const LOOK_VERSION = 1;
 
 export class LrcRed {
   private readonly store: Store;
@@ -94,10 +98,15 @@ export class LrcRed {
 
   /** Its lyrics for this song, or null. Never fails: without it, the other sources' answers stand. */
   async find(media: Media, signal: AbortSignal): Promise<LrcRecord | null> {
+    return markGuest(await this.found(media, signal), media);
+  }
+
+  private async found(media: Media, signal: AbortSignal): Promise<LrcRecord | null> {
     if (!media.title || !media.artist) return null;
     const m = { ...media }, key = this.keyOf(m);
     const saved = this.store.get<Saved>(key);
-    if (saved && this.now() - saved.at < (saved.r ? KEEP_MS : MISS_MS)) return saved.r;
+    const stale = !!saved && !!saved.r && saved.v !== LOOK_VERSION && extraGuest(media.title, media.artist, saved.r.trackName, saved.r.artistName);
+    if (saved && !stale && this.now() - saved.at < (saved.r ? KEEP_MS : MISS_MS)) return saved.r;
     try {
       if (this.now() < this.pauseUntil) return saved ? saved.r : null;
       if (!(media.duration > 0)) await lengthKnown(media, signal, this.durationWaitMs, this.now);
@@ -112,7 +121,7 @@ export class LrcRed {
         r = typeof ttml === 'string' ? lrcRedRecordOf(ttml, hit as Hit & { isrc: string }) : null;
       }
       if (signal.aborted) return saved ? saved.r : null;
-      this.store.set(key, { at: this.now(), r } satisfies Saved);
+      this.store.set(key, { at: this.now(), r, v: LOOK_VERSION } satisfies Saved);
       return r;
     } catch {
       return saved ? saved.r : null;

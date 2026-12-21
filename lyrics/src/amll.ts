@@ -9,7 +9,7 @@
    song is told apart by its name ("Remix", "Live") and by its timing: lines past this song's end, or
    ending long before it. LYRICS_PRIORITY says when these lyrics are shown. */
 import { scoreResult, type Cand } from './match.ts';
-import { lengthKnown, nameToAsk, parseTTML, timingOf, toLyricsfile } from './unison.ts';
+import { lengthKnown, markGuest, nameToAsk, parseTTML, timingOf, toLyricsfile } from './unison.ts';
 import { norm, variantOf } from './text.ts';
 import type { FetchLike } from './lrclib.ts';
 import type { Store } from './cache.ts';
@@ -190,6 +190,10 @@ export class Amll {
 
   /** Its lyrics for this song, or null. Never fails: without it, the other sources' answers stand. */
   async find(media: Media, signal: AbortSignal): Promise<LrcRecord | null> {
+    return markGuest(await this.found(media, signal), media);
+  }
+
+  private async found(media: Media, signal: AbortSignal): Promise<LrcRecord | null> {
     if (!media.title || !media.artist) return null;
     const m = { ...media }, key = this.keyOf(m);
     const saved = this.store.get<Saved>(key);
