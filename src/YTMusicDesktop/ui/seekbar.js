@@ -3,14 +3,17 @@
 // The seek bars. Each is still a real slider (clicking, dragging and the keys work as before), made
 // see-through, with a canvas under it that draws the bar in the way of Material 3's progress bars: a
 // plain line (the default), a wave or a row of dots (Settings > Appearance > Seek bar). While a song
-// plays, the played part moves smoothly, up to 60 times a second. Nothing is drawn while paused, out of
-// sight or unchanged, and while the app draws lighter for a game the bars move once a second, as before.
+// plays, the played part moves smoothly: drawn again each time it has moved a quarter of a pixel (the wave
+// and the handle: 60 times a second), and the page sleeps in between, whatever the monitor's rate. Nothing
+// is drawn while paused, out of sight or unchanged, and while the app draws lighter for a game the bars move once a second, as before.
 // Shared by the main window (index.html) and the mini player (mini.html).
 const SeekBar = (() => {
   const LINE = 4, GAP = 4; // the track's thickness; the space either side of the handle and after a wave
   const HANDLE_W = 4, HANDLE_HELD = 2, HANDLE_H = 16; // Material 3's thin handle, thinner while held
   const WAVE_LEN = 40, WAVE_AMP = 3, WAVE_SPEED = 20; // px, px and px a second
   const DOT_STEP = 8, DOT_R = 2, DOT_REST = 1.5, DOT_BIG = 3.5, DOT_GROW = 8, DOT_FADE = 48;
+  const MOVE_PX = 0.25, MAX_WAIT = 100; // the least movement worth drawing (screen pixels); ms at most between drawings
+  const OFFSET_S = 0.25; // how fast a correction of the position eases out
   const REST = 'rgba(255, 255, 255, .22)';
   const STYLES = ['line', 'wave', 'dots'];
   const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -71,10 +74,18 @@ const SeekBar = (() => {
     if (!raf) raf = requestAnimationFrame(frame);
   }
 
+  // The next drawing, in `ms`. Asking for a frame at every refresh would keep a 180 Hz screen's page
+  // awake 180 times a second, so it sleeps until just before the one it needs.
+  function next(ms) {
+    if (raf || timer) return;
+    if (ms <= 5) raf = requestAnimationFrame(frame);
+    else timer = setTimeout(() => { timer = 0; if (!raf) raf = requestAnimationFrame(frame); }, ms - 4);
+  }
+
   function frame(now) {
     raf = 0;
     if (document.hidden) { last = 0; return; }
-    if (last && now - last < minFrame - 2) { raf = requestAnimationFrame(frame); return; }
+    if (last && now - last < minFrame - 2) { next(minFrame - (now - last)); return; }
     const s = source();
     if (!s) return;
     const real = last ? (now - last) / 1000 : 0, dt = Math.min(0.1, real);
@@ -86,7 +97,7 @@ const SeekBar = (() => {
       offset = Math.abs(jump) > 1 || slow ? 0 : offset - jump;
     }
     lastPos = pos;
-    offset = ease(offset, 0, dt, 0.25);
+    offset = ease(offset, 0, dt, OFFSET_S);
     if (Math.abs(offset) < 0.001) offset = 0;
     const flowing = s.playing && !slow;
     const shown = slow ? Math.floor(pos) : pos + offset;
@@ -96,7 +107,8 @@ const SeekBar = (() => {
     if (near(wave, Math.round(wave))) wave = Math.round(wave);
     if (style === 'wave' && flowing && !still.matches) phase = (phase + dt * WAVE_SPEED) % WAVE_LEN;
 
-    let busy = offset !== 0 || (wave !== 0 && wave !== 1);
+    let busy = (offset !== 0 && !flowing) || (wave !== 0 && wave !== 1);
+    let wide = 0; // the widest bar in sight, in screen pixels
     for (const bar of bars) {
       const on = bar.hover || bar.focus || bar.held;
       bar.shown = ease(bar.shown, on ? 1 : 0, dt, 0.05);
@@ -105,12 +117,17 @@ const SeekBar = (() => {
       if (near(bar.width, bar.held ? HANDLE_HELD : HANDLE_W)) bar.width = bar.held ? HANDLE_HELD : HANDLE_W; else busy = true;
       // While playing, a bar out of sight waits; while paused, frames are rare, so all are kept right.
       if (s.playing && bar.canvas.checkVisibility && !bar.canvas.checkVisibility({ visibilityProperty: true })) continue;
+      wide = Math.max(wide, bar.w * bar.dpr);
       const held = bar.held || (bar.focus && s.seeking);
       const max = Number(bar.input.max) || 1;
       paint(bar, held ? Math.min(1, Number(bar.input.value) / max) : p);
     }
 
-    if (busy || flowing || (style === 'wave' && s.playing && !slow)) raf = requestAnimationFrame(frame);
+    if (busy || (style === 'wave' && flowing)) next(minFrame);
+    else if (flowing) {
+      const speed = dur ? wide / dur * (1 + Math.abs(offset) / OFFSET_S) : 0; // screen pixels a second
+      next(speed ? Math.min(MAX_WAIT, Math.max(minFrame, 1000 * MOVE_PX / speed)) : MAX_WAIT);
+    }
     else if (s.playing) timer = setTimeout(() => { timer = 0; kick(); }, 250);
     else last = 0;
   }

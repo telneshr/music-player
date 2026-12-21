@@ -74,11 +74,10 @@ function applyLine(m) {
 
 // The words fill 30 times a second while it plays (as in the lyrics), and the time and the slider's
 // value change only when the second does.
-let tickShown = '', lastFill = 0;
-function tick(now) {
-  requestAnimationFrame(tick);
-  if (now - lastFill < 30) return;
-  lastFill = now;
+// In between the page sleeps, whatever the monitor's rate.
+let tickShown = '';
+function tick() {
+  setTimeout(() => requestAnimationFrame(tick), state.playing ? 29 : 96);
   const pos = state.playing ? state.pos + (performance.now() - state.at) / 1000 : state.pos;
   const shown = state.dur ? Math.min(pos, state.dur) : pos;
   const key = [Math.floor(shown), state.dur, state.seeking].join('|');

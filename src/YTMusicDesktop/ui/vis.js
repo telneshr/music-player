@@ -204,9 +204,17 @@ const Vis = (() => {
   }
   all('.minibars').forEach(fillBars);
 
-  function drawSmall() {
+  // The levels come 15 times a second for these, so they go halfway at once and the rest of the way in
+  // between. (A CSS transition did this before: it never came to rest, so the whole window was put
+  // together again at every refresh of the screen, 180 times a second on a 180 Hz one.)
+  const drawnBars = new Float32Array(GROUPS.length);
+  let restOfWay = 0;
+  function drawSmall(halfway = false) {
+    clearTimeout(restOfWay);
+    restOfWay = halfway ? setTimeout(drawSmall, 1000 / SMALL_FPS / 2) : 0;
+    for (let i = 0; i < GROUPS.length; i++) drawnBars[i] = halfway ? (drawnBars[i] + shownBars[i]) / 2 : shownBars[i];
     for (const box of small) {
-      for (let i = 0; i < GROUPS.length; i++) box.children[i].style.transform = `scaleY(${(0.2 + 0.8 * shownBars[i]).toFixed(3)})`;
+      for (let i = 0; i < GROUPS.length; i++) box.children[i].style.transform = `scaleY(${(0.2 + 0.8 * drawnBars[i]).toFixed(3)})`;
     }
   }
 
@@ -269,7 +277,7 @@ const Vis = (() => {
   function draw() {
     const from = six.on ? six.value : bars.value;
     for (let i = 0; i < GROUPS.length; i++) shownBars[i] = from[ORDER[i]];
-    drawSmall();
+    drawSmall(sentFps === SMALL_FPS);
   }
 
   function data(b, s) {

@@ -696,7 +696,7 @@ input[data-volume]:active::-webkit-slider-thumb { width: 2px; }
 /* ---------- visualizers ---------- */
 /* Six bars from a line through the middle, rounded at both ends. */
 .minibars { display: inline-flex; align-items: center; gap: 1.6px; width: 22px; height: 14px; margin-right: 8px; flex: none; vertical-align: -1px; }
-.minibars i { display: block; flex: 1; height: 100%; border-radius: 999px; background: var(--accent); transform: scaleY(.2); transform-origin: 50% 50%; transition: transform .07s linear; }
+.minibars i { display: block; flex: 1; height: 100%; border-radius: 999px; background: var(--accent); transform: scaleY(.2); transform-origin: 50% 50%; }
 .nosmallvis .minibars, .nosong .minibars { display: none; }
 .nowtitle { display: flex; align-items: center; min-width: 0; }
 .nowtitle [data-title] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
