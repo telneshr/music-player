@@ -4,8 +4,8 @@
 import type { Lrclib } from './lrclib.ts';
 import type { Store } from './cache.ts';
 import type { Gemini } from './gemini.ts';
-import { candidates, pick, scoreResult, type Cand } from './match.ts';
-import { hasAny, hasSynced, hasWordTiming, otherRecording } from './record.ts';
+import { candidates, extraGuest, pick, scoreResult, type Cand } from './match.ts';
+import { hasAny, hasSynced, hasWordTiming, lyricWords, otherRecording } from './record.ts';
 import { FILLER, MESSY, NOISE, norm, searchTitle, tagMatch, taggedTitle, variantOf, versionTag } from './text.ts';
 import { splitTranslations } from './parse.ts';
 import {
@@ -29,6 +29,9 @@ export const WORD_VERSION = 1;
 // Bumped when an upload timed word by word may no longer stand in for one that fits the song's length
 // better (see lengthNoWorse): saved word-timed results of another length are looked up once more.
 export const WORD_LENGTH_VERSION = 1;
+// Raised when telling another version with a guest apart gets better (see extraGuest): a saved upload
+// crediting one is looked up once more.
+export const GUEST_VERSION = 1;
 const WEEK = 7 * 86400000;
 
 /** Whether an upload timed word by word may stand in for `base`: never a worse fit to the song's length
@@ -41,7 +44,7 @@ export function lengthNoWorse(x: LrcRecord, base: LrcRecord, ref: number): boole
   return off(x) <= off(base) + 0.5 || x.duration < ref - 3;
 }
 
-export interface CacheEntry { hit: boolean; at: number; r?: LrcRecord; durFor?: number; ai?: boolean; mv?: number; ws?: number; wv?: number; wl?: number }
+export interface CacheEntry { hit: boolean; at: number; r?: LrcRecord; durFor?: number; ai?: boolean; mv?: number; ws?: number; wv?: number; wl?: number; gv?: number }
 
 export interface FinderDeps {
   lrclib: Lrclib;
@@ -66,6 +69,13 @@ function lyricsfileNeeded(r: LrcRecord): boolean {
   if (!en.length) return false;
   for (let i = 0; i + 1 < st.length && i < en.length; i++) if (st[i + 1] - en[i] > 300) return true;
   return false;
+}
+// Are two uploads' words mostly the same (however timed or broken into lines)?
+function sameWords(a: LrcRecord, b: LrcRecord): boolean {
+  const A = lyricWords(a), B = lyricWords(b);
+  let n = 0;
+  for (const w of A) if (B.has(w)) n++;
+  return A.size + B.size > n && n / (A.size + B.size - n) >= 0.75;
 }
 // What is kept of an upload in the cache.
 export function slimOf(r: LrcRecord): LrcRecord {
@@ -109,9 +119,10 @@ export class Finder {
     const slim = slimOf(r);
     if (alts && alts.length) slim.alts = alts.map(slimOf);
     slim.altv = ALT_VERSION;
-    this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0, ws: SPLIT_VERSION, wv: WORD_VERSION, wl: WORD_LENGTH_VERSION } satisfies CacheEntry);
+    this.store.set(key, { hit: true, at: this.now(), r: slim, durFor: this.media.duration > 0 ? Math.round(this.media.duration) : 0, ws: SPLIT_VERSION, wv: WORD_VERSION, wl: WORD_LENGTH_VERSION, gv: GUEST_VERSION } satisfies CacheEntry);
     return slim;
   }
+  private hasExtraGuest(x: LrcRecord): boolean { return extraGuest(this.media.title, this.media.artist, x.trackName, x.artistName); }
   // Is this upload's length clearly different from the song playing (when we know it)?
   lengthOff(d: number | undefined): boolean { return this.media.duration > 0 && (d || 0) > 0 && Math.abs((d as number) - this.media.duration) > 3; }
 
@@ -140,6 +151,13 @@ export class Finder {
       try { r = await this.lookup(meta, signal); } catch (e) { if (signal.aborted) throw e; return onFail(e); }
       return r || onFail(null);
     };
+    // Saved from another version of the song, with a guest the one playing doesn't have: look again
+    // once. Never over the listener's own pick.
+    if (cached && cached.hit && cached.r && !cached.r.picked && cached.gv !== GUEST_VERSION &&
+        extraGuest(meta.title, meta.artist, cached.r.trackName, cached.r.artistName)) {
+      const old = cached.r;
+      return again(() => { store.set(cacheKey, { ...cached, gv: GUEST_VERSION }); return old; });
+    }
     if (cached && cached.hit && cached.r && hasSynced(cached.r) && cached.r.altv !== ALT_VERSION) {
       // Saved with an older way of finding differently-timed entries: look the song up once more
       // from scratch. If that fails, keep what we had.
@@ -226,7 +244,8 @@ export class Finder {
       // Another length can still be this recording: YouTube's entry can run on past the song (a
       // video's ending, a silence), or be cut short of it. Its lines then fall where ours do.
       const sameTiming = (x: LrcRecord) => closeTiming(r, asLineTimed(x)) && !overruns(x, media.duration);
-      const fits = (x: LrcRecord) => hasWordTiming(x) && !otherRecording(r, x) && lengthNoWorse(x, r, ref) &&
+      const clean = !this.hasExtraGuest(r);
+      const fits = (x: LrcRecord) => hasWordTiming(x) && !otherRecording(r, x) && !(clean && this.hasExtraGuest(x) && !sameWords(r, x)) && lengthNoWorse(x, r, ref) &&
         (lengthFits(x) ? scoreResult(x, c, ref) >= 60 : sameTiming(x) && scoreResult(x, c, 0) >= 60);
       // Only a nicety: if LRCLIB is too busy to answer this, show what we have.
       try {
@@ -363,7 +382,7 @@ export class Finder {
     const res0 = await api('search', { track_name: searchTitle(r.trackName || ''), artist_name: r.artistName });
     const more = await freeText;
     if (!Array.isArray(res0)) return { primary: r, alts: [] };
-    const res = res0 as LrcRecord[];
+    let res = res0 as LrcRecord[];
     if (Array.isArray(more)) for (const x of more as LrcRecord[]) if (!res.some((y) => y.id === x.id)) res.push(x);
     // Searched by the title without brackets: if hardly any upload carries our version name, its
     // uploads may not be among the answers at all, so ask for them by name too.
@@ -371,6 +390,13 @@ export class Finder {
       let tagged: unknown = null;
       try { tagged = await api('search', { track_name: taggedTitle(r.trackName), artist_name: r.artistName }); } catch (e) { if (signal.aborted) throw e; }
       if (Array.isArray(tagged)) for (const x of tagged as LrcRecord[]) if (!res.some((y) => y.id === x.id)) res.push(x);
+    }
+    // Another version with a guest, however many upload it, says nothing about ours: its uploads are set
+    // aside, and those with its words that don't name the guest ("most uploads agree" chose JID's verse
+    // for "Enemy" without them).
+    if (!this.hasExtraGuest(r)) {
+      const theirs = res.filter((x) => this.hasExtraGuest(x) && !sameWords(x, r));
+      if (theirs.length) res = res.filter((x) => sameWords(x, r) || !theirs.some((y) => y === x || sameWords(x, y)));
     }
     const c = { t: r.trackName || '', a: r.artistName || '' };
     // The host names a version ("Song (Long Ending)") and our upload has that name: uploads with

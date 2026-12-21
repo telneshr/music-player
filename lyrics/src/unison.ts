@@ -3,8 +3,8 @@
    which of the two is shown. Unison asks that an app showing its lyrics credits it and the person
    who submitted them, both linked (see the view's credit line). Only the video's id, or the song's
    name, artist and length, are sent. */
-import { candidates, scoreResult } from './match.ts';
-import { parseLRC } from './parse.ts';
+import { candidates, extraGuest, scoreResult } from './match.ts';
+import { parseLRC, parseLyricsfile } from './parse.ts';
 import { hasAny, hasSynced, hasWordTiming } from './record.ts';
 import { overruns } from './timing.ts';
 import { cleanText, norm, variantOf } from './text.ts';
@@ -189,14 +189,34 @@ export const FIRST_API = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith('
 export const FIRST_LRCRED = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith('lrc.red'));
 export const FIRST_AMLL = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith('AMLL'));
 export const FIRST_LRCLIB = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith('LRCLIB'));
+const placeOf = (r: LrcRecord | null | undefined) => (r ? LYRICS_PRIORITY.findIndex(([, fits]) => fits(r)) : -1);
 export function rankOf(r: LrcRecord | null | undefined): number {
-  const i = r ? LYRICS_PRIORITY.findIndex(([, fits]) => fits(r)) : -1;
-  return i < 0 ? Infinity : i;
+  const i = placeOf(r);
+  // (Another version, with a guest: after every answer that isn't one.)
+  return i < 0 ? Infinity : r!.unison?.guest ? i + LYRICS_PRIORITY.length : i;
+}
+/** An answer marked when it has a guest the song playing doesn't. */
+export function markGuest(r: LrcRecord | null, m: Pick<Media, 'title' | 'artist'>): LrcRecord | null {
+  return r && r.unison && extraGuest(m.title, m.artist, r.trackName, r.artistName) ? { ...r, unison: { ...r.unison, guest: true } } : r;
+}
+// Are two answers' words mostly the same?
+function sameText(a: LrcRecord, b: LrcRecord): boolean {
+  const words = (r: LrcRecord) => {
+    let text = String(r.syncedLyrics || r.plainLyrics || '').replace(/\[[^\]]*\]/g, ' ');
+    if (!text && r.lyricsfile) try { text = (parseLyricsfile(r.lyricsfile)?.lines || []).map((l) => l.text).join(' '); } catch { /* (not readable: no words) */ }
+    return new Set(norm(text).split(' ').filter(Boolean));
+  };
+  const A = words(a), B = words(b);
+  let n = 0;
+  for (const w of A) if (B.has(w)) n++;
+  return n > 0 && n / (A.size + B.size - n) >= 0.75;
 }
 /** The one to show of two answers for a song of this length. */
 export function chooseLyrics(u: LrcRecord | null | undefined, l: LrcRecord | null | undefined, duration: number): LrcRecord | null {
   const usable = (r: LrcRecord | null | undefined) => (r && !(r.unison && overruns(r, duration)) ? r : null); // (not timed for a longer version than this one)
   const a = usable(u), b = usable(l);
+  // (An extra name credited, a composer say, on the same words isn't another version.)
+  if (a && b && !a.unison?.guest !== !b.unison?.guest && sameText(a, b)) return placeOf(a) < placeOf(b) ? a : b;
   return rankOf(a) < rankOf(b) ? a : b;
 }
 

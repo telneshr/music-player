@@ -83,6 +83,26 @@ export function inBrackets(asked: string, trackName: string | undefined): boolea
     norm(m[1]) === want && !variantOf(`x (${m[1]})`) && !m[0].match(NOISE) && !m[0].match(FEAT));
 }
 
+// A title that says what the song is from: "Song - From the series X", "Song (From \"X\")".
+const FROM_CREDIT = /(?:\s[-–—]\s+|[(\[]\s*)from\s+((?:["“'‘]|(?=[^)\]]*\b(?:series|soundtrack|motion picture|film|movie)\b))[^)\]]*)/i;
+const GUEST_IN_TITLE = /[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^)\]]+)|\s(?:feat\.|ft\.|featuring)\s+([^()[\]]+)/gi;
+const guestsIn = (title: string) => [...title.matchAll(GUEST_IN_TITLE)].map((m) => m[1] || m[2]);
+
+/** Is this answer another version of the song, with a guest the one playing doesn't have ("Enemy" with
+ *  JID, for "Enemy - From the series Arcane League of Legends": the same name and length, other words)?
+ *  Only said for a title that names what it is from, played with its artists named one by one: a single
+ *  artist may be all the player says of a song with a guest. */
+export function extraGuest(title: string, artist: string, trackName: string | undefined, artistName: string | undefined): boolean {
+  const from = FROM_CREDIT.exec(title);
+  if (!from) return false;
+  const artists = String(artist).split(/\s*(?:,|;|&|\/|•|\bfeat\.?|\bft\.?)\s*/i).map(norm).filter(Boolean);
+  if (artists.length < 2) return false;
+  // A word among the answer's artists (and the guests its title names) that isn't one of ours. (Words,
+  // not names: uploads join names with commas, slashes, dots, "x" or only spaces.)
+  const known = new Set(norm([artist, ...guestsIn(title), from[1], 'music topic and x feat ft featuring with'].join(' ')).split(' '));
+  return norm([artistName || '', ...guestsIn(String(trackName || ''))].join(' ')).split(' ').some((w) => !!w && !known.has(w));
+}
+
 export function pick(results: unknown, c: Cand, duration: number): LrcRecord | null {
   if (!Array.isArray(results)) return null;
   let best: LrcRecord | null = null, bestScore = -Infinity;
