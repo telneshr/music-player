@@ -31,6 +31,16 @@ test('playing: the queue after the song, then what Autoplay has', () => {
   assert.deepEqual(crate.back.map((x) => x.from), ['queue', 'auto']);
 });
 
+test('the row marked as playing counts by its title too (a song and its video have different ids)', () => {
+  const crate = stack({ song: song('video', 'Song b'), queue: queue(['a', 'b', 'c'], 1) });
+  assert.deepEqual(titles(crate), ['Song c']);
+});
+
+test('nothing yet while YouTube is still asked is loading, not empty', () => {
+  assert.equal(stack({ waiting: true }).mode, 'loading');
+  assert.equal(stack({ waiting: true, recent: [song('a')] }).mode, 'pick');
+});
+
 test('a song twice in the queue: the one marked as playing counts', () => {
   const crate = stack({ song: song('a'), queue: queue(['a', 'b', 'a', 'c'], 2) });
   assert.deepEqual(titles(crate), ['Song c']);

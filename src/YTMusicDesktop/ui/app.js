@@ -1551,6 +1551,7 @@ function setOffline(on) {
   offline = on;
   offlineShown = false;
   $('offlinePill').hidden = !on;
+  renderHomeLocal(); // (the playlist tiles say when there are none because it's offline)
   clearInterval(offlineTimer);
   if (on) {
     showDownloadsIfOffline();
@@ -3216,6 +3217,7 @@ function loadHome() {
 function homeYtFailed() {
   Object.assign(homeYt, { loaded: true, listen: null, shelves: new Map() });
   renderHomeRows();
+  if (typeof Crate !== 'undefined') Crate.render();
 }
 
 function renderHome(shelves, req) {

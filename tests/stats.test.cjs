@@ -222,3 +222,21 @@ test('nothing saved is changed by joining', () => {
   app.stats.top(0); app.stats.top(7); app.stats.recent(); app.stats.save();
   assert.deepEqual(app.saved(), before);
 });
+
+test('Home\'s "Not played lately": played often, then not for three weeks, on either service', () => {
+  const data = {
+    songs: {
+      old: song('Old Favourite', 'Demo Band', 600, 5),
+      edge: song('Just Inside', 'Demo Band', 600, 9),
+      twice: song('Heard Twice', 'Demo Band', 200, 2),
+      twin: song('Other Side', 'Demo Band', 600, 4),
+      ['sp:' + 'a'.repeat(22) + ':Other Side']: song('Other Side', 'Demo Band', 200, 1),
+    },
+    days: {
+      [day(30)]: { old: [600, 5], twin: [600, 4], twice: [200, 2] },
+      [day(20)]: { edge: [600, 9] },
+      [day(1)]: { ['sp:' + 'a'.repeat(22) + ':Other Side']: [200, 1] },
+    },
+  };
+  assert.deepEqual(plain(load(data).stats.forgotten().map((x) => x.id)), ['old']);
+});

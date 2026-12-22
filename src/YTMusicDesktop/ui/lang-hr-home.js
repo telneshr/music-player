@@ -8,7 +8,6 @@
   };
 
   Object.assign(hr.exact, {
-    'Next': 'Sljedeća',
     'Last song in the queue': 'Zadnja pjesma u redu',
     'Or pick a record': 'Ili odaberi ploču',
     'Or start anywhere': 'Ili kreni bilo gdje',
@@ -30,7 +29,6 @@
     'Open Playlists': 'Otvori playliste',
     'Couldn\'t load your playlists': 'Playliste se nisu učitale',
     'YouTube Music didn\'t answer.': 'YouTube Music nije odgovorio.',
-    'Try again': 'Pokušaj ponovo',
     'Not played lately': 'Dugo nije svirano',
     'Songs you played often, but not in the last three weeks.': 'Pjesme koje si često slušao, ali ne u zadnja tri tjedna.',
     'Your playlists, mixed playlists and Spotify playlists, as tiles.': 'Tvoje, miješane i Spotify playliste, kao pločice.',

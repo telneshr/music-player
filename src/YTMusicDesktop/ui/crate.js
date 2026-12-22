@@ -39,7 +39,7 @@ const CrateModel = (() => {
 
   // Where the song stands in the queue (the row marked as playing first: a queue can hold a song twice).
   function find(queue, song) {
-    const at = queue.findIndex((t) => t.selected && same(t, song));
+    const at = queue.findIndex((t) => t.selected && (same(t, song) || fold(t.title) === fold(song.title)));
     return at >= 0 ? at : queue.findIndex((t) => same(t, song));
   }
 
@@ -52,7 +52,7 @@ const CrateModel = (() => {
       for (const [what, list] of [['recent', o.recent], ['listen', o.listen], ['lists', o.lists]]) {
         if (list && list.length) return { mode: 'pick', next: what, front: from(list.slice(0, 1), what)[0], back: from(list.slice(1, MOST + 1), what) };
       }
-      return { mode: 'empty', next: '', front: null, back: [] };
+      return { mode: o.waiting ? 'loading' : 'empty', next: '', front: null, back: [] };
     }
     const queue = o.queue || [];
     let back = [], next = '';
@@ -113,7 +113,16 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const sleeves = new Map(); // key → its record
   let shown = { mode: 'loading', next: '', front: null, back: [] };
-  let sig = '', frontKey = '', pickArt = '', tilesAll = false;
+  let sig = '', frontKey = '', pickArt = '', tilesAll = false, homeTimer = 0;
+  // How long YouTube Music gets to answer, counted from when it's known to be signed in.
+  const WAIT_MS = 12000;
+  let waitSince = Date.now(), signedIn = false;
+  function noteSignedIn() {
+    if (signedIn || !lastStateSeen.signedIn) return;
+    signedIn = true;
+    waitSince = Date.now();
+  }
+  const waiting = () => !!lastStateSeen.signedIn && !offline && !homeYt.loaded && Date.now() - waitSince < WAIT_MS;
 
   const numbers = new WeakMap(); let lastNumber = 0;
   const numberOf = (o) => { if (!o) return 0; if (!numbers.has(o)) numbers.set(o, ++lastNumber); return numbers.get(o); };
@@ -127,7 +136,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     // (The player's own picture: state.art still has the song before's while this one is being drawn.)
     return state.title ? { id: state.id, title: state.title, artist: state.artist, art: safeArt(albumCoverOfVideo.get(state.id) || lastStateSeen.art), spotify: state.source === 'spotify' } : null;
   }
-  const row = (t) => ({ id: t.id, title: latinName(t.title), artist: latinName(t.artist), art: albumCoverOfVideo.get(t.id) || t.art, spotify: !!t.spotify, selected: t.selected, index: t.index });
+  const row = (t) => ({ id: t.id, title: t.title, artist: t.artist, art: albumCoverOfVideo.get(t.id) || t.art, spotify: !!t.spotify, selected: t.selected, index: t.index });
   const itemRecord = (i) => ({ id: i.id || '', key: i.id || browseIdOf(i), title: i.title, artist: i.subtitle || '', art: i.art || '', item: i });
   // The picture a playlist has, or none: then it gets a panel with its name.
   function artOf(e) {
@@ -157,6 +166,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     // (Worked out only when asked for: most of the time the queue fills the crate.)
     return {
       ready: 'playing' in lastStateSeen,
+      waiting: waiting(),
       song, resuming,
       queue: queueNow.map(row),
       auto: autoNow.shown && autoNow.on ? autoNow.items.map(row) : [],
@@ -171,7 +181,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
 
   // ---------- drawing ----------
   function named(x) {
-    const p = make('span', 'ph', x.title);
+    const p = make('span', 'ph', latinName(x.title));
     p.dataset.notr = '';
     return p;
   }
@@ -226,7 +236,9 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       const img = make('img');
       img.alt = '';
       img.src = old.src;
-      ghost.append(img);
+      const face = make('span', 'face');
+      face.append(img);
+      ghost.append(face);
       ghost.setAttribute('aria-hidden', 'true');
       back.append(ghost);
       ghost.getBoundingClientRect();
@@ -257,20 +269,23 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       b.dataset.i = String(i + 1);
       const sp = records[i].spotify;
       const art = x.art || '';
-      if (b.art !== art) {
+      if (b.art !== art || size > b.size) { // (also when the window grew: a sharper one)
         b.art = art;
-        b.replaceChildren(coverNode(x, size), ...(sp ? [] : [make('span', 'shade')]));
+        b.size = size;
+        // (The face lifts when pointed at; the button stays put, so it can't slip from under the pointer.)
+        const face = make('span', 'face');
+        face.append(coverNode(x, size), ...(sp ? [] : [make('span', 'shade')]));
+        b.replaceChildren(face);
       }
       b.classList.toggle('sp', sp);
       b.classList.toggle('flat', !!(records[i + 1] && records[i + 1].spotify));
       b.classList.toggle('raise', p.raise);
       const playable = !x.entry;
-      b.setAttribute('aria-label', playable ? 'Play: ' + x.title : x.title);
+      b.setAttribute('aria-label', playable ? 'Play: ' + latinName(x.title) : latinName(x.title));
       const at = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.size})`;
       b.style.zIndex = String(19 - i);
       b.style.setProperty('--under', (p.under * 100).toFixed(1) + '%');
       b.style.setProperty('--dim', ((i + 1) * .07).toFixed(2));
-      b.style.setProperty('--lift', `translate(${p.x.toFixed(1)}px, ${(p.y - 14).toFixed(1)}px) scale(${p.size})`);
       if (fresh) {
         b.style.transform = `translate(${(p.x + 60).toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.size})`;
         b.classList.add('arriving');
@@ -302,10 +317,10 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       $('cratePick').replaceChildren(...(picked ? [coverNode(picked, 544)] : []));
     }
     if (!picked) return;
-    $('cratePlay').setAttribute('aria-label', 'Play: ' + picked.title);
+    $('cratePlay').setAttribute('aria-label', 'Play: ' + latinName(picked.title));
     $('cratePlay').hidden = !!picked.entry && !picked.entry.play;
-    setText($('pickTitle'), picked.title);
-    setText($('pickSub'), picked.artist);
+    setText($('pickTitle'), latinName(picked.title));
+    setText($('pickSub'), latinName(picked.artist));
   }
 
   function drawEmpty() {
@@ -321,8 +336,9 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const after = $('crateAfter'), what = $('crateNext');
     setText(after, line);
     what.toggleAttribute('data-notr', !own);
-    setText(what, name);
-    what.title = own ? '' : name;
+    const text = own ? name : latinName(name);
+    setText(what, text);
+    what.title = own ? '' : text;
   }
 
   function draw(width, f) {
@@ -334,11 +350,11 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     frontKey = shown.mode === 'song' ? key : '';
     for (const el of [box, cap]) {
       el.classList.toggle('loading', shown.mode === 'loading');
-      el.classList.toggle('empty', shown.mode === 'empty');
+      el.classList.toggle('bare', shown.mode === 'empty');
       el.classList.toggle('pick', picked);
     }
     box.classList.toggle('spfront', spFront);
-    front.setAttribute('aria-label', picked ? shown.front.title : 'Open now playing');
+    front.setAttribute('aria-label', picked ? latinName(shown.front.title) : 'Open now playing');
     $('crateSong').hidden = picked;
     $('cratePicked').hidden = !picked;
     drawPick();
@@ -353,7 +369,8 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     cap.classList.toggle('playing', !resuming && !!state.playing);
     const width = box.clientWidth, height = $('view-home').clientHeight;
     if (!width) return;
-    const now = [state.id, state.title, lastStateSeen.art, resuming, numberOf(queueNow), numberOf(autoNow), mixRunning(), numberOf(homeShelves), width, height, 'playing' in lastStateSeen].join('|');
+    noteSignedIn();
+    const now = [homeYt.loaded, offline, lastStateSeen.signedIn, settings.latinLetters, state.id, state.title, lastStateSeen.art, resuming, numberOf(queueNow), numberOf(autoNow), mixRunning(), numberOf(homeShelves), width, height, 'playing' in lastStateSeen].join('|');
     if (!force && now === sig) return;
     sig = now;
     const f = CrateModel.frontSize(width, height);
@@ -361,6 +378,9 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     shown = CrateModel.stack(inputs());
     draw(width, f);
     tilesPlaying();
+    // (YouTube may never answer: the empty crate shows then.)
+    clearTimeout(homeTimer);
+    if (shown.mode === 'loading' && waiting()) homeTimer = setTimeout(() => render(true), WAIT_MS + 500);
   }
 
   // The record pointed at or reached by Tab says what it is.
@@ -378,7 +398,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   $('cratePlay').addEventListener('click', startPick);
 
   // ---------- your playlists, as tiles ----------
-  let tiles = null, tilesSig = '', playingKey = '', waitSince = Date.now(), waitTimer = 0;
+  let tiles = null, tilesSig = '', playingKey = '', waitTimer = 0;
   const width = () => $('homeWrap').clientWidth || 968;
 
   function tile(e, on) {
@@ -425,10 +445,10 @@ const Crate = typeof document === 'undefined' ? null : (() => {
 
   // While YouTube Music hasn't said which playlists there are: faint tiles, for a while.
   function tilesWaiting() {
-    const waiting = lastStateSeen.signedIn && !offline && !Lists.get('playlists');
-    if (!waiting) return '';
-    const late = Date.now() - waitSince > 12000;
-    if (!late && !waitTimer) waitTimer = setTimeout(() => { waitTimer = 0; renderHomeRows(); }, 12500);
+    if (!lastStateSeen.signedIn || offline || Lists.get('playlists')) return '';
+    noteSignedIn();
+    const late = Date.now() - waitSince > WAIT_MS;
+    if (!late && !waitTimer) waitTimer = setTimeout(() => { waitTimer = 0; renderHomeRows(); }, WAIT_MS + 500);
     return late ? 'failed' : 'loading';
   }
 
