@@ -350,15 +350,43 @@
     throw new Error('site not ready');
   };
 
+  // Every search is asked signed out: without the account's cookies or its sign-in header, as anyone
+  // without an account would ask. Searches made with the account land in its search history, and telnes also
+  // searches by itself (a Spotify song's twin here, linking playlists), so whole song names turned up there
+  // (2026-12-22). One that fails is asked once more and then said to have failed: never with the account.
+  // English, whatever language the account has: "243M plays" is read from the answer.
+  const SEARCH_LIMIT_MS = 8000;
+  const askSignedOut = async (path, body) => {
+    const cfg = (key) => (window.ytcfg && window.ytcfg.get && window.ytcfg.get(key)) || '';
+    const client = { clientName: 'WEB_REMIX', clientVersion: cfg('INNERTUBE_CLIENT_VERSION') || '1.20261214.01.00', hl: 'en', ...(cfg('GL') ? { gl: cfg('GL') } : {}) };
+    for (let turn = 0; ; turn++) {
+      const stop = new AbortController(), timer = setTimeout(() => stop.abort(), SEARCH_LIMIT_MS);
+      try {
+        const res = await fetch('/youtubei/v1' + path + '?prettyPrint=false', {
+          method: 'POST', credentials: 'omit', cache: 'no-store', signal: stop.signal,
+          headers: { 'content-type': 'application/json' }, body: JSON.stringify({ context: { client }, ...body }),
+        });
+        if (!res.ok) throw new Error('search ' + res.status);
+        return await res.json();
+      } catch (err) {
+        if (turn) throw err;
+      } finally { clearTimeout(timer); }
+    }
+  };
+  const isSearch = (q) => q.kind === 'search' || q.kind === 'suggest' || (q.kind === 'more' && q.path === '/search');
+  // YouTube's own word on whether an answer was given to somebody signed in.
+  const answeredSignedIn = (res) => ((res && res.responseContext && res.responseContext.serviceTrackingParams) || [])
+    .some((s) => (s.params || []).some((p) => p.key === 'logged_in' && p.value === '1'));
+
   // A search of songs is asked together with a search of everything, and the other way round: songs
   // alone miss the artist or album searched for and the videos that show what's popular, and everything
   // alone misses songs. The app sorts the two together (searchOrder in app.js).
   const OTHER_SEARCH = { songs: 'all', all: 'songs' };
-  const otherSearch = (q, net) => {
+  const otherSearch = (q) => {
     const other = q.kind === 'search' && !q.alone && OTHER_SEARCH[q.filter];
     if (!other) return Promise.resolve(null);
     const req = requestFor({ ...q, filter: other });
-    return net.fetch(req[0], req[1]).then((res) => toShelves(res), () => null);
+    return askSignedOut(req[0], req[1]).then((res) => toShelves(res), () => null);
   };
 
   // When a search of everything puts a video first, the first song for that search: it may be that
@@ -379,11 +407,11 @@
     const other = /^\d+$/.test(n) ? (ROMAN[+n - 1] || '').toUpperCase() : (ROMAN.includes(n) ? String(ROMAN.indexOf(n) + 1) : '');
     return other ? query.slice(0, m.index) + m[1] + ' ' + other + query.slice(m.index + m[0].length) : null;
   };
-  const addOtherSpelling = async (q, shelves, net) => {
+  const addOtherSpelling = async (q, shelves) => {
     const alt = q.kind === 'search' && otherPartSpelling(q.query.trim());
     if (!alt) return;
     const req = requestFor({ ...q, query: alt });
-    const res = await net.fetch(req[0], req[1]).catch(() => null);
+    const res = await askSignedOut(req[0], req[1]).catch(() => null);
     const have = new Set(shelves.flatMap((s) => s.items).map((i) => i.id).filter(Boolean));
     const extra = toShelves(res).flatMap((s) => s.items).filter((i) => i.id && !have.has(i.id) && have.add(i.id));
     if (extra.length) shelves.push({ title: '', items: extra, more: '', seeAll: null });
@@ -394,14 +422,13 @@
     try {
       const req = requestFor(q);
       if (!req) throw new Error('bad request');
-      const net = await waitForNetwork();
-      const otherAsked = otherSearch(q, net);
-      const res = await net.fetch(req[0], req[1]);
+      const otherAsked = otherSearch(q);
+      const res = isSearch(q) ? await askSignedOut(req[0], req[1]) : await (await waitForNetwork()).fetch(req[0], req[1]);
       const shelves = toShelves(res, q.kind === 'home' || q.kind === 'history');
-      await addOtherSpelling(q, shelves, net);
+      await addOtherSpelling(q, shelves);
       const also = await otherAsked;
       post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves, header: headerOf(res), listDownload: listDownloadOf(res),
-        bestSong: bestSongFor(q, shelves, also), also: also || [] });
+        bestSong: bestSongFor(q, shelves, also), also: also || [], signedIn: isSearch(q) ? answeredSignedIn(res) : undefined });
     } catch (err) {
       post({ ...reply, ok: false, shelves: [], error: err && err.name, offline: await cantReachYouTube() });
     }

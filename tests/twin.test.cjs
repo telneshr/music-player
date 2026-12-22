@@ -13,11 +13,12 @@ const code = between('const foldName', "// Spotify's page got stuck") + between(
 const PlSync = require('../src/YTMusicDesktop/ui/plsync.js');
 
 // A fresh page each time (both functions remember what they found).
-function page({ saved = {}, found = [] } = {}) {
+function page({ saved = {}, found = [], kept = {} } = {}) {
   const keys = Object.keys(saved), pending = new Map();
   const context = {
     pending, nextRequest: 1, setTimeout, clearTimeout, current: '',
-    send: (type, n, text) => pending.get(JSON.parse(text).reqId).onAnswer({ ok: true, shelves: [{ items: found }] }),
+    send: (type, n, text) => { page.asked = (page.asked || 0) + 1; pending.get(JSON.parse(text).reqId).onAnswer({ ok: true, shelves: [{ items: found }] }); },
+    stored: (key, fallback) => (key in kept ? kept[key] : fallback), store: (key, value) => { kept[key] = value; },
     localStorage: { length: keys.length, key: (i) => keys[i], getItem: (k) => JSON.stringify(saved[k]) },
   };
   return vm.runInNewContext(`${code}; ({ twinKey, youTubeTwin, spotifyHits, hasOtherGuest })`, context);
@@ -92,4 +93,23 @@ test("a song's own saved timing is used, not a twin's", () => {
   const own = `${solo.artist}|${solo.title}`.toLowerCase(), other = `${jid.artist}|${jid.title}`.toLowerCase();
   const { twinKey } = page({ saved: { [`mytiming:${own}`]: {}, [`yourwords:${other}`]: {} } });
   assert.equal(twinKey(solo), null);
+});
+
+test('a twin found is kept, so the song is searched for once', async () => {
+  const kept = {}, playing = song('Queen', 'Bohemian Rhapsody'), found = [item('v1', 'Queen', 'Bohemian Rhapsody')];
+  page.asked = 0;
+  assert.equal((await page({ found, kept }).youTubeTwin(playing)).id, 'v1');
+  assert.equal((await page({ found, kept }).youTubeTwin(playing)).id, 'v1'); // (telnes opened again)
+  assert.equal(page.asked, 1);
+});
+
+test('"no twin" is asked again after a day', async () => {
+  const kept = {}, playing = song('Queen', 'Bohemian Rhapsody');
+  page.asked = 0;
+  assert.equal(await page({ kept }).youTubeTwin(playing), null);
+  assert.equal(await page({ kept }).youTubeTwin(playing), null);
+  assert.equal(page.asked, 1);
+  kept.ytTwins.songs[playing.id].at -= 25 * 3600000;
+  await page({ kept }).youTubeTwin(playing);
+  assert.equal(page.asked, 2);
 });

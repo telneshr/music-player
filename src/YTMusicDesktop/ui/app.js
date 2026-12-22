@@ -654,11 +654,25 @@ const lengthIn = (text) => {
   return m ? (Number(m[1] || 0) * 60 + Number(m[2])) * 60 + Number(m[3]) : 0;
 };
 const ytTwins = new Map();
+// Twins found stay on this PC, so a song is searched for once, not once every time telnes opens; "none"
+// for a day, as one can come at any time. (A new number forgets them: when the matching below changes.)
+const TWINS_KEPT = 500, TWINS_VERSION = 1, NO_TWIN_MS = 24 * 3600000;
+function keptTwin(id) {
+  const kept = stored('ytTwins', null), had = kept && kept.v === TWINS_VERSION && kept.songs && kept.songs[id];
+  return had && (had.item || Date.now() - had.at < NO_TWIN_MS) ? had : null;
+}
+function keepTwin(id, item) {
+  const kept = stored('ytTwins', null), songs = (kept && kept.v === TWINS_VERSION && kept.songs) || {};
+  songs[id] = { at: Date.now(), item: item && { id: item.id, title: item.title, subtitle: item.subtitle, art: item.art, time: item.time || '', artists: item.artists || [], album: item.album || null, endpoint: item.endpoint, play: item.play || null, explicit: !!item.explicit } };
+  store('ytTwins', { v: TWINS_VERSION, songs: Object.fromEntries(Object.entries(songs).sort((a, b) => b[1].at - a[1].at).slice(0, TWINS_KEPT)) });
+}
 // (Set when YouTube Music's page didn't answer the last search, so not found isn't said wrongly.)
 let twinSearchFailed = false;
 function youTubeTwin(s) {
   if (!s || s.source !== 'spotify' || !s.id || !s.title) return Promise.resolve(null);
   if (!ytTwins.has(s.id)) ytTwins.set(s.id, (async () => {
+    const kept = keptTwin(s.id);
+    if (kept) return kept.item;
     const core = coreTitle(s.title), mine = artistsOf(s.artist);
     const m = await fetchData({ kind: 'search', query: `${s.title} ${String(s.artist).split(',')[0]}`, filter: 'songs', alone: true });
     twinSearchFailed = !m.ok;
@@ -673,6 +687,7 @@ function youTubeTwin(s) {
       if (off > 3 || off >= bestOff) continue;
       best = it; bestOff = off;
     }
+    keepTwin(s.id, best);
     return best;
   })());
   return ytTwins.get(s.id);
