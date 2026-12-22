@@ -1045,6 +1045,7 @@ function applyState(s) {
   if (s.signedIn && !homeLoaded) { homeLoaded = true; loadHome(); loadRailLists(); }
   if (real) Stats.note(s);
   updateControls(s, dj);
+  if (typeof PlayingScreen !== 'undefined') PlayingScreen.onState(s, dj);
 }
 
 // Dims the controls that can't work right now (controls.js decides).

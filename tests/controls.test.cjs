@@ -17,7 +17,7 @@ test('a song in a playlist: every control works', () => {
 });
 
 test('nothing playing: none works', () => {
-  assert.deepEqual(off(song({ title: '' }), ctx()), ['shuffle', 'prev', 'next', 'repeat', 'heart', 'seek', 'download']);
+  assert.deepEqual(off(song({ title: '' }), ctx()), ['shuffle', 'prev', 'next', 'repeat', 'heart', 'seek', 'download', 'more']);
 });
 
 test('one song on its own: nothing to shuffle and no next song', () => {

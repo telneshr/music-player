@@ -5,7 +5,7 @@
 // continue, no internet). Anything not known counts as working: a control is only dimmed on a clear sign.
 // A dimmed control stays where it is, so nothing moves.
 const Controls = (() => {
-  const NAMES = ['shuffle', 'prev', 'next', 'repeat', 'heart', 'seek', 'download'];
+  const NAMES = ['shuffle', 'prev', 'next', 'repeat', 'heart', 'seek', 'download', 'more'];
   const OTHERWISE = 'Not available right now';
 
   // s: the state as shown. ctx: { resuming, mix: { at, count } | null, offline, dj, shuffleAsked,
@@ -55,7 +55,7 @@ const Controls = (() => {
     if (!s.id) why.heart = OTHERWISE;
 
     const have = ctx.downloadState === 'done' || ctx.downloadState === 'busy' || ctx.downloadState === 'paused';
-    if (!ctx.downloadId) why.download = s.source !== 'spotify' ? OTHERWISE : ctx.looking ? 'Looking for it on YouTube Music…' : 'Not on YouTube Music';
+    if (!ctx.downloadId) why.download = why.more = s.source !== 'spotify' ? OTHERWISE : ctx.looking ? 'Looking for it on YouTube Music…' : 'Not on YouTube Music';
     else if (ctx.offline && !have) why.download = 'You’re offline';
     return why;
   }
@@ -75,7 +75,7 @@ const Controls = (() => {
   // ---------- on screen ----------
   const BUTTONS = {
     shuffle: '[data-shuffle]', prev: '[data-cmd="prev"]', next: '[data-cmd="next"]', repeat: '[data-repeat]',
-    heart: '#like, [data-add]', download: '#npDownload',
+    heart: '#like, [data-add]', download: '#npDownload', more: '#npMore',
   };
   const memory = {};
   let now = {};
