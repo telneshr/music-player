@@ -1,0 +1,223 @@
+/* The choice of Playing screen (playing.js). "Simple" is today's screen as styles.css draws it: every
+   rule below is for the other three, or for the parts they add and Settings' pictures of them. */
+
+/* The added parts aren't there in Simple or in full screen. */
+.npacts { display: contents; }
+.npx { display: none; }
+
+body[data-playing]:not([data-playing=simple]):not(.biglyrics) #view-playing {
+  position: absolute;
+  & .npacts { display: flex; align-items: center; gap: 2px; flex: none; }
+  & #npMore { display: flex; }
+  & #npDownload { display: none; } /* (it's in the More menu) */
+  & .npart { border-radius: 16px; }
+  & .npinfo { margin: 0; gap: 8px; }
+  & .flags { margin: 0; }
+  & #npHead { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  & .npsrc { width: 10px; height: 10px; border-radius: 50%; background: #ff0033; flex: none; }
+  & .npsrc.spotify { background: #1ed760; }
+  & .npfromname { color: var(--text); font-weight: 800; overflow: hidden; text-overflow: ellipsis; }
+  & .npat { margin-left: auto; flex: none; font-variant-numeric: tabular-nums; }
+  & .noart { visibility: hidden; }
+  & .pb { color: #111; }
+  & #npNoLyrics { display: flex; position: absolute; left: 0; right: 0; bottom: 16px; z-index: 1; flex-direction: column; align-items: center; gap: 12px; text-align: center; font-weight: 700; color: var(--text-2); }
+}
+
+/* Spotify's covers: whole, square, with rounded corners, and a plain colour behind instead of a blur. */
+body[data-cover=plain][data-playing]:not([data-playing=simple]):not(.biglyrics) {
+  &.onplaying .ambient, &.onplaying .ambientveil { visibility: hidden; }
+  & #view-playing { background: var(--tone, var(--panel)); }
+  & #view-playing .npart { object-fit: contain; border-radius: 8px; -webkit-mask: none; mask: none; }
+  & #view-playing .npart:is(.tsync, .checked, .wordsync) { border-radius: 11px; } /* (the frame goes round it: 8px inside) */
+  & #view-playing .npupart, & #view-playing .nplist img { object-fit: contain; border-radius: 8px; }
+}
+
+/* ---------- nothing playing ---------- */
+body.nosong[data-playing]:not([data-playing=simple]):not(.biglyrics) #view-playing {
+  & > .npl, & > .npr, & > #npShelf, & > #npVeil { visibility: hidden; }
+  & #npNothing { display: flex; position: absolute; inset: 0; z-index: 3; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 24px 24px; overflow-y: auto; }
+  & #npNothing h2 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.02em; }
+  & #npNothing p { margin: 0 0 20px; color: var(--muted); }
+  & .npwall { display: flex; justify-content: center; gap: 20px; width: min(940px, 100%); }
+  & .nplist { flex: 0 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 16px; background: none; color: var(--text); font: inherit; font-weight: 800; text-align: left; cursor: pointer; }
+  & .nplist:hover { background: var(--hover); }
+  & .nplist img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: var(--raise); }
+  & .nplist span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+
+/* ---------- Two cards: the song in one, Lyrics / Up next / Visualizer in another ---------- */
+body[data-playing=cards]:not(.biglyrics) #view-playing {
+  grid-template-columns: minmax(400px, 45%) minmax(0, 1fr); gap: 12px; padding: 4px 20px 16px 8px;
+  & .npl { --art: max(180px, min(calc(45vw - 110px), calc(100vh - 468px))); --wide: max(var(--art), min(392px, calc(45vw - 90px)));
+    display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--wide) - 176px) 130px 46px minmax(0, 1fr); grid-auto-rows: max-content;
+    align-content: safe center; justify-items: center; gap: 12px 0; padding: 16px 0; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--line);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--tone, #1d1d1f) 52%, #1d1d1f), color-mix(in srgb, var(--tone, #1d1d1f) 16%, #1a1a1c) 75%); }
+  & .npl > :is(#npHead, .npinfo, .flags, .seek) { grid-column: 2 / 5; width: var(--wide); }
+  & .npl > .npart { grid-column: 1 / -1; grid-row: 2; width: var(--art); height: var(--art); }
+  & #npHead { grid-row: 1; }
+  & .npinfo { grid-row: 3; }
+  & .flags { grid-row: 4; }
+  & .seek { grid-row: 5; }
+  & .npcontrols { display: contents; }
+  & .npcontrols .ctrl { grid-column: 1 / -1; grid-row: 6; justify-content: center; gap: 10px; }
+  & .npl::after { content: ''; grid-column: 2 / 5; grid-row: 7; justify-self: stretch; align-self: stretch; border-radius: 16px; background: rgba(0, 0, 0, .28); }
+  & #npUp { display: flex; grid-column: 2; grid-row: 7; z-index: 1; justify-self: stretch; align-self: center; min-width: 0; min-height: 60px; align-items: center; padding: 8px; }
+  & .npcontrols .vol { grid-column: 3; grid-row: 7; z-index: 1; align-self: center; width: 100%; min-width: 0; justify-content: center; gap: 6px; }
+  & .npcontrols .vol input { flex: 1 1 0; min-width: 0; }
+  & #npMini { display: flex; grid-column: 4; grid-row: 7; z-index: 1; align-self: center; justify-self: start; }
+  & .npacts [data-mini] { display: none; }
+  & .npr { padding: 14px 20px 8px; border-radius: 22px; background: rgba(18, 18, 20, .56); box-shadow: inset 0 0 0 1px var(--line); }
+}
+body[data-playing=cards]:not(.biglyrics) #view-playing {
+  & .npupsong { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  & .npupart { width: 44px; height: 44px; object-fit: cover; border-radius: 10px; flex: none; }
+  & .npuptext, & .npupnote { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+  & .npupnote { padding-left: 4px; }
+  & #npUp small { font-size: 12px; font-weight: 700; color: var(--muted); }
+  & .npuptitle, & .npupsay { max-width: 100%; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  & .npupnote .textbtn { padding: 0; font-size: 14px; }
+}
+
+/* ---------- Big cover: one surface, the cover filling the left and melting into its colour ---------- */
+body[data-playing=cover]:not(.biglyrics) #view-playing {
+  grid-template-columns: max(400px, 44%) minmax(0, 1fr); overflow: hidden;
+  & .npl { --art: 100%; position: static; align-items: stretch; justify-content: flex-end; gap: 8px; padding: 0 24px 16px 32px; overflow: visible; z-index: 2; }
+  & .npl > :is(.npinfo, .seek, .flags, .npcontrols, #npHead) { width: 100%; flex: none; }
+  & .npr { padding: 8px 24px 8px 16px; z-index: 2; }
+  & .tabs, & .lyrictools { justify-content: flex-end; }
+  & .tabs .tabend { margin-left: 6px; }
+  & .npinfo { align-items: flex-end; }
+  & .npinfo .t1 { font-size: clamp(28px, 3.2vw, 46px); letter-spacing: -.025em; line-height: 1.15; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; padding-bottom: 2px; }
+  & .npinfo .t2 { font-size: 17px; }
+  & .npcontrols { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; }
+  & .npcontrols .ctrl { justify-content: center; gap: 16px; }
+  & .npcontrols [data-shuffle] { margin-right: auto; }
+  & .npcontrols :is([data-repeat], [data-djbtn]) { margin-left: auto; }
+  & .npcontrols .vol { flex: none; justify-content: flex-start; }
+  & .npcontrols .vol input { flex: 0 1 140px; }
+  & .pb { width: 72px; height: 72px; border-radius: 50%; }
+  & #npHead { position: absolute; top: 12px; left: 16px; width: auto; max-width: 40%; height: 40px; padding: 0 16px; border-radius: 999px; background: rgba(10, 10, 12, .62); color: var(--text-2); }
+  & .npat { margin-left: 4px; }
+}
+/* The cover itself, when it may be drawn on (not a Spotify one). */
+body:not([data-cover=plain])[data-playing=cover]:not(.biglyrics) #view-playing {
+  & .npl > .npart { position: absolute; top: 0; left: 0; z-index: -2; width: min(100vh - 64px, 62vw); height: min(100vh - 64px, 62vw); padding: 0; border-radius: 0; box-shadow: none; background-image: none;
+    -webkit-mask: linear-gradient(90deg, #000 40%, transparent 76%), linear-gradient(#000 70%, transparent); -webkit-mask-composite: source-in; mask: linear-gradient(90deg, #000 40%, transparent 76%), linear-gradient(#000 70%, transparent); mask-composite: intersect; }
+  & .npl > .npart.empty { background: var(--raise); }
+  & #npVeil { display: block; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: linear-gradient(180deg, transparent 38%, color-mix(in srgb, var(--tone, #1d1d1f) 24%, rgba(14, 14, 16, .95)) 82%), linear-gradient(90deg, transparent 34%, rgba(12, 12, 14, .66) 56%); }
+  isolation: isolate;
+}
+/* A Spotify song gets the calmer version: its whole cover above the name, on its plain colour. */
+body[data-cover=plain][data-playing=cover]:not(.biglyrics) #view-playing {
+  & .npl > .npart { align-self: center; flex: none; width: min(100%, 100vh - 420px); height: auto; aspect-ratio: 1; min-width: 180px; margin-bottom: auto; margin-top: auto; }
+  & #npHead { position: static; align-self: flex-start; max-width: 100%; flex: none; margin-top: 12px; }
+}
+
+/* ---------- Shelf: the songs across the top, lyrics in the middle, the controls in a bar ---------- */
+body[data-playing=shelf]:not(.biglyrics) #view-playing {
+  --disc: clamp(140px, 30vh, 320px);
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 1.1fr) minmax(0, 1fr);
+  grid-template-rows: var(--disc) minmax(0, 1fr) auto auto; column-gap: 16px; padding: 4px 20px 12px;
+  & .npl, & .npinfo, & .npcontrols { display: contents; }
+  & .npl > .npart { grid-column: 1 / -1; grid-row: 1; justify-self: center; z-index: 1; width: var(--disc); height: var(--disc); }
+  & #npShelf { display: block; grid-column: 1 / -1; grid-row: 1; position: relative; min-width: 0; overflow: hidden; -webkit-mask: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); }
+  & .npdisc { position: absolute; top: 0; left: 50%; width: var(--disc); height: var(--disc); margin-left: calc(var(--disc) / -2); padding: 0; border: 0; border-radius: 16px; overflow: hidden; background: var(--raise); cursor: pointer; transition: translate .5s cubic-bezier(.22, .8, .24, 1), scale .5s cubic-bezier(.22, .8, .24, 1), opacity .5s ease; }
+  & .npdisc img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  & .npdisc[tabindex="-1"] { cursor: default; }
+  & .npdisc[data-at="-1"] { translate: -92% 0; scale: .7; opacity: .45; }
+  & .npdisc[data-at="1"] { translate: 92% 0; scale: .7; opacity: .75; }
+  & .npdisc[data-at="-2"] { translate: -164% 0; scale: .56; opacity: .25; }
+  & .npdisc[data-at="2"] { translate: 164% 0; scale: .56; opacity: .5; }
+  & .npdisc[tabindex="0"]:hover, & .npdisc:focus-visible { opacity: 1; }
+  & #npHead { grid-column: 1; grid-row: 2; align-self: start; justify-self: start; max-width: 100%; height: 44px; margin-top: 8px; z-index: 2; }
+  & .npat { margin-left: 4px; }
+  & .npr { grid-column: 1 / -1; grid-row: 2; padding: 8px 0 0; min-width: 0; }
+  & .tabs { justify-content: center; position: relative; margin-bottom: 8px; }
+  & .tabs .tabend { position: absolute; right: 0; top: 0; margin: 0; }
+  & .lyrictools { justify-content: center; margin-top: 0; }
+  & .panes { margin: 0 14%; }
+  & #npDock { display: block; grid-column: 1 / -1; grid-row: 3 / 5; border-radius: 22px; background: rgba(16, 16, 18, .62); box-shadow: inset 0 0 0 1px var(--line); }
+  & .npinfo > .txt { grid-column: 1; grid-row: 3; align-self: end; min-width: 0; padding: 8px 0 0 20px; z-index: 1; }
+  & .flags { grid-column: 1; grid-row: 4; align-self: start; width: auto; min-width: 0; overflow: hidden; padding: 4px 0 8px 20px; z-index: 1; white-space: nowrap; }
+  & .npinfo .t1 { font-size: 21px; }
+  & .npcontrols .ctrl { grid-column: 2; grid-row: 3; justify-content: center; gap: 8px; padding-top: 8px; z-index: 1; }
+  & .seek { grid-column: 2; grid-row: 4; width: 100%; padding-bottom: 8px; z-index: 1; }
+  & .npacts { grid-column: 3; grid-row: 3; justify-self: end; align-self: end; padding-right: 16px; z-index: 1; }
+  & .npcontrols .vol { grid-column: 3; grid-row: 4; justify-self: end; align-self: start; width: auto; padding: 4px 20px 8px 0; z-index: 1; }
+  & .npcontrols .vol input { flex: 0 1 120px; width: 120px; }
+  & .pb { width: 56px; height: 56px; border-radius: 50%; }
+}
+
+/* ---------- a narrow window: one column, the song first ---------- */
+@media (max-width: 860px) {
+  body[data-playing=cards]:not(.biglyrics) #view-playing {
+    grid-template-columns: minmax(0, 1fr); align-content: start; overflow-y: auto; padding: 4px 8px 16px;
+    & .npl { --art: min(60vw, 40vh); --wide: calc(100vw - 72px); overflow: visible; }
+    & .npr { min-height: 420px; }
+  }
+  body[data-playing=cover]:not(.biglyrics) #view-playing {
+    grid-template-columns: minmax(0, 1fr); align-content: start; overflow-y: auto;
+    & .npl { min-height: calc(100vh - 140px); padding: 0 16px 12px; }
+    & .npr { min-height: 420px; padding: 8px 16px 16px; }
+    & #npHead { max-width: calc(100% - 32px); }
+  }
+  body:not([data-cover=plain])[data-playing=cover]:not(.biglyrics) #view-playing {
+    & .npl > .npart { width: 100vw; height: min(100vw, 62vh); -webkit-mask: linear-gradient(#000 40%, transparent 96%); mask: linear-gradient(#000 40%, transparent 96%); }
+    & #npVeil { display: none; }
+  }
+  body[data-cover=plain][data-playing=cover]:not(.biglyrics) #view-playing {
+    & .npl > .npart { width: min(68vw, 40vh); margin-top: 8px; }
+  }
+  body[data-playing=shelf]:not(.biglyrics) #view-playing {
+    --disc: min(52vw, 32vh);
+    grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--disc) minmax(360px, 1fr) auto auto auto auto; overflow-y: auto; padding: 4px 8px 12px;
+    & #npHead { display: none; }
+    & .npr { padding-top: 8px; }
+    & .panes { margin: 0; }
+    & .tabs .tabend { display: none; }
+    & #npDock { grid-row: 3 / 7; }
+    & .npinfo > .txt { grid-column: 1; grid-row: 3; padding: 12px 0 0 16px; }
+    & .npacts { grid-column: 2; grid-row: 3; padding-right: 8px; }
+    & .flags { grid-column: 1 / -1; grid-row: 4; padding-left: 16px; }
+    & .seek { grid-column: 1 / -1; grid-row: 5; padding: 0 16px; }
+    & .npcontrols .ctrl { grid-column: 1 / -1; grid-row: 6; padding-bottom: 12px; }
+    & .npcontrols .vol { display: none; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-playing=shelf] #view-playing .npdisc { transition: none; }
+}
+
+/* ---------- Settings: a small drawing of each ---------- */
+.playpick { display: flex; flex-wrap: wrap; gap: 12px; }
+.playtile { flex: 0 1 170px; min-width: 120px; display: flex; flex-direction: column; gap: 8px; padding: 6px 6px 9px; border: 2px solid transparent; border-radius: 16px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; }
+.playtile:hover { background: var(--hover); color: var(--text); }
+.playtile[aria-checked=true] { border-color: var(--text); color: var(--text); background: var(--hover); }
+.playview { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: 10px; background: #0f0f12; overflow: hidden; }
+.playview i { position: absolute; display: none; border-radius: 4px; background: rgba(255, 255, 255, .18); }
+/* Simple: cover and controls on the left, words on the right. */
+.pv-simple i:nth-child(1) { display: block; left: 12%; top: 14%; width: 30%; height: 46%; background: var(--accent); }
+.pv-simple i:nth-child(2) { display: block; left: 12%; top: 68%; width: 30%; height: 8%; }
+.pv-simple i:nth-child(3) { display: block; left: 56%; top: 30%; width: 34%; height: 8%; background: rgba(255, 255, 255, .6); }
+.pv-simple i:nth-child(4) { display: block; left: 56%; top: 46%; width: 28%; height: 8%; }
+.pv-simple i:nth-child(5) { display: block; left: 56%; top: 62%; width: 32%; height: 8%; }
+/* Two cards. */
+.pv-cards i:nth-child(1) { display: block; left: 4%; top: 6%; width: 42%; height: 88%; border-radius: 8px; background: color-mix(in srgb, var(--accent) 22%, #222226); }
+.pv-cards i:nth-child(2) { display: block; left: 50%; top: 6%; width: 46%; height: 88%; border-radius: 8px; background: rgba(255, 255, 255, .07); }
+.pv-cards i:nth-child(3) { display: block; left: 12%; top: 14%; width: 26%; height: 44%; background: var(--accent); }
+.pv-cards i:nth-child(4) { display: block; left: 9%; top: 74%; width: 32%; height: 12%; background: rgba(0, 0, 0, .4); }
+.pv-cards i:nth-child(5) { display: block; left: 56%; top: 46%; width: 32%; height: 8%; background: rgba(255, 255, 255, .6); }
+/* Big cover. */
+.pv-cover i:nth-child(1) { display: block; left: 0; top: 0; width: 66%; height: 100%; border-radius: 0; background: linear-gradient(90deg, var(--accent) 40%, transparent); opacity: .85; }
+.pv-cover i:nth-child(2) { display: block; left: 6%; top: 68%; width: 30%; height: 9%; background: #f4f4f5; }
+.pv-cover i:nth-child(3) { display: block; left: 6%; top: 83%; width: 36%; height: 6%; }
+.pv-cover i:nth-child(4) { display: block; left: 58%; top: 34%; width: 34%; height: 8%; background: rgba(255, 255, 255, .6); }
+.pv-cover i:nth-child(5) { display: block; left: 58%; top: 50%; width: 28%; height: 8%; }
+/* Shelf. */
+.pv-shelf i:nth-child(1) { display: block; left: 37%; top: 7%; width: 26%; height: 40%; background: var(--accent); }
+.pv-shelf i:nth-child(2) { display: block; left: 14%; top: 13%; width: 18%; height: 28%; }
+.pv-shelf i:nth-child(3) { display: block; left: 68%; top: 13%; width: 18%; height: 28%; }
+.pv-shelf i:nth-child(4) { display: block; left: 32%; top: 58%; width: 36%; height: 8%; background: rgba(255, 255, 255, .6); }
+.pv-shelf i:nth-child(5) { display: block; left: 4%; top: 76%; width: 92%; height: 18%; border-radius: 8px; }
