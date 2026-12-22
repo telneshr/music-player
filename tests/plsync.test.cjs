@@ -20,6 +20,19 @@ test('likeness: same title core, an artist in common, length within 3 s is sure;
   assert.equal(P.likeness(A, { ...B2 }), null);
 });
 
+test('likeness: a guest on one side only is unsure, not sure; the version without it wins', () => {
+  const from = 'From the series Arcane League of Legends';
+  const solo = y('vE', `Enemy - ${from}`, 'Imagine Dragons, Arcane, League of Legends', 173);
+  const jid = s('tJ', `Enemy (with JID) - ${from}`, 'Imagine Dragons, JID, Arcane, League of Legends', 173);
+  assert.equal(P.likeness(solo, jid), 'unsure');
+  assert.equal(P.likeness(jid, solo), 'unsure');
+  assert.equal(P.likeness(jid, { ...jid, artist: 'Imagine Dragons & JID, Arcane & League of Legends' }), 'sure');
+  assert.equal(P.likeness(y('v', 'Paper Boats', 'Demo Band', 200), s('t', 'Paper Boats', 'Demo Band, Other', 200)), 'sure'); // (one artist may be all that's said)
+  assert.equal(P.judge(solo, [jid, s('far', solo.title, solo.artist, 185)]).song.id, 'far');
+  assert.deepEqual(P.pairUp([solo], [jid]).pairs, []);
+  assert.deepEqual(P.pairUp([solo], [jid], [['vE', 'tJ']]).pairs, [['vE', 'tJ']]); // (already linked stays linked)
+});
+
 test('judge: the sure twin wins over an unsure one; the same album wins among sure ones', () => {
   const far = { ...A2, id: 'far', dur: 212 }, other = { ...A2, id: 'oth', album: 'Live' }, same = { ...A2, id: 'same', album: 'Seven' };
   assert.equal(P.judge(A, [far, A2]).song.id, 'tA');

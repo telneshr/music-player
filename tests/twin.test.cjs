@@ -7,18 +7,20 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const app = fs.readFileSync(path.join(__dirname, '../src/YTMusicDesktop/ui/app.js'), 'utf8');
-// Only the matching code is run: from foldName to the end of youTubeTwin.
-const code = app.slice(app.indexOf('const foldName'), app.indexOf("// Spotify's page got stuck"));
+// Only the matching code is run: from foldName to the end of youTubeTwin, and spotifyHits.
+const between = (from, to) => app.slice(app.indexOf(from), app.indexOf(to));
+const code = between('const foldName', "// Spotify's page got stuck") + between('const albumWords', 'function onSpotifyFound');
+const PlSync = require('../src/YTMusicDesktop/ui/plsync.js');
 
 // A fresh page each time (both functions remember what they found).
 function page({ saved = {}, found = [] } = {}) {
   const keys = Object.keys(saved), pending = new Map();
   const context = {
-    pending, nextRequest: 1, setTimeout, clearTimeout,
+    pending, nextRequest: 1, setTimeout, clearTimeout, current: '',
     send: (type, n, text) => pending.get(JSON.parse(text).reqId).onAnswer({ ok: true, shelves: [{ items: found }] }),
     localStorage: { length: keys.length, key: (i) => keys[i], getItem: (k) => JSON.stringify(saved[k]) },
   };
-  return vm.runInNewContext(`${code}; ({ twinKey, youTubeTwin })`, context);
+  return vm.runInNewContext(`${code}; ({ twinKey, youTubeTwin, spotifyHits, hasOtherGuest })`, context);
 }
 
 const song = (artist, title, dur = 173) => ({ source: 'spotify', id: `sp:${artist}:${title}`, artist, title, dur });
@@ -64,6 +66,25 @@ test('the same song written differently still matches', async () => {
   assert.deepEqual(await match(song('Demo Band', 'Paper Boats'), 'Demo Band, Other', 'Paper Boats'), BOTH); // (one artist may be all that's said)
   for (const artists of ['Demo Band, Other und Third', 'Demo Band, Other i Third', 'Demo Band, Other / Third']) {
     assert.deepEqual(await match(song('Demo Band, Other, Third', 'Paper Boats'), artists, 'Paper Boats'), BOTH, artists);
+  }
+});
+
+test('looking a YouTube Music song up on Spotify leaves out a version with a guest it lacks', () => {
+  const { spotifyHits } = page();
+  const hit = (track, x) => ({ track, title: x.title, artists: x.artist.split(', '), dur: x.dur, albumName: '' });
+  const found = [hit('with', jid), hit('solo', solo)];
+  const tracks = (x) => Array.from(spotifyHits(found, { title: x.title }, x.artist, x.dur), (h) => h.track);
+  assert.deepEqual(tracks(solo), ['solo']);
+  assert.deepEqual(tracks(jid), ['with', 'solo']);
+});
+
+test('app.js and plsync.js decide the same about guests', () => {
+  const { hasOtherGuest } = page();
+  const songs = [solo, jid, song('Demo Band', 'Paper Boats'), song('Demo Band', 'Paper Boats (feat. Other)'),
+    song('Demo Band, Other', 'Paper Boats - with Third'), song('Demo Band, Other und Third', 'Paper Boats (with lyrics)'),
+    song('Demo Band, The Other', `Enemy - ${FROM} (with JID)`)];
+  for (const a of songs) {
+    for (const b of songs) assert.equal(PlSync.hasOtherGuest(a, b.artist, b.title), hasOtherGuest(a, b.artist, b.title), `${a.id} / ${b.id}`);
   }
 });
 

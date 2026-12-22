@@ -1456,6 +1456,7 @@ function spotifyHits(found, item, artist, dur) {
   const core = coreTitle(item.title), mine = artistsOf(artist);
   const same = (found || []).filter((x) => coreTitle(x.title) === core
     && artistsOf(x.artists.join(', ')).some((n) => mine.includes(n))
+    && !hasOtherGuest({ artist, title: item.title }, x.artists.join(', '), x.title)
     && (!dur || !x.dur || Math.abs(x.dur - dur) <= 3));
   const album = albumWords(albumOfItem(item)), bare = albumWords(coreTitle(albumOfItem(item)));
   const first = (album && (same.find((x) => albumWords(x.albumName) === album)

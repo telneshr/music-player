@@ -291,7 +291,7 @@ const PlLink = (() => {
     group('Remove from Spotify', by('remove', 'sp'), true, 'Taken off YouTube Music since the last sync.');
     group('Remove from YouTube Music', by('remove', 'yt'), true, 'Taken off Spotify since the last sync.');
     const unsure = p.okay.filter((o) => o.why === 'unsure'), many = p.okay.filter((o) => o.why === 'manyRemoved');
-    group('Needs your okay: maybe the same song', unsure, false, 'Same name and artist, but a different length (or the same length, another artist). Tick the ones that are the same song.');
+    group('Needs your okay: maybe the same song', unsure, false, 'Same name and artist, but a different length or guest artist (or the same length, another artist). Tick the ones that are the same song.');
     group('Needs your okay: many songs taken away', many, false, PlSync.DELETE_GUARD + ' or more songs went on one side at once. Tick the ones to take away on the other side too.');
     const lonely = p.lonely;
     if (lonely.length) {
