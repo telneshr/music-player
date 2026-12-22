@@ -7,34 +7,48 @@ const UpNext = (() => {
 
   // c: { title, id, spotify, dj, resuming, repeat, atEnd (no next song, as the Next button knows it),
   //   mix: { at, count, songs } | null, queue: [{ id, title, selected, spotify }],
-  //   auto: { shown, on, items } }.
+  //   auto: { shown, on, items }, trail: [songs heard before this one, see below] }.
   // prev is nearest first. note: 'dj' (Spotify's DJ picks as it goes), 'end' (nothing comes after), ''.
   function around(c, most = 3) {
-    if (!c.title || c.resuming) return nothing();
+    const none = nothing, prev = (c.trail || []).slice(0, most);
+    const nothingAfter = (note = '') => ({ ...none(note), prev });
+    if (!c.title || c.resuming) return none();
     // A mixed playlist has its own order: YouTube's queue underneath says nothing about it.
     if (c.mix) {
       const songs = c.mix.songs || [], at = c.mix.at;
       const next = songs.slice(at + 1, at + 1 + most);
-      return { prev: songs.slice(Math.max(0, at - most), at).reverse(), next, note: !next.length && at >= songs.length - 1 ? 'end' : '' };
+      return { prev, next, note: !next.length && at >= songs.length - 1 ? 'end' : '' };
     }
-    if (c.dj) return nothing('dj');
+    if (c.dj) return nothingAfter('dj');
     const queue = c.queue || [];
     const at = queue.findIndex((t) => t.selected);
     const now = queue[at];
     // (A Spotify row's id is only its place in the list, so it's matched by the name. A list left over
     // from the other service doesn't count.)
     const isNow = !!now && !!now.spotify === !!c.spotify && (c.spotify ? now.title === c.title : now.id === c.id);
-    if (!isNow) return nothing(c.atEnd ? 'end' : '');
+    if (!isNow) return nothingAfter(c.atEnd ? 'end' : '');
     let next = queue.slice(at + 1);
     if (!c.spotify && c.auto && c.auto.shown && c.auto.on) next = next.concat(c.auto.items || []);
     if (!next.length && c.repeat === 'ALL') next = queue.slice(0, at);
     return {
-      prev: c.spotify ? [] : queue.slice(Math.max(0, at - most), at).reverse(),
+      prev,
       next: next.slice(0, most),
       note: !next.length && c.atEnd ? 'end' : '',
     };
   }
 
-  return { around };
+  const same = (a, b) => (!!a.id && a.id === b.id) || (!!a.title && String(a.title).toLowerCase() === String(b.title || '').toLowerCase());
+
+  // The songs heard before the one playing, nearest first, remembered as they play (Spotify lists none).
+  // `was` gives way to `now`. known: the songs of the list `was` played from, or true when it's surely the
+  // same list; empty when it isn't known. A song from outside that list is a new start: nothing before it.
+  function trail(list, was, now, known) {
+    const back = list.slice(0, 3).findIndex((t) => same(t, now));
+    if (back >= 0) return list.slice(back + 1);
+    if (known !== true && known.length && !known.some((t) => same(t, now))) return [];
+    return [was, ...list].slice(0, 20);
+  }
+
+  return { around, trail, same };
 })();
 if (typeof module !== 'undefined') module.exports = UpNext;

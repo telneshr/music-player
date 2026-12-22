@@ -24,11 +24,14 @@
 .face { position: absolute; inset: 0; display: block; overflow: hidden; border-radius: 16px; background: var(--panel); transition: translate .2s var(--ease); }
 /* Each record behind is darker than the one before, and shaded where it slips under it. */
 .sleeve .shade { position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(0, 0, 0, .7) var(--under, 0%), transparent calc(var(--under, 0%) + 26%)), rgba(0, 0, 0, var(--dim, 0)); transition: opacity .2s ease; pointer-events: none; }
-.sleeve:hover .shade, .sleeve:focus-visible .shade { opacity: 0; }
-.sleeve:hover .face, .sleeve:focus-visible .face { translate: 0 -14px; }
+/* The one pointed at slides out whole (crate.js). Where there's no room for that, it only lifts. */
+.crate.browsing .sleeve { transition-duration: .34s; }
+.sleeve.out .shade { opacity: 0; }
+.crate:not(.slides) .sleeve:is(:hover, :focus-visible) .shade { opacity: 0; }
+.crate:not(.slides) .sleeve:is(:hover, :focus-visible) .face { translate: 0 -14px; }
 .sleeve:focus-visible { outline: none; }
 .sleeve:focus-visible .face { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sleeve.raise:hover, .sleeve.raise:focus-visible { z-index: 19 !important; }
+.crate:not(.slides) .sleeve.raise:is(:hover, :focus-visible) { z-index: 19 !important; }
 .sleeve.arriving, .sleeve.gone { opacity: 0; }
 .sleeve.forward { z-index: 30 !important; }
 .sleeve.forward .shade { opacity: 0; }
@@ -47,13 +50,13 @@
 
 .crateempty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 16px; background: color-mix(in srgb, var(--panel) 70%, transparent); }
 .crateempty .empty { margin: 0; padding: 0; }
-/* Nothing in it: lower, with only Customize Home under it. */
+/* Nothing in it: lower. */
 .crate.bare { height: 232px; }
 
 /* Over the sleeve's shadow, and letting clicks through to what stands there. */
 .cratecap { position: relative; z-index: 2; pointer-events: none; }
-.cratecap > .btn, .cratecap .link, .cratecap button, .cratecap .cratenext { pointer-events: auto; }
-.cratecap { display: grid; grid-template-columns: var(--f) minmax(0, 1fr) auto; gap: 24px; align-items: start; min-height: 68px; margin-top: 14px; }
+.cratecap .link, .cratecap button, .cratecap .cratenext { pointer-events: auto; }
+.cratecap { display: grid; grid-template-columns: var(--f) minmax(0, 1fr); gap: 24px; align-items: start; min-height: 68px; margin-top: 14px; }
 .cratenow { display: flex; flex-direction: column; min-width: 0; }
 .cratesong { display: flex; flex-direction: column; min-width: 0; }
 .cratecap .herotitle { display: block; overflow: hidden; font-size: 22px; font-weight: 800; letter-spacing: -.01em; line-height: 28px; white-space: nowrap; text-overflow: ellipsis; }
@@ -63,15 +66,13 @@
 .cratethen { display: flex; flex-direction: column; min-width: 0; padding-top: 5px; }
 .crateafter { color: var(--muted); font-size: 13px; }
 .cratenext { overflow: hidden; font-size: 15px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
-.cratecap > .btn { grid-column: 3; margin-top: 6px; }
 .cratecap.loading .cratenow, .cratecap.loading .cratethen { visibility: hidden; }
 .cratecap.bare { min-height: 0; margin-top: 6px; }
 .cratecap.bare .cratenow, .cratecap.bare .cratethen { visibility: hidden; height: 0; }
 .crate.spfront:not(.playing) + .cratecap .cratenow { padding-right: 62px; }
 @container home (max-width: 760px) {
-  .cratecap { grid-template-columns: minmax(0, 1fr) auto; }
+  .cratecap { grid-template-columns: minmax(0, 1fr); }
   .cratethen { display: none; }
-  .cratecap > .btn { grid-column: 2; }
   .crate.spfront .heroplay { left: 0; right: auto; }
   .crate.spfront:not(.playing) + .cratecap .cratenow { padding: 0 0 0 62px; }
 }

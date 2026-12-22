@@ -33,13 +33,11 @@ const PlayingScreen = (() => {
   like.before(acts);
   acts.append(like, more, download, ...(sleep ? [sleep] : []), mini);
 
-  // Where the song comes from.
-  const head = added('div');
-  head.id = 'npHead';
-  const dot = make('span', 'npsrc'), fromWords = make('span', 'npfromwords'), fromName = make('b', 'npfromname'), place = make('span', 'npat');
-  fromName.dataset.notr = '';
-  head.append(dot, fromWords, fromName, place);
-  npl.prepend(head);
+  // A Spotify song says so with Spotify's mark, after its name.
+  const serviceMark = make('span', 'npmark npx');
+  serviceMark.title = 'Spotify';
+  serviceMark.append(svgIcon('spotify'));
+  npinfo.querySelector('.titlerow').append(serviceMark);
 
   // The next song (Two cards), with the mini player beside the volume.
   const up = added('div');
@@ -60,19 +58,12 @@ const PlayingScreen = (() => {
   const miniAgain = iconButton('npMini', 'mini', 'Mini player', () => mini.click());
   npl.append(up, miniAgain);
 
-  // How often the song has been played (your own plays, stats.js).
-  const plays = added('span');
-  plays.id = 'npPlays';
-  plays.hidden = true;
-  view.querySelector('.flags').append(plays);
-
-  // The songs before and after, beside the cover (Shelf); the bar under it; the shade over the big cover.
-  const shelf = added('div'), dock = added('div'), veil = added('div');
+  // The songs before and after, beside the cover (Shelf); the bar under it.
+  const shelf = added('div'), dock = added('div');
   shelf.id = 'npShelf';
   dock.id = 'npDock';
-  veil.id = 'npVeil';
   npl.append(dock);
-  view.prepend(shelf, veil);
+  view.prepend(shelf);
 
   // Nothing playing: something to carry on with.
   const nothing = added('div');
@@ -90,24 +81,11 @@ const PlayingScreen = (() => {
   $('visPane').append(noWords);
 
   // ---------- what the added parts show ----------
+  const fromSpotify = (t) => t.src === 'sp' || !!t.spotify; // (a mixed playlist's song, or one of Spotify's queue)
   function cover(img, art) {
     img.removeAttribute('src');
     if (safeArt(art)) setCover(img, art, 544);
     img.classList.toggle('noart', !safeArt(art));
-  }
-
-  function drawHead(s) {
-    const spotify = s.source === 'spotify';
-    const name = s.title && !resuming ? playingFrom(s) : '';
-    const mix = typeof Mixes !== 'undefined' ? Mixes.running : null;
-    const at = mix ? `${mix.at + 1} of ${mix.count}` : '';
-    const source = dj ? 'Spotify’s DJ' : spotify ? 'Spotify' : 'YouTube Music';
-    if (!changed('head', [name, at, source])) return;
-    dot.classList.toggle('spotify', spotify);
-    dot.title = source;
-    setText(fromWords, name ? 'Playing from' : source);
-    fromName.textContent = name;
-    place.textContent = at;
   }
 
   function drawUp(s) {
@@ -119,7 +97,7 @@ const PlayingScreen = (() => {
     up.classList.toggle('blank', !t && !around.note); // (the volume takes the room)
     if (t) {
       cover(upArt, t.art);
-      upArt.classList.toggle('spotifyart', t.src === 'sp');
+      upArt.classList.toggle('spotifyart', fromSpotify(t));
       upTitle.textContent = [t.title, t.artist].filter(Boolean).map(latinName).join(' · ');
       upSong.title = upTitle.textContent;
       return;
@@ -130,19 +108,27 @@ const PlayingScreen = (() => {
     radio.hidden = !canRadio;
   }
 
-  // (Spotify's covers aren't to be covered or dimmed, so its songs get no neighbours on the shelf,
-  // in a mixed playlist too. The shelf stops there, rather than show a later song as the next one.)
+  // Playing one of the others. (Spotify can't go straight back to a song, so there those are only shown.)
+  function jumpTo(t, d, mix) {
+    if (mix) {
+      const at = d > 0 ? mix.at + d : mix.songs.slice(0, mix.at).findLastIndex((e) => UpNext.same(e, t));
+      return at >= 0 ? () => Mixes.jumpTo(at) : null;
+    }
+    const row = d > 0 ? t : queueNow.find((q) => !fromSpotify(q) && !fromSpotify(t) && q.id === t.id);
+    return row && row.index !== undefined ? () => send('jump', row.index, row.id) : null;
+  }
+
+  // (Spotify's covers aren't to be cropped or dimmed: playing.css shows them whole and at full strength.)
   function drawShelf(s) {
-    const mix = typeof Mixes !== 'undefined' && !!Mixes.running;
-    const shown = (list) => { const at = list.findIndex((t) => t.src === 'sp'); return list.slice(0, at < 0 ? 2 : Math.min(at, 2)); };
-    const sides = s.source === 'spotify' || !s.title ? [] : [
-      ...shown(around.prev).map((t, i) => [-(i + 1), t]),
-      ...shown(around.next).map((t, i) => [i + 1, t]),
+    const mix = typeof Mixes !== 'undefined' ? Mixes.running : null;
+    const sides = !s.title ? [] : [
+      ...around.prev.slice(0, 2).map((t, i) => [-(i + 1), t]),
+      ...around.next.slice(0, 2).map((t, i) => [i + 1, t]),
     ];
-    if (!changed('shelf', [mix, sides.map(([d, t]) => [d, t.id, t.title, t.art, t.index])])) return;
+    if (!changed('shelf', [!!mix && mix.at, sides.map(([d, t]) => [d, t.id, t.title, t.art, t.index])])) return;
     const old = new Map([...shelf.children].map((e) => [e.dataset.key, e])), kept = new Set();
     sides.forEach(([d, t]) => {
-      const key = String(t.id || t.title);
+      const key = fromSpotify(t) ? 'sp:' + t.title : String(t.id || t.title); // (Spotify's ids are places in its list)
       // (The same song can be on both sides, as with a repeating queue: each place gets its own.)
       let disc = old.get(key);
       if (!disc || kept.has(disc)) {
@@ -157,20 +143,13 @@ const PlayingScreen = (() => {
       }
       kept.add(disc);
       disc.dataset.at = d;
-      // The queue can jump to any song; a mixed playlist only goes on.
-      disc.run = d === 1 ? () => view.querySelector('.npcontrols [data-cmd="next"]').click() : !mix ? () => send('jump', t.index, t.id) : null;
+      disc.classList.toggle('sp', fromSpotify(t));
+      disc.run = d === 1 ? () => view.querySelector('.npcontrols [data-cmd="next"]').click() : jumpTo(t, d, mix);
       disc.tabIndex = disc.run ? 0 : -1;
       disc.title = latinName(t.title || '');
       disc.setAttribute('aria-label', disc.title);
     });
     [...shelf.children].forEach((e) => { if (!kept.has(e)) e.remove(); });
-  }
-
-  function drawPlays(s) {
-    if (!changed('plays', [s.id, s.title, Stats.on])) return;
-    const n = Stats.on && s.title ? Stats.counter()({ ids: [s.id], title: s.title, artist: s.artist || '' }) : 0;
-    plays.hidden = !n;
-    setText(plays, n ? `Played ${n}×` : '');
   }
 
   function drawNothing() {
@@ -219,6 +198,8 @@ const PlayingScreen = (() => {
     for (const [name, value] of [['--accent', on && colours.accent], ['--tone', on && colours.tone]]) {
       if (value) view.style.setProperty(name, value); else view.style.removeProperty(name);
     }
+    // (Behind a Spotify song the whole window takes the colour, on Big cover and Shelf: playing.css.)
+    if (on) document.body.style.setProperty('--plain', colours.tone); else document.body.style.removeProperty('--plain');
     const want = on ? colours.accent : document.documentElement.style.getPropertyValue('--accent');
     const doc = lyricsFrame.contentDocument;
     if (want && doc && doc.documentElement && doc.documentElement.style.getPropertyValue('--fill') !== want) doc.documentElement.style.setProperty('--fill', want);
@@ -226,6 +207,23 @@ const PlayingScreen = (() => {
   }
 
   // ---------- following the song ----------
+  // What was heard before the song playing, since this list started (also while another look is chosen).
+  let heard = [], playingNow = null, listNow = [], mixNow = null;
+  function follow(s) {
+    if (!s.title) return;
+    const mix = typeof Mixes !== 'undefined' && Mixes.running ? Mixes.running.songs : null;
+    const now = { id: s.id, title: s.title, artist: s.artist, art: state.art || '', src: s.source === 'spotify' ? 'sp' : 'yt' };
+    if (playingNow && !UpNext.same(playingNow, now)) {
+      heard = UpNext.trail(heard, playingNow, now, mix || mixNow ? mix === mixNow || [{ title: '' }] : listNow);
+      listNow = [];
+    }
+    playingNow = now;
+    mixNow = mix;
+    // (Only a list that has this song as its current one: the next list can arrive before its song does.)
+    const at = queueNow.find((t) => t.selected);
+    if (at && UpNext.same(at, now)) listNow = queueNow.concat(autoNow.items || []);
+  }
+
   function draw() {
     const s = last;
     if (!s || look === 'simple') return;
@@ -233,19 +231,18 @@ const PlayingScreen = (() => {
     around = UpNext.around({
       title: s.title, id: s.id, spotify: s.source === 'spotify', dj: !!dj, resuming, repeat: s.repeat,
       atEnd: view.querySelector('.npcontrols [data-cmd="next"]').getAttribute('aria-disabled') === 'true',
-      mix, queue: queueNow, auto: autoNow,
+      mix, queue: queueNow, auto: autoNow, trail: heard,
     });
-    drawHead(s);
     drawUp(s);
     drawShelf(s);
     drawNoWords();
-    drawPlays(s);
     if (!s.title) drawNothing();
     sample(state.art || '');
     paint();
   }
 
   function onState(s, djNow) {
+    follow(s);
     last = s;
     dj = djNow;
     // (How Spotify's covers are treated: shown whole, unblurred, nothing on them.)

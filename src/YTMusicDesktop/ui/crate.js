@@ -31,6 +31,26 @@ const CrateModel = (() => {
     });
   }
 
+  // The same places with record `i` slid out, so the whole of it is seen: it starts where the record before it
+  // ends, and those after it move along, each still showing a strip. Near the right end the ones before it
+  // close up instead. Null when there's no room for a whole record beside the front one.
+  const PEEK = 28; // the least that still shows of a record after it
+  function slide(places, i, f, width) {
+    const p = places[i];
+    if (!p) return null;
+    const w = f * p.size, after = places.length - 1 - i, end = (q) => q.x + f * q.size;
+    if (width - f < w) return null;
+    const before = i ? end(places[i - 1]) : f;
+    const strip = i ? before - (i > 1 ? end(places[i - 2]) : f) : end(p) - f;
+    const x = Math.max(f, Math.min(before, width - w - after * Math.min(strip, PEEK)));
+    const near = i ? (x - f) / i : 0, far = after ? Math.min(strip, (width - x - w) / after) : 0;
+    return places.map((q, k) => {
+      if (k === i) return { ...q, x, under: 0 };
+      const size = f * q.size, right = k < i ? f + (k + 1) * near : x + w + (k - i) * far;
+      return { ...q, x: right - size, under: Math.max(0, 1 - (k < i ? near : far) / size) };
+    });
+  }
+
   const fold = (s) => String(s || '').trim().toLowerCase();
   // One song's name in the crate, however it was come by. (A Spotify row's id is only its place in the queue.)
   const keyOf = (x) => (x.spotify ? 'sp|' + fold(x.title) : String(x.id || x.key || x.title));
@@ -101,7 +121,7 @@ const CrateModel = (() => {
   // How many tiles go across, and whether they're big square cards, from the width of Home.
   const columns = (width) => (width >= 2200 ? { n: 9, cards: true } : width >= 1200 ? { n: 7, cards: true } : { n: width > 900 ? 4 : width > 640 ? 3 : 2, cards: false });
 
-  return { MOST, spotifyArt, frontSize, layout, keyOf, same, stack, after, order, columns };
+  return { MOST, spotifyArt, frontSize, layout, slide, keyOf, same, stack, after, order, columns };
 })();
 
 if (typeof module !== 'undefined') module.exports = CrateModel;
@@ -251,6 +271,9 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const frontSp = box.classList.contains('spfront');
     const records = shown.back.map((x) => ({ ...x, spotify: CrateModel.spotifyArt(x.art) }));
     const places = CrateModel.layout(width, f, records, frontSp);
+    rest = places;
+    space = { width, f };
+    box.classList.toggle('slides', !!CrateModel.slide(places, 0, f, width));
     const size = Math.min(720, Math.ceil(f * .95 * (window.devicePixelRatio || 1) / 40) * 40);
     const seen = new Map(), want = [];
     places.forEach((p, i) => {
@@ -282,9 +305,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       b.classList.toggle('raise', p.raise);
       const playable = !x.entry;
       b.setAttribute('aria-label', playable ? 'Play: ' + latinName(x.title) : latinName(x.title));
-      const at = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.size})`;
       b.style.zIndex = String(19 - i);
-      b.style.setProperty('--under', (p.under * 100).toFixed(1) + '%');
       b.style.setProperty('--dim', ((i + 1) * .07).toFixed(2));
       if (fresh) {
         b.style.transform = `translate(${(p.x + 60).toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.size})`;
@@ -293,10 +314,12 @@ const Crate = typeof document === 'undefined' ? null : (() => {
         b.getBoundingClientRect();
         b.classList.remove('arriving');
       }
-      b.style.transform = at;
       want.push(b);
     });
     for (const [key, b] of sleeves) if (!want.includes(b)) { sleeves.delete(key); drop(b); }
+    standing = want;
+    if (!standing.includes(out)) out = null;
+    stand();
     // Tab goes front to back. (Nodes already in order aren't moved: moving one would cut its movement short.)
     let next = null;
     for (let i = want.length - 1; i >= 0; i--) {
@@ -305,6 +328,26 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       next = b;
     }
     around.classList.toggle('flat', !!(records[0] && records[0].spotify));
+  }
+
+  // Puts the records where they stand, one of them slid out if it's pointed at.
+  let standing = [], rest = [], space = { width: 0, f: 0 }, out = null;
+  function stand() {
+    const at = standing.indexOf(out);
+    const places = (at >= 0 && CrateModel.slide(rest, at, space.f, space.width)) || rest;
+    standing.forEach((b, i) => {
+      const p = places[i];
+      b.classList.toggle('out', places !== rest && i === at);
+      b.style.setProperty('--under', (p.under * 100).toFixed(1) + '%');
+      b.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.size})`;
+    });
+  }
+  function slideOut(b) {
+    if (b === out) return;
+    out = b;
+    box.classList.add('browsing');
+    stand();
+    words(b ? standing.indexOf(b) + 1 : 0);
   }
 
   function drawPick() {
@@ -346,7 +389,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const art = shown.front ? shown.front.art : '';
     const spFront = CrateModel.spotifyArt(art);
     const key = shown.front ? CrateModel.keyOf(shown.front) : '';
-    if (frontKey && key !== frontKey && shown.mode === 'song') advance(key, spFront);
+    if (frontKey && key !== frontKey && shown.mode === 'song') { out = null; box.classList.remove('browsing'); advance(key, spFront); }
     frontKey = shown.mode === 'song' ? key : '';
     for (const el of [box, cap]) {
       el.classList.toggle('loading', shown.mode === 'loading');
@@ -360,11 +403,11 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     drawPick();
     drawEmpty();
     drawRecords(width, f);
-    words();
+    words(standing.indexOf(out) + 1);
   }
 
   function render(force = false) {
-    if (current !== 'home') { sig = ''; frontKey = ''; return; } // (coming back: nothing to move from)
+    if (current !== 'home') { out = null; sig = ''; frontKey = ''; return; } // (coming back: nothing to move from)
     box.classList.toggle('playing', !resuming && !!state.playing);
     cap.classList.toggle('playing', !resuming && !!state.playing);
     const width = box.clientWidth, height = $('view-home').clientHeight;
@@ -383,12 +426,19 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     if (shown.mode === 'loading' && waiting()) homeTimer = setTimeout(() => render(true), WAIT_MS + 500);
   }
 
-  // The record pointed at or reached by Tab says what it is.
-  const pointed = (e) => { const b = e.target.closest('.sleeve'); if (b && b.dataset.i) words(Number(b.dataset.i)); };
-  back.addEventListener('pointerover', pointed);
-  back.addEventListener('focusin', pointed);
-  back.addEventListener('pointerout', () => words());
-  back.addEventListener('focusout', () => words());
+  // The record pointed at, or reached by Tab, slides out and says what it is. (Records moving under a
+  // pointer that stands still don't count: only a real movement picks another.)
+  let lastX = -1, lastY = -1;
+  back.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch' || (e.clientX === lastX && e.clientY === lastY)) return;
+    lastX = e.clientX; lastY = e.clientY;
+    const b = e.target.closest('.sleeve');
+    if (standing.includes(b)) slideOut(b);
+  });
+  box.addEventListener('pointerleave', () => slideOut(null));
+  around.addEventListener('pointerenter', () => slideOut(null));
+  back.addEventListener('focusin', (e) => { const b = e.target.closest('.sleeve'); if (standing.includes(b) && b.matches(':focus-visible')) slideOut(b); });
+  back.addEventListener('focusout', () => { if (!back.matches(':hover')) slideOut(null); });
 
   const startPick = () => {
     const x = shown.front;

@@ -13,12 +13,8 @@ body[data-playing]:not([data-playing=simple]):not(.biglyrics) #view-playing {
   & .npart { border-radius: 16px; }
   & .npinfo { margin: 0; gap: 8px; }
   & .flags { margin: 0; }
-  & #npPlays:not([hidden]) { display: inline; font-size: 13px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
-  & #npHead { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-  & .npsrc { width: 10px; height: 10px; border-radius: 50%; background: #ff0033; flex: none; }
-  & .npsrc.spotify { background: #1ed760; }
-  & .npfromname { color: var(--text); font-weight: 800; overflow: hidden; text-overflow: ellipsis; }
-  & .npat { margin-left: auto; flex: none; font-variant-numeric: tabular-nums; }
+  & .npmark { display: none; flex: none; color: var(--text-2); }
+  & .npmark .ic { display: block; width: 20px; height: 20px; }
   & .noart { visibility: hidden; }
   & .pb { color: #111; }
   & #npNoLyrics { display: flex; position: absolute; left: 0; right: 0; bottom: 16px; z-index: 1; flex-direction: column; align-items: center; gap: 12px; text-align: center; font-weight: 700; color: var(--text-2); }
@@ -27,7 +23,6 @@ body[data-playing]:not([data-playing=simple]):not(.biglyrics) #view-playing {
 /* Spotify's covers: whole, square, with rounded corners, and a plain colour behind instead of a blur. */
 body[data-cover=plain][data-playing]:not([data-playing=simple]):not(.biglyrics) {
   &.onplaying .ambient, &.onplaying .ambientveil { visibility: hidden; }
-  & #view-playing { background: var(--tone, var(--panel)); }
   & #view-playing .npart { object-fit: contain; border-radius: 8px; -webkit-mask: none; mask: none; }
   /* (Nor faded or scaled in on a new song: this wins over the script's animation.) */
   & #view-playing .npart { opacity: 1 !important; scale: 1 !important; }
@@ -35,9 +30,13 @@ body[data-cover=plain][data-playing]:not([data-playing=simple]):not(.biglyrics) 
   & #view-playing .npupart, & #view-playing .nplist img { object-fit: contain; border-radius: 8px; }
 }
 
+/* (Two cards lie on that colour. The other two have no surface of their own: the whole window takes it.) */
+body[data-cover=plain][data-playing=cards]:not(.biglyrics) #view-playing { background: var(--tone, var(--panel)); }
+body[data-cover=plain]:is([data-playing=cover], [data-playing=shelf]):not(.biglyrics).onplaying .ambient.on + .ambientveil { visibility: visible; background: var(--plain, var(--bg)); transition: opacity .6s ease, background-color .6s ease; }
+
 /* ---------- nothing playing ---------- */
 body.nosong[data-playing]:not([data-playing=simple]):not(.biglyrics) #view-playing {
-  & > .npl, & > .npr, & > #npShelf, & > #npVeil { visibility: hidden; }
+  & > .npl, & > .npr, & > #npShelf { visibility: hidden; }
   & #npNothing { display: flex; position: absolute; inset: 0; z-index: 3; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 24px 24px; overflow-y: auto; }
   & #npNothing h2 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.02em; }
   & #npNothing p { margin: 0 0 20px; color: var(--muted); }
@@ -55,9 +54,8 @@ body[data-playing=cards]:not(.biglyrics) #view-playing {
     display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--wide) - 176px) 130px 46px minmax(0, 1fr); grid-auto-rows: max-content;
     align-content: safe center; justify-items: center; gap: 12px 0; padding: 16px 0; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--line);
     background: linear-gradient(180deg, color-mix(in srgb, var(--tone, #1d1d1f) 52%, #1d1d1f), color-mix(in srgb, var(--tone, #1d1d1f) 16%, #1a1a1c) 75%); }
-  & .npl > :is(#npHead, .npinfo, .flags, .seek) { grid-column: 2 / 5; width: var(--wide); }
+  & .npl > :is(.npinfo, .flags, .seek) { grid-column: 2 / 5; width: var(--wide); }
   & .npl > .npart { grid-column: 1 / -1; grid-row: 2; width: var(--art); height: var(--art); }
-  & #npHead { grid-row: 1; }
   & .npinfo { grid-row: 3; }
   & .flags { grid-row: 4; }
   & .seek { grid-row: 5; }
@@ -75,8 +73,9 @@ body[data-playing=cards]:not(.biglyrics) #view-playing {
   & .npupsong { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
   & .npupart { width: 44px; height: 44px; object-fit: cover; border-radius: 10px; flex: none; }
   & .npupart.spotifyart { object-fit: contain; border-radius: 8px; }
-  & #npUp.blank { display: none; }
-  & .npl:has(#npUp.blank) .npcontrols .vol { grid-column: 2 / 4; padding: 0 8px; }
+  /* (With Up next open the next song is at the top of that list already.) */
+  & #npUp.blank, &:has(#tabq.on) #npUp { display: none; }
+  &:is(:has(#npUp.blank), :has(#tabq.on)) .npcontrols .vol { grid-column: 2 / 4; padding: 0 8px; }
   & .npuptext, & .npupnote { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
   & .npupnote { padding-left: 4px; }
   & #npUp small { font-size: 12px; font-weight: 700; color: var(--muted); }
@@ -87,8 +86,8 @@ body[data-playing=cards]:not(.biglyrics) #view-playing {
 /* ---------- Big cover: one surface, the cover filling the left and melting into its colour ---------- */
 body[data-playing=cover]:not(.biglyrics) #view-playing {
   grid-template-columns: max(400px, 44%) minmax(0, 1fr); overflow: hidden;
-  & .npl { --art: 100%; position: static; align-items: stretch; justify-content: flex-end; gap: 8px; padding: 0 24px 16px 32px; overflow: visible; z-index: auto; } /* (no layer of its own: the shade goes between its cover and the rest) */
-  & .npl > :is(.npinfo, .seek, .flags, .npcontrols, #npHead) { width: 100%; flex: none; }
+  & .npl { --art: 100%; position: static; align-items: stretch; justify-content: flex-end; gap: 8px; padding: 0 24px 16px 32px; overflow: visible; z-index: auto; }
+  & .npl > :is(.npinfo, .seek, .flags, .npcontrols) { width: 100%; flex: none; }
   & .npr { padding: 8px 24px 8px 16px; z-index: 2; }
   & .tabs, & .lyrictools { justify-content: flex-end; }
   & .tabs .tabend { margin-left: 6px; }
@@ -102,22 +101,17 @@ body[data-playing=cover]:not(.biglyrics) #view-playing {
   & .npcontrols .vol { flex: none; justify-content: flex-start; }
   & .npcontrols .vol input { flex: 0 1 140px; }
   & .pb { width: 72px; height: 72px; border-radius: 50%; }
-  & #npHead { position: absolute; top: 12px; left: 16px; width: auto; max-width: 40%; height: 40px; padding: 0 16px; border-radius: 999px; background: rgba(10, 10, 12, .62); color: var(--text-2); }
-  & .npat { margin-left: 4px; }
 }
 /* The cover itself, when it may be drawn on (not a Spotify one). */
 body:not([data-cover=plain])[data-playing=cover]:not(.biglyrics) #view-playing {
-  & .npl > .npart { position: absolute; top: 0; left: 0; z-index: -2; width: min(100vh - 64px, 62vw); height: min(100vh - 64px, 62vw); padding: 0; border-radius: 0; box-shadow: none; background-image: none;
-    -webkit-mask: linear-gradient(90deg, #000 40%, transparent 76%), linear-gradient(#000 70%, transparent); -webkit-mask-composite: source-in; mask: linear-gradient(90deg, #000 40%, transparent 76%), linear-gradient(#000 70%, transparent); mask-composite: intersect; }
+  & .npl > .npart { position: absolute; top: 0; left: 0; z-index: -2; width: min(100vh - 64px, 62vw); height: min(100vh - 64px, 62vw); padding: 0; border-radius: 22px 0 0 0; box-shadow: none; background-image: none;
+    -webkit-mask: linear-gradient(90deg, #000 40%, transparent 76%), linear-gradient(#000 22%, rgba(0, 0, 0, .3) 56%, transparent 74%); -webkit-mask-composite: source-in; mask: linear-gradient(90deg, #000 40%, transparent 76%), linear-gradient(#000 22%, rgba(0, 0, 0, .3) 56%, transparent 74%); mask-composite: intersect; } /* (its lower part fades out, so the name stands on the background) */
   & .npl > .npart.empty { background: var(--raise); }
-  & #npVeil { display: block; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-    background: linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--tone, #1d1d1f) 24%, rgba(14, 14, 16, .8)) 62%, color-mix(in srgb, var(--tone, #1d1d1f) 24%, rgba(14, 14, 16, .95)) 82%), linear-gradient(90deg, transparent 34%, rgba(12, 12, 14, .66) 56%); }
   isolation: isolate;
 }
 /* A Spotify song gets the calmer version: its whole cover above the name, on its plain colour. */
 body[data-cover=plain][data-playing=cover]:not(.biglyrics) #view-playing {
   & .npl > .npart { align-self: center; flex: none; width: min(100%, 100vh - 420px); height: auto; aspect-ratio: 1; min-width: 180px; margin-bottom: auto; margin-top: auto; }
-  & #npHead { position: static; align-self: flex-start; max-width: 100%; flex: none; margin-top: 12px; }
 }
 
 /* ---------- Shelf: the songs across the top, lyrics in the middle, the controls in a bar ---------- */
@@ -136,8 +130,11 @@ body[data-playing=shelf]:not(.biglyrics) #view-playing {
   & .npdisc[data-at="-2"] { translate: -164% 0; scale: .56; opacity: .25; }
   & .npdisc[data-at="2"] { translate: 164% 0; scale: .56; opacity: .5; }
   & .npdisc[tabindex="0"]:hover, & .npdisc:focus-visible { opacity: 1; }
-  & #npHead { grid-column: 1; grid-row: 2; align-self: start; justify-self: start; max-width: 100%; height: 44px; margin-top: 8px; z-index: 2; }
-  & .npat { margin-left: 4px; }
+  /* Spotify's covers: whole and never dimmed. */
+  & .npdisc.sp { border-radius: 8px; opacity: 1; background: none; }
+  & .npdisc.sp img { object-fit: contain; }
+  & #npShelf:has(.sp) { -webkit-mask: none; mask: none; }
+  &:has(.npdisc.sp) .npart { box-shadow: none; } /* (it would fall on them) */
   & .npr { grid-column: 1 / -1; grid-row: 2; padding: 8px 0 0; min-width: 0; }
   & .tabs { justify-content: center; position: relative; margin-bottom: 8px; }
   & .tabs .tabend { position: absolute; right: 0; top: 0; margin: 0; }
@@ -168,11 +165,9 @@ body[data-playing=shelf]:not(.biglyrics) #view-playing {
     grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; overflow-y: auto;
     & .npl { min-height: calc(100vh - 140px); padding: 0 16px 12px; }
     & .npr { min-height: 420px; padding: 8px 16px 16px; }
-    & #npHead { max-width: calc(100% - 32px); }
   }
   body:not([data-cover=plain])[data-playing=cover]:not(.biglyrics) #view-playing {
     & .npl > .npart { width: 100vw; height: min(100vw, 62vh); -webkit-mask: linear-gradient(#000 40%, transparent 96%); mask: linear-gradient(#000 40%, transparent 96%); }
-    & #npVeil { display: none; }
   }
   body[data-cover=plain][data-playing=cover]:not(.biglyrics) #view-playing {
     & .npl > .npart { width: min(68vw, 40vh); margin-top: 8px; }
@@ -180,7 +175,6 @@ body[data-playing=shelf]:not(.biglyrics) #view-playing {
   body[data-playing=shelf]:not(.biglyrics) #view-playing {
     --disc: min(44vw, 24vh);
     grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--disc) minmax(220px, 1fr) auto auto auto auto; overflow-y: auto; padding: 4px 8px 12px;
-    & .npl > #npHead { display: none; } /* (no room for it beside the tabs) */
     & .npr { padding-top: 8px; min-height: 0; overflow: hidden; }
     & .panes { margin: 0; }
     & .tabs .tabend { display: none; }
@@ -196,6 +190,12 @@ body[data-playing=shelf]:not(.biglyrics) #view-playing {
 
 @media (prefers-reduced-motion: reduce) {
   body[data-playing=shelf] #view-playing .npdisc { transition: none; }
+}
+
+/* Spotify's mark after the name (the DJ has its own). */
+body[data-cover=plain][data-playing]:not([data-playing=simple]):not(.biglyrics):not(.djon):not(.nosong) #view-playing .npmark { display: block; }
+@media (max-width: 1000px) {
+  body[data-playing=shelf]:not(.biglyrics) #view-playing .npdisc.sp:is([data-at="2"], [data-at="-2"]) { visibility: hidden; } /* (no room for the whole of it) */
 }
 
 /* ---------- Settings: a small drawing of each ---------- */

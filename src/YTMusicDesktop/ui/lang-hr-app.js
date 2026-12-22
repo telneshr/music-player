@@ -46,6 +46,8 @@
     'Listen again': 'Slušaj ponovno',
     'More to play again': 'Još za ponovno slušanje',
     'Customize Home': 'Prilagodi početnu',
+    'Which rows Home shows, and in what order.': 'Koje redove početna prikazuje i kojim redom.',
+    'Choose rows': 'Odaberi redove',
     'Quick picks': 'Brzi izbor',
     'Choose which rows Home shows under Quick picks, and in what order.': 'Odaberi koje retke početna prikazuje ispod brzog izbora i kojim redom.',
     'Songs YouTube thinks you want to hear again.': 'Pjesme koje YouTube misli da želiš ponovno čuti.',

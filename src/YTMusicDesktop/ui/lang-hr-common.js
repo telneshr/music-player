@@ -67,8 +67,6 @@
     'Big cover': 'Velika naslovnica',
     'Shelf': 'Polica',
     'More': 'Više',
-    'Playing from': 'Svira iz',
-    'Spotify’s DJ': 'Spotifyjev DJ',
     'The DJ picks as it goes': 'DJ bira usput',
     'Nothing after this song': 'Nakon ove pjesme nema ničega',
     'Start radio from it': 'Pokreni radio od nje',
@@ -78,7 +76,6 @@
     'Add or write the lyrics': 'Dodaj ili napiši tekst',
   });
   // Where a mixed playlist is (the Playing screen).
-  hr.patterns.unshift([/^(\d+) of (\d+)$/, '$1 od $2']);
   hr.patterns.unshift([/^(\d+) more versions$/, 'Broj drugih verzija: $1'], [/^Remove: (.+)$/, (m, n) => 'Ukloni: ' + n], [/^Open: (.+)$/, (m, n) => 'Otvori: ' + n]);
   // The credit button's title: the credit (translated on its own), then what a click does.
   hr.patterns.unshift([/^(.+) \(other lyrics, search again\)$/, '$1 (drugi tekstovi, ponovno traženje)']);

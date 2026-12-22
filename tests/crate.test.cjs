@@ -133,3 +133,21 @@ test('tiles: the one playing first, then those opened lately', () => {
   const entries = ['a', 'b', 'c', 'd'].map((key) => ({ key }));
   assert.deepEqual(C.order(entries, (e) => e.key === 'c', ['d']).map((e) => e.key), ['c', 'd', 'a', 'b']);
 });
+
+test('a record pointed at slides out whole, and the others stay in sight', () => {
+  for (const [width, f] of [[1136, 318], [968, 278], [1790, 460], [800, 280]]) {
+    const places = C.layout(width, f, Array.from({ length: 8 }, () => ({})), false);
+    const right = (p) => p.x + f * p.size;
+    places.forEach((p, i) => {
+      const s = C.slide(places, i, f, width);
+      assert.ok(s, `${width}: ${i}`);
+      const edge = i ? right(s[i - 1]) : f;
+      assert.ok(s[i].x >= edge - .01, 'nothing in front covers it');
+      assert.ok(right(s[s.length - 1]) <= width + .01, 'nothing leaves the crate');
+      s.forEach((q, k) => { if (k !== i) assert.ok(right(q) - (k ? right(s[k - 1]) : f) >= 20, `${width}: ${k} still shows with ${i} out`); });
+      // Still under the pointer, wherever on its strip that was.
+      assert.ok(s[i].x <= (i ? right(places[i - 1]) : f) + .01 && right(s[i]) >= right(p) - .01);
+    });
+  }
+  assert.equal(C.slide(C.layout(500, 278, [{}, {}], false), 0, 278, 500), null);
+});
