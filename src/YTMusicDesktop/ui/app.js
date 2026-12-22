@@ -3259,7 +3259,8 @@ function openHomeDialog() {
     sw.type = 'checkbox';
     sw.id = id;
     sw.checked = checked;
-    sw.addEventListener('change', () => { onChange(sw.checked); save(); });
+    // (Saved before Home is drawn again: it reads the saved choice.)
+    sw.addEventListener('change', () => { onChange(sw.checked); save(); renderHomeRows(); });
     el.append(text);
     if (moves) el.append(moves);
     el.append(sw);

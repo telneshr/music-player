@@ -113,7 +113,7 @@ test('which covers are Spotify\'s', () => {
 });
 
 test('the front sleeve follows the height, within limits', () => {
-  assert.equal(C.frontSize(968, 530), 278);
+  assert.equal(C.frontSize(968, 572), 280);
   assert.equal(C.frontSize(968, 300), 248);
   assert.equal(C.frontSize(1790, 1200), 460);
   assert.equal(C.frontSize(500, 900), 280);

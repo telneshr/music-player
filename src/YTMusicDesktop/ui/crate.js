@@ -13,7 +13,7 @@ const CrateModel = (() => {
   const spotifyArt = (url) => /^https:\/\/[^/]*(\.scdn\.co|\.spotifycdn\.com)\//.test(String(url || ''));
 
   // The front sleeve's side, from the width of Home and the height of the view.
-  const frontSize = (width, height) => (width <= 760 ? Math.min(280, width) : clamp(Math.round(height * .525), 248, 460));
+  const frontSize = (width, height) => (width <= 760 ? Math.min(280, width) : clamp(Math.round(height * .49), 248, 460));
 
   // Where the records behind the front one go: each shows a strip past the one in front of it, all standing on
   // one floor. `raise` says whether one may come forward over the others when pointed at: not if that would
@@ -124,7 +124,8 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   // The song the app shows: the one playing, or the one waiting to carry on.
   function playingSong() {
     if (resuming && lastSong) return { id: lastSong.id, title: lastSong.title, artist: lastSong.artist, art: lastSong.art, spotify: lastSong.source === 'spotify' };
-    return state.title ? { id: state.id, title: state.title, artist: state.artist, art: state.art, spotify: state.source === 'spotify' } : null;
+    // (The player's own picture: state.art still has the song before's while this one is being drawn.)
+    return state.title ? { id: state.id, title: state.title, artist: state.artist, art: safeArt(albumCoverOfVideo.get(state.id) || lastStateSeen.art), spotify: state.source === 'spotify' } : null;
   }
   const row = (t) => ({ id: t.id, title: latinName(t.title), artist: latinName(t.artist), art: albumCoverOfVideo.get(t.id) || t.art, spotify: !!t.spotify, selected: t.selected, index: t.index });
   const itemRecord = (i) => ({ id: i.id || '', key: i.id || browseIdOf(i), title: i.title, artist: i.subtitle || '', art: i.art || '', item: i });
@@ -310,7 +311,9 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   function drawEmpty() {
     const slot = $('crateEmpty');
     slot.hidden = shown.mode !== 'empty';
-    if (!slot.hidden && !slot.firstChild) slot.append(emptyState('Nothing played yet', 'Songs you play stand here like records.', { label: 'Find a song', run: () => Search.focus() }));
+    if (slot.hidden || slot.firstChild) return;
+    slot.append(emptyState('Nothing played yet', 'Songs you play stand here like records.', { label: 'Find a song', run: () => Search.focus() }));
+    slot.querySelector('button').classList.add('primary');
   }
 
   function words(i = 0) {
@@ -345,12 +348,12 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   }
 
   function render(force = false) {
-    if (current !== 'home') { sig = ''; return; }
+    if (current !== 'home') { sig = ''; frontKey = ''; return; } // (coming back: nothing to move from)
     box.classList.toggle('playing', !resuming && !!state.playing);
     cap.classList.toggle('playing', !resuming && !!state.playing);
     const width = box.clientWidth, height = $('view-home').clientHeight;
     if (!width) return;
-    const now = [state.id, state.title, state.art, resuming, numberOf(queueNow), numberOf(autoNow), mixRunning(), numberOf(homeShelves), width, height, 'playing' in lastStateSeen].join('|');
+    const now = [state.id, state.title, lastStateSeen.art, resuming, numberOf(queueNow), numberOf(autoNow), mixRunning(), numberOf(homeShelves), width, height, 'playing' in lastStateSeen].join('|');
     if (!force && now === sig) return;
     sig = now;
     const f = CrateModel.frontSize(width, height);
@@ -440,7 +443,8 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   function playlists() {
     const list = playlistEntries(), across = CrateModel.columns(width());
     const most = across.cards ? across.n : across.n * 2;
-    const how = list.length ? '' : tilesWaiting() || 'none';
+    // (Before the player's first word there's no telling whether there are any.)
+    const how = list.length ? '' : !('playing' in lastStateSeen) ? 'loading' : tilesWaiting() || 'none';
     const on = list.find(isPlayingFrom);
     playingKey = on ? on.key : '';
     const now = [across.n, tilesAll, how, offline, lastStateSeen.signedIn, playingKey,
