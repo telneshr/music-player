@@ -1365,7 +1365,7 @@ public partial class MainWindow : Window
             await ui.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, file);
         }
         await Task.Delay(12000);
-        await ui.ExecuteScriptAsync("document.getElementById('q').value='Clean Bandit'; runSearch(); showView('library');");
+        await ui.ExecuteScriptAsync("Search.run('Clean Bandit'); showView('library');");
         await Task.Delay(3500);
         await ui.ExecuteScriptAsync("document.querySelector('#libPlaylists .grid .card').click();");
         await Task.Delay(3500);

@@ -32,7 +32,10 @@ const Lists = (() => {
     };
   });
 
+  let version = 0; // (goes up when anything kept changes)
+  ready.then(() => { version++; });
   function save(key, entry) {
+    version++;
     memory.set(key, entry);
     if (memory.size > MAX_LISTS) {
       const oldest = [...memory.entries()].sort((a, b) => a[1].at - b[1].at)[0][0];
@@ -43,6 +46,7 @@ const Lists = (() => {
   }
 
   function forget(key) {
+    version++;
     memory.delete(key);
     if (db) try { db.transaction(STORE, 'readwrite').objectStore(STORE).delete(key); } catch { /* replaced next time */ }
   }
@@ -147,5 +151,5 @@ const Lists = (() => {
     ['liked', 'browse:VLLM'].forEach((key) => { const kept = memory.get(key); if (kept) kept.at = 0; });
   }
 
-  return { ready, keyOf, get: (key) => memory.get(key), refresh, preload, changed, likedChanged, ask, fetchWhole };
+  return { ready, keyOf, get: (key) => memory.get(key), entries: () => [...memory.entries()], get version() { return version; }, refresh, preload, changed, likedChanged, ask, fetchWhole };
 })();

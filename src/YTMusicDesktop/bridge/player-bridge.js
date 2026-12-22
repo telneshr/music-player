@@ -199,6 +199,14 @@
     return null;
   };
 
+  // What a link opens: 'artist', 'album', 'playlist', or something that isn't music ('user_channel': a
+  // person's profile, which has an id like an artist's; 'podcast_show_detail_page', ...).
+  const pageOf = (e) => {
+    const c = e && e.browseEndpoint && e.browseEndpoint.browseEndpointContextSupportedConfigs;
+    const type = c && c.browseEndpointContextMusicConfig && c.browseEndpointContextMusicConfig.pageType;
+    return String(type || '').replace('MUSIC_PAGE_TYPE_', '').toLowerCase();
+  };
+
   const playOverlay = (o) => {
     const c = o && o.musicItemThumbnailOverlayRenderer && o.musicItemThumbnailOverlayRenderer.content;
     return c && c.musicPlayButtonRenderer && c.musicPlayButtonRenderer.playNavigationEndpoint;
@@ -225,7 +233,7 @@
       const thumb = two.thumbnailRenderer && two.thumbnailRenderer.musicThumbnailRenderer;
       item = {
         title: text(two.title), subtitle: text(two.subtitle), art: lastThumb(thumb && thumb.thumbnail),
-        endpoint: safeEndpoint(two.navigationEndpoint), play: safeEndpoint(playOverlay(two.thumbnailOverlay)),
+        endpoint: safeEndpoint(two.navigationEndpoint), play: safeEndpoint(playOverlay(two.thumbnailOverlay)), page: pageOf(two.navigationEndpoint),
         ...linksOf(two.subtitle && two.subtitle.runs),
       };
     } else if (row) {
@@ -239,6 +247,7 @@
         art: lastThumb(thumb && thumb.thumbnail), time: fixed ? text(fixed.text) : '',
         setVideoId: (row.playlistItemData && row.playlistItemData.playlistSetVideoId) || '',
         endpoint: safeEndpoint(row.navigationEndpoint) || safeEndpoint(first && first.navigationEndpoint) || play, play,
+        page: pageOf(row.navigationEndpoint),
         ...linksOf(cols.slice(1).flatMap((c) => (c && c.runs) || [])),
       };
     }
@@ -255,16 +264,28 @@
     return item;
   };
 
-  // Only a card that opens a page: a song's card already leads the songs listed under it.
+  // A search's top card, YouTube's own best match: an artist, album or playlist, or a song or video. A song's
+  // or video's card is often the only place it's in the whole answer, so leaving those out lost the very
+  // song searched for (44 of 56 such searches, 2026-12-22).
   const cardItem = (c) => {
-    const endpoint = c && safeEndpoint(c.onTap || (c.title && c.title.runs && c.title.runs[0] && c.title.runs[0].navigationEndpoint));
-    if (!endpoint || !endpoint.browseEndpoint || !text(c.title)) return null;
-    const thumb = c.thumbnail && c.thumbnail.musicThumbnailRenderer;
+    const e = c && (c.onTap || (c.title && c.title.runs && c.title.runs[0] && c.title.runs[0].navigationEndpoint));
+    const endpoint = safeEndpoint(e);
+    if (!endpoint || !text(c.title)) return null;
+    const thumb = c.thumbnail && c.thumbnail.musicThumbnailRenderer, watch = endpoint.watchEndpoint;
+    const config = watch && watch.watchEndpointMusicSupportedConfigs && watch.watchEndpointMusicSupportedConfigs.watchEndpointMusicConfig;
     return {
-      title: text(c.title), subtitle: text(c.subtitle), art: lastThumb(thumb && thumb.thumbnail), endpoint, play: null,
-      ...linksOf(c.subtitle && c.subtitle.runs), id: '', playlistId: '', isVideo: false, explicit: false,
+      title: text(c.title), subtitle: text(c.subtitle), art: lastThumb(thumb && thumb.thumbnail), endpoint, play: null, page: pageOf(e),
+      ...linksOf(c.subtitle && c.subtitle.runs), id: (watch && watch.videoId) || '', playlistId: (watch && watch.playlistId) || '',
+      isVideo: !!(config && config.musicVideoType && config.musicVideoType !== 'MUSIC_VIDEO_TYPE_ATV'), explicit: isExplicit(c), pick: true,
     };
   };
+
+  // The songs listed on an artist's card don't say whose they are: they're the artist's.
+  const cardSongs = (c, card) => (c.contents || []).map((x) => toItem(x)).filter(Boolean).map((i) => {
+    if (card.page !== 'artist' || !i.id || i.artists.length) return i;
+    const [kind, ...rest] = i.subtitle.split(' • ');
+    return { ...i, artists: [{ name: card.title, browseId: card.endpoint.browseEndpoint.browseId }], subtitle: [kind, card.title, ...rest].join(' • ') };
+  });
 
   const isItem = (o) => !!(o && (o.musicTwoRowItemRenderer || o.musicResponsiveListItemRenderer));
 
@@ -313,13 +334,22 @@
         o.forEach((x) => walk(x, parent));
         return;
       }
-      // A search's top card: an artist, album or playlist, with its best songs under it.
-      const card = cardItem(o.musicCardShelfRenderer);
-      if (card) shelves.push({ title: '', items: [card], more: '', seeAll: null });
+      const top = o.musicCardShelfRenderer, card = cardItem(top);
+      if (card) {
+        shelves.push({ title: '', items: [card, ...cardSongs(top, card)], more: '', seeAll: null });
+        seen.add(top);
+      }
       for (const k of Object.keys(o)) walk(o[k], o);
     };
     walk(root, null);
     return shelves;
+  };
+
+  // YouTube's own filters. (Playlists by YouTube Music itself, and those people made.)
+  const SEARCH_FILTERS = {
+    songs: 'EgWKAQIIAWoMEA4QChADEAQQCRAF', videos: 'EgWKAQIQAWoMEA4QChADEAQQCRAF',
+    artists: 'EgWKAQIgAWoMEA4QChADEAQQCRAF', albums: 'EgWKAQIYAWoMEA4QChADEAQQCRAF',
+    featured: 'EgeKAQQoADgBagwQDhAKEAMQBBAJEAU%3D', playlists: 'EgeKAQQoAEABagwQDhAKEAMQBBAJEAU%3D',
   };
 
   const requestFor = (q) => {
@@ -332,9 +362,10 @@
     if (q.kind === 'history') return ['/browse', { browseId: 'FEmusic_history' }];
     if (q.kind === 'search' && typeof q.query === 'string' && q.query.trim()) {
       const body = { query: q.query.trim().slice(0, 200) };
-      const params = { songs: 'EgWKAQIIAWoMEA4QChADEAQQCRAF', videos: 'EgWKAQIQAWoMEA4QChADEAQQCRAF' }[q.filter];
+      const params = SEARCH_FILTERS[q.filter];
       return ['/search', params ? { ...body, params } : body];
     }
+    if (q.kind === 'suggest' && typeof q.input === 'string' && q.input.trim()) return ['/music/get_search_suggestions', { input: q.input.slice(0, 100) }];
     if (q.kind === 'browse' && /^[A-Za-z0-9_-]+$/.test(q.browseId || '')) {
       return ['/browse', q.params ? { browseId: q.browseId, params: q.params } : { browseId: q.browseId }];
     }
@@ -353,10 +384,16 @@
   // Every search is asked signed out: without the account's cookies or its sign-in header, as anyone
   // without an account would ask. Searches made with the account land in its search history, and telnes also
   // searches by itself (a Spotify song's twin here, linking playlists), so whole song names turned up there
-  // (2026-12-22). One that fails is asked once more and then said to have failed: never with the account.
+  // (2026-12-22). It never goes over to the account by itself: only for a search the person asks to make with
+  // it (withAccount, from a button that says so).
+  // YouTube refuses signed-out searches for a while when very many come from one connection (several hundred
+  // within half an hour, 2026-12-22). telnes then leaves it alone: what it looks up by itself waits.
   // English, whatever language the account has: "243M plays" is read from the answer.
-  const SEARCH_LIMIT_MS = 8000;
-  const askSignedOut = async (path, body) => {
+  const SEARCH_LIMIT_MS = 8000, REFUSED_MS = 10 * 60000;
+  let refusedAt = -REFUSED_MS;
+  const refusal = () => Object.assign(new Error('refused'), { refused: true });
+  const askSignedOut = async (path, body, typed) => {
+    if (!typed && performance.now() - refusedAt < REFUSED_MS) throw refusal();
     const cfg = (key) => (window.ytcfg && window.ytcfg.get && window.ytcfg.get(key)) || '';
     const client = { clientName: 'WEB_REMIX', clientVersion: cfg('INNERTUBE_CLIENT_VERSION') || '1.20261214.01.00', hl: 'en', ...(cfg('GL') ? { gl: cfg('GL') } : {}) };
     for (let turn = 0; ; turn++) {
@@ -366,55 +403,31 @@
           method: 'POST', credentials: 'omit', cache: 'no-store', signal: stop.signal,
           headers: { 'content-type': 'application/json' }, body: JSON.stringify({ context: { client }, ...body }),
         });
+        if (res.status === 403 || res.status === 429) { refusedAt = performance.now(); throw refusal(); }
         if (!res.ok) throw new Error('search ' + res.status);
         return await res.json();
       } catch (err) {
-        if (turn) throw err;
+        if (turn || err.refused) throw err; // (a line that dropped the first one gets another try)
       } finally { clearTimeout(timer); }
     }
   };
-  const isSearch = (q) => q.kind === 'search' || q.kind === 'suggest' || (q.kind === 'more' && q.path === '/search');
+  // (An artist's page read for a search's results too.)
+  const isSearch = (q) => q.kind === 'search' || q.kind === 'suggest' || (q.kind === 'more' && q.path === '/search') || (q.kind === 'browse' && q.forSearch === true);
   // YouTube's own word on whether an answer was given to somebody signed in.
   const answeredSignedIn = (res) => ((res && res.responseContext && res.responseContext.serviceTrackingParams) || [])
     .some((s) => (s.params || []).some((p) => p.key === 'logged_in' && p.value === '1'));
 
-  // A search of songs is asked together with a search of everything, and the other way round: songs
-  // alone miss the artist or album searched for and the videos that show what's popular, and everything
-  // alone misses songs. The app sorts the two together (searchOrder in app.js).
-  const OTHER_SEARCH = { songs: 'all', all: 'songs' };
-  const otherSearch = (q) => {
-    const other = q.kind === 'search' && !q.alone && OTHER_SEARCH[q.filter];
-    if (!other) return Promise.resolve(null);
-    const req = requestFor({ ...q, filter: other });
-    return askSignedOut(req[0], req[1]).then((res) => toShelves(res), () => null);
-  };
-
-  // When a search of everything puts a video first, the first song for that search: it may be that
-  // video's song, which YouTube ranks below its remixes here.
-  const bestSongFor = (q, shelves, songs) => {
-    const first = shelves[0] && shelves[0].items[0];
-    if (q.kind !== 'search' || q.filter !== 'all' || !first || !first.isVideo || !songs) return null;
-    return songs.flatMap((s) => s.items).find((i) => !i.isVideo) || null;
-  };
-
-  // YouTube treats "Pt. 2" and "Pt. II" as different words: a search naming a part also looks for
-  // the other spelling ("Dreams Pt. 2" finds "Dreams pt. II"), and its songs are added after the rest.
-  const ROMAN = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
-  const otherPartSpelling = (query) => {
-    const m = query.match(/\b(pt\.?|part|vol\.?|volume)\s*(\d{1,2}|[ivx]{1,4})\b/i);
-    if (!m) return null;
-    const n = m[2].toLowerCase();
-    const other = /^\d+$/.test(n) ? (ROMAN[+n - 1] || '').toUpperCase() : (ROMAN.includes(n) ? String(ROMAN.indexOf(n) + 1) : '');
-    return other ? query.slice(0, m.index) + m[1] + ' ' + other + query.slice(m.index + m[0].length) : null;
-  };
-  const addOtherSpelling = async (q, shelves) => {
-    const alt = q.kind === 'search' && otherPartSpelling(q.query.trim());
-    if (!alt) return;
-    const req = requestFor({ ...q, query: alt });
-    const res = await askSignedOut(req[0], req[1]).catch(() => null);
-    const have = new Set(shelves.flatMap((s) => s.items).map((i) => i.id).filter(Boolean));
-    const extra = toShelves(res).flatMap((s) => s.items).filter((i) => i.id && !have.has(i.id) && have.add(i.id));
-    if (extra.length) shelves.push({ title: '', items: extra, more: '', seeAll: null });
+  // What YouTube suggests while something is typed: searches, and a few artists and songs.
+  const suggestionsOf = (res) => {
+    const out = [];
+    const walk = (o) => {
+      if (!o || typeof o !== 'object') return;
+      const s = o.searchSuggestionRenderer;
+      if (s) { const t = text(s.suggestion); if (t) out.push(t); return; }
+      Object.keys(o).forEach((k) => walk(o[k]));
+    };
+    walk(res && res.contents);
+    return out;
   };
 
   const fetchData = async (q) => {
@@ -422,15 +435,13 @@
     try {
       const req = requestFor(q);
       if (!req) throw new Error('bad request');
-      const otherAsked = otherSearch(q);
-      const res = isSearch(q) ? await askSignedOut(req[0], req[1]) : await (await waitForNetwork()).fetch(req[0], req[1]);
+      const signedOut = isSearch(q) && q.withAccount !== true;
+      const res = signedOut ? await askSignedOut(req[0], req[1], q.typed === true) : await (await waitForNetwork()).fetch(req[0], req[1]);
       const shelves = toShelves(res, q.kind === 'home' || q.kind === 'history');
-      await addOtherSpelling(q, shelves);
-      const also = await otherAsked;
       post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves, header: headerOf(res), listDownload: listDownloadOf(res),
-        bestSong: bestSongFor(q, shelves, also), also: also || [], signedIn: isSearch(q) ? answeredSignedIn(res) : undefined });
+        ...(q.kind === 'suggest' ? { suggestions: suggestionsOf(res) } : {}), ...(signedOut ? { signedIn: answeredSignedIn(res) } : {}) });
     } catch (err) {
-      post({ ...reply, ok: false, shelves: [], error: err && err.name, offline: await cantReachYouTube() });
+      post({ ...reply, ok: false, shelves: [], error: err && err.name, refused: !!(err && err.refused), offline: await cantReachYouTube() });
     }
   };
 

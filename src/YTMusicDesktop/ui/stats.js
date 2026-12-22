@@ -349,7 +349,7 @@ const Stats = (() => {
       const item = { title: a.name, subtitle: timeText(a.s), art: (pic && pic.art) || a.art };
       const row = songRow(item, () => {
         if (a.browseId) openArtist(linkItem({ name: a.name, browseId: a.browseId }));
-        else { showView('search'); $('q').value = a.name; runSearch(); }
+        else Search.run(a.name);
       });
       row.classList.add('artistrow');
       return row;
@@ -394,5 +394,5 @@ const Stats = (() => {
   }));
   window.addEventListener('beforeunload', save);
 
-  return { note, render, save, handOver, takeOver, recent, top };
+  return { note, render, save, handOver, takeOver, recent, top, songs: () => data.songs };
 })();

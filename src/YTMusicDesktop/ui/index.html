@@ -73,9 +73,10 @@
       <img class="logo" src="icon.png" alt="">
     </button>
     <form id="searchForm" class="searchform" role="search">
-      <svg class="ic searchicon" aria-hidden="true"><use href="#i-search"/></svg>
+      <button class="searchicon" id="searchGo" type="button" aria-label="Search" title="Search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></button>
       <label class="sr" for="q">Song, artist or album</label>
-      <input id="q" class="search" type="search" autocomplete="off" placeholder="Song, artist or album">
+      <input id="q" class="search" type="search" autocomplete="off" spellcheck="false" placeholder="Song, artist or album" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="searchDrop">
+      <div class="sdrop" id="searchDrop" role="listbox" aria-label="Suggestions" hidden></div>
     </form>
     <button class="chip offlinepill" id="offlinePill" type="button" hidden>You're offline: open downloads</button>
     <img class="wordmark" src="logo.png" alt="telnes">
@@ -158,10 +159,13 @@
 
     <section class="view scroll off" id="view-search" aria-label="Search">
       <h1 class="sr">Search</h1>
-      <div class="chips searchchips" role="group" aria-label="Search for">
-        <button class="chip on" data-filter="songs" type="button">Songs</button>
+      <div class="chips searchchips" id="searchChips" role="group" aria-label="Show" hidden>
+        <button class="chip on" data-filter="all" type="button">All</button>
+        <button class="chip" data-filter="songs" type="button">Songs</button>
+        <button class="chip" data-filter="artists" type="button">Artists</button>
+        <button class="chip" data-filter="albums" type="button">Albums</button>
+        <button class="chip" data-filter="playlists" type="button">Playlists</button>
         <button class="chip" data-filter="videos" type="button">Videos</button>
-        <button class="chip" data-filter="all" type="button">All</button>
       </div>
       <div id="searchBody"></div>
     </section>
@@ -938,6 +942,7 @@
 <script src="savedcovers.js"></script>
 <script src="seekbar.js"></script>
 <script src="motioncovers.js"></script>
+<script src="searchrank.js"></script>
 <script src="app.js"></script>
 <script src="songmenu.js"></script>
 <script src="mixes.js"></script>
@@ -946,6 +951,7 @@
 <script src="themes.js"></script>
 <script src="stats.js"></script>
 <script src="lists.js"></script>
+<script src="search.js"></script>
 <script src="downloads.js"></script>
 <script src="blob.js"></script>
 <script src="sphere.js"></script>

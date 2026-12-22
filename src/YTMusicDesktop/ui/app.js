@@ -23,12 +23,14 @@ const safeArt = (url) => {
 
 // YouTube lists small covers, but the same address serves any size. Video stills can't be resized
 // that way, so those ask for the larger still by the video's id, and keep the small one as a fallback.
+// When neither arrives, a quiet square with a note shows instead of the browser's broken-picture mark.
+const NO_COVER = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-720 -1680 2400 2400"><path fill="#222226" d="M-720-1680h2400v2400H-720z"/><path fill="#b4b4ba" opacity=".55" d="M287-167q-47-47-47-113t47-113q47-47 113-47 23 0 42.5 5.5T480-418v-382q0-17 11.5-28.5T520-840h160q17 0 28.5 11.5T720-800v80q0 17-11.5 28.5T680-680H560v400q0 66-47 113t-113 47q-66 0-113-47Z"/></svg>');
 function setCover(img, url, size, videoId) {
   const small = safeArt(url);
   if (!small) return;
   let big = small.replace(/=w\d+-h\d+/, `=w${size}-h${size}`).replace(/=s\d+/, `=s${size}`);
   if (videoId && /(^|\.)ytimg\.com$/.test(new URL(small).hostname)) big = `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/sddefault.jpg`;
-  img.onerror = () => { img.onerror = null; img.src = small; };
+  img.onerror = () => { img.onerror = () => { img.onerror = null; img.src = NO_COVER; }; img.src = small; };
   img.src = big;
 }
 
@@ -674,7 +676,7 @@ function youTubeTwin(s) {
     const kept = keptTwin(s.id);
     if (kept) return kept.item;
     const core = coreTitle(s.title), mine = artistsOf(s.artist);
-    const m = await fetchData({ kind: 'search', query: `${s.title} ${String(s.artist).split(',')[0]}`, filter: 'songs', alone: true });
+    const m = await fetchData({ kind: 'search', query: `${s.title} ${String(s.artist).split(',')[0]}`, filter: 'songs' });
     twinSearchFailed = !m.ok;
     if (!m.ok) { ytTwins.delete(s.id); return null; } // (looked for again next time)
     let best = null, bestOff = Infinity;
@@ -1318,7 +1320,7 @@ function switchView(name) {
   if (name === 'settings') showHiddenStatus();
   if (name === 'stats') Stats.render();
   if (name === 'downloads') Downloads.render();
-  if (name === 'search' && !$('searchBody').children.length) showSearchStart();
+  if (typeof Search !== 'undefined') Search.viewChanged(name); // (not yet there while telnes starts)
   Vis.refresh();
 }
 
@@ -1375,7 +1377,6 @@ function applyData(m) {
     m.shelves = items.length ? [{ title: '', items, more: '' }] : [];
   }
   if (!m.shelves.length && !req.options.home) req.target.replaceChildren(req.options.empty ? emptyState(...req.options.empty) : make('p', 'note', 'Nothing here.'));
-  else if (req.options.search) req.target.replaceChildren(renderSearch(m.shelves, req.path, m.bestSong, m.also));
   else if (req.options.home) renderHome(m.shelves, req);
   else req.target.replaceChildren(...m.shelves.map((s) => renderShelf(s, req.options, req.path)));
   if (req.after) req.after(m.shelves, !!m.editable, m.header, m.listDownload);
@@ -1384,7 +1385,7 @@ function applyData(m) {
 }
 
 // Long lists arrive in batches: the next one is fetched as the end of the list comes into view.
-function addLoadMore(list, token, path, addItems) {
+function addLoadMore(list, token, path, addItems, extra = {}) {
   if (!token) return;
   const marker = make('p', 'note', 'Loading more…');
   list.after(marker);
@@ -1398,10 +1399,10 @@ function addLoadMore(list, token, path, addItems) {
         if (!m.ok) { list.after(make('p', 'note', 'Could not load the rest of this list.')); return; }
         const items = m.shelves.flatMap((s) => s.items);
         addItems(items);
-        addLoadMore(list, (m.shelves.find((s) => s.more) || {}).more, path, addItems);
+        addLoadMore(list, (m.shelves.find((s) => s.more) || {}).more, path, addItems, extra);
       },
     });
-    send('fetch', 0, JSON.stringify({ kind: 'more', token, path, reqId }));
+    send('fetch', 0, JSON.stringify({ ...extra, kind: 'more', token, path, reqId }));
   }, { rootMargin: '600px' });
   observer.observe(marker);
 }
@@ -1587,6 +1588,7 @@ function card(item) {
   img.alt = '';
   img.loading = 'lazy';
   setItemCover(img, item, 480);
+  if (!img.getAttribute('src')) img.src = NO_COVER;
   if (isArtistItem(item)) img.classList.add('round');
   const txt = make('span', 'txt');
   const sub = make('span', 't2');
@@ -1611,11 +1613,7 @@ function songsQueryFor(s) {
   return (name + ' ' + by).trim();
 }
 function searchSongsFor(s) {
-  $('q').value = songsQueryFor(s);
-  searchFilter = 'songs';
-  all('.chip[data-filter]').forEach((x) => x.classList.toggle('on', x.dataset.filter === 'songs'));
-  showView('search');
-  runSearch();
+  Search.run(songsQueryFor(s), { filter: 'songs' });
 }
 
 function trackRow(item, number, fallbackArt, options) {
@@ -2621,237 +2619,8 @@ all('[data-add]').forEach((b) => {
   b.addEventListener('click', () => heartPressed(b));
 });
 
-// Letters without accents, so "Ceca" finds "Čeča"; words of one letter don't count. A part's
-// number is one spelling, so "Part 2", "Pt. 2" and "Pt. II" are the same words.
-const PART_WORDS = new Map([['pt', 'pt'], ['part', 'pt'], ['vol', 'vol'], ['volume', 'vol']]);
-const ROMAN_NUMBERS = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
-const plainWords = (s) => String(s).toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/\p{M}/gu, '')
-  .split(/[^\p{L}\p{N}]+/u)
-  .map((w, i, ws) => {
-    if (PART_WORDS.has(w)) return PART_WORDS.get(w);
-    if (!PART_WORDS.has(ws[i - 1])) return w;
-    return ROMAN_NUMBERS.includes(w) ? String(ROMAN_NUMBERS.indexOf(w) + 1) : w;
-  })
-  .filter((w, i, ws) => w.length > 1 || (/\d/.test(w) && (ws[i - 1] === 'pt' || ws[i - 1] === 'vol')));
-
-// Songs come before videos, keeping YouTube's order otherwise.
-const songsFirst = (items) => [...items.filter((i) => !i.isVideo), ...items.filter((i) => i.isVideo)];
-
-// Is this the song that video is of? Its name and artist are all in the video's own text.
-function isSongOf(song, video) {
-  const words = plainWords(video.title + ' ' + (video.subtitle || ''));
-  const found = (text) => plainWords(text).every((w) => words.includes(w));
-  return found(song.title) && (song.artists || []).slice(0, 1).every((a) => found(a.name));
-}
-
-// The order a search's results are shown in: the first is the top result.
-// YouTube Music's own order is often poor for a plain name: "Fairytale" led with a song of 2K plays,
-// "Tame Impala" with a song rather than the band, "Currents" with a remix. So the results are sorted
-// here: how well each matches the words searched first, then how much it's played. `also` is the other
-// search asked beside it (everything beside songs, songs beside everything), for its artists, albums,
-// videos and plays.
-function searchOrder(shelves, bestSong, query, also = [], filter = 'songs') {
-  const found = shelves.flatMap((s) => s.items);
-  const extra = also.flatMap((s) => s.items);
-  // YouTube's best match can be a song's video: the song itself goes first, not the songs after it.
-  const lead = bestSong && found[0] && isSongOf(bestSong, found[0]) ? [bestSong] : [];
-  const seen = new Set();
-  const once = (i) => { const key = i.id || browseIdOf(i); if (!key) return true; if (seen.has(key)) return false; seen.add(key); return true; };
-  const items = songsFirst([...lead, ...found.filter((i) => !lead.some((l) => l.id === i.id))]).filter(once);
-  // Songs the search of everything found that the search of songs didn't ("Say My Name" by Destiny's Child).
-  if (filter === 'songs') items.push(...extra.filter((i) => i.id && !i.isVideo).filter(once));
-  const words = plainWords(query);
-  if (!words.length || !items.length) return items;
-
-  const isSong = (i) => !!i.id && !i.isVideo;
-  const artistNames = (i) => (i.artists || []).map((a) => a.name).join(' ');
-  // 0: the song's name is what was searched, maybe with its artist ("Rammstein Sonne").
-  // 1: every word is in its name, artist or album. 2: less related (kept in YouTube's order).
-  // (After " - " comes a version, "Remastered 2011"; anything else there and it's "Artist - Name".)
-  const tierOf = (i) => {
-    const name = nameOf(i.title), byName = plainWords(i.title + ' ' + artistNames(i));
-    const dash = String(i.title).match(/\s-\s(.*)$/);
-    const plain = !dash || plainWords(dash[1]).every((w) => VERSION_WORD.test(w) || words.some((q) => sameWord(q, w)));
-    if (plain && name.length && name.every((w) => words.some((q) => sameWord(q, w))) && hasWords(byName, words)) return 0;
-    return hasWords(plainWords(i.title + ' ' + (i.subtitle || '')), words) ? 1 : 2;
-  };
-  const videos = [...items, ...extra].filter((i) => i.isVideo && i.id && !isEpisode(i));
-  // How much a song is played, counting its own music video's views ("Dreams pt. II": 13M plays, 137M views).
-  const popularity = (i) => Math.max(playsOf(i) || 0, viewsOf(i) || 0, ...videos.filter((v) => isVersionOf(i, v)).map((v) => viewsOf(v) || 0));
-  const scored = items.map((i, at) => ({ i, at, tier: isSong(i) ? tierOf(i) : 3, pop: isSong(i) ? popularity(i) : 0 }));
-  // A song whose name holds every word searched, played far more than any named just that, is the one
-  // meant: "Rhinestone" is Rhinestone Eyes (343M plays), as on YouTube, not a "Rhinestone" of 75K (2026-12-05).
-  const namedPop = Math.max(0, ...scored.filter((s) => s.tier === 0).map((s) => s.pop));
-  for (const s of scored) {
-    if (s.tier === 1 && s.pop >= Math.max(1e6, namedPop * 100) && hasWords(nameOf(s.i.title), words)) s.tier = 0;
-  }
-  scored.sort((a, b) => a.tier - b.tier || (a.tier < 2 ? b.pop - a.pop : 0) || a.at - b.at);
-  // The same song twice (an album and its deluxe edition): only the first. A remix isn't the same.
-  const editions = new Set();
-  const ranked = scored.filter((s) => {
-    if (s.tier > 1) return true;
-    const key = plainWords(s.i.title).join(' ') + '|' + ((s.i.artists || [])[0] || {}).browseId;
-    if (editions.has(key)) return false;
-    editions.add(key);
-    return true;
-  });
-  let order = ranked.map((s) => s.i);
-  const best = ranked[0].tier < 2 ? ranked[0] : null;
-
-  // Words from the lyrics ("la lalalalal tonight we party"): no song is named with them, and YouTube found
-  // the song by its words. The songs whose own video it found too go first (YouTube's order among
-  // them) and aren't "less related": On The Floor, there as its official video, had gone under songs
-  // that merely share "tonight" and "party" (2026-12-04).
-  if (!best && words.length >= 3) {
-    // (Its name without what's in brackets: "On The Floor (Radio Edit)" is the song of "On The Floor (Official Music Video)".)
-    const sungIn = (i, v) => { const t = plainWords(v.title + ' ' + (v.subtitle || '')), a = (i.artists || [])[0]; return !!a && nameOf(i.title).length > 0 && hasWords(t, nameOf(i.title)) && hasWords(t, plainWords(a.name)); };
-    const sung = order.filter((i) => isSong(i) && videos.some((v) => sungIn(i, v)));
-    if (sung.length) { order = [...sung, ...order.filter((i) => !sung.includes(i))]; order.sung = new Set(sung); }
-  }
-
-  // An artist or album named what was searched leads when the songs found are theirs ("Tame Impala",
-  // "Currents"; YouTube's own pick for "Currents" was a little-known band called Currents) or when no
-  // song is named that. A single named like its song doesn't: the song leads.
-  // Which is meant, of several of the name, goes by how much their songs found are played.
-  // (YouTube's own first is kept when none of them has a song found.)
-  const cards = [...extra, ...found].filter((i) => !i.id && /^(UC|MPRE)/.test(browseIdOf(i)) && sameWords(nameOf(i.title), words));
-  const songs = [...items, ...extra].filter((i, k, all) => isSong(i) && all.findIndex((x) => x.id === i.id) === k);
-  const byArtist = (i, ids) => (i.artists || []).some((a) => ids.includes(a.browseId));
-  const theirs = (card) => {
-    const id = browseIdOf(card), by = (card.artists || []).map((a) => a.browseId);
-    return songs.filter((i) => (id.startsWith('UC') ? byArtist(i, [id])
-      : i.album && (i.album.browseId === id || (byArtist(i, by) && sameWords(nameOf(i.album.name), nameOf(card.title))))));
-  };
-  const card = cards.map((c, at) => { const t = theirs(c); return { c, at, t, n: t.length, plays: t.reduce((n, i) => n + popularity(i), 0) }; })
-    .sort((a, b) => b.plays - a.plays || b.n - a.n || a.at - b.at)[0];
-  // (Over a song of the name, too, when the card's songs are played more and it isn't that song's single:
-  // "Random Access Memories" by Daft Punk, not a 66-play song called that.)
-  const leads = card && (card.n >= CARD_SONGS || !best || best.tier > 0 || (card.plays > best.pop && !card.t.includes(best.i)));
-  if (leads) {
-    // Its songs first under it, most played first ("Currents": The Less I Know The Better, not other
-    // songs called Currents).
-    const its = order.filter((i) => card.t.includes(i)).sort((a, b) => popularity(b) - popularity(a));
-    return [card.c, ...its, ...order.filter((i) => i !== card.c && !its.includes(i))];
-  }
-
-  // A video far more watched than any song of the name, whose song isn't on YouTube Music: Alexander
-  // Rybak's "Fairytale" is only there as videos (156M views), so the most watched of them leads. Its name
-  // must be what was searched ("Fairytale (LIVE)" in "Alexander Rybak - Fairytale (LIVE) | Norway"; not
-  // "Daft Punk - Instant Crush [Random Access Memories]").
-  const sidesOf = (v) => String(v.title).replace(/\s*\|.*$/, '').split(/\s+[-–]\s+/).map((s) => plainWords(s.replace(/\s*[([][^)\]]*[)\]]/g, '')));
-  const named = videos.filter((v) => sidesOf(v).some((s) => sameWords(s, words)) && !order.some((i) => isSong(i) && tierOf(i) < 2 && isVersionOf(i, v)));
-  const top = named.sort((a, b) => (viewsOf(b) || 0) - (viewsOf(a) || 0))[0];
-  if (!top) return order;
-  // Its other uploads count with it ("fairytale - alexander rybak (slowed + reverb)"): the artist is
-  // the side of "Artist - Name" that isn't the name searched.
-  const sides = sidesOf(top);
-  const by = sides.length > 1 ? sides.find((s) => s.length && !sameWords(s, words)) : null;
-  const watched = (by ? named.filter((v) => hasWords(plainWords(v.title + ' ' + (v.subtitle || '')), by)) : [top]).reduce((n, v) => n + (viewsOf(v) || 0), 0);
-  if (watched >= MORE_WATCHED * (best ? best.pop : 0)) return [top, ...order.filter((i) => i !== top)];
-  return order;
-}
-
-// Words after " - " in a song's title that only say which version it is.
-const VERSION_WORD = /^(remaster(ed)?|version|edit|mix|remix|live|mono|stereo|acoustic|demo|single|radio|bonus|track|deluxe|edition|original|extended|instrumental|from|feat|ft|\d{4}s?)$/;
-
-// How many of the songs found must be an artist's or album's for it to lead over a song of the name.
-const CARD_SONGS = 3;
-// How many times more views a video (with its other uploads) needs than the most played song of the
-// name to lead.
-const MORE_WATCHED = 2;
-
-// A song's name: its title without what's in brackets or after " - " ("Plastic Beach (feat. Mick Jones &
-// Paul Simonon)" is named "Plastic Beach").
-const nameOf = (t) => plainWords(String(t).replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''));
-const sameWords = (a, b) => a.length === b.length && a.every((w) => b.some((x) => sameWord(w, x)));
-
-// Two words the same, allowing one wrong letter in a long word ("rapsody") and an unfinished last word.
-function sameWord(a, b) {
-  if (a === b) return true;
-  if (a.length < 5 || Math.abs(a.length - b.length) > 1) return false;
-  let i = 0, j = 0, wrong = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { i++; j++; continue; }
-    if (++wrong > 1) return false;
-    if (a.length > b.length) i++;
-    else if (b.length > a.length) j++;
-    else { i++; j++; }
-  }
-  return wrong + (a.length - i) + (b.length - j) <= 1;
-}
-const hasWords = (textWords, words) => words.every((w) => textWords.some((t) => sameWord(w, t)));
-
-// Is this song what the video is of? Its name and first artist are in the video's own text.
-function isVersionOf(song, video) {
-  if (!(song.artists || []).length) return false;
-  const text = plainWords(video.title + ' ' + (video.subtitle || ''));
-  // ("Bohemian Rhapsody (Live In Sheffield / 2005)" isn't the Live Aid video: only "feat." may be missing.)
-  const own = plainWords(String(song.title).replace(/\s*[([](feat|ft|with)\b[^)\]]*[)\]]/gi, '').replace(/\s+-\s+.*$/, ''));
-  return hasWords(text, own) && (song.artists || []).slice(0, 1).every((a) => hasWords(text, plainWords(a.name)));
-}
-
-// A podcast episode ("Episode · Sep 17, 2022 · ..."): never a video of a song, and its line is the
-// uploader's to write. One named "Rerlow · 2.3B views · 3 seconds ago" had led the search for
-// "California Dreamin'" over the real song (2026-12-07).
-const isEpisode = (item) => /^\s*(episode|podcast)\b/i.test(String(item.subtitle || ''));
-
-// "156M views" in an item's line: the count, or null when the line has none (or it's an episode's).
-function viewsOf(item) {
-  if (isEpisode(item)) return null;
-  const m = String(item.subtitle || '').match(/(\d+(?:[.,]\d+)*)\s*([KMB])?\s+views?\b/i);
-  if (!m) return null;
-  const n = m[2] ? parseFloat(m[1].replace(',', '.')) : Number(m[1].replace(/[.,]/g, ''));
-  return n * ({ K: 1e3, M: 1e6, B: 1e9 }[(m[2] || '').toUpperCase()] || 1);
-}
-
-// "243M plays" in a song's line: the count, or null when the line has none.
-function playsOf(item) {
-  const m = String(item.subtitle || '').match(/(\d+(?:[.,]\d+)*)\s*([KMB])?\s+plays?\b/i);
-  if (!m) return null;
-  // "2.3K" has a decimal point; "1,234" without a letter is a thousand and more.
-  const n = m[2] ? parseFloat(m[1].replace(',', '.')) : Number(m[1].replace(/[.,]/g, ''));
-  return n * ({ K: 1e3, M: 1e6, B: 1e9 }[(m[2] || '').toUpperCase()] || 1);
-}
-
-// Search: the best match large on the left, everything else one under another beside it.
-function renderSearch(shelves, path, bestSong, also) {
-  const ordered = searchOrder(shelves, bestSong, lastQuery, also, searchFilter);
-  const [top, ...rest] = ordered;
-  const words = plainWords(lastQuery);
-  const isRelated = (i) => {
-    if (ordered.sung && ordered.sung.has(i)) return true; // (found by its lyrics)
-    const text = plainWords(i.title + ' ' + (i.subtitle || ''));
-    const hits = words.filter((w) => text.some((t) => sameWord(w, t))).length;
-    return hits >= Math.ceil(words.length / 2);
-  };
-  const layout = make('div', 'searchlay');
-
-  const best = make('button', 'topresult');
-  best.type = 'button';
-  best.addEventListener('click', () => openItem(top));
-  attachMenu(best, top);
-  const img = make('img', 'topart');
-  img.alt = '';
-  setItemCover(img, top, 680);
-  if (isArtistItem(top)) img.classList.add('round');
-  const topSub = make('span', 't2 wrap');
-  fillLinked(topSub, top.subtitle || '', top);
-  best.append(make('span', 'lab', 'Top result'), img, make('span', 'toptitle', top.title), topSub);
-
-  // YouTube pads short result lists with loosely related songs: those go under their own heading.
-  const list = make('div', 'tracks');
-  const otherHead = make('h2', 'sec', 'Less related');
-  const others = make('div', 'tracks');
-  const addItems = (more) => songsFirst(more).forEach((i) => (isRelated(i) ? list : others).append(trackRow(i, null)));
-  addItems(rest);
-  otherHead.hidden = !others.children.length;
-  const side = make('div', 'searchlist');
-  side.append(list, otherHead, others);
-  layout.append(best, side);
-  new MutationObserver(() => { otherHead.hidden = !others.children.length; }).observe(others, { childList: true });
-  addLoadMore(list, (shelves.find((s) => s.more) || {}).more, path, addItems);
-  return layout;
-}
+// How words are compared, and what a search's results are sorted by, is in searchrank.js.
+const { plainWords, songsFirst } = SearchRank;
 
 function hideButton(item, wrap) {
   const b = make('button', 'hide', 'Hide');
@@ -2990,6 +2759,22 @@ function noteRecent(item) {
   homeRecent = [keep, ...homeRecent.filter((i) => browseIdOf(i) !== id)].slice(0, MAX_RECENT_LISTS);
   store('homeRecent', homeRecent);
 }
+
+// Artists and albums opened lately, newest first, for the Search screen. An artist opened from a line of
+// text has no picture yet: it's filled in when their page is here.
+const Opened = (() => {
+  const MOST = 16;
+  const list = () => { const v = stored('openedLately', []); return Array.isArray(v) ? v.filter((i) => i && i.title && browseIdOf(i)) : []; };
+  function note(item, art) {
+    const id = browseIdOf(item);
+    if (!item.title || !/^(UC|MPRE)/.test(id)) return;
+    const had = list().find((i) => browseIdOf(i) === id);
+    const keep = { title: item.title, subtitle: item.subtitle || (had && had.subtitle) || '', art: safeArt(art || item.art) || (had && had.art) || '', endpoint: item.endpoint, artists: item.artists || (had && had.artists) || [] };
+    store('openedLately', [keep, ...list().filter((i) => browseIdOf(i) !== id)].slice(0, MOST));
+    if (typeof Search !== 'undefined') Search.refreshStart();
+  }
+  return { list, note };
+})();
 
 // ---------- where the song playing comes from ("From <name>" on the card) ----------
 // Known when it was started from a playlist or album here (its page, or a cover on Home), or when its
@@ -3376,7 +3161,7 @@ function artistEntry(a, pics) {
   const art = safeArt((pic && pic.art) || a.art);
   const open = () => {
     if (a.browseId) openArtist(linkItem({ name: a.name, browseId: a.browseId }));
-    else { showView('search'); $('q').value = a.name; runSearch(); }
+    else Search.run(a.name);
   };
   return { key: 'a:' + (a.browseId || a.name), title: a.name, sub: '', round: true, letter: ([...a.name][0] || '?').toUpperCase(), cover: art ? (img, size) => setCover(img, art, size) : null, open, play: null };
 }
@@ -3470,7 +3255,6 @@ function renderHome(shelves, req) {
   Object.assign(homeYt, { loaded: true, listen: first ? homeRow('Listen again', songsFirst(first.items).slice(0, 24).map(entryOfItem)) : null, shelves: new Map() });
   renderHomeRows();
   if (homeYt.listen && req.options.scrollTo === undefined) Motion.reveal(homeYt.listen);
-  if ($('searchBody').dataset.start) showSearchStart();
 }
 
 // "Customize Home": the rows that are on, in order (each with a switch and arrows to move it), then the rows
@@ -3565,27 +3349,6 @@ function openHomeDialog() {
 }
 $('homeCustomize').addEventListener('click', openHomeDialog);
 $('homeDialogDone').addEventListener('click', () => $('homeDialog').close());
-
-// Before searching: what you looked for last, and something to play right away.
-const MAX_RECENT = 8;
-function showSearchStart() {
-  const body = $('searchBody');
-  body.dataset.start = '1';
-  const parts = [];
-  const recent = stored('recentSearches', []);
-  if (recent.length) {
-    const chips = make('div', 'recent');
-    chips.append(...recent.map((q) => {
-      const b = make('button', 'chip', q);
-      b.type = 'button';
-      b.addEventListener('click', () => { $('q').value = q; runSearch(); });
-      return b;
-    }));
-    parts.push(make('h2', 'sec', 'Recent searches'), chips);
-  }
-  if (homeShelves[0]) parts.push(renderShelf({ ...homeShelves[0], more: '' }, {}, '/browse'));
-  body.replaceChildren(...parts);
-}
 
 // A very long list appears at once and fills in behind the scenes, so opening it never freezes.
 const ROWS_AT_ONCE = 120, ROWS_PER_STEP = 200, ROW_HEIGHT = 56;
@@ -3683,6 +3446,7 @@ function fillDetail(item, scrollTo = 0) {
       if (!(item.artists || []).length && (header.artists || []).length) item.artists = header.artists;
       showDetailSub(item);
     }
+    Opened.note(item);
     const shown = shelves.reduce((sum, s) => sum + s.items.length, 0);
     $('detailFilterBox').hidden = shown < 12 && !shelves.some((s) => s.more);
     // A playlist of the person's own can be linked with a Spotify playlist (pllink.js).
@@ -3761,6 +3525,7 @@ function fillArtist(item, scrollTo = 0) {
   switchView('artist');
   $('view-artist').scrollTop = 0;
   load({ kind: 'browse', browseId: browseIdOf(item) }, $('artistBody'), (shelves, editable, header) => {
+    Opened.note(item, header && header.art);
     if (!header) return;
     $('artistName').textContent = header.title || item.title;
     $('artistSub').textContent = header.subtitle || '';
@@ -3793,7 +3558,7 @@ function loadLibrary() {
   Mixes.renderLibrary();
   load({ kind: 'playlists' }, $('libPlaylists'), null, {
     library: true,
-    empty: ['No playlists yet', 'Playlists you make or save on YouTube Music show up here.', { label: 'Search for music', run: () => $('q').focus() }],
+    empty: ['No playlists yet', 'Playlists you make or save on YouTube Music show up here.', { label: 'Search for music', run: () => Search.focus() }],
   });
   // Sections only appear when they have something in them.
   load({ kind: 'albums' }, $('libAlbums'), (shelves) => { $('libAlbumsWrap').hidden = !shelves.length; }, { library: true });
@@ -4606,31 +4371,7 @@ window.addEventListener('mousedown', (e) => {
 window.addEventListener('blur', () => setNavMenu(false));
 window.addEventListener('resize', () => setNavMenu(false));
 
-// The search box lives in the top bar, so using it from anywhere opens the Search screen.
-let qJustFocused = false;
-$('q').addEventListener('focus', () => { qJustFocused = true; showView('search'); });
-// Clicking into the box selects what's there, ready to type over it.
-$('q').addEventListener('click', () => { if (qJustFocused) $('q').select(); qJustFocused = false; });
-$('q').addEventListener('keydown', () => { qJustFocused = false; });
-
-// Only on Enter: each search goes to YouTube and may appear in the account's search history.
-let searchFilter = 'songs';
-const runSearch = () => {
-  const query = $('q').value.trim();
-  lastQuery = query;
-  if (!query) { showSearchStart(); return; }
-  delete $('searchBody').dataset.start;
-  store('recentSearches', [query, ...stored('recentSearches', []).filter((q) => q !== query)].slice(0, MAX_RECENT));
-  if (query) load({ kind: 'search', query, filter: searchFilter }, $('searchBody'), null, { search: true, empty: ['No results', 'Try another spelling, or fewer words.'] });
-};
-$('searchForm').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
 all('[data-songsfor]').forEach((b) => b.addEventListener('click', () => { if (lastStateSeen) searchSongsFor(lastStateSeen); }));
-all('.chip[data-filter]').forEach((c) => c.addEventListener('click', () => {
-  searchFilter = c.dataset.filter;
-  all('.chip[data-filter]').forEach((x) => x.classList.toggle('on', x === c));
-  runSearch();
-}));
-
 // A drag ends in a seek even when the mouse is let go outside the bar or the window (a fast pull to the
 // start overshoots it, and the browser then never says "change": the drag did nothing, 2026-12-05).
 // The DJ pill asks Spotify's DJ for its next pick, as its button in Spotify's bar does.
@@ -4811,13 +4552,6 @@ function setVolume(volume) {
   toast(v ? `Volume ${v}%` : 'Muted');
 }
 
-function openSearch() {
-  if (bigLyrics) setBigLyrics(false);
-  showView('search');
-  $('q').focus();
-  $('q').select();
-}
-
 // Each shortcut: the ways to press it, then what it does. In a way, ' + ' joins keys held together and a
 // space separates keys that do the same job. A way in brackets is said in words instead of drawn as keys.
 const SHORTCUTS = [
@@ -4825,7 +4559,7 @@ const SHORTCUTS = [
   [['← →'], 'Back or ahead 5 seconds'], [['Shift + ← →'], 'Back or ahead 30 seconds'],
   [['Ctrl + ↑ ↓'], 'Volume'], [['M'], 'Mute'], [['L'], 'Save to playlists'], [['D'], 'Download the current song'],
   [['S'], 'Shuffle queue'], [['R'], 'Repeat'], [['F'], 'Full screen, for lyrics or the visualizer'],
-  [['Ctrl + F', '/'], 'Search'], [['Esc', '(mouse back button)'], 'Go back'],
+  [['Ctrl + K', 'Ctrl + F', '/'], 'Search'], [['Esc', '(mouse back button)'], 'Go back'],
 ];
 const KEY_SAYS = { '←': 'Left', '→': 'Right', '↑': 'Up', '↓': 'Down' };
 function keyWay(way) {
@@ -5051,8 +4785,6 @@ function onKey(e) {
     if (closeSavePop(true)) { e.preventDefault(); return; }
     if (SongMenu.close()) { e.preventDefault(); return; }
     if (setNavMenu(false)) { e.preventDefault(); $('navButton').focus(); return; }
-    // Text not searched yet is cleared first, by the search box itself.
-    if (e.target === $('q') && $('q').value.trim() && $('q').value.trim() !== lastQuery) return;
     if (e.target === $('detailFilter') && $('detailFilter').value) return;
     e.preventDefault();
     backOne();
@@ -5060,7 +4792,7 @@ function onKey(e) {
   }
   if (document.querySelector('dialog[open]') || SongMenu.isOpen() || !$('navMenu').hidden || (savePopIsOpen() && e.key.toLowerCase() !== 'l') || syncPopIsOpen()) return;
   const ctrl = e.ctrlKey || e.metaKey;
-  if (ctrl && e.key.toLowerCase() === 'f') { e.preventDefault(); openSearch(); return; }
+  if (ctrl && (e.key.toLowerCase() === 'f' || e.key.toLowerCase() === 'k')) { e.preventDefault(); Search.focus(); return; }
   // The seek bar after a click: its own arrow keys moved 1 s (its step), so they skip as everywhere else.
   if (e.target.matches && e.target.matches('input[data-seek]') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !ctrl && !e.altKey) {
     e.preventDefault();
@@ -5095,7 +4827,7 @@ function onKey(e) {
   else if (key === 's') document.querySelector('[data-shuffle]').click();
   else if (key === 'r') send('repeat');
   else if (key === 'f' || e.key === 'F11') { e.preventDefault(); setBigLyrics(!bigLyrics); }
-  else if (key === '/') { e.preventDefault(); openSearch(); }
+  else if (key === '/') { e.preventDefault(); Search.focus(); }
   else if (key === 'm') {
     if (state.volume > 0) { volumeBeforeMute = state.volume; setVolume(0); }
     else setVolume(volumeBeforeMute || 50);

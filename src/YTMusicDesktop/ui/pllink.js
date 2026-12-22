@@ -107,15 +107,26 @@ const PlLink = (() => {
   // ---------- YouTube Music ----------
   const ytArtist = (it) => ((it.artists || []).length ? it.artists.map((a) => a.name).join(', ') : String(it.subtitle || '').split(/\s*[•·]\s*/)[0]);
   const ytSong = (it) => ({ id: it.id, setVideoId: it.setVideoId || '', title: it.title, artist: ytArtist(it), album: (it.album && it.album.name) || '', dur: lengthIn(it.time) || lengthIn(it.subtitle) });
+  const ytFound = new Map(), YT_REFUSED_MS = 10 * 60000; // Spotify song id -> the songs found for it
+  let ytRefusedAt = 0;
   const Yt = {
     async read(id) {
       const whole = await Lists.fetchWhole({ kind: 'browse', browseId: 'VL' + id });
       if (!whole) return { ok: false, why: 'failed' };
       return { ok: true, songs: whole.shelves.flatMap((s) => s.items).filter((i) => i.id && !(i.endpoint && i.endpoint.browseEndpoint)).map(ytSong) };
     },
+    // What was found is kept while telnes is open: closing this window and coming back asks nothing again.
+    // Once YouTube refuses searches (too many came quickly), the rest aren't asked: they're left for next time.
     async search(song) {
-      const m = await fetchData({ kind: 'search', query: `${song.title} ${String(song.artist).split(',')[0]}`, filter: 'songs', alone: true });
-      return m.ok ? m.shelves.flatMap((s) => s.items).filter((i) => i.id && !i.isVideo).map(ytSong) : null;
+      const kept = ytFound.get(song.id);
+      if (kept) return kept;
+      if (Date.now() - ytRefusedAt < YT_REFUSED_MS) return null;
+      const m = await fetchData({ kind: 'search', query: `${song.title} ${String(song.artist).split(',')[0]}`, filter: 'songs' });
+      if (m.refused) ytRefusedAt = Date.now();
+      if (!m.ok) return null;
+      const found = m.shelves.flatMap((s) => s.items).filter((i) => i.id && !i.isVideo).map(ytSong);
+      ytFound.set(song.id, found);
+      return found;
     },
     async change(link, songs, add) {
       const out = [];
@@ -244,10 +255,12 @@ const PlLink = (() => {
       if (!live()) return;
       const { side, song } = plan.needTwin[i];
       say(`Looking for ${plan.needTwin.length === 1 ? 'a song' : 'songs'} on ${side === 'yt' ? 'YouTube Music' : 'Spotify'}… ${i + 1} of ${plan.needTwin.length}`);
+      const known = side === 'yt' && (ytFound.has(song.id) || Date.now() - ytRefusedAt < YT_REFUSED_MS);
       const found = await (side === 'yt' ? Yt.search(song) : Sp.search(song));
       if (found) answers.set(song.id, found);
       else answers.set(song.id, null);
-      await pause(side === 'sp' && !viaApi() ? 600 : 250);
+      // (YouTube refuses searches for a while when very many come quickly, so a long list goes slower.)
+      if (!known) await pause(side === 'sp' ? (viaApi() ? 250 : 600) : i < 30 ? 250 : 1500);
     }
     if (!live()) return;
     // (A search that failed isn't "no twin": the song is left out of this sync and looked for next time.)
