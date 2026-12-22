@@ -17,12 +17,13 @@ const fmt = (s) => {
 const safeArt = (url) => {
   try {
     const u = new URL(url);
-    return u.protocol === 'https:' && /(^|\.)(googleusercontent\.com|ytimg\.com|ggpht\.com)$|^i\.scdn\.co$/.test(u.hostname) ? u.href : '';
+    return u.protocol === 'https:' && /(^|\.)(googleusercontent\.com|ytimg\.com|ggpht\.com)$|^(i|mosaic)\.scdn\.co$|\.spotifycdn\.com$/.test(u.hostname) ? u.href : '';
   } catch { return ''; }
 };
 
 // YouTube lists small covers, but the same address serves any size. Video stills can't be resized
 // that way, so those ask for the larger still by the video's id, and keep the small one as a fallback.
+// Spotify's small covers name their size too (64 px, and 60 px for four covers in one): 300 px ones are asked for.
 // When neither arrives, a quiet square with a note shows instead of the browser's broken-picture mark.
 const NO_COVER = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-720 -1680 2400 2400"><path fill="#222226" d="M-720-1680h2400v2400H-720z"/><path fill="#b4b4ba" opacity=".55" d="M287-167q-47-47-47-113t47-113q47-47 113-47 23 0 42.5 5.5T480-418v-382q0-17 11.5-28.5T520-840h160q17 0 28.5 11.5T720-800v80q0 17-11.5 28.5T680-680H560v400q0 66-47 113t-113 47q-66 0-113-47Z"/></svg>');
 function setCover(img, url, size, videoId) {
@@ -30,6 +31,7 @@ function setCover(img, url, size, videoId) {
   if (!small) return;
   let big = small.replace(/=w\d+-h\d+/, `=w${size}-h${size}`).replace(/=s\d+/, `=s${size}`);
   if (videoId && /(^|\.)ytimg\.com$/.test(new URL(small).hostname)) big = `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/sddefault.jpg`;
+  if (size > 100) big = big.replace(/^(https:\/\/i\.scdn\.co\/image\/ab67616d0000)(?:4851|11eb)(?=[0-9a-f]{24}$)/, (_, a) => a + '1e02').replace(/^(https:\/\/mosaic\.scdn\.co\/)60(?=\/)/, (_, a) => a + '300');
   img.onerror = () => { img.onerror = () => { img.onerror = null; img.src = NO_COVER; }; img.src = small; };
   img.src = big;
 }
@@ -689,7 +691,8 @@ function youTubeTwin(s) {
       if (off > 3 || off >= bestOff) continue;
       best = it; bestOff = off;
     }
-    keepTwin(s.id, best);
+    // (Without the song's length the match is less sure, so it's used once and not kept.)
+    if (s.dur) keepTwin(s.id, best); else ytTwins.delete(s.id);
     return best;
   })());
   return ytTwins.get(s.id);
@@ -1311,7 +1314,7 @@ function switchView(name) {
   if (name !== 'search' && document.activeElement === $('q')) $('q').blur();
   $('bar').hidden = name === 'playing';
   refreshAmbient();
-  if (name === 'library' && !libraryLoaded) loadLibrary();
+  if (name === 'library') { if (!libraryLoaded) loadLibrary(); else Mixes.renderLibrary(); }
   if (name === 'home') {
     if (Date.now() - lazyAt > HOME_STALE) { lazyRows.clear(); lazyAt = Date.now(); }
     renderHomeLocal();
@@ -2858,8 +2861,10 @@ const listEntry = (item) => ({ key: 'l:' + browseIdOf(item), item, title: item.t
 const mixEntry = (m) => {
   const item = { mix: m.id, title: m.name, subtitle: '', art: '' };
   const cover = (img, size) => { const c = Mixes.coverOf(m); if (c && c.url) setCover(img, c.url, size, c.video); };
-  return { key: 'm:' + m.id, item, mix: m, title: m.name, cover, sub: 'Mixed · ' + songsText(m.songs.length), open: () => Mixes.open(m), play: m.songs.length ? () => Mixes.play(m.id) : null };
+  return { key: 'm:' + m.id, item, mix: m, title: m.name, cover, sub: (m.auto ? 'Updates by itself · ' : 'Mixed · ') + songsText(m.songs.length), open: () => Mixes.open(m), play: m.songs.length ? () => Mixes.play(m.id) : null };
 };
+// (A mixed playlist's cover is its first song's: a row or tile kept from before is made again when it changes.)
+const coverKey = (m) => (Mixes.coverOf(m) || { url: '' }).url;
 function songEntry(x) {
   if (isSpotifyId(x.id)) return { key: 's:' + x.id, sp: true, title: x.title, sub: x.artist, cover: (img, size) => setCover(img, x.art, size), open: () => playSpotifyId(x), play: () => playSpotifyId(x) };
   const item = { id: x.id, title: x.title, subtitle: x.artist, art: x.art, artists: x.artists || [], album: null, endpoint: { watchEndpoint: { videoId: x.id } } };
@@ -2998,20 +3003,21 @@ function cachedRow(name, sig, build) {
 // Spotify page), at most every 30 minutes, a moment after Home shows: Home never waits for it. Kept with the time
 // it was asked; when Spotify is off, not signed in or doesn't answer, nothing shows and nothing is said.
 const SP_HOME_STALE = 30 * 60000, SP_HOME_RETRY = 5 * 60000, SP_ROWS_STALE = 6 * 3600000;
+const SP_HOME_V = 2; // (lists kept before 2 have no covers: asked for again)
 let homeSpotify = stored('homeSpotify', { at: 0, lists: [] });
 let spHomeAsking = false, spHomeTried = 0;
 const spotifyHomeLists = () => ($('spotifyOn').checked && homeSpotify && Array.isArray(homeSpotify.lists) ? homeSpotify.lists : []);
 function refreshHomeSpotify() {
   if (spHomeAsking || offline || typeof PlLink === 'undefined' || !$('spotifyOn').checked) return;
   const now = Date.now();
-  if (now - homeSpotify.at < SP_HOME_STALE || now - spHomeTried < SP_HOME_RETRY) return;
+  if ((homeSpotify.v === SP_HOME_V && now - homeSpotify.at < SP_HOME_STALE) || now - spHomeTried < SP_HOME_RETRY) return;
   spHomeAsking = true;
   spHomeTried = now;
   PlLink.homeLists().then((r) => {
     if (!r || !r.ok || !Array.isArray(r.lists)) return;
     const lists = r.lists.filter((p) => /^[A-Za-z0-9]{22}$/.test(String(p.id)) && typeof p.name === 'string' && p.name && p.name.length <= 150).slice(0, 200)
       .map((p) => ({ id: p.id, name: p.name, art: safeArt(p.art) || '', count: Number(p.count) || 0 }));
-    homeSpotify = { at: Date.now(), lists };
+    homeSpotify = { v: SP_HOME_V, at: Date.now(), lists };
     store('homeSpotify', homeSpotify);
     renderHomeLocal();
   }).catch(() => {}).finally(() => { spHomeAsking = false; });
@@ -3027,10 +3033,10 @@ function playSpotifyTrack(x) {
   send('spotifyPlay', 0, JSON.stringify({ album: x.albumId, track: x.id, title: x.title }));
 }
 const spListEntry = (p) => ({
-  key: 'sp:' + p.id, title: p.name, sub: 'Spotify' + (p.count ? ' · ' + songsText(p.count) : ''), tr: true, spotify: true, icon: 'spotify',
+  key: 'sp:' + p.id, art: p.art, title: p.name, sub: 'Spotify' + (p.count ? ' · ' + songsText(p.count) : ''), tr: true, spotify: true, icon: 'spotify',
   cover: p.art ? (img, size) => setCover(img, p.art, size) : null, open: () => openSpotifyList(p.id), play: null,
 });
-const spSongEntry = (x) => ({ key: 'sps:' + x.id, title: x.title, sub: x.artist, icon: 'spotify', cover: null, open: () => playSpotifyTrack(x), play: () => playSpotifyTrack(x) });
+const spSongEntry = (x) => ({ key: 'sps:' + x.id, title: x.title, sub: x.artist, icon: 'spotify', cover: x.art ? (img, size) => setCover(img, x.art, size) : null, open: () => playSpotifyTrack(x), play: () => playSpotifyTrack(x) });
 
 // ---------- a cover for a row card or tile: the picture, or (none yet) a quiet panel with a mark or letter ----------
 function coverBox(e, cls, size) {
@@ -3054,7 +3060,7 @@ function quickEntries(want) {
   const seen = new Set(), picks = [];
   const add = (e) => { if (e && e.key && !seen.has(e.key) && picks.length < want) { seen.add(e.key); picks.push(e); } };
   const lists = (items) => items.filter((i) => browseIdOf(i) && i.title && !isArtistItem(i) && !isHidden(i)).map(listEntry);
-  const mixes = typeof Mixes !== 'undefined' ? Mixes.list().map(mixEntry) : [];
+  const mixes = typeof Mixes !== 'undefined' ? Mixes.shown().map(mixEntry) : [];
   // One of each kind in turn, so lists opened lately, your playlists, Spotify's and the mixed ones all get a place.
   const sources = [lists(homeRecent), lists(railItems), spotifyHomeLists().map(spListEntry), mixes];
   for (let at = 0; picks.length < want && sources.some((s) => s.length > at); at++) sources.forEach((s) => add(s[at]));
@@ -3069,7 +3075,7 @@ function renderQuickPicks() {
   let picks = quickEntries(6);
   // A full last row, never a hole: 7 picks across 3 columns show 6.
   if (picks.length > cols) picks = picks.slice(0, picks.length - (picks.length % cols));
-  const sig = cols + '|' + picks.map((p) => p.key).join(',');
+  const sig = cols + '|' + picks.map((p) => p.key + (p.mix ? coverKey(p.mix) : p.art || '')).join(',');
   const grid = $('homeQuickGrid');
   $('homeQuick').hidden = $('homeQuickH').hidden = !picks.length;
   $('homeTop').classList.toggle('noquick', !picks.length);
@@ -3138,14 +3144,14 @@ function likedRow() {
 function spotifyListRow(p) {
   return lazyRow('sp:' + p.id, p.name, true, async () => {
     const kept = (stored('homeSpotifyRows', {}) || {})[p.id];
-    let songs = kept && Date.now() - kept.at < SP_ROWS_STALE ? kept.songs : null, failed = false;
+    let songs = kept && kept.v === SP_HOME_V && Date.now() - kept.at < SP_ROWS_STALE ? kept.songs : null, failed = false;
     if (!songs) {
       const r = typeof PlLink !== 'undefined' ? await PlLink.homeSongs(p.id) : null;
       if (r && r.ok && Array.isArray(r.songs)) {
-        songs = r.songs.filter((x) => x.id && x.albumId && x.title).slice(0, HOME_ROW_ITEMS).map((x) => ({ id: x.id, title: x.title, artist: x.artist || '', albumId: x.albumId }));
+        songs = r.songs.filter((x) => x.id && x.albumId && x.title).slice(0, HOME_ROW_ITEMS).map((x) => ({ id: x.id, title: x.title, artist: x.artist || '', albumId: x.albumId, art: safeArt(x.art) || '' }));
         const chosen = homeChoice().spPlaylists, all = stored('homeSpotifyRows', {}) || {};
         Object.keys(all).forEach((k) => { if (!chosen.includes(k)) delete all[k]; });
-        all[p.id] = { at: Date.now(), songs };
+        all[p.id] = { v: SP_HOME_V, at: Date.now(), songs };
         store('homeSpotifyRows', all);
       } else { songs = []; failed = true; }
     }
@@ -3210,8 +3216,8 @@ function buildHomeRow(key, choice) {
     case 'topArtists': return topArtistsRow(choice.topAll);
     case 'liked': return likedRow();
     case 'myLists': {
-      const lists = railItems.filter((i) => !isHidden(i)), mixes = typeof Mixes !== 'undefined' ? Mixes.list() : [], sp = spotifyHomeLists();
-      const sig = lists.map(browseIdOf).join(',') + '|' + mixes.map((m) => m.id + m.name + m.songs.length).join(',') + '|' + sp.map((p) => p.id + p.name + p.art + p.count).join(',');
+      const lists = railItems.filter((i) => !isHidden(i)), mixes = typeof Mixes !== 'undefined' ? Mixes.shown() : [], sp = spotifyHomeLists();
+      const sig = lists.map(browseIdOf).join(',') + '|' + mixes.map((m) => m.id + m.name + m.songs.length + coverKey(m)).join(',') + '|' + sp.map((p) => p.id + p.name + p.art + p.count).join(',');
       return cachedRow('lists', sig, () => homeRow('Your playlists', [...mixes.map(mixEntry), ...lists.map(listEntry), ...sp.map(spListEntry)]));
     }
   }

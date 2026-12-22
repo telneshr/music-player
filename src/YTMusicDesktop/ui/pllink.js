@@ -51,7 +51,7 @@ const PlLink = (() => {
   // (Spotify may refuse a personal app's changes (403) while still letting it read: then changes go through the
   // page for the rest of this session, and reading stays on the Web API.)
   let writesViaPage = false;
-  const spSong = (x) => ({ id: x.id, title: x.title, artist: x.artist || '', album: x.album || '', albumId: x.albumId || '', dur: x.dur || 0 });
+  const spSong = (x) => ({ id: x.id, title: x.title, artist: x.artist || '', album: x.album || '', albumId: x.albumId || '', dur: x.dur || 0, art: x.art || '' });
   const Sp = {
     async lists() {
       if (viaApi()) {

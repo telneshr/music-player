@@ -341,7 +341,7 @@ public partial class MainWindow
                 var name = x.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "";
                 if (name.Length is 0 or > 150) continue;
                 var art = x.TryGetProperty("art", out var ar) && ar.ValueKind == JsonValueKind.String ? ar.GetString() ?? "" : "";
-                if (art.Length > 400 || !art.StartsWith("https://i.scdn.co/", StringComparison.Ordinal)) art = "";
+                art = SpArt(art);
                 lists.Add(new { name, on = x.TryGetProperty("on", out var v) && v.ValueKind == JsonValueKind.True, art });
             }
         object? changed = null;

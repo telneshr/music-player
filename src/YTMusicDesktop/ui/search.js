@@ -30,7 +30,7 @@ const Search = (() => {
 
       const lists = [...railItems, ...((Lists.get('playlists') || { shelves: [] }).shelves.flatMap((s) => s.items))].filter((i) => browseIdOf(i) && !isHidden(i));
       lists.forEach((i) => add({ key: 'l:' + browseIdOf(i), kind: 'playlist', title: i.title, by: '', where: 'Playlist', tr: true, entry: listEntry(i) }));
-      Mixes.list().forEach((m) => add({ key: 'm:' + m.id, kind: 'playlist', title: m.name, by: '', where: 'Mixed playlist', tr: true, entry: mixEntry(m) }));
+      Mixes.shown().forEach((m) => add({ key: 'm:' + m.id, kind: 'playlist', title: m.name, by: '', where: m.auto ? 'Playlist' : 'Mixed playlist', tr: true, entry: mixEntry(m) }));
       spotifyHomeLists().forEach((p) => add({ key: 'sp:' + p.id, kind: 'playlist', title: p.name, by: '', where: 'Spotify playlist', tr: true, entry: spListEntry(p) }));
       const albums = [...((Lists.get('albums') || { shelves: [] }).shelves.flatMap((s) => s.items)), ...Opened.list(), ...homeRecent.filter((i) => /^MPRE/.test(browseIdOf(i)))];
       albums.filter((i) => browseIdOf(i)).forEach((i) => add({ key: 'l:' + browseIdOf(i), kind: isArtistItem(i) ? 'artist' : 'album', title: i.title, by: isArtistItem(i) ? '' : bySongLine(i), where: isArtistItem(i) ? 'Artist' : 'Album', tr: true, entry: listEntry(i) }));

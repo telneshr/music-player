@@ -282,6 +282,12 @@ public partial class MainWindow
     static string Str(JsonElement e, string n) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
 
     // A song as the interface gets it: its id, names, album and length (seconds). Null for local files and podcasts.
+    /// <summary>A cover's address, when it's one of the places Spotify keeps its pictures (a playlist's own
+    /// cover, or four albums in one, isn't where albums' covers are); "" for anything else.</summary>
+    static string SpArt(string url) =>
+        url.Length <= 400 && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
+        && (u.Host is "i.scdn.co" or "mosaic.scdn.co" || u.Host.EndsWith(".spotifycdn.com", StringComparison.Ordinal)) ? url : "";
+
     static object? SpSong(JsonElement t)
     {
         if (t.ValueKind != JsonValueKind.Object || Str(t, "type") is not ("track" or "")) return null;
@@ -323,7 +329,7 @@ public partial class MainWindow
                 foreach (var k in new[] { "items", "tracks" })
                     if (x.TryGetProperty(k, out var t) && t.ValueKind == JsonValueKind.Object && t.TryGetProperty("total", out var tot) && tot.ValueKind == JsonValueKind.Number) count = tot.GetInt32();
                 var art = x.TryGetProperty("images", out var im) && im.ValueKind == JsonValueKind.Array
-                    ? im.EnumerateArray().Select(i => Str(i, "url")).FirstOrDefault(u => u.StartsWith("https://", StringComparison.Ordinal) && u.Length <= 400) ?? "" : "";
+                    ? im.EnumerateArray().Select(i => SpArt(Str(i, "url"))).FirstOrDefault(u => u.Length > 0) ?? "" : "";
                 spLists[id] = (name, mine);
                 lists.Add(new { id, name, mine, count, art });
             }
@@ -432,7 +438,7 @@ public partial class MainWindow
         No("notFound");
     }
 
-    // What the page answered, checked: ids of Spotify's shape, names and lengths only.
+    // What the page answered, checked: ids of Spotify's shape, names, lengths and covers only.
     void SpPageAnswer(string type, JsonElement root)
     {
         var op = type switch { "plLists" => "lists", "plRead" => "read", _ => "change" };
@@ -444,7 +450,7 @@ public partial class MainWindow
             foreach (var x in l.EnumerateArray().Take(500))
             {
                 var id = Str(x, "id"); var name = Str(x, "name");
-                if (SpotifyIdShape.IsMatch(id) && name.Length is > 0 and <= 150) lists.Add(new { id, name });
+                if (SpotifyIdShape.IsMatch(id) && name.Length is > 0 and <= 150) lists.Add(new { id, name, art = SpArt(Str(x, "art")) });
             }
         if (root.TryGetProperty("songs", out var s) && s.ValueKind == JsonValueKind.Array)
             foreach (var x in s.EnumerateArray().Take(5000))
@@ -453,7 +459,7 @@ public partial class MainWindow
                 if (!SpotifyIdShape.IsMatch(id) || title.Length is 0 or > 300) continue;
                 var artist = Str(x, "artist"); var album = Str(x, "album"); var albumId = Str(x, "albumId");
                 var dur = x.TryGetProperty("dur", out var d) && d.ValueKind == JsonValueKind.Number ? Math.Clamp(d.GetDouble(), 0, 7200) : 0;
-                songs.Add(new { id, title, artist = artist.Length <= 600 ? artist : "", album = album.Length <= 300 ? album : "", albumId = SpotifyIdShape.IsMatch(albumId) ? albumId : "", dur });
+                songs.Add(new { id, title, artist = artist.Length <= 600 ? artist : "", album = album.Length <= 300 ? album : "", albumId = SpotifyIdShape.IsMatch(albumId) ? albumId : "", dur, art = SpArt(Str(x, "art")) });
             }
         if (op == "change") Log("spotify page playlist change " + (ok ? "done" : why));
         if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spPage", op, rid, ok, why, lists, songs }));

@@ -21,6 +21,10 @@
     'Shuffle': 'Promiješaj',
     'More': 'Više',
     "Spotify is playing, so a whole playlist can't be added to its queue. Play it to switch to YouTube Music.": 'Svira Spotify, pa se cijela playlista ne može dodati u njegov red. Pusti je da prijeđeš na YouTube Music.',
+    // ---- onrepeat.js ----
+    'On repeat': 'Na ponavljanju',
+    'On repeat shows up here once you\'ve played 5 songs at least twice in 30 days.': 'Playlista „Na ponavljanju“ pojavit će se ovdje kad u 30 dana barem 5 pjesama poslušaš po dvaput.',
+    'On repeat needs listening stats, which are turned off in Settings.': 'Playlista „Na ponavljanju“ treba statistiku slušanja, a ona je isključena u Postavkama.',
     // ---- mixes.js ----
     'Already in it': 'Već je na njoj',
     'Already in this playlist': 'Već je na ovoj playlisti',
@@ -171,6 +175,9 @@
     [/^Added to "(.+)"\.$/, 'Dodano na „$1“.'],
     [/^Created "(.+)" with this song\.$/, 'Napravljena „$1“ s ovom pjesmom.'],
     [/^Mixed · (\d+) songs?$/, (m, n) => 'Miješana · ' + n + ' ' + hrPlural(+n, 'pjesma', 'pjesme', 'pjesama')],
+    [/^Updates by itself · (\d+) songs?$/, (m, n) => 'Sama se ažurira · ' + n + ' ' + hrPlural(+n, 'pjesma', 'pjesme', 'pjesama')],
+    [/^Your most played songs of the last 30 days · (\d+) songs?$/, (m, n) => 'Tvoje najslušanije pjesme u zadnjih 30 dana · ' + n + ' ' + hrPlural(+n, 'pjesma', 'pjesme', 'pjesama')],
+    [/^(\d+) plays · (YouTube Music|Spotify)$/, (m, n, s) => n + ' ' + hrPlural(+n, 'reprodukcija', 'reprodukcije', 'reprodukcija') + ' · ' + s],
     [/^Mixed playlist · (\d+) songs? · kept in telnes$/, (m, n) => 'Miješana playlista · ' + n + ' ' + hrPlural(+n, 'pjesma', 'pjesme', 'pjesama') + ' · spremljena u telnesu'],
     [/^"(.+)" is kept in telnes only, so it will be gone for good\. The songs stay on YouTube Music and Spotify\.$/, '„$1“ je spremljena samo u telnesu pa će nestati zauvijek. Pjesme ostaju na YouTube Musicu i Spotifyju.'],
     [/^Skipped (.+): it doesn't play on Spotify here, and wasn't found on YouTube Music\.$/, 'Preskočeno: $1. Ovdje se ne pušta sa Spotifyja i nije nađena na YouTube Musicu.'],

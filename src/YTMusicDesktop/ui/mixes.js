@@ -12,7 +12,9 @@ const Mixes = (() => {
     return Array.isArray(v) ? v.filter((m) => m && typeof m.id === 'string' && Array.isArray(m.songs)) : [];
   };
   const save = (list) => { store(KEY, list); changed(); };
-  const find = (id) => all().find((m) => m.id === id) || null;
+  const find = (id) => (id === OnRepeat.ID ? OnRepeat.toPlay() : all().find((m) => m.id === id) || null);
+  // The ones to show and play: telnes' own "On repeat" first (onrepeat.js), then those made here.
+  const shown = () => [OnRepeat.now(), ...all()].filter(Boolean);
   const update = (id, fn) => {
     const list = all(), m = list.find((x) => x.id === id);
     if (!m) return null;
@@ -118,9 +120,10 @@ const Mixes = (() => {
   function renderLibrary() {
     const box = $('libMixes');
     if (!box) return;
-    const list = all();
+    const list = shown();
+    const hint = list.some((m) => m.auto) ? [] : [make('p', 'note', OnRepeat.missing())];
     if (!list.length) {
-      box.replaceChildren(emptyState('No mixed playlists yet', 'Put songs from YouTube Music and Spotify in one playlist, kept in telnes.', { label: 'New mixed playlist', run: newMix }));
+      box.replaceChildren(emptyState('No mixed playlists yet', 'Put songs from YouTube Music and Spotify in one playlist, kept in telnes.', { label: 'New mixed playlist', run: newMix }), ...hint);
       return;
     }
     const grid = make('div', list.length <= 2 ? 'grid few' : 'grid');
@@ -134,20 +137,20 @@ const Mixes = (() => {
       const c = coverOf(m);
       if (c && c.url) setCover(img, c.url, 480, c.video);
       const txt = make('span', 'txt');
-      txt.append(make('span', 't1', m.name), (() => { const t = make('span', 't2', 'Mixed · ' + songsText(m.songs.length)); t.dataset.tr = ''; return t; })());
+      txt.append(make('span', 't1', m.name), (() => { const t = make('span', 't2', (m.auto ? 'Updates by itself · ' : 'Mixed · ') + songsText(m.songs.length)); t.dataset.tr = ''; return t; })());
       b.append(img, txt);
       return b;
     }));
     const more = make('button', 'textbtn', 'New mixed playlist');
     more.type = 'button';
     more.addEventListener('click', newMix);
-    box.replaceChildren(grid, more);
+    box.replaceChildren(grid, more, ...hint);
   }
 
   // ---------- its page ----------
   const open = (m) => openDetail({ mix: m.id, title: m.name });
   function fill(item, scrollTo = 0) {
-    const m = find(item.mix);
+    const m = item.mix === OnRepeat.ID ? OnRepeat.open() : find(item.mix);
     detailItem = item;
     $('detailBody').dataset.req = ''; // (an answer from YouTube still on its way doesn't land here)
     $('detailCover').hidden = true;
@@ -161,12 +164,14 @@ const Mixes = (() => {
       $('detailSub').textContent = '';
       $('detailArt').hidden = true;
       $('detailBtns').hidden = true;
-      $('detailBody').replaceChildren(make('p', 'note', 'This mixed playlist was deleted.'));
+      $('detailBody').replaceChildren(make('p', 'note', item.mix === OnRepeat.ID ? OnRepeat.missing() : 'This mixed playlist was deleted.'));
       return;
     }
     item.title = m.name;
     $('detailTitle').textContent = m.name;
-    $('detailSub').textContent = `Mixed playlist · ${songsText(m.songs.length)} · kept in telnes`;
+    const sub = make('span', '', m.auto ? `Your most played songs of the last 30 days · ${songsText(m.songs.length)}` : `Mixed playlist · ${songsText(m.songs.length)} · kept in telnes`);
+    sub.dataset.tr = ''; // (the app's words)
+    $('detailSub').replaceChildren(sub);
     const c = coverOf(m);
     $('detailArt').hidden = !(c && c.url);
     if (c && c.url) setCover($('detailArt'), c.url, 680, c.video);
@@ -174,9 +179,8 @@ const Mixes = (() => {
     $('detailPlay').hidden = $('detailShuffle').hidden = !m.songs.length;
     $('detailPlay').onclick = () => play(m.id, 0);
     $('detailShuffle').onclick = () => play(m.id, 0, true);
-    $('detailRename').hidden = false;
+    $('detailRename').hidden = $('detailDelete').hidden = !!m.auto;
     $('detailRename').onclick = () => askName('Rename mixed playlist', m.name, (name) => update(m.id, (x) => { x.name = name.slice(0, 150); }));
-    $('detailDelete').hidden = false;
     $('detailDelete').title = 'Delete playlist';
     $('detailDelete').setAttribute('aria-label', 'Delete playlist');
     $('detailDelete').onclick = () => askConfirm({
@@ -206,7 +210,14 @@ const Mixes = (() => {
     if (e.art) setCover(img, e.art, 140, e.src === 'yt' ? e.id : '');
     const txt = make('span', 'txt');
     txt.append(make('span', 't1', e.title), make('span', 't2', e.artist));
-    b.append(make('span', 'num', String(i + 1)), img, txt, make('span', 't2 album', fromText(e)), make('span', 't2 len', e.dur ? fmt(e.dur) : ''));
+    const from = make('span', 't2 album', m.auto ? `${e.plays} plays · ${fromText(e)}` : fromText(e));
+    if (m.auto) from.dataset.tr = ''; // (the app's words)
+    b.append(make('span', 'num', String(i + 1)), img, txt, from, make('span', 't2 len', e.dur ? fmt(e.dur) : ''));
+    if (m.auto) { // (nothing to move or take out: a song's own menu)
+      if (e.src === 'yt') attachMenu(b, songEntry(e).item);
+      wrap.append(b);
+      return wrap;
+    }
     const removeIt = () => update(m.id, (x) => { if (sameSong(x.songs[i], e)) x.songs.splice(i, 1); });
     const move = (by) => update(m.id, (x) => {
       const j = i + by;
@@ -354,7 +365,7 @@ const Mixes = (() => {
   function onPlayAsked() { if (!sending) stop(); }
 
   function markRows() {
-    const on = run && detailItem && detailItem.mix === run.id && run.from >= 0 ? run.from + run.at : -1;
+    const on = run && run.id === OnRepeat.ID ? OnRepeat.rowOf((x) => sameSong(x, run.songs[run.at])) : run && detailItem && detailItem.mix === run.id && run.from >= 0 ? run.from + run.at : -1;
     all_('.mixrow').forEach((r) => {
       const now = Number(r.dataset.mixAt) === on;
       r.classList.toggle('current', now);
@@ -374,5 +385,5 @@ const Mixes = (() => {
     });
   }
 
-  return { fill, fillAdd, savedIn, setIn, list: all, coverOf, play, open, onChange(fn) { listeners.push(fn); }, entryOfNow, entryOfVideo, renderLibrary, onState, onSpotifyPlayed, onKey, onPlayAsked, get playing() { return !!run; }, get playingName() { return run ? run.name : ''; } };
+  return { fill, fillAdd, savedIn, setIn, list: all, shown, coverOf, play, open, onChange(fn) { listeners.push(fn); }, entryOfNow, entryOfVideo, renderLibrary, onState, onSpotifyPlayed, onKey, onPlayAsked, get playing() { return !!run; }, get playingName() { return run ? run.name : ''; } };
 })();

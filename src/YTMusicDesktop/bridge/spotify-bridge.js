@@ -692,7 +692,7 @@
   // The person's playlists from the library beside the page; a playlist's songs from its page, scrolled to
   // the end (Spotify shows only the rows in view); a song added from its row's "More options" → "Add to
   // playlist" (on its album page), taken away from its row on the playlist's page ("Remove from this
-  // playlist"). One ask at a time; names, ids and lengths go back, nothing else.
+  // playlist"). One ask at a time; names, ids, lengths and covers go back, nothing else.
   const idIn = (a, kind) => (a ? ((a.getAttribute('href') || '').match(new RegExp(kind + '/([A-Za-z0-9]{22})')) || [])[1] || '' : '');
   const go = async (path, ready, still) => {
     if (location.pathname !== path) {
@@ -710,9 +710,11 @@
     return {
       id: idIn(t, 'track'), title: t ? t.textContent.slice(0, 300) : '',
       artist: [...r.querySelectorAll('a[href*="/artist/"]')].map((a) => a.textContent).slice(0, 6).join(', '),
-      album: al ? al.textContent.slice(0, 300) : '', albumId: idIn(al, 'album'), dur: time ? m * 60 + sec : 0,
+      album: al ? al.textContent.slice(0, 300) : '', albumId: idIn(al, 'album'), dur: time ? m * 60 + sec : 0, art: coverIn(r),
     };
   };
+  // The cover in a row ('' while Spotify hasn't put it there yet).
+  const coverIn = (r) => ([...r.querySelectorAll('img')].map((i) => i.currentSrc || i.src || '').find((u) => /^https:\/\/((i|mosaic)\.scdn\.co|[a-z0-9-]+\.spotifycdn\.com)\//.test(u)) || '').slice(0, 400);
   const scrollerOf = (el) => { for (let x = el; x; x = x.parentElement) { const s = getComputedStyle(x); if (/(auto|scroll)/.test(s.overflowY) && x.scrollHeight > x.clientHeight + 4) return x; } return null; };
   const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
   const menuItem = (re) => { const menu = document.querySelector('#context-menu'); return menu && [...menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], button')].find((x) => re.test((x.innerText || x.textContent || '').trim().split('\n')[0].trim())); };
@@ -724,11 +726,13 @@
     const box = lib()[0] && scrollerOf(lib()[0]);
     for (let round = 0, still = 0; round < 60 && still < 3; round++) {
       const before = seen.size;
+      // (Covers come a moment after their rows; a playlist without one isn't waited for long.)
+      await until(() => lib().every((a) => coverIn(a.closest('[role="row"], li') || a)), 300);
       for (const a of lib()) {
         const id = idIn(a, 'playlist');
         const row = a.closest('[role="row"], li') || a;
         const name = (a.getAttribute('aria-label') || a.innerText || row.innerText || '').trim().split('\n')[0].slice(0, 150);
-        if (id && name && !seen.has(id)) seen.set(id, { id, name });
+        if (id && name && !(seen.get(id) || {}).art) seen.set(id, { id, name, art: coverIn(row) });
       }
       still = seen.size === before ? still + 1 : 0;
       if (!box) break;
