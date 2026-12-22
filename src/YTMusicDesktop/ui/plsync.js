@@ -139,17 +139,19 @@
         needTwin.push({ side: other, song });
       }
     }
-    return { steps, needTwin, okay, lonely, pairs };
+    const have = { yt: new Set(yt.map((s) => s.id)), sp: new Set(sp.map((s) => s.id)) };
+    return { steps, needTwin, okay, lonely, pairs, have };
   }
 
   /**
    * Adds the twins looked up to a plan: answers is a Map from the song's id to the candidates found on the
    * other service ([] for none). Sure twins become add steps, unsure ones wait for an okay, none: lonely.
+   * A song already on that side is never added there again (the search finds it too).
    */
   function withTwins(p, answers) {
     const steps = p.steps.slice(), okay = p.okay.slice(), lonely = p.lonely.slice();
     for (const { side, song } of p.needTwin) {
-      const j = judge(song, answers.get(song.id) || []);
+      const j = judge(song, (answers.get(song.id) || []).filter((c) => !(p.have && p.have[side].has(c.id))));
       const from = side === 'yt' ? 'sp' : 'yt';
       if (j.kind === 'sure') steps.push({ op: 'add', side, song: j.song, twinOf: song, because: 'addedOnOther' });
       else if (j.kind === 'unsure') okay.push({ op: 'add', side, song: j.song, twinOf: song, because: 'addedOnOther', why: 'unsure' });

@@ -33,6 +33,13 @@ test('likeness: a guest on one side only is unsure, not sure; the version withou
   assert.deepEqual(P.pairUp([solo], [jid], [['vE', 'tJ']]).pairs, [['vE', 'tJ']]); // (already linked stays linked)
 });
 
+test('a song already in the other playlist is not offered to be added again', () => {
+  const plain = y('vF', 'Paper Boats', 'Demo Band', 200), feat = s('tF', 'Paper Boats (feat. Other)', 'Demo Band, Other', 200);
+  const done = P.withTwins(P.plan({ yt: [plain], sp: [feat] }, { pairs: [], last: null }), new Map([['vF', [feat]], ['tF', [plain]]]));
+  assert.deepEqual([done.steps, done.okay], [[], []]);
+  assert.deepEqual(ids(done.lonely), ['tF', 'vF']);
+});
+
 test('judge: the sure twin wins over an unsure one; the same album wins among sure ones', () => {
   const far = { ...A2, id: 'far', dur: 212 }, other = { ...A2, id: 'oth', album: 'Live' }, same = { ...A2, id: 'same', album: 'Seven' };
   assert.equal(P.judge(A, [far, A2]).song.id, 'tA');
