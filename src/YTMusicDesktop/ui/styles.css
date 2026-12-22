@@ -104,6 +104,11 @@ h1, h2, p { margin: 0; }
 /* Nothing loaded: nothing to play, so the play buttons and the controls rest. */
 .nosong .pb { background: var(--raise); color: var(--muted); pointer-events: none; }
 .nosong [data-cmd] { opacity: .45; pointer-events: none; }
+/* A control that can't work right now (controls.js): dimmed, in its place, its tooltip saying why. */
+.ib[aria-disabled="true"], .ib[aria-disabled="true"]:hover { opacity: .35; cursor: default; color: var(--text-2); --sl: 0; }
+.ib.liked[aria-disabled="true"] { color: var(--accent); }
+.ib[aria-disabled="true"]:active { scale: 1; translate: none; border-radius: 50%; }
+.seekbox:has(input[data-seek]:disabled) { opacity: .5; }
 .lab { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
 .search { width: 100%; height: 44px; border: 0; border-radius: 22px; padding: 0 18px 0 46px; background: var(--raise); color: #fff; font: inherit; font-size: 15px; }
 .search::placeholder { color: var(--muted); }
@@ -150,7 +155,8 @@ h1, h2, p { margin: 0; }
 .djmark .djic { width: 20px; height: 20px; }
 /* While Spotify's DJ plays it picks the order: shuffle and repeat give way to the DJ's own button. */
 .djbtn { display: none; }
-.djon [data-shuffle], .djon [data-repeat] { display: none; }
+.djon [data-shuffle] { visibility: hidden; } /* (its place stays, so play doesn't move; the DJ's button takes repeat's) */
+.djon [data-repeat] { display: none; }
 .djon .djbtn { display: inline-flex; }
 .djbtn .djic { width: 36px; height: 36px; }
 .djdots { display: none; gap: 2px; }

@@ -18,7 +18,7 @@ const SeekBar = (() => {
   const STYLES = ['line', 'wave', 'dots'];
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const bars = [];
-  let source = () => null, style = 'line', slow = false, minFrame = 1000 / 60, fill = '#ffd23f';
+  let source = () => null, style = 'line', slow = false, minFrame = 1000 / 60, theme = '#ffd23f', fill = theme;
   let raf = 0, timer = 0, last = 0, lastPos = null, offset = 0, wave = 0, phase = 0;
 
   // Moves `from` towards `to`, about two thirds of the way in `s` seconds.
@@ -62,7 +62,9 @@ const SeekBar = (() => {
 
   // The accent, after a theme or a cover changed it.
   function refresh() {
-    fill = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ffd23f';
+    theme = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ffd23f';
+    // (A screen with its own accent, as the Playing screens have, colours the bars on it.)
+    bars.forEach((b) => { b.fill = getComputedStyle(b.canvas).getPropertyValue('--accent').trim(); });
     kick();
   }
 
@@ -135,6 +137,7 @@ const SeekBar = (() => {
   function paint(bar, p) {
     const { ctx, w, h } = bar;
     if (!w || !h) return;
+    fill = bar.fill || theme;
     const sig = [p.toFixed(5), style, wave, style === 'wave' ? phase.toFixed(2) : 0, bar.shown.toFixed(3), bar.width.toFixed(2), w, h, fill].join('|');
     if (sig === bar.sig) return;
     bar.sig = sig;

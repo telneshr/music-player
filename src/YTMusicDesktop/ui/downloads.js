@@ -117,10 +117,9 @@ const Downloads = (() => {
     setButton($('npDownload'), stateOfSong(id), {
       none: 'Download', done: 'Downloaded. Press to remove', failed: 'Download failed. Press to try again', busy: 'Downloading. Press to remove', paused: 'Download paused. Press to remove',
     });
-    $('npDownload').hidden = !id;
   }
 
-  $('npDownload').addEventListener('click', () => { const item = currentItem(); if (item.id) pressSong(item); });
+  $('npDownload').addEventListener('click', () => { if (Controls.why('download')) return; const item = currentItem(); if (item.id) pressSong(item); });
   $('detailDownload').addEventListener('click', () => { if (shownList) pressList(shownList.id, shownList.title, shownList.count); });
 
   // ---------- the Downloads screen ----------

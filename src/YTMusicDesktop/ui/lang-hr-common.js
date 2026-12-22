@@ -6,6 +6,16 @@
     'Play': 'Pusti',
     'Play next': 'Pusti sljedeće',
     'Play or pause': 'Pusti ili pauziraj',
+    'Nothing to shuffle': 'Nema se što izmiješati',
+    'No next song': 'Nema sljedeće pjesme',
+    'Press play first': 'Najprije pritisni pusti',
+    'Mixed playlists keep their own order': 'Miješani popisi imaju svoj redoslijed',
+    'Not available right now': 'Trenutno nije dostupno',
+    'Not during an advert': 'Ne tijekom oglasa',
+    'Not on YouTube Music': 'Nema na YouTube Musicu',
+    'Looking for it on YouTube Music…': 'Traži se na YouTube Musicu…',
+    'You’re offline': 'Nisi na internetu',
+    'Spotify’s DJ picks the songs': 'Pjesme bira Spotifyjev DJ',
     'Shuffle': 'Izmiješaj',
     'Already in it': 'Već je u njoj',
     'Add again?': 'Dodati ponovno?',
@@ -50,7 +60,25 @@
     'Opened lately': 'Nedavno otvoreno',
     'Search for music': 'Potraži glazbu',
     'Songs, artists, albums and playlists. Your own music shows as you type.': 'Pjesme, izvođači, albumi i playliste. Tvoja se glazba pojavljuje dok pišeš.',
+    // The choice of Playing screen (playing.js).
+    'Playing screen': 'Zaslon za slušanje',
+    'Simple': 'Jednostavan',
+    'Two cards': 'Dvije kartice',
+    'Big cover': 'Velika naslovnica',
+    'Shelf': 'Polica',
+    'More': 'Više',
+    'Playing from': 'Svira iz',
+    'Spotify’s DJ': 'Spotifyjev DJ',
+    'The DJ picks as it goes': 'DJ bira usput',
+    'Nothing after this song': 'Nakon ove pjesme nema ničega',
+    'Start radio from it': 'Pokreni radio od nje',
+    'Pick up where you left off.': 'Nastavi gdje si stao.',
+    'This song has no words to show': 'Ova pjesma nema riječi za prikaz',
+    'No lyrics for this song': 'Nema teksta za ovu pjesmu',
+    'Add or write the lyrics': 'Dodaj ili napiši tekst',
   });
+  // Where a mixed playlist is (the Playing screen).
+  hr.patterns.unshift([/^(\d+) of (\d+)$/, '$1 od $2']);
   hr.patterns.unshift([/^(\d+) more versions$/, 'Broj drugih verzija: $1'], [/^Remove: (.+)$/, (m, n) => 'Ukloni: ' + n], [/^Open: (.+)$/, (m, n) => 'Otvori: ' + n]);
   // The credit button's title: the credit (translated on its own), then what a click does.
   hr.patterns.unshift([/^(.+) \(other lyrics, search again\)$/, '$1 (drugi tekstovi, ponovno traženje)']);

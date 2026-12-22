@@ -139,6 +139,21 @@
     const b = shuffleButton();
     return !!b && (b.getAttribute('aria-checked') === 'true' || /^disable/i.test(b.getAttribute('aria-label') || ''));
   };
+  // Which of the page's controls can't be used right now, for dimming them in the app (ui/controls.js).
+  const controlFacts = () => {
+    if (!controls()) return {};
+    const dead = (b) => !b || b.disabled || b.getAttribute('aria-disabled') === 'true';
+    const slider = bar();
+    return {
+      off: [
+        dead(shuffleButton()) && 'shuffle',
+        dead(button('control-button-repeat')) && 'repeat',
+        dead(button('control-button-skip-back')) && 'prev',
+        dead(button('control-button-skip-forward')) && 'next',
+        slider && slider.disabled && 'seek',
+      ].filter(Boolean),
+    };
+  };
   const liked = () => { const b = likeButton(); return !!b && b.getAttribute('aria-checked') === 'true'; };
 
   // Moves the progress bar's slider the way a person would, which the page answers by seeking.
@@ -199,6 +214,7 @@
       volume: media ? Math.round(media.volume * 100) : 100,
       liked: liked(),
       dj: djState(),
+      page: controlFacts(),
       eq: '',
       at: Date.now(),
       // (For checking the timing: both clocks the time can come from.)
