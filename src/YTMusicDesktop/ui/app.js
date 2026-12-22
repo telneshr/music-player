@@ -3003,7 +3003,7 @@ function cachedRow(name, sig, build) {
 // Spotify page), at most every 30 minutes, a moment after Home shows: Home never waits for it. Kept with the time
 // it was asked; when Spotify is off, not signed in or doesn't answer, nothing shows and nothing is said.
 const SP_HOME_STALE = 30 * 60000, SP_HOME_RETRY = 5 * 60000, SP_ROWS_STALE = 6 * 3600000;
-const SP_HOME_V = 3; // (lists kept before 3 are short and have no covers: asked for again)
+const SP_HOME_V = 4; // (lists kept before 4 are short and have no covers: asked for again)
 let homeSpotify = stored('homeSpotify', { at: 0, lists: [] });
 let spHomeAsking = false, spHomeTried = 0, spHomeEarly = 0;
 const spotifyHomeLists = () => ($('spotifyOn').checked && homeSpotify && Array.isArray(homeSpotify.lists) ? homeSpotify.lists : []);

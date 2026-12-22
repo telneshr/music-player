@@ -728,9 +728,18 @@
     return found.map((x) => ({ id: x.id, name: x.name.trim().split('\n')[0].slice(0, 150), row: x.el.closest('[role="row"], li, [role="listitem"]') || x.el.closest('[aria-labelledby]') || x.el }))
       .filter((x) => /^[A-Za-z0-9]{22}$/.test(x.id) && x.name);
   };
+  // The library folded up shows covers without names: it's opened to be read, and folded up again after.
+  const libraryButton = (re) => [...document.querySelectorAll('nav button[aria-label], aside button[aria-label]')].find((b) => re.test(b.getAttribute('aria-label').trim()));
   let plTurn = 0;
   const plLists = async (rid) => {
-    if (!await until(() => libraryRows().length > 0, 10000)) { post({ type: 'plLists', rid, ok: false, lists: [], why: 'notFound' }); return; } // (not there yet, or no playlists)
+    await until(() => document.querySelector('nav [role="row"], nav a[href^="/playlist/"]'), 10000);
+    await until(() => libraryRows().length > 0, 1500);
+    const folded = !libraryRows().length && libraryButton(/^(open|expand) your library$/i);
+    if (folded) folded.click();
+    try { await readLibrary(rid); } finally { const fold = folded && libraryButton(/^collapse your library$/i); if (fold) fold.click(); }
+  };
+  const readLibrary = async (rid) => {
+    if (!await until(() => libraryRows().length > 0, 5000)) { post({ type: 'plLists', rid, ok: false, lists: [], why: 'notFound' }); return; } // (not there yet, or no playlists)
     const seen = new Map();
     const first = libraryRows()[0], box = first && scrollerOf(first.row);
     for (let round = 0, still = 0; round < 60 && still < 3; round++) {

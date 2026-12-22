@@ -124,8 +124,10 @@ test('telnes accepts the same addresses, and asks for small ones larger', () => 
 });
 
 // The library beside Spotify's page: `rows` in view at a time, more as it scrolls, covers a moment later.
-function library(all, { links = false, inView = 3 } = {}) {
-  const posts = [];
+function library(all, { links = false, inView = 3, folded = false } = {}) {
+  const posts = [], clicks = [];
+  let open = !folded;
+  const buttons = () => { const name = open ? 'Collapse Your Library' : 'Open Your Library'; return [{ getAttribute: () => name, click() { clicks.push(name); open = !open; } }]; };
   let top = 0, asked = 0;
   const box = { clientHeight: 100, scrollHeight: 1000, parentElement: null, get scrollTop() { return top; }, set scrollTop(v) { top = v; asked = 0; } };
   const view = () => all.slice(Math.round(top / 80) * (inView - 1), Math.round(top / 80) * (inView - 1) + inView).map((p) => {
@@ -135,16 +137,23 @@ function library(all, { links = false, inView = 3 } = {}) {
   });
   const from = bridge.slice(bridge.indexOf('  const idIn = (a, kind)'), bridge.indexOf('  const plRead = async')).replace(/ {2}const go = async[\s\S]*?\n {2}};\n/, '');
   const { plLists } = vm.runInNewContext(from + '; ({ plLists })', {
-    document: { querySelectorAll: (sel) => { asked++; return sel.startsWith('a[') === links ? view() : []; } }, getComputedStyle: (x) => ({ overflowY: x === box ? 'auto' : 'visible' }),
+    document: { querySelector: () => (all.length ? {} : null), querySelectorAll: (sel) => { asked++; if (/button/.test(sel)) return buttons(); return open && sel.startsWith('a[') === links ? view() : []; } }, getComputedStyle: (x) => ({ overflowY: x === box ? 'auto' : 'visible' }),
     wait: async () => {}, until: async (ok, ms) => { for (let t = 0; t < ms && !ok(); t += 100); return ok(); }, post: (m) => posts.push(plain(m)),
   });
-  return plLists('r').then(() => { library.last = posts[0]; return posts[0].lists; });
+  return plLists('r').then(() => { library.last = posts[0]; library.clicks = clicks; return posts[0].lists; });
 }
 const pls = Array.from({ length: 8 }, (_, i) => ({ id: String(i).padStart(22, 'P'), name: 'List ' + i, art: i === 4 ? '' : 'https://mosaic.scdn.co/60/' + i }));
 
 test('a library that is not there yet is no answer, not an empty one', async () => {
   assert.deepEqual(await library([]), []);
   assert.equal(library.last.ok, false);
+});
+
+test('a library folded up is opened to be read, then folded up again; an open one is left alone', async () => {
+  assert.deepEqual(await library(pls, { folded: true }), pls);
+  assert.deepEqual(library.clicks, ['Open Your Library', 'Collapse Your Library']);
+  await library(pls);
+  assert.deepEqual(library.clicks, []);
 });
 
 for (const links of [false, true]) {

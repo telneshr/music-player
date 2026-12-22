@@ -417,9 +417,11 @@ public partial class MainWindow
         switch (op)
         {
             case "lists":
+                SpRoom(true);
                 Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "plLists", rid }));
                 return;
             case "read" when SpotifyIdShape.IsMatch(playlist):
+                SpRoom(true);
                 Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "plRead", rid, playlist }));
                 return;
             case "change" when SpotifyIdShape.IsMatch(playlist) && SpotifyIdShape.IsMatch(track) && name.Length is > 0 and <= 150:
@@ -438,10 +440,30 @@ public partial class MainWindow
         No("notFound");
     }
 
+    // Spotify's page draws only the rows in view, and folds its library up when it's narrow. Out of sight it's as
+    // big as telnes' window: a few pixels high while that is minimized. So while its lists are read, the page is
+    // told it has a screen's room (nothing on screen changes size), and then the window's own again.
+    int spRoomTurn;
+    async void SpRoom(bool roomy)
+    {
+        var turn = ++spRoomTurn;
+        try
+        {
+            if (Spotify.CoreWebView2 is not { } core) return;
+            if (!roomy) { await core.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}"); return; }
+            if (spotifyPage && WindowState != WindowState.Minimized) return; // (on screen: it has room, and mustn't jump)
+            await core.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride", """{"width":1440,"height":1000,"deviceScaleFactor":0,"mobile":false}""");
+            await Task.Delay(TimeSpan.FromMinutes(5)); // (an answer that never came)
+            if (turn == spRoomTurn) SpRoom(false);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException) { Log("spotify page room " + e.GetType().Name); }
+    }
+
     // What the page answered, checked: ids of Spotify's shape, names, lengths and covers only.
     void SpPageAnswer(string type, JsonElement root)
     {
         var op = type switch { "plLists" => "lists", "plRead" => "read", _ => "change" };
+        if (op != "change") SpRoom(false);
         var rid = Str(root, "rid"); if (rid.Length > 40) rid = "";
         var ok = root.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
         var why = Str(root, "why"); if (why.Length > 20) why = "failed";
