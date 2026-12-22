@@ -55,7 +55,7 @@ function load(data, { db = database(), testCopy = false, quota = Infinity } = {}
   });
   const elements = {};
   let now = 100000;
-  const context = vm.createContext({
+  const context = vm.createContext({ ArtistNames: require('../src/YTMusicDesktop/ui/names.js'),
     console: { warn() {} }, Intl, structuredClone,
     indexedDB: db.indexedDB,
     navigator: {},

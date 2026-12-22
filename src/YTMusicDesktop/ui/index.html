@@ -149,9 +149,9 @@
           </div>
           <div class="cratecap loading" id="crateCap">
             <div class="cratenow">
-              <span class="cratesong" id="crateSong"><span class="herotitle" data-title>Nothing playing</span><span class="heroartist" data-artist></span></span>
+              <span class="cratesong" id="crateSong"><span class="herotitle" data-title>Nothing playing</span><span class="heroartist" data-artist="only"></span></span>
               <span class="cratesong" id="cratePicked" hidden><span class="herotitle" id="pickTitle" data-notr></span><span class="heroartist" id="pickSub" data-notr></span></span>
-              <span class="cratestate"><span id="heroLabel" data-tr>Pick up where you left off</span><span id="heroFrom" hidden><span data-tr>From</span> <span id="heroFromName" data-notr></span></span></span>
+              <span class="cratestate" id="heroLabel" data-tr hidden></span>
             </div>
             <div class="cratethen"><span class="crateafter" id="crateAfter" data-tr></span><span class="cratenext" id="crateNext" data-notr></span></div>
           </div>
@@ -368,6 +368,13 @@
               <div class="setrow">
                 <span class="settext"><span class="setname">Customize Home</span><span class="setdesc">Which rows Home shows, and in what order.</span></span>
                 <button class="btn" id="homeCustomize" type="button">Choose rows</button>
+              </div>
+              <div class="setrow">
+                <label class="settext" for="homeCovers"><span class="setname">Covers at the top of Home</span><span class="setdesc">What stands behind the song playing.</span></label>
+                <select id="homeCovers" class="text">
+                  <option value="next">Up next</option>
+                  <option value="picks">Recommendations</option>
+                </select>
               </div>
               <label class="setrow">
                 <span class="settext"><span class="setname">Accent colour follows the song's cover</span></span>
@@ -951,6 +958,7 @@
 <script src="seekbar.js"></script>
 <script src="motioncovers.js"></script>
 <script src="searchrank.js"></script>
+<script src="names.js"></script>
 <script src="controls.js"></script>
 <script src="app.js"></script>
 <script src="songmenu.js"></script>

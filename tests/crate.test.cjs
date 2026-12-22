@@ -151,3 +151,12 @@ test('a record pointed at slides out whole, and the others stay in sight', () =>
   }
   assert.equal(C.slide(C.layout(500, 278, [{}, {}], false), 0, 278, 500), null);
 });
+
+test('recommendations, when chosen, stand there instead of what comes next', () => {
+  const song = { id: 'a', title: 'A' }, queue = [{ id: 'a', title: 'A', selected: true }, { id: 'b', title: 'B' }];
+  const r = stack({ song, queue, picks: [{ id: 'a', title: 'A' }, { id: 'x', title: 'X' }, { id: 'y', title: 'Y' }] });
+  assert.deepEqual(r.back.map((x) => [x.title, x.from]), [['X', 'picks'], ['Y', 'picks']]);
+  assert.deepEqual(C.after(r, 2), ['Recommended', 'Y', false]);
+  assert.equal(stack({ song, queue, picks: [] }).next, 'queue'); // none known: what comes next
+  assert.equal(stack({ song: null, picks: [{ id: 'x', title: 'X' }], recent: [{ id: 'r', title: 'R' }] }).front.title, 'X');
+});

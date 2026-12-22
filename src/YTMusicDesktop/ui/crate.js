@@ -69,14 +69,18 @@ const CrateModel = (() => {
     if (!o.ready) return { mode: 'loading', next: '', front: null, back: [] };
     const song = o.song && o.song.title ? o.song : null;
     if (!song) {
-      for (const [what, list] of [['recent', o.recent], ['listen', o.listen], ['lists', o.lists]]) {
+      for (const [what, list] of [['picks', o.picks], ['recent', o.recent], ['listen', o.listen], ['lists', o.lists]]) {
         if (list && list.length) return { mode: 'pick', next: what, front: from(list.slice(0, 1), what)[0], back: from(list.slice(1, MOST + 1), what) };
       }
       return { mode: o.waiting ? 'loading' : 'empty', next: '', front: null, back: [] };
     }
     const queue = o.queue || [];
     let back = [], next = '';
-    if (o.mix && !o.resuming) {
+    const picks = (o.picks || []).filter((x) => !same(x, song));
+    if (picks.length) { // (chosen in Settings: songs to try, whatever comes next)
+      back = from(picks, 'picks');
+      next = 'picks';
+    } else if (o.mix && !o.resuming) {
       back = from(o.mix, 'mix');
       next = 'mix';
     } else {
@@ -103,11 +107,12 @@ const CrateModel = (() => {
 
   // The words beside the song: what's after it, or what the record pointed at is (`i` from 1; 0 for none).
   // [the small line, the name, whether the name is telnes' own words]
-  const FROM_WHERE = { recent: 'Played lately', last: 'Played lately', listen: 'Listen again', lists: 'Your playlists', kept: 'From the same playlist' };
+  const FROM_WHERE = { recent: 'Played lately', last: 'Played lately', listen: 'Listen again', picks: 'Recommended', lists: 'Your playlists', kept: 'From the same playlist' };
   function after(crate, i) {
     const x = crate.back[(i || 1) - 1];
     if (crate.next === 'queue' || crate.next === 'mix') return x ? [i > 1 ? `In ${i} songs` : 'Next', x.title, false] : ['', '', false];
     if (i && x) return [FROM_WHERE[crate.next] || '', x.title, false];
+    if (crate.next === 'picks') return ['Recommended', 'Pick a record', true];
     if (crate.next === 'last') return ['Last song in the queue', crate.back.length ? 'Or pick a record' : '', true];
     return crate.back.length ? ['Or start anywhere', 'Pick a record', true] : ['', '', false];
   }
@@ -179,6 +184,24 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     return !!list && !e.mix && !e.spotify && !!e.item && bare(browseIdOf(e.item)) === list;
   }
 
+  // Songs to try: those on YouTube Music's own Home, the ones not heard lately first, then favourites not heard
+  // for weeks. Worked out once for each Home that arrives, so they don't change places while songs play.
+  let picksFor = null, picks = [];
+  function recommended() {
+    if (picksFor === homeShelves) return picks;
+    const stats = typeof Stats !== 'undefined', lately = new Set((stats ? Stats.recent(60) : []).map((x) => CrateModel.keyOf(x)));
+    const seen = new Set(), songs = [];
+    const add = (x) => { const k = CrateModel.keyOf(x); if (x.id && !seen.has(k)) { seen.add(k); songs.push(x); } };
+    // (Its first row is "Listen again": songs already known, so they come last.)
+    [...homeShelves.slice(1), ...homeShelves.slice(0, 1)].forEach((s) => s.items.filter((i) => i.id && !browseIdOf(i)).forEach((i) => add(itemRecord(i))));
+    const fresh = songs.filter((x) => !lately.has(CrateModel.keyOf(x))), known = songs.filter((x) => lately.has(CrateModel.keyOf(x)));
+    songs.length = 0;
+    if (stats) Stats.forgotten(CrateModel.MOST + 2).forEach((x) => add({ ...x, spotify: isSpotifyId(x.id) }));
+    picks = [...fresh, ...songs, ...known].slice(0, CrateModel.MOST + 2);
+    picksFor = homeShelves;
+    return picks;
+  }
+
   function inputs() {
     const song = playingSong();
     const kept = resuming && lastSong && lastSong.playlistId && typeof Lists !== 'undefined' ? Lists.get('browse:VL' + bare(lastSong.playlistId)) : null;
@@ -191,6 +214,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       queue: queueNow.map(row),
       auto: autoNow.shown && autoNow.on ? autoNow.items.map(row) : [],
       mix: mixRunning() ? Mixes.upcoming() : null,
+      picks: settings.homeCovers === 'picks' ? recommended() : null,
       kept: kept ? songsOfShelves(kept.shelves).filter((i) => i.id).map(itemRecord) : null,
       get recent() { return recent || (recent = typeof Stats === 'undefined' ? [] : Stats.recent(CrateModel.MOST + 2).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }))); },
       get listen() { return listen || (listen = homeShelves.length ? homeShelves[0].items.slice(0, CrateModel.MOST + 1).map(itemRecord) : []); },
@@ -363,7 +387,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     $('cratePlay').setAttribute('aria-label', 'Play: ' + latinName(picked.title));
     $('cratePlay').hidden = !!picked.entry && !picked.entry.play;
     setText($('pickTitle'), latinName(picked.title));
-    setText($('pickSub'), latinName(picked.artist));
+    setText($('pickSub'), artistName(picked.artist));
   }
 
   function drawEmpty() {
@@ -413,7 +437,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const width = box.clientWidth, height = $('view-home').clientHeight;
     if (!width) return;
     noteSignedIn();
-    const now = [homeYt.loaded, offline, lastStateSeen.signedIn, settings.latinLetters, state.id, state.title, lastStateSeen.art, resuming, numberOf(queueNow), numberOf(autoNow), mixRunning(), numberOf(homeShelves), width, height, 'playing' in lastStateSeen].join('|');
+    const now = [homeYt.loaded, offline, lastStateSeen.signedIn, settings.latinLetters, settings.homeCovers, state.id, state.title, lastStateSeen.art, resuming, numberOf(queueNow), numberOf(autoNow), mixRunning(), numberOf(homeShelves), width, height, 'playing' in lastStateSeen].join('|');
     if (!force && now === sig) return;
     sig = now;
     const f = CrateModel.frontSize(width, height);
@@ -439,6 +463,12 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   around.addEventListener('pointerenter', () => slideOut(null));
   back.addEventListener('focusin', (e) => { const b = e.target.closest('.sleeve'); if (standing.includes(b) && b.matches(':focus-visible')) slideOut(b); });
   back.addEventListener('focusout', () => { if (!back.matches(':hover')) slideOut(null); });
+
+  $('homeCovers').value = settings.homeCovers === 'picks' ? 'picks' : 'next';
+  $('homeCovers').addEventListener('change', () => {
+    settings.homeCovers = $('homeCovers').value;
+    store('homeCovers', settings.homeCovers);
+  });
 
   const startPick = () => {
     const x = shown.front;

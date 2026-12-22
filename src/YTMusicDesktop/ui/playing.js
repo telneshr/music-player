@@ -98,7 +98,7 @@ const PlayingScreen = (() => {
     if (t) {
       cover(upArt, t.art);
       upArt.classList.toggle('spotifyart', fromSpotify(t));
-      upTitle.textContent = [t.title, t.artist].filter(Boolean).map(latinName).join(' · ');
+      upTitle.textContent = [t.title, ArtistNames.once(t.artist)].filter(Boolean).map(latinName).join(' · ');
       upSong.title = upTitle.textContent;
       return;
     }

@@ -412,7 +412,7 @@ const Stats = (() => {
     const songs = make('div', 'statlist');
     songs.append(...sum.songs.slice(0, 15).map((x) => {
       const item = {
-        title: x.song.t, subtitle: `${x.song.a} · ${x.p} ${x.p === 1 ? 'play' : 'plays'} · ${timeText(x.s)}`, art: x.song.art || '',
+        title: x.song.t, subtitle: `${ArtistNames.once(x.song.a)} · ${x.p} ${x.p === 1 ? 'play' : 'plays'} · ${timeText(x.s)}`, art: x.song.art || '',
         artists: linksOf(x.song), album: null,
       };
       // A Spotify song has no YouTube id: given one, its row and menu would send YouTube a wrong one.

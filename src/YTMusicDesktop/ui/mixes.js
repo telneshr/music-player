@@ -209,7 +209,7 @@ const Mixes = (() => {
     img.loading = 'lazy';
     if (e.art) setCover(img, e.art, 140, e.src === 'yt' ? e.id : '');
     const txt = make('span', 'txt');
-    txt.append(make('span', 't1', e.title), make('span', 't2', e.artist));
+    txt.append(make('span', 't1', e.title), make('span', 't2', ArtistNames.once(e.artist)));
     const from = make('span', 't2 album', m.auto ? `${e.plays} plays · ${fromText(e)}` : fromText(e));
     if (m.auto) from.dataset.tr = ''; // (the app's words)
     b.append(make('span', 'num', String(i + 1)), img, txt, from, make('span', 't2 len', e.dur ? fmt(e.dur) : ''));

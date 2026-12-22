@@ -152,7 +152,7 @@ const stored = (key, fallback) => {
 let testCopy = false; // (set by a test copy, which shares the real data folder)
 const store = (key, value) => { if (testCopy) return; try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false), checkStyle: stored('checkStyle', 'tile'), devMode: false };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), homeCovers: stored('homeCovers', 'next'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false), checkStyle: stored('checkStyle', 'tile'), devMode: false };
 let telnesDeKeySet = false; // (whether telnes.de's write key is saved: it stays with the app too)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '', mistralKey = '';
@@ -582,6 +582,7 @@ function latinName(text) {
   const api = lyricsApi();
   return api ? api.engine.shown(text) : String(text || '');
 }
+const artistName = (text) => latinName(ArtistNames.once(text)); // (each artist named once: names.js)
 const latinLinks = (links) => ({
   artists: (links.artists || []).map((a) => ({ ...a, name: latinName(a.name) })),
   album: links.album ? { ...links.album, name: latinName(links.album.name) } : null,
@@ -1012,12 +1013,13 @@ function applyState(s) {
   all('[data-title], [data-artist]').forEach((e) => e.toggleAttribute('data-tr', !s.title));
   all('[data-title]').forEach((e) => setText(e, latinName(s.title) || 'Nothing playing'));
   if (s.title) checkTitleShown(latinName(s.title));
-  const artistLine = s.title ? latinName([s.artist, s.album].filter(Boolean).join(' · ')) : 'Pick a song to start';
+  const artistLine = s.title ? latinName([ArtistNames.once(s.artist), s.album].filter(Boolean).join(' · ')) : 'Pick a song to start';
   const nowItem = s.title ? currentItem() : null, lineItem = nowItem ? { ...latinLinks(nowItem), explicit: nowItem.explicit } : null;
   const lineKey = JSON.stringify([artistLine, lineItem && lineItem.artists, lineItem && lineItem.album, lineItem && lineItem.explicit]);
   if (lineKey !== artistLineKey) {
     artistLineKey = lineKey;
-    all('[data-artist]').forEach((e) => fillLinked(e, artistLine, lineItem));
+    // (Home's has little room: the artist alone, without the album.)
+    all('[data-artist]').forEach((e) => fillLinked(e, e.dataset.artist === 'only' && s.title ? artistName(s.artist) : artistLine, lineItem));
   }
   document.title = s.title ? s.title + ' · telnes' : 'telnes';
   showHeroContext(s);
@@ -1186,7 +1188,7 @@ async function queueAct(query, failure, success) {
 
 function queueRow(t, at) {
   // (A Spotify row's id is only its place in Spotify's queue, so the song menus, which act on YouTube, don't get it.)
-  const item = { id: t.spotify ? '' : t.id, title: latinName(t.title), subtitle: latinName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
+  const item = { id: t.spotify ? '' : t.id, title: latinName(t.title), subtitle: artistName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
   const wrap = make('div', 'queuerow');
   // Spotify's queue (read from its page) can only be played from: moving and removing are YouTube's.
   if (t.spotify) {
@@ -2798,24 +2800,7 @@ const Opened = (() => {
   return { list, note };
 })();
 
-// ---------- where the song playing comes from ("From <name>" on the card) ----------
-// Known when it was started from a playlist or album here (its page, or a cover on Home), or when its
-// playlist is one of yours or one opened lately. A radio or a search result has no name, so shows none.
-let playFrom = null;
-function rememberFrom(item, ...ids) {
-  const set = new Set(ids.filter(Boolean).map((i) => String(i).replace(/^VL/, '')));
-  const b = browseIdOf(item);
-  if (b) set.add(b.replace(/^VL/, ''));
-  playFrom = item.title ? { name: item.title, ids: set } : null;
-}
-function playingFrom(s) {
-  if (typeof Mixes !== 'undefined' && Mixes.playing) return Mixes.playingName;
-  const id = String(s.playlistId || '').replace(/^VL/, '');
-  if (!id || s.source === 'spotify') return '';
-  if (playFrom && playFrom.ids.has(id)) return playFrom.name;
-  const known = [...railItems, ...homeRecent].find((i) => browseIdOf(i).replace(/^VL/, '') === id);
-  return known ? known.title : '';
-}
+// ---------- when the music stopped (Home, under the cover) ----------
 const STOP_SHOWN_AFTER_MS = 10 * 60 * 1000; // (a pause of a moment is still just "Paused")
 function stoppedLabel() {
   const at = Number(stored('heardAt', 0));
@@ -2827,19 +2812,14 @@ function stoppedLabel() {
   if (days === 1) return `Stopped yesterday at ${time}`;
   return `Stopped on ${when.getDate()}.${when.getMonth() + 1}. at ${time}`;
 }
-// "Playing", "Paused · 1:24 left", when it stopped, or the invitation to carry on.
+// When the music stopped, if that's a while ago. (Playing or just paused, the play button says it.)
 function heroContext(s) {
-  const stopped = !s.playing && (resuming || !s.title || Date.now() - Number(stored('heardAt', 0)) > STOP_SHOWN_AFTER_MS) ? stoppedLabel() : '';
-  if (stopped) return stopped;
-  if (!s.title || resuming) return 'Pick up where you left off';
-  if (s.playing) return 'Playing';
-  return s.dur > 0 ? 'Paused · ' + fmt(Math.max(0, Math.round(s.dur - s.pos))) + ' left' : 'Paused';
+  return !s.playing && (resuming || !s.title || Date.now() - Number(stored('heardAt', 0)) > STOP_SHOWN_AFTER_MS) ? stoppedLabel() : '';
 }
 function showHeroContext(s) {
-  setText($('heroLabel'), heroContext(s));
-  const from = s.title && !resuming ? playingFrom(s) : '';
-  if ($('heroFrom').hidden === !!from) $('heroFrom').hidden = !from;
-  setText($('heroFromName'), from);
+  const text = heroContext(s);
+  setText($('heroLabel'), text);
+  if ($('heroLabel').hidden === !!text) $('heroLabel').hidden = !text;
   if (typeof Crate !== 'undefined') Crate.render();
 }
 
@@ -2861,18 +2841,14 @@ function playList(item) {
   if (item.mix) { Mixes.play(item.mix); return; }
   if (offline) { openItem(item); return; }
   const id = browseIdOf(item);
-  const own = item.play && item.play.watchPlaylistEndpoint && item.play.watchPlaylistEndpoint.playlistId;
-  if (item.play) { rememberFrom(item, own); playItem(item); return; }
+  if (item.play) { playItem(item); return; }
   if (id.startsWith('VL')) {
-    rememberFrom(item, id);
     send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId: id.slice(2) } }));
     return;
   }
   fetchData({ kind: 'browse', browseId: id, params: item.endpoint.browseEndpoint.params }).then((m) => {
     const songs = m.ok ? (m.shelves || []).flatMap((s) => s.items).filter((i) => !(i.endpoint && i.endpoint.browseEndpoint)) : [];
     if (!songs.length) { toast('Could not load this. Try again in a moment.'); return; }
-    const withList = songs.find((s) => s.playlistId);
-    rememberFrom(item, withList && withList.playlistId);
     playItem(songs[0]);
   });
 }
@@ -2886,7 +2862,7 @@ const mixEntry = (m) => {
 // (A mixed playlist's cover is its first song's: a row or tile kept from before is made again when it changes.)
 const coverKey = (m) => (Mixes.coverOf(m) || { url: '' }).url;
 function songEntry(x) {
-  if (isSpotifyId(x.id)) return { key: 's:' + x.id, sp: true, title: x.title, sub: x.artist, cover: (img, size) => setCover(img, x.art, size), open: () => playSpotifyId(x), play: () => playSpotifyId(x) };
+  if (isSpotifyId(x.id)) return { key: 's:' + x.id, sp: true, title: x.title, sub: ArtistNames.once(x.artist), cover: (img, size) => setCover(img, x.art, size), open: () => playSpotifyId(x), play: () => playSpotifyId(x) };
   const item = { id: x.id, title: x.title, subtitle: x.artist, art: x.art, artists: x.artists || [], album: null, endpoint: { watchEndpoint: { videoId: x.id } } };
   return { key: 's:' + x.id, item, title: x.title, cover: (img, size) => setCover(img, x.art, size, x.id), open: () => playItem(item), play: () => playItem(item) };
 }
@@ -3060,7 +3036,7 @@ const spListEntry = (p) => ({
   key: 'sp:' + p.id, art: p.art, title: p.name, sub: 'Spotify' + (p.count ? ' · ' + songsText(p.count) : ''), tr: true, spotify: true, icon: 'spotify',
   cover: p.art ? (img, size) => setCover(img, p.art, size) : null, open: () => openSpotifyList(p.id), play: null,
 });
-const spSongEntry = (x) => ({ key: 'sps:' + x.id, title: x.title, sub: x.artist, icon: 'spotify', cover: x.art ? (img, size) => setCover(img, x.art, size) : null, open: () => playSpotifyTrack(x), play: () => playSpotifyTrack(x) });
+const spSongEntry = (x) => ({ key: 'sps:' + x.id, title: x.title, sub: ArtistNames.once(x.artist), icon: 'spotify', cover: x.art ? (img, size) => setCover(img, x.art, size) : null, open: () => playSpotifyTrack(x), play: () => playSpotifyTrack(x) });
 
 // ---------- a cover for a row card or tile: the picture, or (none yet) a quiet panel with a mark or letter ----------
 function coverBox(e, cls, size) {
@@ -3473,8 +3449,8 @@ function fillDetail(item, scrollTo = 0) {
     $('detailBtns').hidden = false;
     const withList = songs.find((s) => s.playlistId);
     const playlistId = withList ? withList.playlistId : browseId.replace(/^VL/, '');
-    $('detailPlay').onclick = () => { rememberFrom(item, playlistId); playItem(first); };
-    $('detailShuffle').onclick = () => { rememberFrom(item, playlistId); shufflePlaylist(playlistId); };
+    $('detailPlay').onclick = () => { playItem(first); };
+    $('detailShuffle').onclick = () => { shufflePlaylist(playlistId); };
   }, { tracks: true, art: item.art, playlistId: playlistKey, scrollTo, noThumbs: browseId.startsWith('MPRE') });
 }
 

@@ -21,7 +21,7 @@ function load(top, { statsOn = true } = {}) {
     append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; }, addEventListener(t, f) { this.handlers[t] = f; }, setAttribute() {},
   });
   const elements = {}, rows = [];
-  const context = vm.createContext({
+  const context = vm.createContext({ ArtistNames: require('../src/YTMusicDesktop/ui/names.js'),
     console, window: { addEventListener() {} }, document: { querySelectorAll: () => rows },
     $: (id) => (elements[id] = elements[id] || element()),
     make: (tag, cls, text) => { const e = element(tag, cls, text); if (/mixrow/.test(cls)) rows.push(e); return e; },

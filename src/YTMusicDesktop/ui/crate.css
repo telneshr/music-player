@@ -6,7 +6,7 @@
 .crate.bare .crateglow, .crate.loading .crateglow { display: none; }
 .herowrap { position: absolute; left: 0; top: 0; z-index: 20; width: var(--f); height: var(--f); }
 .hero, .face { box-shadow: 0 14px 40px rgba(0, 0, 0, .45), 18px 0 30px -10px rgba(0, 0, 0, .55); }
-.hero { position: relative; display: block; width: 100%; height: 100%; padding: 0; overflow: hidden; border-radius: 16px; background: var(--panel); }
+.hero { position: relative; display: block; width: 100%; height: 100%; padding: 0; overflow: hidden; border-radius: 22px; background: var(--panel); }
 .hero::after, .face::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); pointer-events: none; }
 .hero .heroart, .face img, .cratepick img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .cratepick { position: absolute; inset: 0; }
@@ -21,7 +21,7 @@
 .nosong .crate.pick #cratePlay { background: var(--accent); color: var(--ink); pointer-events: auto; }
 
 .sleeve { position: absolute; left: 0; top: 0; width: var(--f); height: var(--f); padding: 0; transform-origin: 0 0; background: none; transition: transform .7s var(--ease), opacity .45s ease; }
-.face { position: absolute; inset: 0; display: block; overflow: hidden; border-radius: 16px; background: var(--panel); transition: translate .2s var(--ease); }
+.face { position: absolute; inset: 0; display: block; overflow: hidden; border-radius: 22px; background: var(--panel); transition: translate .2s var(--ease); }
 /* Each record behind is darker than the one before, and shaded where it slips under it. */
 .sleeve .shade { position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(0, 0, 0, .7) var(--under, 0%), transparent calc(var(--under, 0%) + 26%)), rgba(0, 0, 0, var(--dim, 0)); transition: opacity .2s ease; pointer-events: none; }
 /* The one pointed at slides out whole (crate.js). Where there's no room for that, it only lifts. */
@@ -39,16 +39,15 @@
 .sleeve.leaving.gone { transform: translate(-70px, 10px) rotate(-4deg); }
 .crate.still .sleeve { transition: none; }
 
-/* Spotify's covers are shown as they are (its rules): their own small corners, nothing drawn over them,
-   and no shadow falling onto the one behind. */
-.sleeve.sp .face, .crate.spfront .hero { border-radius: 8px; }
+/* Spotify's covers are shown as they are (its rules): nothing drawn over them, and
+   no shadow falling onto the one behind. */
 .sleeve.sp .face::after, .crate.spfront .hero::after { display: none; }
 .sleeve.flat .face, .herowrap.flat .hero { box-shadow: 0 0 0 1px rgba(0, 0, 0, .6); }
 /* (So the play button stands beside the words instead of on the cover.) */
 .crate.spfront .heroplay { top: calc(var(--f) + 14px); right: 0; bottom: auto; width: 50px; height: 50px; border-radius: 25px; }
 .crate.spfront .heroplay .fi { width: 24px; height: 24px; }
 
-.crateempty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 16px; background: color-mix(in srgb, var(--panel) 70%, transparent); }
+.crateempty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 22px; background: color-mix(in srgb, var(--panel) 70%, transparent); }
 .crateempty .empty { margin: 0; padding: 0; }
 /* Nothing in it: lower. */
 .crate.bare { height: 232px; }
@@ -60,9 +59,9 @@
 .cratenow { display: flex; flex-direction: column; min-width: 0; }
 .cratesong { display: flex; flex-direction: column; min-width: 0; }
 .cratecap .herotitle { display: block; overflow: hidden; font-size: 22px; font-weight: 800; letter-spacing: -.01em; line-height: 28px; white-space: nowrap; text-overflow: ellipsis; }
-.cratecap .heroartist { display: block; overflow: hidden; color: var(--text-2); font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
-.cratestate { display: flex; gap: 12px; overflow: hidden; color: var(--muted); font-size: 13px; white-space: nowrap; }
-.cratecap.playing #heroLabel, .cratecap.pick .cratestate, .cratecap.loading .cratestate { display: none; }
+.cratecap .heroartist { display: block; margin-top: 2px; overflow: hidden; color: var(--text-2); font-size: 15px; line-height: 20px; white-space: nowrap; text-overflow: ellipsis; }
+.cratestate { display: block; overflow: hidden; color: var(--muted); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
+.cratestate[hidden], .cratecap.playing .cratestate, .cratecap.pick .cratestate, .cratecap.loading .cratestate { display: none; }
 .cratethen { display: flex; flex-direction: column; min-width: 0; padding-top: 5px; }
 .crateafter { color: var(--muted); font-size: 13px; }
 .cratenext { overflow: hidden; font-size: 15px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
