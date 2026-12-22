@@ -6,7 +6,7 @@ const C = require('../src/YTMusicDesktop/ui/controls.js');
 // A song in the middle of a playlist, on YouTube Music: everything works.
 const song = (more = {}) => ({
   source: 'youtube', id: 'v1', title: 'Paper Boats', dur: 200, shuffle: false, repeat: 'NONE',
-  page: { items: 20, at: 4, automix: true, off: [], ad: false }, ...more,
+  page: { items: 20, at: 4, endless: false, stops: false, off: [], ad: false }, ...more,
 });
 const ctx = (more = {}) => ({ downloadId: 'v1', downloadState: '', offline: false, ...more });
 const off = (s, c) => Object.keys(C.check(s, c)).filter((n) => C.check(s, c)[n]);
@@ -21,36 +21,42 @@ test('nothing playing: none works', () => {
 });
 
 test('one song on its own: nothing to shuffle and no next song', () => {
-  const alone = song({ page: page({ items: 1, at: 0, automix: false }) });
+  const alone = song({ page: page({ items: 1, at: 0, stops: true }) });
   assert.deepEqual(off(alone, ctx()), ['shuffle', 'next']);
   assert.equal(C.check(alone, ctx()).shuffle, 'Nothing to shuffle');
   // (Autoplay, or repeating the queue, still gives Next somewhere to go.)
   assert.deepEqual(off(song({ page: page({ items: 1, at: 0 }) }), ctx()), ['shuffle']);
-  assert.deepEqual(off(song({ repeat: 'ALL', page: page({ items: 1, at: 0, automix: false }) }), ctx()), ['shuffle']);
+  assert.deepEqual(off(song({ repeat: 'ALL', page: page({ items: 1, at: 0, stops: true }) }), ctx()), ['shuffle']);
 });
 
 test('last song of a playlist: next is off, shuffle still has other songs', () => {
-  assert.deepEqual(off(song({ page: page({ at: 19, automix: false }) }), ctx()), ['next']);
+  assert.deepEqual(off(song({ page: page({ at: 19, stops: true }) }), ctx()), ['next']);
 });
 
-test('a radio or mix: everything works', () => {
-  assert.deepEqual(off(song({ page: page({ items: 50, at: 0, automix: false }) }), ctx()), []);
+test('a radio or mix never runs out: everything works, even on the last song loaded', () => {
+  assert.deepEqual(off(song({ page: page({ items: 50, at: 0 }) }), ctx()), []);
+  assert.deepEqual(off(song({ page: page({ items: 50, at: 49, endless: true }) }), ctx()), []);
+  assert.deepEqual(off(song({ page: page({ items: 1, at: 0, endless: true }) }), ctx()), []);
+});
+
+test('Autoplay on with its suggestions not loaded yet: next stays usable', () => {
+  assert.deepEqual(off(song({ page: page({ at: 19 }) }), ctx()), []);
 });
 
 test('shuffle and repeat that are on can always be turned off', () => {
-  const s = song({ shuffle: true, repeat: 'ONE', page: page({ items: 1, at: 0, automix: false, off: ['shuffle', 'repeat'] }) });
+  const s = song({ shuffle: true, repeat: 'ONE', page: page({ items: 1, at: 0, stops: true, off: ['shuffle', 'repeat'] }) });
   assert.deepEqual(off(s, ctx()), ['next']);
   assert.deepEqual(off(s, ctx({ mix: { at: 0, count: 5 } })), []);
 });
 
 test('a mixed playlist: its own order, and no next on its last song', () => {
-  const s = song({ page: page({ items: 1, at: 0, automix: false, off: ['next'] }) });
+  const s = song({ page: page({ items: 1, at: 0, stops: true, off: ['next'] }) });
   assert.deepEqual(off(s, ctx({ mix: { at: 1, count: 5 } })), ['shuffle', 'repeat']);
   assert.deepEqual(off(s, ctx({ mix: { at: 4, count: 5 } })), ['shuffle', 'next', 'repeat']);
 });
 
 test('a song waiting to continue: the page’s own queue is not about it', () => {
-  const s = song({ page: page({ items: 1, at: 0, automix: false, off: ['shuffle', 'next', 'seek'] }) });
+  const s = song({ page: page({ items: 1, at: 0, stops: true, off: ['shuffle', 'next', 'seek'] }) });
   assert.deepEqual(off(s, ctx({ resuming: true })), ['shuffle']);
 });
 
@@ -73,7 +79,7 @@ test('download: not without the song on YouTube Music, and offline only what is 
 });
 
 test('adverts and songs of unknown length: no seeking', () => {
-  assert.deepEqual(off(song({ page: page({ ad: true }) }), ctx()), ['prev', 'next', 'seek']);
+  assert.deepEqual(off(song({ page: page({ ad: true }) }), ctx()), ['seek']);
   assert.deepEqual(off(song({ dur: 0 }), ctx()), ['seek']);
 });
 

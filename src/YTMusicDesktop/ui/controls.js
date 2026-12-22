@@ -32,7 +32,7 @@ const Controls = (() => {
         else if (ctx.mix) why.shuffle = 'Mixed playlists keep their own order';
         else if (off.has('shuffle')) why.shuffle = OTHERWISE;
         // (With one other song or none there's no order to change.)
-        else if (page.items > 0 && page.items < 3) why.shuffle = 'Nothing to shuffle';
+        else if (page.items > 0 && page.items < 3 && !page.endless) why.shuffle = 'Nothing to shuffle';
       }
       if (!repeating) {
         if (ctx.mix) why.repeat = 'Mixed playlists keep their own order';
@@ -40,18 +40,17 @@ const Controls = (() => {
       }
     }
 
-    if (ad) why.prev = why.next = why.seek = 'Not during an advert';
-    else {
-      if (ctx.mix) {
-        // (A mixed playlist's own next and previous: the page's don't matter.)
-        if (ctx.mix.at >= ctx.mix.count - 1) why.next = 'No next song';
-      } else {
-        if (off.has('prev')) why.prev = OTHERWISE;
-        if (off.has('next')) why.next = OTHERWISE;
-        else if (page.items > 0 && page.at >= 0 && page.at >= page.items - 1 && s.repeat !== 'ALL' && !page.automix) why.next = 'No next song';
-      }
-      if (!(s.dur > 0) || off.has('seek')) why.seek = OTHERWISE;
+    if (ctx.mix) {
+      // (A mixed playlist's own next and previous: the page's don't matter.)
+      if (ctx.mix.at >= ctx.mix.count - 1) why.next = 'No next song';
+    } else {
+      if (off.has('prev')) why.prev = OTHERWISE;
+      if (off.has('next')) why.next = OTHERWISE;
+      // (Only when the page says this queue ends here: on a radio, or with Autoplay on, more comes.)
+      else if (page.stops && page.at >= 0 && page.at >= page.items - 1 && s.repeat !== 'ALL') why.next = 'No next song';
     }
+    if (ad) why.seek = 'Not during an advert';
+    else if (!(s.dur > 0) || off.has('seek')) why.seek = OTHERWISE;
 
     if (!s.id) why.heart = OTHERWISE;
 
