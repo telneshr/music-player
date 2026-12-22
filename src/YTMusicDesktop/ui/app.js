@@ -1044,6 +1044,19 @@ function applyState(s) {
   if (!homeLocalReady) { homeLocalReady = true; if (typeof Mixes !== 'undefined') Mixes.onChange(renderHomeLocal); renderHomeLocal(); }
   if (s.signedIn && !homeLoaded) { homeLoaded = true; loadHome(); loadRailLists(); }
   if (real) Stats.note(s);
+  updateControls(s, dj);
+}
+
+// Dims the controls that can't work right now (controls.js decides).
+function updateControls(s, dj) {
+  const download = currentItem().id;
+  Controls.update(s, {
+    resuming, dj, offline,
+    mix: typeof Mixes !== 'undefined' ? Mixes.running : null,
+    shuffleAsked: performance.now() < shuffleAsked,
+    downloadId: download, downloadState: Downloads.stateOfSong(download),
+    looking: spotifyTwin.id === s.id && spotifyTwin.looking,
+  }, (name) => { if (name === 'download') Downloads.refreshCurrent(); });
 }
 
 // How far along a slider is, for the coloured part of its track.
@@ -2573,13 +2586,13 @@ document.addEventListener('pointerdown', (e) => {
 }, true);
 
 function heartPressed(anchor) {
-  if (!state.id) return;
+  if (!state.id || (Controls.why('heart') && !savePop)) return;
   if (savePop) { closeSavePop(true); return; }
   openSavePop(anchor instanceof Element ? anchor : null);
 }
 
 $('addClose').addEventListener('click', () => $('addDialog').close());
-$('like').addEventListener('click', () => Motion.pop($('like')));
+$('like').addEventListener('click', () => { if (!Controls.why('heart')) Motion.pop($('like')); });
 $('like').setAttribute('aria-haspopup', 'dialog');
 $('confirmNo').addEventListener('click', () => $('confirmDialog').close());
 // The bar's playlist button opens the same "Save to" list as the heart, over itself.
@@ -4502,6 +4515,7 @@ window.chrome.webview.addEventListener('message', (e) => {
 // ---------- controls ----------
 all('[data-toggle]').forEach((b) => b.addEventListener('click', togglePlay));
 all('[data-cmd]').forEach((b) => b.addEventListener('click', () => {
+  if (Controls.why(b.dataset.cmd)) return;
   if (resuming && (b.dataset.cmd === 'next' || b.dataset.cmd === 'prev')) resumeNow();
   else send(b.dataset.cmd);
 }));
@@ -4760,7 +4774,7 @@ window.addEventListener('mousemove', wakeBigBar);
 const backOne = () => { if (bigLyrics) setBigLyrics(false); else goBack(); };
 
 function seekBy(seconds) {
-  if (!state.title) return;
+  if (!state.title || Controls.why('seek')) return;
   const pos = state.playing ? state.pos + (performance.now() - state.at) / 1000 : state.pos;
   const to = Math.max(0, state.dur ? Math.min(pos + seconds, state.dur - 1) : pos + seconds);
   state.pos = to; state.at = performance.now();
@@ -5054,11 +5068,11 @@ function onKey(e) {
     return;
   }
   const key = e.key.toLowerCase();
-  if (key === 'n' || key === 'p') { if (resuming) resumeNow(); else send(key === 'n' ? 'next' : 'prev'); }
+  if (key === 'n' || key === 'p') { if (Controls.why(key === 'n' ? 'next' : 'prev')) return; if (resuming) resumeNow(); else send(key === 'n' ? 'next' : 'prev'); }
   else if (key === 'l') heartPressed();
-  else if (key === 'd') { const item = currentItem(); if (item.id) Downloads.pressSong(item); else if (state.id) toast(noTwinText()); }
+  else if (key === 'd') { const item = currentItem(); if (item.id) { if (Controls.why('download')) toast(Controls.why('download')); else Downloads.pressSong(item); } else if (state.id) toast(noTwinText()); }
   else if (key === 's') document.querySelector('[data-shuffle]').click();
-  else if (key === 'r') send('repeat');
+  else if (key === 'r') { if (!Controls.why('repeat')) send('repeat'); }
   else if (key === 'f' || e.key === 'F11') { e.preventDefault(); setBigLyrics(!bigLyrics); }
   else if (key === '/') { e.preventDefault(); openSearch(); }
   else if (key === 'm') {

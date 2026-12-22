@@ -97,6 +97,21 @@
     return !!(st && st.queue && st.queue.shuffleEnabled);
   };
 
+  // What the page can do right now, for dimming the controls that can't work (ui/controls.js).
+  const controlFacts = () => {
+    const items = queueItems(), store = queueStore(), queue = store && store.getState().queue;
+    const bar = $('ytmusic-player-bar');
+    // (Shuffle and repeat are presses on the page's own buttons: without one, or with it off, nothing happens.)
+    const dead = (name) => { const b = bar && bar.querySelector('.' + name); return !!bar && (!b || b.disabled || b.getAttribute('aria-disabled') === 'true'); };
+    return {
+      items: items.length,
+      at: items.findIndex((it) => { const r = renderer(it); return r && r.selected; }),
+      automix: !!(queue && queue.autoplay && automixItems().length),
+      off: ['shuffle', 'repeat'].filter(dead),
+      ad: adOn(),
+    };
+  };
+
   const sendState = () => {
     const p = player(), v = video(), m = navigator.mediaSession.metadata;
     const art = (m && m.artwork) || [];
@@ -120,6 +135,7 @@
       volume: p && p.getVolume ? p.getVolume() : 100,
       liked: !!(like && like.getAttribute('like-status') === 'LIKE'),
       eq: eq.key,
+      page: controlFacts(),
       at: Date.now(), // when the position was read (it can reach the interface a moment later)
     });
   };
