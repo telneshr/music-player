@@ -193,8 +193,8 @@ body[data-playing=shelf]:not(.biglyrics) #view-playing {
 }
 
 /* ---------- Settings: a small drawing of each ---------- */
-.playpick { display: flex; flex-wrap: wrap; gap: 12px; }
-.playtile { flex: 0 1 170px; min-width: 120px; display: flex; flex-direction: column; gap: 8px; padding: 6px 6px 9px; border: 2px solid transparent; border-radius: 16px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; }
+.playpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.playtile { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 6px 6px 9px; border: 2px solid transparent; border-radius: 16px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; }
 .playtile:hover { background: var(--hover); color: var(--text); }
 .playtile[aria-checked=true] { border-color: var(--text); color: var(--text); background: var(--hover); }
 .playview { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: 10px; background: #0f0f12; overflow: hidden; }
