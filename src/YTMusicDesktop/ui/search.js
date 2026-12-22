@@ -11,7 +11,7 @@ const Search = (() => {
   // ---------- your own music, from what's already kept on this PC ----------
   const Mine = (() => {
     const STALE_MS = 60000;
-    let index = [], builtAt = -STALE_MS, builtFrom = -1, building = false;
+    let index = [], builtAt = -STALE_MS, builtFrom = -1, building = false, waiting = false;
 
     // `play`: how often it was heard here, so the version you listen to goes first.
     function build() {
@@ -55,14 +55,23 @@ const Search = (() => {
       });
       return out;
     }
-    function ready() {
-      if (building || (builtFrom === Lists.version && performance.now() - builtAt < STALE_MS)) return index;
+    function rebuild() {
+      waiting = false;
+      if (building) return;
       building = true;
+      builtFrom = Lists.version;
       try { index = build(); } catch (err) { console.warn('search: your own music could not be read', err); } finally { building = false; }
       builtAt = performance.now();
-      builtFrom = Lists.version;
+    }
+    // Reading everything takes a tenth of a second with 15,000 songs, so it's done while nothing else is going
+    // on, and what was read before is used until then: typing never waits for it.
+    function ready() {
+      if (builtFrom === Lists.version && performance.now() - builtAt < STALE_MS) return index;
+      if (builtFrom < 0) rebuild();
+      else if (!waiting) { waiting = true; requestIdleCallback(rebuild, { timeout: 1000 }); }
       return index;
     }
+    setTimeout(() => requestIdleCallback(ready), 6000);
 
     // 4: named just that. 3: its name starts with it. 2: every word is in its name. 1: in its name or artist.
     const starts = (texts, w) => texts.some((t) => t.startsWith(w));
@@ -114,6 +123,14 @@ const Search = (() => {
   let rows = [], active = -1, asked = '', askTimer = 0, suggested = { for: '', texts: [], items: [] };
   const suggestions = new Map();
 
+  function choose(o) {
+    closeDrop();
+    o.run();
+    if (o.key.startsWith('q:')) return;
+    // (A song or playlist, not a search: what was typed has done its job.)
+    box.blur();
+    box.value = current === 'search' ? lastQuery : '';
+  }
   function rowOf(o) {
     const b = make('div', 'sdrow');
     b.setAttribute('role', 'option');
@@ -134,7 +151,7 @@ const Search = (() => {
       txt.append(sub);
     }
     b.append(pic, txt);
-    b.addEventListener('click', () => { closeDrop(); o.run(); });
+    b.addEventListener('click', () => choose(o));
     b.addEventListener('pointermove', () => { if (rows[active] !== o) setActive(rows.indexOf(o)); });
     if (o.forget) {
       const x = make('button', 'ib sdforget');
@@ -249,10 +266,7 @@ const Search = (() => {
     }
     if (e.key === 'Enter' && rows[active]) {
       e.preventDefault();
-      const r = rows[active];
-      closeDrop();
-      r.run();
-      if (!r.key.startsWith('q:')) box.blur();
+      choose(rows[active]);
       return;
     }
     if (e.key === 'Delete' && rows[active] && rows[active].forget) { e.preventDefault(); rows[active].forget(); showDrop(); return; }
@@ -311,17 +325,23 @@ const Search = (() => {
     // The first good answer, then a moment for the other: drawn once, so no row moves under the mouse.
     await Promise.race([Promise.all(asks), Promise.any(asks.map((a) => a.then((m) => (m.ok ? m : Promise.reject(m))))).catch(() => Promise.all(asks))]);
     await Promise.race([Promise.all(asks), pause(SECOND_WAIT_MS)]);
+    // The answer a filter is about is always waited for: without the one of everything there's no best match,
+    // no artists, albums or videos. The songs show meanwhile, and stay where they are.
+    const needed = filter === 'playlists' ? Promise.all(asks) : asks[0];
+    let early = null;
+    if (!got[FILTERS[filter][0]] && filter === 'all' && got.songs && got.songs.ok && live()) early = drawEarly(slot, rank({ songs: got.songs.shelves }, query));
+    await needed;
     if (!live()) return;
     slot.removeAttribute('aria-busy');
     if (!Object.values(got).some((m) => m.ok)) { slot.replaceChildren(problem(query, Object.values(got))); return; }
     const shelves = (f) => (got[f] && got[f].ok ? got[f].shelves : []);
     const found = () => rank({ all: shelves('all'), songs: shelves('songs'), other: shelves('other'), artists: shelves('artists'), albums: shelves('albums') }, query);
-    if (filter === 'all') drawAll(slot, found(), live, account);
+    if (filter === 'all') drawAll(slot, found(), live, account, early);
     else if (filter === 'songs') drawSongs(slot, found(), shelves('songs'), account);
     else drawList(slot, filter, FILTERS[filter].map(shelves), account);
     Motion.reveal(slot);
     // An answer that comes later only adds songs at the end of the list.
-    if (Object.keys(got).length < asks.length && slot.addLate) Promise.all(asks).then(() => { if (live()) slot.addLate(found()); });
+    if (Object.keys(got).length < asks.length) Promise.all(asks).then(() => { if (!live()) return; slot.late = found(); if (slot.addLate) slot.addLate(slot.late); });
   }
 
   // What went wrong, and what can be done about it.
@@ -371,13 +391,24 @@ const Search = (() => {
   }
 
   // ---- everything ----
-  function drawAll(slot, r, live, account) {
-    if (!r.top) { slot.replaceChildren(emptyState('No results', 'Try another spelling, or fewer words.')); return; }
+  // The songs alone, while the rest is still on its way.
+  function drawEarly(slot, r) {
+    if (!r.songs.length) return null;
+    const layout = make('div', 'searchlay'), side = make('div', 'searchlist'), list = make('div', 'tracks'), shown = new Set();
+    const good = r.songs.filter((g) => g.related), use = (good.length >= 4 ? good : r.songs).slice(0, SONG_ROWS);
+    use.forEach((g) => { shown.add(g.item.id); list.append(songGroup(g)); });
+    side.append(rowHead('Songs', false, () => run(lastQuery, { filter: 'songs' })), list);
+    layout.append(skeletonCard(), side);
+    slot.replaceChildren(layout, skeletonRow('Albums'));
+    return { side, list, shown };
+  }
+  function drawAll(slot, r, live, account, early) {
+    const top = r.top;
+    if (!top) { slot.replaceChildren(emptyState('No results', 'Try another spelling, or fewer words.')); return; }
     const kind = kindOf(r.top), isArtist = kind === 'artist', layout = make('div', 'searchlay');
-    const side = make('div', 'searchlist'), list = make('div', 'tracks');
+    const { side, list, shown } = early || { side: make('div', 'searchlist'), list: make('div', 'tracks'), shown: new Set() };
     const card = topCard(r, isArtist);
     layout.append(card.el, side);
-    const shown = new Set();
     const songs = (groups) => groups.filter((g) => g.item !== r.top && !shown.has(g.item.id)).map((g) => { shown.add(g.item.id); return songGroup(g); });
     const head = (title, more) => rowHead(title, false, more);
     const allSongs = () => run(lastQuery, { filter: 'songs' });
@@ -389,10 +420,13 @@ const Search = (() => {
     const topOwn = r.topVersions.length && r.topIsSong ? versionsOf(r.topVersions, 'More versions of this song') : null;
     const rest = () => {
       const good = r.songs.filter((g) => g.related), use = good.length >= 4 ? good : r.songs;
-      side.replaceChildren(head('Songs', allSongs), list);
-      list.replaceChildren(...(topOwn ? [topOwn] : []), ...songs(use.slice(0, SONG_ROWS + 1)).slice(0, SONG_ROWS));
+      const add = (groups) => { const free = SONG_ROWS - list.children.length; if (free > 0) list.append(...songs(groups.filter((g) => g.item !== top && !shown.has(g.item.id)).slice(0, free))); };
+      // (Rows already on screen stay where they are; there's only more under them.)
+      if (!early) { side.replaceChildren(head('Songs', allSongs), list); list.replaceChildren(...(topOwn ? [topOwn] : [])); }
+      add(use);
       if (!list.children.length) side.replaceChildren(make('p', 'note', 'No songs found.'));
-      slot.addLate = (late) => { const free = SONG_ROWS - list.children.length; if (free > 0) list.append(...songs(late.songs.filter((g) => g.related)).slice(0, free)); };
+      slot.addLate = (late) => { add(late.songs.filter((g) => g.related)); if (list.children.length && !list.isConnected) side.replaceChildren(head('Songs', allSongs), list); };
+      if (slot.late) slot.addLate(slot.late);
     };
     const others = (albums, extra = []) => {
       const artists = r.artists.filter((i) => i !== r.top), videos = r.videos.filter((v) => v !== r.top);
@@ -403,7 +437,7 @@ const Search = (() => {
     if (!isArtist) { rest(); others(foundAlbums); return; }
 
     // An artist: their most played songs and their albums, from their own page.
-    side.replaceChildren(head('Top songs', () => openItem(r.top)), skeletonRows(5));
+    if (!early) side.replaceChildren(head('Top songs', () => openItem(r.top)), skeletonRows(5));
     sections.replaceChildren(skeletonRow('Albums'));
     Promise.race([fetchData({ kind: 'browse', browseId: browseIdOf(r.top), forSearch: !account, typed: true }), pause(ARTIST_WAIT_MS).then(() => ({ ok: false }))]).then((m) => {
       if (!live()) return;
@@ -413,7 +447,7 @@ const Search = (() => {
       const isAlbums = (s) => s.items.length > 0 && s.items.every((i) => /^MPRE/.test(browseIdOf(i)));
       const albumShelves = page.filter(isAlbums).slice(0, 2);
       if (m.ok && m.header) card.artist(m.header);
-      if (best) {
+      if (best && !early) {
         side.replaceChildren(head('Top songs', () => openItem(r.top)), list);
         const its = best.items.filter((i) => i.id);
         its.forEach((i) => shown.add(i.id));
@@ -537,9 +571,13 @@ const Search = (() => {
     }
     return list;
   }
-  function skeleton() {
-    const layout = make('div', 'searchlay'), top = make('div', 'topresult skelcard');
+  function skeletonCard() {
+    const top = make('div', 'topresult skelcard');
     top.append(make('i', 'topart'), make('i', 'skelln'), make('i', 'skelln short'));
+    return top;
+  }
+  function skeleton() {
+    const layout = make('div', 'searchlay'), top = skeletonCard();
     const side = make('div', 'searchlist');
     side.append(rowHead('Songs'), skeletonRows(SONG_ROWS));
     layout.append(top, side);
