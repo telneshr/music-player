@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="fonts/cover-fonts.css">
 <link rel="stylesheet" href="fonts/manrope.css">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="crate.css">
 </head>
 <body>
 <!-- Google's Material Symbols (Apache License 2.0), drawn wherever <use href="#i-…"> points. -->
@@ -126,31 +127,32 @@
       <h1 class="sr">Home</h1>
       <div class="homewrap" id="homeWrap">
         <div class="hometop" id="homeTop">
-          <div class="quickhead">
-            <h2 class="sec" id="homeQuickH" hidden>Quick picks</h2>
+          <div class="crate loading" id="crate">
+            <div class="crateglow" aria-hidden="true"></div>
+            <div class="herowrap">
+              <button class="hero" id="heroOpen" type="button" aria-label="Open now playing">
+                <img class="heroart" data-art alt="" hidden>
+                <span class="heroart empty" data-noart></span>
+                <span class="cratepick" id="cratePick" hidden></span>
+              </button>
+              <button class="pb heroplay" data-toggle type="button" aria-label="Play">
+                <svg class="fi" data-iplay aria-hidden="true"><use href="#i-play"/></svg>
+                <svg class="fi" data-ipause hidden aria-hidden="true"><use href="#i-pause"/></svg>
+              </button>
+              <button class="pb heroplay" id="cratePlay" type="button" aria-label="Play" hidden><svg class="fi" aria-hidden="true"><use href="#i-play"/></svg></button>
+            </div>
+            <div class="crateback" id="crateBack"></div>
+            <div class="crateempty" id="crateEmpty" hidden></div>
+          </div>
+          <div class="cratecap loading" id="crateCap">
+            <div class="cratenow">
+              <span class="cratesong" id="crateSong"><span class="herotitle" data-title>Nothing playing</span><span class="heroartist" data-artist></span></span>
+              <span class="cratesong" id="cratePicked" hidden><span class="herotitle" id="pickTitle" data-notr></span><span class="heroartist" id="pickSub" data-notr></span></span>
+              <span class="cratestate"><span id="heroLabel" data-tr>Pick up where you left off</span><span id="heroFrom" hidden><span data-tr>From</span> <span id="heroFromName" data-notr></span></span></span>
+            </div>
+            <div class="cratethen"><span class="crateafter" id="crateAfter" data-tr></span><span class="cratenext" id="crateNext" data-notr></span></div>
             <button class="btn small" id="homeCustomize" type="button"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Customize Home</button>
           </div>
-          <div class="herowrap">
-            <button class="hero" id="heroOpen" type="button" aria-label="Open now playing">
-              <img class="heroglow" data-art alt="" hidden>
-              <img class="heroart" data-art alt="" hidden>
-              <span class="heroart empty" data-noart></span>
-              <span class="herotext">
-                <span class="herolabelrow"><span class="minibars"></span><span class="t2 herolabel" id="heroLabel" data-tr>Pick up where you left off</span></span>
-                <span class="t1 herotitle" data-title>Nothing playing</span>
-                <span class="t2 heroartist" data-artist></span>
-                <span class="t2 herofrom" id="heroFrom" hidden><span data-tr>From</span> <span id="heroFromName" data-notr></span></span>
-                <span class="heroprog"><span class="t2 herotime" data-pos>0:00</span><span class="herobar"><i data-heroprog></i></span><span class="t2 herotime" data-dur>0:00</span></span>
-              </span>
-            </button>
-            <button class="pb heroplay" data-toggle type="button" aria-label="Play">
-              <svg class="fi" data-iplay aria-hidden="true"><use href="#i-play"/></svg>
-              <svg class="fi" data-ipause hidden aria-hidden="true"><use href="#i-pause"/></svg>
-            </button>
-          </div>
-          <section id="homeQuick" class="homequick" aria-labelledby="homeQuickH" hidden>
-            <div id="homeQuickGrid" class="quickgrid"></div>
-          </section>
         </div>
         <div id="homeRows" class="homeslot"></div>
         <div id="homeBody" class="homeslot"></div>
@@ -882,7 +884,7 @@
 
 <dialog id="homeDialog" class="editor small homepick" aria-labelledby="homeDialogH">
   <h2 class="sec first" id="homeDialogH">Customize Home</h2>
-  <p class="t2 wrap">Choose which rows Home shows under Quick picks, and in what order.</p>
+  <p class="t2 wrap">Choose which rows Home shows under the covers, and in what order.</p>
   <div id="homeDialogBody"></div>
   <div class="editbtns"><span class="spacer"></span><button class="btn primary" id="homeDialogDone" type="button">Done</button></div>
 </dialog>
@@ -954,6 +956,8 @@
 <script src="lists.js"></script>
 <script src="search.js"></script>
 <script src="downloads.js"></script>
+<script src="lang-hr-home.js"></script>
+<script src="crate.js"></script>
 <script src="blob.js"></script>
 <script src="sphere.js"></script>
 <script src="shapes.js"></script>

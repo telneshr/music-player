@@ -268,6 +268,23 @@ const Stats = (() => {
     return list;
   }
 
+  // Songs played often and then not for three weeks, most played first: Home's "Not played lately".
+  function forgotten(max = 20) {
+    const since = dayKey(new Date(Date.now() - 21 * 86400000));
+    const heard = new Set(Object.keys(data.days).filter((d) => d >= since).flatMap((d) => Object.keys(data.days[d])));
+    const lately = new Map(); // title → the songs heard since, as compared by name (the other service's too)
+    heard.forEach((id) => {
+      const song = data.songs[id];
+      if (!song || !song.t) return;
+      const name = nameOf(song);
+      lately.set(name.core, [...(lately.get(name.core) || []), name]);
+    });
+    return summary(0).songs
+      .filter((x) => x.p >= 3 && x.song.t && !heard.has(x.id) && !(lately.get(nameOf(x.song).core) || []).some((n) => sameSong(n, nameOf(x.song))))
+      .sort((a, b) => b.p - a.p || b.s - a.s).slice(0, max)
+      .map((x) => ({ id: x.id, title: x.song.t, artist: x.song.a || '', art: x.song.art || '', artists: linksOf(x.song) }));
+  }
+
   // Most played first (songs and artists), for Home: this month (days = 30) or all time (days = 0). A song
   // needs one counted play; plays decide, listening time breaks a tie.
   function top(days, max = 20) {
@@ -394,5 +411,5 @@ const Stats = (() => {
   }));
   window.addEventListener('beforeunload', save);
 
-  return { note, render, save, handOver, takeOver, recent, top, songs: () => data.songs };
+  return { note, render, save, handOver, takeOver, recent, top, forgotten, songs: () => data.songs };
 })();

@@ -1161,6 +1161,7 @@ function applyQueue(items, autoplay = autoNow) {
   if (nowId !== queueShownId) { queueShownId = nowId; $('queue').scrollTop = 0; }
   prepareNextCover();
   tellUpcomingSong();
+  if (typeof Crate !== 'undefined') Crate.render();
 }
 
 async function queueAct(query, failure, success) {
@@ -1261,8 +1262,6 @@ function tick() {
     tickShown = key;
     all('[data-seek]').forEach((e) => { if (!state.seeking) e.value = Math.floor(shown); });
     all('[data-pos]').forEach((e) => { e.textContent = fmt(shown); });
-    const done = state.dur ? Math.max(0, Math.min(1, shown / state.dur)) : 0;
-    all('[data-heroprog]').forEach((e) => e.style.setProperty('--p', String(done)));
   }
   // Just after the next second starts, and at least 5 times a second to catch a seek or a pause.
   setTimeout(tick, state.playing ? Math.max(16, Math.min(200, (1 - (shown % 1)) * 1000 + 8)) : 200);
@@ -2728,12 +2727,13 @@ function homeEntries(item) {
 // The rows chosen (kept on this PC, in homeRows). The built-in rows are on until switched off; one row for
 // each playlist (YouTube's by id, Spotify's by id) and YouTube's other rows (by title) are off until switched
 // on. `order` is the order set in "Customize Home" (rows not in it follow in the usual order).
-const HOME_BUILTIN = ['listenAgain', 'recent', 'topSongs', 'myLists', 'topArtists', 'liked'];
+const HOME_BUILTIN = ['myLists', 'forgotten', 'listenAgain', 'recent', 'topSongs', 'topArtists', 'liked'];
 function homeChoice() {
   const c = stored('homeRows', null) || {};
   const list = (v) => (Array.isArray(v) ? v : []);
   return {
     v: 2,
+    forgotten: c.forgotten !== false,
     listenAgain: c.listenAgain !== false,
     recent: c.recent !== false,
     topSongs: c.v === 2 && c.topSongs === true, // (off unless chosen; v2: choices saved before 2026-12-14 kept these on by default)
@@ -2821,6 +2821,7 @@ function showHeroContext(s) {
   const from = s.title && !resuming ? playingFrom(s) : '';
   if ($('heroFrom').hidden === !!from) $('heroFrom').hidden = !from;
   setText($('heroFromName'), from);
+  if (typeof Crate !== 'undefined') Crate.render();
 }
 
 // ---------- what can sit on Home: lists, mixed playlists and songs, all as the same kind of entry ----------
@@ -3057,52 +3058,6 @@ function coverBox(e, cls, size) {
   return ph;
 }
 
-// ---------- Quick picks: six big tiles beside the song playing (3 across and 2 down on a wide window) ----------
-const quickCols = () => ($('homeWrap').clientWidth >= 1500 ? 3 : 2); // (the width the styles switch at)
-let quickColsNow = 2;
-function quickEntries(want) {
-  const seen = new Set(), picks = [];
-  const add = (e) => { if (e && e.key && !seen.has(e.key) && picks.length < want) { seen.add(e.key); picks.push(e); } };
-  const lists = (items) => items.filter((i) => browseIdOf(i) && i.title && !isArtistItem(i) && !isHidden(i)).map(listEntry);
-  const mixes = typeof Mixes !== 'undefined' ? Mixes.shown().map(mixEntry) : [];
-  // One of each kind in turn, so lists opened lately, your playlists, Spotify's and the mixed ones all get a place.
-  const sources = [lists(homeRecent), lists(railItems), spotifyHomeLists().map(spListEntry), mixes];
-  for (let at = 0; picks.length < want && sources.some((s) => s.length > at); at++) sources.forEach((s) => add(s[at]));
-  const albums = typeof Lists !== 'undefined' && Lists.get('albums');
-  if (albums) lists(albums.shelves.flatMap((s) => s.items)).forEach(add);
-  // Still not full: the songs played lately.
-  if (typeof Stats !== 'undefined') Stats.recent(30).forEach((x) => add(songEntry(x)));
-  return picks;
-}
-function renderQuickPicks() {
-  const cols = quickColsNow = quickCols();
-  let picks = quickEntries(6);
-  // A full last row, never a hole: 7 picks across 3 columns show 6.
-  if (picks.length > cols) picks = picks.slice(0, picks.length - (picks.length % cols));
-  const sig = cols + '|' + picks.map((p) => p.key + (p.mix ? coverKey(p.mix) : p.art || '')).join(',');
-  const grid = $('homeQuickGrid');
-  $('homeQuick').hidden = $('homeQuickH').hidden = !picks.length;
-  $('homeTop').classList.toggle('noquick', !picks.length);
-  if (grid.dataset.sig === sig) return;
-  grid.dataset.sig = sig;
-  grid.style.setProperty('--qc', String(Math.max(1, Math.min(cols, picks.length))));
-  grid.style.setProperty('--qr', String(Math.max(1, Math.ceil(picks.length / cols))));
-  grid.replaceChildren(...picks.map((e) => {
-    const b = make('button', 'quicktile');
-    b.type = 'button';
-    b.addEventListener('click', e.open);
-    if (e.item && !e.mix) attachMenu(b, e.item);
-    const name = make('span', 'quickname', e.title);
-    name.title = e.title;
-    name.dataset.notr = '';
-    b.append(coverBox(e, 'quickart', 120), name);
-    if (e.spotify) { const mark = svgIcon('spotify', 'ic spmark'); b.append(mark); }
-    return b;
-  }));
-}
-// The window growing or shrinking past 1500px changes how many tiles fit across.
-new ResizeObserver(() => { if (quickCols() !== quickColsNow) renderQuickPicks(); }).observe($('homeWrap'));
-
 // ---------- the rows made from telnes' own data: they don't wait for YouTube ----------
 const HOME_ROW_ITEMS = 20, HOME_STALE = 30 * 60000;
 const songsOfShelves = (shelves) => shelves.flatMap((s) => s.items).filter((i) => !(i.endpoint && i.endpoint.browseEndpoint));
@@ -3219,10 +3174,12 @@ function buildHomeRow(key, choice) {
     }
     case 'topArtists': return topArtistsRow(choice.topAll);
     case 'liked': return likedRow();
-    case 'myLists': {
-      const lists = railItems.filter((i) => !isHidden(i)), mixes = typeof Mixes !== 'undefined' ? Mixes.shown() : [], sp = spotifyHomeLists();
-      const sig = lists.map(browseIdOf).join(',') + '|' + mixes.map((m) => m.id + m.name + m.songs.length + coverKey(m)).join(',') + '|' + sp.map((p) => p.id + p.name + p.art + p.count).join(',');
-      return cachedRow('lists', sig, () => homeRow('Your playlists', [...mixes.map(mixEntry), ...lists.map(listEntry), ...sp.map(spListEntry)]));
+    case 'myLists': return typeof Crate !== 'undefined' ? Crate.playlists() : null;
+    case 'forgotten': {
+      const songs = Stats.forgotten(HOME_ROW_ITEMS);
+      if (songs.length < 4) return null;
+      // (A Spotify song gets no play button over its cover: Spotify's rules. Pressing the cover plays it.)
+      return cachedRow('forgotten', songs.map((x) => x.id).join(','), () => homeRow('Not played lately', songs.map(songEntry).map((e) => (e.sp ? { ...e, play: null } : e))));
     }
   }
   const id = key.slice(3);
@@ -3237,7 +3194,10 @@ function renderHomeRows() {
   const nodes = orderedKeys(homeKeys(choice), choice.order).map((k) => buildHomeRow(k, choice)).filter(Boolean);
   setNodes($('homeRows'), nodes);
 }
-function renderHomeLocal() { renderQuickPicks(); renderHomeRows(); }
+function renderHomeLocal() {
+  if (typeof Crate !== 'undefined') Crate.render(true);
+  renderHomeRows();
+}
 if (typeof Mixes !== 'undefined') Mixes.onChange(renderHomeLocal);
 
 let homeShelves = [], homeRequest = null, homeLocalReady = false;
@@ -3264,6 +3224,7 @@ function renderHome(shelves, req) {
   const [first] = homeShelves;
   Object.assign(homeYt, { loaded: true, listen: first ? homeRow('Listen again', songsFirst(first.items).slice(0, 24).map(entryOfItem)) : null, shelves: new Map() });
   renderHomeRows();
+  if (typeof Crate !== 'undefined') Crate.render();
   if (homeYt.listen && req.options.scrollTo === undefined) Motion.reveal(homeYt.listen);
 }
 
@@ -3273,7 +3234,8 @@ const HOME_ROW_INFO = {
   listenAgain: ['Listen again', 'Songs YouTube thinks you want to hear again.'],
   recent: ['Recently played', 'Songs you played lately in telnes, newest first.'],
   topSongs: ['Your top songs', 'The songs you played most, this month or of all time.'],
-  myLists: ['Your playlists', 'Your playlists, mixed playlists and Spotify playlists, as covers.'],
+  myLists: ['Your playlists', 'Your playlists, mixed playlists and Spotify playlists, as tiles.'],
+  forgotten: ['Not played lately', 'Songs you played often, but not in the last three weeks.'],
   topArtists: ['Your top artists', 'The artists you played most, as round pictures.'],
   liked: ['Liked songs', 'The songs you liked on YouTube Music.'],
 };
@@ -4352,7 +4314,7 @@ setInterval(() => {
 $('openPage').addEventListener('click', () => { setNavMenu(false); send('showPage'); });
 $('openSpotify').addEventListener('click', () => { setNavMenu(false); send('showSpotify'); });
 $('barNow').addEventListener('click', () => showView('playing'));
-$('heroOpen').addEventListener('click', () => showView('playing'));
+$('heroOpen').addEventListener('click', () => { if (!Crate.front()) showView('playing'); });
 $('detailArt').addEventListener('load', refreshAmbient);
 $('back').addEventListener('click', goBack);
 all('[data-back]').forEach((b) => b.addEventListener('click', goBack));

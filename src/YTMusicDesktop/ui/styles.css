@@ -102,7 +102,6 @@ h1, h2, p { margin: 0; }
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M287-167q-47-47-47-113t47-113q47-47 113-47 23 0 42.5 5.5T480-418v-382q0-17 11.5-28.5T520-840h160q17 0 28.5 11.5T720-800v80q0 17-11.5 28.5T680-680H560v400q0 66-47 113t-113 47q-66 0-113-47Z'/%3E%3C/svg%3E") center / 40% no-repeat; }
 .npart[data-noart]::after { -webkit-mask-size: 26%; mask-size: 26%; opacity: .4; }
 /* Nothing loaded: nothing to play, so the play buttons and the controls rest. */
-.nosong .herolabelrow { display: none; }
 .nosong .pb { background: var(--raise); color: var(--muted); pointer-events: none; }
 .nosong [data-cmd] { opacity: .45; pointer-events: none; }
 .lab { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
@@ -526,62 +525,16 @@ input[data-volume]:active::-webkit-slider-thumb { width: 2px; }
 
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* ---------- home: the current song and Quick picks side by side, then rows of square covers ---------- */
+/* ---------- home: the crate (crate.css), then rows of square covers ---------- */
 .homewrap { container: home / inline-size; }
-/* (Stacked: the song, the Quick picks heading with its pill, the tiles.) */
-.hometop { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "hero" "qh" "quick"; gap: 12px 28px; }
-.quickhead { grid-area: qh; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 8px; }
-.quickhead .sec { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.quickhead .btn { margin-left: auto; }
-.herowrap { grid-area: hero; position: relative; min-width: 0; }
-.homequick { grid-area: quick; display: flex; flex-direction: column; min-width: 0; }
-.hero { position: relative; display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 24px; width: 100%; height: 100%; padding: 20px; overflow: hidden; border-radius: 22px; background: var(--panel); text-align: left; }
-.heroglow { position: absolute; inset: -30%; width: 160%; height: 160%; max-width: none; object-fit: cover; filter: blur(46px) saturate(1.5) brightness(.6); }
-.hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--bg) 55%, transparent)); }
-.heroart { position: relative; z-index: 1; display: block; width: 180px; height: 180px; flex: none; object-fit: cover; border-radius: 10px; box-shadow: 0 14px 40px rgba(0, 0, 0, .45); }
-.herotext { position: relative; z-index: 1; display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; align-self: stretch; }
-.herolabel { color: var(--text); font-weight: 600; }
-.herotitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; font-size: 24px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
-.heroartist { color: var(--text); font-size: 14px; }
-.herofrom { color: var(--text-2); font-size: 13px; }
-.heroprog { display: flex; align-items: center; gap: 12px; margin: 16px 66px 0 0; }
-.herotime { flex: none; color: var(--text-2); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.herobar { position: relative; flex: 1; height: 4px; overflow: hidden; border-radius: 999px; background: rgba(255, 255, 255, .22); }
-.herobar i { position: absolute; inset: 0; width: 100%; border-radius: 999px; background: var(--accent); transform-origin: 0 50%; scale: var(--p, 0) 1; transition: scale .3s linear; }
-.nosong .heroprog { display: none; }
-.heroplay { position: absolute; right: 20px; bottom: 20px; z-index: 2; width: 50px; height: 50px; border-radius: 25px; }
+/* The song and what stands behind it, and the playlist tiles, are in crate.css. */
 .homeslot { min-width: 0; }
 
-.quickgrid { display: grid; grid-template-columns: repeat(var(--qc, 2), minmax(0, 1fr)); grid-auto-rows: 56px; gap: 12px; }
-.quicktile { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 0; height: 100%; padding-right: 12px; overflow: hidden; border-radius: 10px; background: var(--panel); color: var(--text); text-align: left; transition: background-color .12s ease; }
-.quicktile:hover { background: var(--raise); }
-.quicktile .quickart { display: block; flex: none; width: auto; height: 100%; aspect-ratio: 1; object-fit: cover; background: var(--raise); contain: size; }
-/* (contain: size — the picture's own pixel size must not decide how tall the tile is.) */
-.quicktile .quickart.ph { display: flex; align-items: center; justify-content: center; background: var(--raise); color: var(--muted); }
-.quicktile .spmark { width: 16px; height: 16px; color: var(--muted); }
-.quickart.ph .fi { width: 50%; height: 50%; }
-.quicktile .quickname { min-width: 0; flex: 1; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* Wide enough for the song and the tiles side by side: the tiles' three rows share the card's height. */
-@container home (min-width: 960px) {
-  .hometop { grid-template-columns: minmax(380px, 38%) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "hero qh" "hero quick"; }
-  .quickgrid { flex: 1; grid-template-rows: repeat(var(--qr, 3), minmax(56px, 1fr)); grid-auto-rows: auto; align-content: start; }
-  .hometop.noquick { grid-template-areas: "hero qh" "hero ."; }
-  .hero { min-height: 212px; }
-  .quickhead { margin-top: 0; }
-}
-/* A big monitor: Quick picks are 3 big tiles across and 2 down, the song gets a bigger cover, and rows show bigger covers with more room. */
+/* A big monitor: rows show bigger covers with more room. */
 @container home (min-width: 1500px) {
-  .hero { gap: 28px; padding: 24px; }
-  .heroart { width: 200px; height: 200px; }
-  .herotitle { font-size: 28px; }
-  .heroplay { right: 24px; bottom: 24px; }
-  .quicktile { gap: 16px; padding-right: 16px; }
-  .quicktile .quickname { font-size: 16px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   .homewrap .sqrow { --sq: 200px; gap: 24px; }
   .homewrap .homerow { margin-top: 40px; }
 }
-@container home (max-width: 520px) { .heroart { width: 120px; height: 120px; } .hero { gap: 16px; } }
 
 /* One row of square covers: arrows in the heading, no scrollbar, a play button on the cover. */
 .homerow { margin-top: 30px; min-width: 0; }
@@ -745,7 +698,6 @@ input[data-volume]:active::-webkit-slider-thumb { width: 2px; }
 .nosmallvis .minibars, .nosong .minibars { display: none; }
 .nowtitle { display: flex; align-items: center; min-width: 0; }
 .nowtitle [data-title] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.herolabelrow { display: flex; align-items: center; min-width: 0; }
 .viscanvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .visnote { position: absolute; left: 0; right: 0; top: 50%; text-align: center; }
 /* A song with only a video: the visualizer in the cover's place, if that's switched on. */
@@ -1173,7 +1125,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 @media (prefers-reduced-motion: reduce) {
   .ambient, .ambientveil, .toast, .bigbar { transition: none; }
   .ib.dlbusy .ic, .aidot { animation: none; }
-  .quicktile, .sq .cardart, .sqplay, .herobar i, .switch, .switch::before, .choicebtn, .choicearrow, .vistile { transition: none; }
+  .sq .cardart, .sqplay, .switch, .switch::before, .choicebtn, .choicearrow, .vistile { transition: none; }
   .choicelist:popover-open { animation: none; }
   .app, .nav.on .ic, [data-iplay], [data-ipause], .menu, .editor[open], .editor[open]::backdrop, .statbar, .addrow .t2 .ic { animation: none; }
   .ib, .btn, .chip, .tab, .pb, input[data-volume]::-webkit-slider-thumb { transition: none; }

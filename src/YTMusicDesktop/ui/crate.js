@@ -105,3 +105,407 @@ const CrateModel = (() => {
 })();
 
 if (typeof module !== 'undefined') module.exports = CrateModel;
+
+// Drawing it. #heroOpen stays the front sleeve (the cover code, animated covers and the song's menu already
+// know it); the records behind are made here.
+const Crate = typeof document === 'undefined' ? null : (() => {
+  const box = $('crate'), cap = $('crateCap'), back = $('crateBack'), front = $('heroOpen'), around = front.parentElement;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const sleeves = new Map(); // key → its record
+  let shown = { mode: 'loading', next: '', front: null, back: [] };
+  let sig = '', frontKey = '', pickArt = '', tilesAll = false;
+
+  const numbers = new WeakMap(); let lastNumber = 0;
+  const numberOf = (o) => { if (!o) return 0; if (!numbers.has(o)) numbers.set(o, ++lastNumber); return numbers.get(o); };
+  const bare = (id) => String(id || '').replace(/^VL/, '');
+  const mixRunning = () => typeof Mixes !== 'undefined' && Mixes.playing;
+
+  // ---------- what there is ----------
+  // The song the app shows: the one playing, or the one waiting to carry on.
+  function playingSong() {
+    if (resuming && lastSong) return { id: lastSong.id, title: lastSong.title, artist: lastSong.artist, art: lastSong.art, spotify: lastSong.source === 'spotify' };
+    return state.title ? { id: state.id, title: state.title, artist: state.artist, art: state.art, spotify: state.source === 'spotify' } : null;
+  }
+  const row = (t) => ({ id: t.id, title: latinName(t.title), artist: latinName(t.artist), art: albumCoverOfVideo.get(t.id) || t.art, spotify: !!t.spotify, selected: t.selected, index: t.index });
+  const itemRecord = (i) => ({ id: i.id || '', key: i.id || browseIdOf(i), title: i.title, artist: i.subtitle || '', art: i.art || '', item: i });
+  // The picture a playlist has, or none: then it gets a panel with its name.
+  function artOf(e) {
+    if (e.mix) return (Mixes.coverOf(e.mix) || {}).url || '';
+    if (e.spotify) return e.art || '';
+    return safeArt(e.item && e.item.art);
+  }
+  const drawn = (e) => !e.mix && !e.spotify && !!e.item && typeof Covers !== 'undefined' && Covers.has(browseIdOf(e.item));
+  const hasCover = (e) => !!safeArt(artOf(e)) || drawn(e);
+
+  function playlistEntries() {
+    const mixes = typeof Mixes !== 'undefined' ? Mixes.shown().map(mixEntry) : [];
+    const lists = railItems.filter((i) => !isHidden(i)).map(listEntry);
+    return CrateModel.order([...mixes, ...lists, ...spotifyHomeLists().map(spListEntry)], isPlayingFrom, homeRecent.map((i) => 'l:' + browseIdOf(i)));
+  }
+  function isPlayingFrom(e) {
+    if (!state.title || resuming) return false;
+    if (mixRunning()) return !!e.mix && e.title === Mixes.playingName;
+    const list = bare(lastStateSeen.playlistId);
+    return !!list && !e.mix && !e.spotify && !!e.item && bare(browseIdOf(e.item)) === list;
+  }
+
+  function inputs() {
+    const song = playingSong();
+    const kept = resuming && lastSong && lastSong.playlistId && typeof Lists !== 'undefined' ? Lists.get('browse:VL' + bare(lastSong.playlistId)) : null;
+    let recent = null, listen = null, lists = null;
+    // (Worked out only when asked for: most of the time the queue fills the crate.)
+    return {
+      ready: 'playing' in lastStateSeen,
+      song, resuming,
+      queue: queueNow.map(row),
+      auto: autoNow.shown && autoNow.on ? autoNow.items.map(row) : [],
+      mix: mixRunning() ? Mixes.upcoming() : null,
+      kept: kept ? songsOfShelves(kept.shelves).filter((i) => i.id).map(itemRecord) : null,
+      get recent() { return recent || (recent = typeof Stats === 'undefined' ? [] : Stats.recent(CrateModel.MOST + 2).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }))); },
+      get listen() { return listen || (listen = homeShelves.length ? homeShelves[0].items.slice(0, CrateModel.MOST + 1).map(itemRecord) : []); },
+      get lists() { return lists || (lists = playlistEntries().map((e) => ({ key: e.key, title: e.title, artist: '', art: artOf(e), spotify: !!e.spotify, entry: e }))); },
+      before: shown,
+    };
+  }
+
+  // ---------- drawing ----------
+  function named(x) {
+    const p = make('span', 'ph', x.title);
+    p.dataset.notr = '';
+    return p;
+  }
+  // The record's cover, or a plain panel with its name when there's none (or it doesn't arrive).
+  function coverNode(x, size) {
+    const art = safeArt(x.art);
+    if (!art && !(x.entry && drawn(x.entry))) return named(x);
+    const img = make('img');
+    img.alt = '';
+    img.draggable = false;
+    img.addEventListener('load', () => { if (img.src === NO_COVER) img.replaceWith(named(x)); });
+    if (x.entry && !x.entry.spotify) x.entry.cover(img, size);
+    else setCover(img, art, size, !x.spotify && isVideoStill(art) ? x.id : '');
+    return img;
+  }
+
+  function click(x) {
+    if (x.from === 'queue') send('jump', x.index, x.id);
+    else if (x.from === 'auto') send('jumpAuto', x.index, x.id);
+    else if (x.from === 'mix') Mixes.jumpTo(x.at);
+    else if (x.entry) x.entry.open();
+    else if (x.item) { const e = entryOfItem(x.item); (browseIdOf(x.item) ? e.open : e.play)(); }
+    else songEntry(x).play();
+  }
+
+  function forget(b) {
+    if (b === document.activeElement) front.focus();
+    b.tabIndex = -1;
+    b.inert = true;
+  }
+  // A record that left the crate fades where it stood.
+  function drop(b) {
+    forget(b);
+    b.classList.add('gone');
+    setTimeout(() => b.remove(), calm.matches ? 0 : 450);
+  }
+
+  // The record that was next comes forward as the front one, and the cover that was in front slides away.
+  function advance(key, newSpotify) {
+    const entry = [...sleeves].find(([k]) => k.slice(0, k.lastIndexOf('#')) === key);
+    if (!entry || calm.matches) return;
+    const [k, b] = entry;
+    if (newSpotify || b.classList.contains('sp') || box.classList.contains('spfront')) return;
+    sleeves.delete(k);
+    forget(b);
+    b.classList.add('forward');
+    b.style.transform = 'translate(0px, 0px) scale(1)';
+    setTimeout(() => b.remove(), 700);
+    const old = front.querySelector('img.heroart');
+    if (old && !old.hidden && old.getAttribute('src')) {
+      const ghost = make('div', 'sleeve leaving');
+      const img = make('img');
+      img.alt = '';
+      img.src = old.src;
+      ghost.append(img);
+      ghost.setAttribute('aria-hidden', 'true');
+      back.append(ghost);
+      ghost.getBoundingClientRect();
+      ghost.classList.add('gone');
+      setTimeout(() => ghost.remove(), 500);
+    }
+  }
+
+  function drawRecords(width, f) {
+    const frontSp = box.classList.contains('spfront');
+    const records = shown.back.map((x) => ({ ...x, spotify: CrateModel.spotifyArt(x.art) }));
+    const places = CrateModel.layout(width, f, records, frontSp);
+    const size = Math.min(720, Math.ceil(f * .95 * (window.devicePixelRatio || 1) / 40) * 40);
+    const seen = new Map(), want = [];
+    places.forEach((p, i) => {
+      const x = shown.back[i], base = CrateModel.keyOf(x), nth = seen.get(base) || 0;
+      seen.set(base, nth + 1);
+      const key = base + '#' + nth;
+      let b = sleeves.get(key);
+      const fresh = !b;
+      if (fresh) {
+        b = make('button', 'sleeve');
+        b.type = 'button';
+        b.addEventListener('click', () => click(b.record));
+        sleeves.set(key, b);
+      }
+      b.record = x;
+      b.dataset.i = String(i + 1);
+      const sp = records[i].spotify;
+      const art = x.art || '';
+      if (b.art !== art) {
+        b.art = art;
+        b.replaceChildren(coverNode(x, size), ...(sp ? [] : [make('span', 'shade')]));
+      }
+      b.classList.toggle('sp', sp);
+      b.classList.toggle('flat', !!(records[i + 1] && records[i + 1].spotify));
+      b.classList.toggle('raise', p.raise);
+      const playable = !x.entry;
+      b.setAttribute('aria-label', playable ? 'Play: ' + x.title : x.title);
+      const at = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.size})`;
+      b.style.zIndex = String(19 - i);
+      b.style.setProperty('--under', (p.under * 100).toFixed(1) + '%');
+      b.style.setProperty('--dim', ((i + 1) * .07).toFixed(2));
+      b.style.setProperty('--lift', `translate(${p.x.toFixed(1)}px, ${(p.y - 14).toFixed(1)}px) scale(${p.size})`);
+      if (fresh) {
+        b.style.transform = `translate(${(p.x + 60).toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.size})`;
+        b.classList.add('arriving');
+        back.append(b);
+        b.getBoundingClientRect();
+        b.classList.remove('arriving');
+      }
+      b.style.transform = at;
+      want.push(b);
+    });
+    for (const [key, b] of sleeves) if (!want.includes(b)) { sleeves.delete(key); drop(b); }
+    // Tab goes front to back. (Nodes already in order aren't moved: moving one would cut its movement short.)
+    let next = null;
+    for (let i = want.length - 1; i >= 0; i--) {
+      const b = want[i];
+      if (next && !(b.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING)) back.insertBefore(b, next);
+      next = b;
+    }
+    around.classList.toggle('flat', !!(records[0] && records[0].spotify));
+  }
+
+  function drawPick() {
+    const picked = shown.mode === 'pick' ? shown.front : null;
+    const at = picked ? CrateModel.keyOf(picked) + '|' + picked.art : '';
+    $('cratePick').hidden = !picked;
+    $('cratePlay').hidden = !picked;
+    if (at !== pickArt) {
+      pickArt = at;
+      $('cratePick').replaceChildren(...(picked ? [coverNode(picked, 544)] : []));
+    }
+    if (!picked) return;
+    $('cratePlay').setAttribute('aria-label', 'Play: ' + picked.title);
+    $('cratePlay').hidden = !!picked.entry && !picked.entry.play;
+    setText($('pickTitle'), picked.title);
+    setText($('pickSub'), picked.artist);
+  }
+
+  function drawEmpty() {
+    const slot = $('crateEmpty');
+    slot.hidden = shown.mode !== 'empty';
+    if (!slot.hidden && !slot.firstChild) slot.append(emptyState('Nothing played yet', 'Songs you play stand here like records.', { label: 'Find a song', run: () => Search.focus() }));
+  }
+
+  function words(i = 0) {
+    const [line, name, own] = CrateModel.after(shown, i);
+    const after = $('crateAfter'), what = $('crateNext');
+    setText(after, line);
+    what.toggleAttribute('data-notr', !own);
+    setText(what, name);
+    what.title = own ? '' : name;
+  }
+
+  function draw(width, f) {
+    const picked = shown.mode === 'pick';
+    const art = shown.front ? shown.front.art : '';
+    const spFront = CrateModel.spotifyArt(art);
+    const key = shown.front ? CrateModel.keyOf(shown.front) : '';
+    if (frontKey && key !== frontKey && shown.mode === 'song') advance(key, spFront);
+    frontKey = shown.mode === 'song' ? key : '';
+    for (const el of [box, cap]) {
+      el.classList.toggle('loading', shown.mode === 'loading');
+      el.classList.toggle('empty', shown.mode === 'empty');
+      el.classList.toggle('pick', picked);
+    }
+    box.classList.toggle('spfront', spFront);
+    front.setAttribute('aria-label', picked ? shown.front.title : 'Open now playing');
+    $('crateSong').hidden = picked;
+    $('cratePicked').hidden = !picked;
+    drawPick();
+    drawEmpty();
+    drawRecords(width, f);
+    words();
+  }
+
+  function render(force = false) {
+    if (current !== 'home') { sig = ''; return; }
+    box.classList.toggle('playing', !resuming && !!state.playing);
+    cap.classList.toggle('playing', !resuming && !!state.playing);
+    const width = box.clientWidth, height = $('view-home').clientHeight;
+    if (!width) return;
+    const now = [state.id, state.title, state.art, resuming, numberOf(queueNow), numberOf(autoNow), mixRunning(), numberOf(homeShelves), width, height, 'playing' in lastStateSeen].join('|');
+    if (!force && now === sig) return;
+    sig = now;
+    const f = CrateModel.frontSize(width, height);
+    $('homeTop').style.setProperty('--f', f + 'px');
+    shown = CrateModel.stack(inputs());
+    draw(width, f);
+    tilesPlaying();
+  }
+
+  // The record pointed at or reached by Tab says what it is.
+  const pointed = (e) => { const b = e.target.closest('.sleeve'); if (b && b.dataset.i) words(Number(b.dataset.i)); };
+  back.addEventListener('pointerover', pointed);
+  back.addEventListener('focusin', pointed);
+  back.addEventListener('pointerout', () => words());
+  back.addEventListener('focusout', () => words());
+
+  const startPick = () => {
+    const x = shown.front;
+    if (!x) return;
+    if (x.entry) (x.entry.play || x.entry.open)(); else click(x);
+  };
+  $('cratePlay').addEventListener('click', startPick);
+
+  // ---------- your playlists, as tiles ----------
+  let tiles = null, tilesSig = '', playingKey = '', waitSince = Date.now(), waitTimer = 0;
+  const width = () => $('homeWrap').clientWidth || 968;
+
+  function tile(e, on) {
+    const wrap = make('div', 'pltile' + (on ? ' on' : ''));
+    const b = make('button', 'plopen');
+    b.type = 'button';
+    b.addEventListener('click', e.open);
+    if (e.item && !e.mix) attachMenu(b, e.item);
+    let art;
+    if (hasCover(e)) {
+      art = make('img', 'plart');
+      art.alt = '';
+      art.loading = 'lazy';
+      const size = CrateModel.columns(width()).cards ? 360 : 120;
+      if (e.spotify) setCover(art, e.art, size); else e.cover(art, size);
+      if (CrateModel.spotifyArt(artOf(e))) art.classList.add('sp');
+    } else {
+      art = make('span', 'plart ph', ([...e.title.trim()][0] || '?').toUpperCase());
+      art.dataset.notr = '';
+      art.setAttribute('aria-hidden', 'true');
+    }
+    const name = make('span', 'plname');
+    const t1 = make('span', 't1', e.title);
+    t1.dataset.notr = '';
+    t1.title = e.title;
+    const sub = on ? 'Playing from here' : e.mix || e.spotify ? e.sub : (e.item && e.item.subtitle) || '';
+    const t2 = make('span', 't2', sub);
+    if (on || e.mix || e.spotify) t2.dataset.tr = '';
+    name.append(t1, t2);
+    if (on) Vis.markRow(name, true);
+    b.append(art, name);
+    wrap.append(b);
+    if (e.play) {
+      const go = make('button', 'plplay');
+      go.type = 'button';
+      go.title = 'Play';
+      go.setAttribute('aria-label', 'Play: ' + e.title);
+      go.append(svgIcon('play', 'fi'));
+      go.addEventListener('click', e.play);
+      wrap.append(go);
+    }
+    return wrap;
+  }
+
+  // While YouTube Music hasn't said which playlists there are: faint tiles, for a while.
+  function tilesWaiting() {
+    const waiting = lastStateSeen.signedIn && !offline && !Lists.get('playlists');
+    if (!waiting) return '';
+    const late = Date.now() - waitSince > 12000;
+    if (!late && !waitTimer) waitTimer = setTimeout(() => { waitTimer = 0; renderHomeRows(); }, 12500);
+    return late ? 'failed' : 'loading';
+  }
+
+  function tilesEmpty(how) {
+    if (how === 'failed') return emptyState('Couldn\'t load your playlists', 'YouTube Music didn\'t answer.', { label: 'Try again', run: () => { waitSince = Date.now(); loadRailLists(); renderHomeRows(); } });
+    if (offline) return emptyState('No playlists here', 'You\'re offline. Your playlists show up when you\'re back.');
+    if (lastStateSeen.signedIn === false) return emptyState('No playlists yet', 'Sign in to YouTube Music to see your playlists here.', { label: 'Open the YouTube Music page', run: () => $('openPage').click() });
+    return emptyState('No playlists yet', 'Playlists you make or follow show up here.', { label: 'Open Playlists', run: () => showView('library') });
+  }
+
+  // The "Your playlists" row of Home (Customize Home moves it and turns it off).
+  function playlists() {
+    const list = playlistEntries(), across = CrateModel.columns(width());
+    const most = across.cards ? across.n : across.n * 2;
+    const how = list.length ? '' : tilesWaiting() || 'none';
+    const on = list.find(isPlayingFrom);
+    playingKey = on ? on.key : '';
+    const now = [across.n, tilesAll, how, offline, lastStateSeen.signedIn, playingKey,
+      list.map((e) => e.key + e.title + (e.sub || '') + artOf(e) + drawn(e)).join(',')].join('|');
+    if (now === tilesSig && tiles) return tiles;
+    tilesSig = now;
+    const sec = make('section', 'homerow cratepls');
+    const head = make('div', 'rowhead');
+    head.append(make('h2', 'sec', 'Your playlists'));
+    if (list.length > most) {
+      const more = make('button', 'textbtn', tilesAll ? 'Show fewer' : 'Show all');
+      more.type = 'button';
+      more.setAttribute('aria-expanded', String(tilesAll));
+      more.addEventListener('click', () => {
+        tilesAll = !tilesAll;
+        renderHomeRows();
+        const again = tiles.querySelector('.rowhead .textbtn');
+        if (again) again.focus();
+      });
+      head.append(more);
+    }
+    sec.append(head);
+    if (how === 'loading') {
+      sec.setAttribute('aria-busy', 'true');
+      const grid = make('div', 'pltiles' + (across.cards ? ' cards' : ''));
+      for (let i = 0; i < across.n; i++) grid.append(make('i', 'plskel'));
+      sec.append(grid);
+    } else if (how) sec.append(tilesEmpty(how === 'failed' ? 'failed' : ''));
+    else {
+      const grid = make('div', 'pltiles' + (across.cards ? ' cards' : ''));
+      grid.append(...list.slice(0, tilesAll ? list.length : most).map((e) => tile(e, e.key === playingKey)));
+      sec.append(grid);
+    }
+    sec.style.setProperty('--pc', String(across.n));
+    tiles = sec;
+    return sec;
+  }
+
+  // Another playlist started (or stopped) playing: the tiles say so.
+  function tilesPlaying() {
+    if (!tiles || !tiles.isConnected) return;
+    const on = playlistEntries().find(isPlayingFrom);
+    if ((on ? on.key : '') !== playingKey) renderHomeRows();
+  }
+
+  // ---------- the window changing ----------
+  let settle = 0, across = 0;
+  new ResizeObserver(() => {
+    box.classList.add('still');
+    clearTimeout(settle);
+    settle = setTimeout(() => box.classList.remove('still'), 150);
+    render();
+    const n = CrateModel.columns(width()).n;
+    if (n !== across) { across = n; if (tiles) renderHomeRows(); }
+  }).observe($('view-home'));
+  if (typeof Covers !== 'undefined') Covers.onChange(() => { tilesSig = ''; if (tiles) renderHomeRows(); render(true); });
+
+  return {
+    render,
+    playlists,
+    // The front sleeve pressed: true when it was a pick (nothing was playing), so there's no screen to open.
+    front() {
+      if (shown.mode !== 'pick') return false;
+      startPick();
+      return true;
+    },
+  };
+})();

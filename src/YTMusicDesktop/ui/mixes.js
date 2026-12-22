@@ -349,6 +349,13 @@ const Mixes = (() => {
     if (run.at > 0) run.at--;
     start();
   }
+  // For Home's crate: what the playlist playing plays next, and starting from one of those.
+  const upcoming = () => (run ? run.songs.slice(run.at + 1, run.at + 9).map((e, i) => ({ at: run.at + 1 + i, title: e.title, artist: e.artist, art: e.art || '', id: e.src === 'yt' ? e.id : '', spotify: e.src === 'sp' })) : []);
+  function jumpTo(at) {
+    if (!run || at < 0 || at >= run.songs.length) return;
+    run.at = at;
+    start();
+  }
   function stop() {
     if (!run) return;
     run = null;
@@ -385,5 +392,5 @@ const Mixes = (() => {
     });
   }
 
-  return { fill, fillAdd, savedIn, setIn, list: all, shown, coverOf, play, open, onChange(fn) { listeners.push(fn); }, entryOfNow, entryOfVideo, renderLibrary, onState, onSpotifyPlayed, onKey, onPlayAsked, get playing() { return !!run; }, get playingName() { return run ? run.name : ''; } };
+  return { fill, fillAdd, savedIn, setIn, list: all, shown, upcoming, jumpTo, coverOf, play, open, onChange(fn) { listeners.push(fn); }, entryOfNow, entryOfVideo, renderLibrary, onState, onSpotifyPlayed, onKey, onPlayAsked, get playing() { return !!run; }, get playingName() { return run ? run.name : ''; } };
 })();

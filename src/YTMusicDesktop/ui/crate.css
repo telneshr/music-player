@@ -1,0 +1,99 @@
+/* Home's crate (crate.js): the song at the front, the songs coming next behind it like records, the words
+   under them, then your playlists as tiles. --f (set by crate.js) is the front sleeve's side. */
+.hometop { --f: 278px; }
+.crate { position: relative; z-index: 1; height: var(--f); margin-top: 4px; }
+.crateglow { position: absolute; left: calc(var(--f) * -.2); top: calc(var(--f) * -.2); width: calc(var(--f) * 1.4); height: calc(var(--f) * 1.4); background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 24%, transparent), transparent); pointer-events: none; }
+.crate.empty .crateglow, .crate.loading .crateglow { display: none; }
+.herowrap { position: absolute; left: 0; top: 0; z-index: 20; width: var(--f); height: var(--f); }
+.hero, .sleeve { box-shadow: 0 14px 40px rgba(0, 0, 0, .45), 18px 0 30px -10px rgba(0, 0, 0, .55); }
+.hero { position: relative; display: block; width: 100%; height: 100%; padding: 0; overflow: hidden; border-radius: 16px; background: var(--panel); }
+.hero::after, .sleeve::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); pointer-events: none; }
+.hero .heroart, .sleeve img, .cratepick img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cratepick { position: absolute; inset: 0; }
+.crate .ph { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 12%; overflow: hidden; background: var(--raise); color: var(--text-2); font-size: 15px; font-weight: 800; text-align: center; overflow-wrap: anywhere; }
+.crate .cratepick .ph { font-size: 22px; }
+.crate.loading .hero { background: var(--panel); }
+.crate.loading .hero > *, .crate.loading .heroplay, .crate.empty .herowrap { display: none; }
+.heroplay { position: absolute; right: 16px; bottom: 16px; z-index: 2; width: 68px; height: 68px; border-radius: 34px; }
+.heroplay .fi { width: 32px; height: 32px; }
+.crate.playing .heroplay[data-toggle], .crate.pick .heroplay[data-toggle] { display: none; }
+/* (The pick's play button works while nothing is playing, which greys the other play buttons.) */
+.nosong .crate.pick #cratePlay { background: var(--accent); color: var(--ink); pointer-events: auto; }
+
+.sleeve { position: absolute; left: 0; top: 0; width: var(--f); height: var(--f); padding: 0; overflow: hidden; border-radius: 16px; transform-origin: 0 0; background: var(--panel); transition: transform .7s var(--ease), opacity .45s ease; }
+/* Each record behind is darker than the one before, and shaded where it slips under it. */
+.sleeve .shade { position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(0, 0, 0, .7) var(--under, 0%), transparent calc(var(--under, 0%) + 26%)), rgba(0, 0, 0, var(--dim, 0)); transition: opacity .2s ease; pointer-events: none; }
+.sleeve:hover .shade, .sleeve:focus-visible .shade { opacity: 0; }
+.sleeve:hover, .sleeve:focus-visible { transform: var(--lift) !important; }
+.sleeve.raise:hover, .sleeve.raise:focus-visible { z-index: 19 !important; }
+.sleeve.arriving, .sleeve.gone { opacity: 0; }
+.sleeve.forward { z-index: 30 !important; }
+.sleeve.forward .shade { opacity: 0; }
+.sleeve.leaving { z-index: 25; pointer-events: none; transition: transform .45s var(--ease), opacity .45s ease; }
+.sleeve.leaving.gone { transform: translate(-70px, 10px) rotate(-4deg); }
+.crate.still .sleeve { transition: none; }
+
+/* Spotify's covers are shown as they are (its rules): their own small corners, nothing drawn over them,
+   and no shadow falling onto the one behind. */
+.sleeve.sp, .crate.spfront .hero { border-radius: 8px; }
+.sleeve.sp::after, .crate.spfront .hero::after { display: none; }
+.sleeve.flat, .herowrap.flat .hero { box-shadow: 0 0 0 1px rgba(0, 0, 0, .6); }
+/* (So the play button stands beside the words instead of on the cover.) */
+.crate.spfront .heroplay { top: calc(var(--f) + 14px); right: 0; bottom: auto; width: 50px; height: 50px; border-radius: 25px; }
+.crate.spfront .heroplay .fi { width: 24px; height: 24px; }
+
+.crateempty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 16px; background: color-mix(in srgb, var(--panel) 70%, transparent); }
+.crateempty .empty { margin: 0; padding: 0; }
+
+.cratecap { display: grid; grid-template-columns: var(--f) minmax(0, 1fr) auto; gap: 24px; align-items: start; min-height: 68px; margin-top: 14px; }
+.cratenow { display: flex; flex-direction: column; min-width: 0; }
+.cratesong { display: flex; flex-direction: column; min-width: 0; }
+.cratecap .herotitle { display: block; overflow: hidden; font-size: 22px; font-weight: 800; letter-spacing: -.01em; line-height: 28px; white-space: nowrap; text-overflow: ellipsis; }
+.cratecap .heroartist { display: block; overflow: hidden; color: var(--text-2); font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.cratestate { display: flex; gap: 12px; overflow: hidden; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.cratecap.playing #heroLabel, .cratecap.pick .cratestate, .cratecap.loading .cratestate { display: none; }
+.cratethen { display: flex; flex-direction: column; min-width: 0; padding-top: 5px; }
+.crateafter { color: var(--muted); font-size: 13px; }
+.cratenext { overflow: hidden; font-size: 15px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
+.cratecap > .btn { grid-column: 3; margin-top: 6px; }
+.cratecap.loading .cratenow, .cratecap.loading .cratethen, .cratecap.empty .cratenow, .cratecap.empty .cratethen { visibility: hidden; }
+.crate.spfront:not(.playing):not(.pick) + .cratecap .cratenow { padding-right: 62px; }
+@container home (max-width: 760px) {
+  .cratecap { grid-template-columns: minmax(0, 1fr) auto; }
+  .cratethen { display: none; }
+  .cratecap > .btn { grid-column: 2; }
+  .crate.spfront .heroplay { left: 0; right: auto; }
+  .crate.spfront:not(.playing):not(.pick) + .cratecap .cratenow { padding: 0 0 0 62px; }
+}
+@container home (min-width: 1200px) {
+  .cratecap { margin-top: 16px; }
+  .cratecap .herotitle { font-size: 30px; letter-spacing: -.02em; line-height: 34px; }
+}
+
+/* ---------- your playlists ---------- */
+.cratepls { margin-top: 18px; }
+.cratepls .empty { padding-top: 8px; padding-bottom: 8px; }
+.pltiles { display: grid; grid-template-columns: repeat(var(--pc, 4), minmax(0, 1fr)); gap: 10px 12px; }
+.pltile { position: relative; min-width: 0; }
+.plopen { display: flex; align-items: center; gap: 12px; width: 100%; height: 56px; padding: 0 12px 0 0; overflow: hidden; border-radius: 10px; background: color-mix(in srgb, var(--panel) 82%, transparent); color: var(--text); text-align: left; transition: background-color .12s ease; }
+.plopen:hover { background: var(--raise); }
+.plart { flex: none; width: 56px; height: 56px; object-fit: cover; }
+.plart.ph { display: flex; align-items: center; justify-content: center; background: var(--raise); color: var(--muted); font-size: 21px; font-weight: 800; }
+.plname { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.plname .t1 { display: block; overflow: hidden; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
+.plname .t2 { display: block; overflow: hidden; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.pltile.on .t1 { color: var(--accent); }
+.plplay { position: absolute; right: 8px; bottom: 8px; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; background: var(--text); color: var(--ink); opacity: 0; transition: opacity .12s ease; }
+.pltile:hover .plplay, .plplay:focus-visible { opacity: 1; }
+.pltile:hover .plplay ~ *, .pltile:has(.plplay):hover .plname, .pltile:has(.plplay:focus-visible) .plname { padding-right: 40px; }
+.pltiles.cards .plopen { flex-direction: column; align-items: stretch; gap: 8px; height: auto; padding: 0 0 10px; }
+.pltiles.cards .plart { width: 100%; height: auto; aspect-ratio: 1; }
+.pltiles.cards .plart.ph { font-size: 30px; }
+.pltiles.cards .plname { flex: none; padding-left: 10px; padding-right: 10px; }
+.pltiles.cards .pltile:has(.plplay):hover .plname, .pltiles.cards .pltile:has(.plplay:focus-visible) .plname { padding-right: 52px; }
+.plskel { height: 56px; border-radius: 10px; background: var(--panel); opacity: .6; }
+.pltiles.cards .plskel { height: auto; aspect-ratio: .8; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sleeve, .sleeve.leaving, .sleeve .shade, .plopen, .plplay { transition: none; }
+}
