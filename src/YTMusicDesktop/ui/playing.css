@@ -13,6 +13,7 @@ body[data-playing]:not([data-playing=simple]):not(.biglyrics) #view-playing {
   & .npart { border-radius: 16px; }
   & .npinfo { margin: 0; gap: 8px; }
   & .flags { margin: 0; }
+  & #npPlays:not([hidden]) { display: inline; font-size: 13px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
   & #npHead { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
   & .npsrc { width: 10px; height: 10px; border-radius: 50%; background: #ff0033; flex: none; }
   & .npsrc.spotify { background: #1ed760; }
@@ -86,7 +87,7 @@ body[data-playing=cards]:not(.biglyrics) #view-playing {
 /* ---------- Big cover: one surface, the cover filling the left and melting into its colour ---------- */
 body[data-playing=cover]:not(.biglyrics) #view-playing {
   grid-template-columns: max(400px, 44%) minmax(0, 1fr); overflow: hidden;
-  & .npl { --art: 100%; position: static; align-items: stretch; justify-content: flex-end; gap: 8px; padding: 0 24px 16px 32px; overflow: visible; z-index: 2; }
+  & .npl { --art: 100%; position: static; align-items: stretch; justify-content: flex-end; gap: 8px; padding: 0 24px 16px 32px; overflow: visible; z-index: auto; } /* (no layer of its own: the shade goes between its cover and the rest) */
   & .npl > :is(.npinfo, .seek, .flags, .npcontrols, #npHead) { width: 100%; flex: none; }
   & .npr { padding: 8px 24px 8px 16px; z-index: 2; }
   & .tabs, & .lyrictools { justify-content: flex-end; }
@@ -110,7 +111,7 @@ body:not([data-cover=plain])[data-playing=cover]:not(.biglyrics) #view-playing {
     -webkit-mask: linear-gradient(90deg, #000 40%, transparent 76%), linear-gradient(#000 70%, transparent); -webkit-mask-composite: source-in; mask: linear-gradient(90deg, #000 40%, transparent 76%), linear-gradient(#000 70%, transparent); mask-composite: intersect; }
   & .npl > .npart.empty { background: var(--raise); }
   & #npVeil { display: block; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-    background: linear-gradient(180deg, transparent 38%, color-mix(in srgb, var(--tone, #1d1d1f) 24%, rgba(14, 14, 16, .95)) 82%), linear-gradient(90deg, transparent 34%, rgba(12, 12, 14, .66) 56%); }
+    background: linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--tone, #1d1d1f) 24%, rgba(14, 14, 16, .8)) 62%, color-mix(in srgb, var(--tone, #1d1d1f) 24%, rgba(14, 14, 16, .95)) 82%), linear-gradient(90deg, transparent 34%, rgba(12, 12, 14, .66) 56%); }
   isolation: isolate;
 }
 /* A Spotify song gets the calmer version: its whole cover above the name, on its plain colour. */
@@ -228,3 +229,8 @@ body[data-playing=shelf]:not(.biglyrics) #view-playing {
 .pv-shelf i:nth-child(3) { display: block; left: 68%; top: 13%; width: 18%; height: 28%; }
 .pv-shelf i:nth-child(4) { display: block; left: 32%; top: 58%; width: 36%; height: 8%; background: rgba(255, 255, 255, .6); }
 .pv-shelf i:nth-child(5) { display: block; left: 4%; top: 76%; width: 92%; height: 18%; border-radius: 8px; }
+/* (Big cover in a small window: the name gets the whole width, its buttons a row of their own.) */
+@media (max-width: 1100px) {
+  body[data-playing=cover]:not(.biglyrics) #view-playing .npinfo { flex-wrap: wrap; & > .txt { flex: 1 0 100%; } }
+  body[data-cover=plain][data-playing=cover]:not(.biglyrics) #view-playing .npl > .npart { width: min(100%, 100vh - 490px); }
+}

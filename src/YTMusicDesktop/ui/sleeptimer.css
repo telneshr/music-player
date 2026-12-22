@@ -24,3 +24,5 @@
   .barside .vol.side input { width: 100%; min-width: 0; }
   .barside .sleepbtn.on { padding: 0 6px; }
 }
+/* (On the Playing screen in a small window the song's name needs that room: the yellow moon says it's on.) */
+@media (max-width: 1100px) { .npinfo .sleeptime { display: none; } .npinfo .sleepbtn.on { min-width: 0; } }

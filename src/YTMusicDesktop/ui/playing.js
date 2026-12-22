@@ -24,13 +24,14 @@ const PlayingScreen = (() => {
 
   // The heart's group, with a button for the rest of what can be done with the song.
   const acts = make('span', 'npacts'), like = $('like'), download = $('npDownload'), mini = npinfo.querySelector('[data-mini]');
+  const sleep = npinfo.querySelector('.sleepbtn'); // (sleeptimer.js)
   const more = iconButton('npMore', 'more', 'More', () => {
     if (more.getAttribute('aria-disabled') === 'true') return;
     const r = more.getBoundingClientRect();
     openCurrentMenu(r.left, r.bottom);
   });
   like.before(acts);
-  acts.append(like, more, download, mini);
+  acts.append(like, more, download, ...(sleep ? [sleep] : []), mini);
 
   // Where the song comes from.
   const head = added('div');
