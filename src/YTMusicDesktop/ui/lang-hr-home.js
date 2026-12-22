@@ -13,7 +13,6 @@
     'Or start anywhere': 'Ili kreni bilo gdje',
     'Pick a record': 'Odaberi ploču',
     'Recommended': 'Preporučeno',
-    'Recommendations': 'Preporuke',
     'Played lately': 'Nedavno slušano',
     'From the same playlist': 'S iste playliste',
     'Nothing played yet': 'Još ništa nije svirano',
