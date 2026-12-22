@@ -74,7 +74,15 @@
     (b) => document.querySelector('.npinfo [data-mini]').before(b),
     (b) => document.querySelector('.bigside').append(b),
   ].map((put) => {
-    const b = button('ib sleepbtn', undefined, () => open(b));
+    // (A click outside closes the panel by itself, before the click arrives: whether it was this
+    // button's panel is noted as the button goes down, so pressing it again closes it.)
+    let wasOpen = false;
+    const b = button('ib sleepbtn', undefined, () => {
+      const close = wasOpen;
+      wasOpen = false;
+      if (close) pop.hidePopover(); else open(b);
+    });
+    b.addEventListener('pointerdown', () => { wasOpen = anchor === b && pop.matches(':popover-open'); });
     const time = make('span', 'sleeptime');
     b.append(svgIcon('sleep'), time);
     put(b);
@@ -83,7 +91,7 @@
 
   let anchor = null;
   function open(b) {
-    if (pop.matches(':popover-open')) { pop.hidePopover(); if (anchor === b) return; }
+    if (pop.matches(':popover-open')) { pop.hidePopover(); if (anchor === b) return; } // (from the keyboard)
     anchor = b;
     show();
     pop.showPopover();
@@ -111,7 +119,7 @@
       setText(b.querySelector('.sleeptime'), mode === 'time' ? time : mode === 'song' ? 'Song end' : '');
       // (Not every second: a tooltip that changes under the pointer flickers.)
       const tip = mode === 'time' ? 'Sleep timer is on' : label;
-      if (b.title !== tip && b.dataset.tip !== tip) { b.title = tip; b.dataset.tip = tip; }
+      if (b.tipInEnglish !== tip) { b.title = tip; b.tipInEnglish = tip; }
       b.setAttribute('aria-label', label);
     });
     running.hidden = mode === 'off';

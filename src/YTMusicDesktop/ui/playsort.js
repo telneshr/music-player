@@ -83,7 +83,8 @@
     body.querySelectorAll('[data-plays]').forEach((e) => e.removeAttribute('data-plays'));
   }
 
-  const sinceText = () => new Date(since + 'T12:00:00').toLocaleDateString(I18N.lang === 'hr' ? 'hr-HR' : undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  // (Croatian dates end in a full stop of their own, and so does the sentence.)
+  const sinceText = () => new Date(since + 'T12:00:00').toLocaleDateString(I18N.lang === 'hr' ? 'hr-HR' : undefined, { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\.$/, '');
   function say(mode, loading) {
     const text = loading ? 'Loading the rest of the list to sort it…'
       : (since ? `Your own plays, counted by telnes since ${sinceText()}.` : 'Your own plays, as telnes counts them. Nothing is counted yet.')
@@ -115,7 +116,7 @@
       const want = arrange(rows.map((row) => ({ row, at: Number(row.dataset.at), plays: Number(row.dataset.plays) || 0 })), mode);
       if (want.some((w, i) => w.row !== rows[i])) { list.append(...want.map((w) => w.row)); moved = true; }
       // Sorting is over the whole list, so the rest of it is fetched now.
-      if (mode && list.loadRest) list.loadRest();
+      if (mode && list.loadRest && !list.filling) list.loadRest();
     });
     say(mode, !!mode && (lists.some((l) => l.loadRest) || !!body.querySelector('.morenote')));
     if (moved) watcher.takeRecords(); // (our own moves don't ask for another look)

@@ -7,6 +7,20 @@
 .track.counted.nothumb { grid-template-columns: 34px minmax(0, 2fr) minmax(0, 1.2fr) 92px 52px; }
 /* (The row's buttons sit left of the counts.) */
 .trackwrap:has(.counted) .rowacts { right: 176px; }
+/* (With the counts there's no room for the album until the window is wide: the title would be squeezed out.) */
+@media (max-width: 1180px) {
+  .track.counted { grid-template-columns: 34px 44px minmax(0, 1fr) 92px 52px; }
+  .track.counted.nothumb { grid-template-columns: 34px minmax(0, 1fr) 92px 52px; }
+  .track.counted .album { display: none; }
+  .trackwrap:has(.counted) .rowacts { right: 70px; }
+}
+/* (Narrower still, beside the playlist's picture: the place number goes too.) */
+@media (min-width: 861px) and (max-width: 1040px) {
+  .track.counted, .track.counted.nothumb { grid-template-columns: 44px minmax(0, 1fr) auto 40px; gap: 10px; }
+  .track.counted.nothumb { grid-template-columns: minmax(0, 1fr) auto 40px; }
+  .track.counted .num { display: none; }
+  .trackwrap:has(.counted) .rowacts { right: 58px; }
+}
 @media (max-width: 860px) {
   .track.counted { grid-template-columns: 26px 44px minmax(0, 1fr) 84px 46px; }
   .track.counted.nothumb { grid-template-columns: 26px minmax(0, 1fr) 84px 46px; }

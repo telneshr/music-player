@@ -3562,9 +3562,12 @@ function showSearchStart() {
 const ROWS_AT_ONCE = 120, ROWS_PER_STEP = 200, ROW_HEIGHT = 56;
 function addInSteps(list, items, add, scrollTo) {
   let at = Math.max(ROWS_AT_ONCE, Math.ceil(scrollTo / ROW_HEIGHT) + ROWS_AT_ONCE);
+  // (While rows are still coming, a sorted playlist waits before asking for the next batch: playsort.js.)
+  list.filling = at < items.length;
   add(items.slice(0, at));
   const more = () => {
     if (at >= items.length || !list.isConnected) return;
+    if (at + ROWS_PER_STEP >= items.length) list.filling = false;
     add(items.slice(at, at + ROWS_PER_STEP));
     at += ROWS_PER_STEP;
     setTimeout(more, 16);
