@@ -211,7 +211,8 @@
       playerState: null,
       mediaReady: media ? media.readyState : null,
       mediaError: media && media.error ? media.error.code : null,
-      volume: media ? Math.round(media.volume * 100) : 100,
+      volume: Math.round(sleeper.volume ?? (media ? media.volume * 100 : 100)),
+      sleep: sleeper.armed, slept: sleeper.slept,
       liked: liked(),
       dj: djState(),
       page: controlFacts(),
@@ -324,6 +325,22 @@
       if (await claimHere() && !playsHere()) { if (!act('play')) click('control-button-playpause'); }
     }, 3000);
   };
+  // The sleep timer (sleeper.js). The volume set here is the audio's own, which nothing keeps.
+  const sleeper = telnesSleeper({
+    now: () => Date.now(),
+    playing: () => playsHere(),
+    key: () => (ms && ms.metadata && ms.metadata.title) || barTitle(),
+    pos: () => songTime(),
+    dur: () => songLength(),
+    volume: () => (media ? media.volume * 100 : null),
+    setVolume: (v) => { if (media) media.volume = Math.min(1, Math.max(0, v / 100)); },
+    pause: () => { clearTimeout(claimWait); if (playsHere() && !act('pause')) click('control-button-playpause'); },
+    remember: () => {},
+    remembered: () => null,
+  });
+  setInterval(() => sleeper.tick(), 100);
+  const ASKED = ['toggle', 'playTrack', 'next', 'prev', 'seek', 'jump', 'resume', 'aiBack', 'djNext'];
+
   const commands = {
     // The DJ's button in the bar (its logo, or while it talks the unnamed one before Lyrics): its next pick.
     djNext: () => {
@@ -851,6 +868,10 @@
 
   window.chrome.webview.addEventListener('message', (e) => {
     const c = e.data;
+    // (The sleep timer is set even while Spotify plays on another device: here nothing is pressed.)
+    if (c && c.cmd === 'sleep') { sleeper.set(c.id, c.value); return; }
+    if (c && ASKED.includes(c.cmd)) sleeper.asked();
+    if (c && c.cmd === 'volume') sleeper.userVolume(c.value);
     // Home: a playlist of the person's is opened on this page (only its page; nothing is played).
     if (c && c.cmd === 'openPlaylist' && /^[A-Za-z0-9]{22}$/.test(c.playlist || '')) { go('/playlist/' + c.playlist, () => true, () => true).catch(() => {}); return; }
     if (c && c.cmd === 'plLists') { plLists(String(c.rid || '').slice(0, 40)).catch(() => post({ type: 'plLists', rid: c.rid, ok: false, lists: [] })); return; }

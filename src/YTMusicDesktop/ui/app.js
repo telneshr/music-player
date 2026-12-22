@@ -1403,10 +1403,12 @@ function applyData(m) {
 // Long lists arrive in batches: the next one is fetched as the end of the list comes into view.
 function addLoadMore(list, token, path, addItems, extra = {}) {
   if (!token) return;
-  const marker = make('p', 'note', 'Loading more…');
+  const marker = make('p', 'note morenote', 'Loading more…');
   list.after(marker);
-  const observer = new IntersectionObserver((seen) => {
-    if (!seen.some((e) => e.isIntersecting)) return;
+  // (Also asked for at once by a sorted playlist, which needs the whole of it: playsort.js.)
+  const fetchRest = () => {
+    if (list.loadRest !== fetchRest) return;
+    list.loadRest = null;
     observer.disconnect();
     const reqId = nextRequest++;
     pending.set(reqId, {
@@ -1419,7 +1421,9 @@ function addLoadMore(list, token, path, addItems, extra = {}) {
       },
     });
     send('fetch', 0, JSON.stringify({ ...extra, kind: 'more', token, path, reqId }));
-  }, { rootMargin: '600px' });
+  };
+  const observer = new IntersectionObserver((seen) => { if (seen.some((e) => e.isIntersecting)) fetchRest(); }, { rootMargin: '600px' });
+  list.loadRest = fetchRest;
   observer.observe(marker);
 }
 
@@ -3343,9 +3347,12 @@ $('homeDialogDone').addEventListener('click', () => $('homeDialog').close());
 const ROWS_AT_ONCE = 120, ROWS_PER_STEP = 200, ROW_HEIGHT = 56;
 function addInSteps(list, items, add, scrollTo) {
   let at = Math.max(ROWS_AT_ONCE, Math.ceil(scrollTo / ROW_HEIGHT) + ROWS_AT_ONCE);
+  // (While rows are still coming, a sorted playlist waits before asking for the next batch: playsort.js.)
+  list.filling = at < items.length;
   add(items.slice(0, at));
   const more = () => {
     if (at >= items.length || !list.isConnected) return;
+    if (at + ROWS_PER_STEP >= items.length) list.filling = false;
     add(items.slice(at, at + ROWS_PER_STEP));
     at += ROWS_PER_STEP;
     setTimeout(more, 16);

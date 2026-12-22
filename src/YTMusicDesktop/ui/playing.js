@@ -59,7 +59,7 @@ const PlayingScreen = (() => {
   const miniAgain = iconButton('npMini', 'mini', 'Mini player', () => mini.click());
   npl.append(up, miniAgain);
 
-  // A place for the play count, once telnes counts plays.
+  // How often the song has been played (your own plays, stats.js).
   const plays = added('span');
   plays.id = 'npPlays';
   plays.hidden = true;
@@ -165,6 +165,13 @@ const PlayingScreen = (() => {
     [...shelf.children].forEach((e) => { if (!kept.has(e)) e.remove(); });
   }
 
+  function drawPlays(s) {
+    if (!changed('plays', [s.id, s.title, Stats.on])) return;
+    const n = Stats.on && s.title ? Stats.counter()({ ids: [s.id], title: s.title, artist: s.artist || '' }) : 0;
+    plays.hidden = !n;
+    setText(plays, n ? `Played ${n}×` : '');
+  }
+
   function drawNothing() {
     const lists = homeRecent.slice(0, 3);
     if (!changed('nothing', lists.map((i) => [i.title, i.art]))) return;
@@ -231,6 +238,7 @@ const PlayingScreen = (() => {
     drawUp(s);
     drawShelf(s);
     drawNoWords();
+    drawPlays(s);
     if (!s.title) drawNothing();
     sample(state.art || '');
     paint();

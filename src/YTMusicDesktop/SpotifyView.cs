@@ -57,8 +57,7 @@ public partial class MainWindow
             core.NewWindowRequested += OnSpotifyNewWindowRequested;
             core.PermissionRequested += OnPermissionRequested;
             core.WebMessageReceived += OnSpotifyMessage;
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "bridge", "spotify-bridge.js")));
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript("spotify-bridge.js"));
         }
         Place(Spotify, false);
         Spotify.CoreWebView2!.Navigate(SpotifyHome);

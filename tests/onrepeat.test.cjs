@@ -30,7 +30,7 @@ function load(top, { statsOn = true } = {}) {
     I18N: { tr: (s) => s }, Stats: { top: (days, max) => { assert.equal(days, 30); return { songs: context.top.slice(0, max) }; } },
     current: 'home', detailItem: null, lastStateSeen: null, send: (...a) => sent.push(a), toast() {}, setCover() {}, svgIcon: element, rowAction: element,
     REMOVE_ICON: '', MORE_ICON: '', emptyState: (t) => element('empty', '', t), attachMenu: (el, item) => menus.push(item), songEntry: (x) => ({ item: { id: x.id, title: x.title } }),
-    Downloads: { showList() {} }, MotionCovers: { show() {} }, Vis: { markRow() {} }, SongMenu: { open() {} }, askConfirm() {}, fmt: String,
+    PlaySort: { order: () => null }, Downloads: { showList() {} }, MotionCovers: { show() {} }, Vis: { markRow() {} }, SongMenu: { open() {} }, askConfirm() {}, fmt: String,
     switchView: (n) => { context.current = n; }, openDetail: (i) => context.Mixes_.fill(i), youTubeTwin: async () => null, lengthIn: () => 0,
   });
   context.top = top;

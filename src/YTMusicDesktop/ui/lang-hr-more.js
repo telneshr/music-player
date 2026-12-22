@@ -9,6 +9,25 @@
   };
   const trIn = (s) => (window.I18N && window.I18N.tr ? window.I18N.tr(s) : s);
   Object.assign(hr.exact, {
+    // ---- playsort.js ----
+    'Playlist order': 'Redoslijed playliste',
+    'Most played': 'Najslušanije',
+    'Least played': 'Najmanje slušano',
+    'Sort by your plays': 'Poredaj po tvojim slušanjima',
+    'Not played': 'Neslušano',
+    'Your own plays, counted by telnes': 'Tvoja slušanja, broji ih telnes',
+    'Loading the rest of the list to sort it…': 'Učitavanje ostatka popisa za sortiranje…',
+    // ---- sleeptimer.js ----
+    'Sleep timer': 'Mjerač za spavanje',
+    'Sleep timer is on': 'Mjerač za spavanje je uključen',
+    'Sleep timer: pauses when this song ends': 'Mjerač za spavanje: pauzira kad ova pjesma završi',
+    'Pauses when this song ends': 'Pauzira kad ova pjesma završi',
+    'End of this song': 'Do kraja ove pjesme',
+    'Song end': 'Kraj pjesme',
+    'Turn off': 'Isključi',
+    'Minutes': 'Minute',
+    'Your own time, in minutes': 'Tvoje vrijeme, u minutama',
+    'Start timer': 'Pokreni',
     // ---- songmenu.js ----
     'Go to artist': 'Idi na izvođača',
     'Go to album': 'Idi na album',
@@ -303,6 +322,11 @@
     [/^Kept in step with “(.+)” on Spotify\. (.+)$/, (m, a, h) => 'Usklađuje se s „' + a + '” na Spotifyju. ' + howOf(h)],
     [/^“(.+)” on YouTube Music and “(.+)” on Spotify\. (.+)$/, (m, a, b, h) => '„' + a + '” na YouTube Musicu i „' + b + '” na Spotifyju. ' + howOf(h)],
     [/^Last synced (.+)\.$/, 'Zadnje usklađeno $1.'],
+    [/^Sleep timer: pauses in ([\d:]+)$/, 'Mjerač za spavanje: pauzira za $1'],
+    [/^Pauses in ([\d:]+)$/, 'Pauzira za $1'],
+    [/^Played (\d+)×$/, 'Pušteno $1×'],
+    [/^Your own plays, (counted by telnes since (.+?)\.|as telnes counts them\. Nothing is counted yet\.)( Playing follows the order shown\.| Only the view is sorted: playing still follows the playlist’s own order\.)?$/, (m, a, day, more) => (day ? 'Tvoja slušanja, telnes ih broji od ' + day + '.' : 'Tvoja slušanja, kako ih telnes broji. Još ništa nije izbrojano.')
+      + (!more ? '' : more.includes('Playing follows') ? ' Puštanje prati prikazani redoslijed.' : ' Sortiran je samo prikaz: puštanje i dalje prati redoslijed playliste.')],
     [/^(\d+) songs?$/, (m, n) => songs(Number(n))],
     [/^Looking for (?:a song|songs) on (YouTube Music|Spotify)… (\d+) of (\d+)$/, (m, s, a, b) => 'Traženje pjesama na ' + (s === 'Spotify' ? 'Spotifyju' : 'YouTube Musicu') + '… ' + a + ' od ' + b],
     [/^(Adding to|Taking away from|Putting back on) (YouTube Music|Spotify)… (.+) of (\d+)$/, (m, v, s, a, b) => ({ 'Adding to': 'Dodavanje na ', 'Taking away from': 'Uklanjanje s ', 'Putting back on': 'Vraćanje na ' }[v]) + (s === 'Spotify' ? 'Spotify' : 'YouTube Music') + '… ' + a + ' od ' + b],

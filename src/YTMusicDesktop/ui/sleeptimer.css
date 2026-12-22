@@ -1,0 +1,26 @@
+/* The sleep timer's button and panel (sleeptimer.js). */
+.sleepbtn.on { width: auto; min-width: 40px; padding: 0 10px; gap: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--accent); }
+.sleeptime { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sleeptime:empty { display: none; }
+.sleeppop { position: fixed; inset: auto; margin: 0; width: 296px; max-width: calc(100vw - 24px); padding: 16px; border: 0; border-radius: 16px; color: var(--text); background: var(--raise); box-shadow: 0 16px 48px rgba(0, 0, 0, .55), inset 0 0 0 1px var(--line); }
+.sleeppop:popover-open { display: flex; flex-direction: column; gap: 12px; animation: popin .2s cubic-bezier(.22, .8, .24, 1), fadein .15s ease; }
+.sleephead { font-size: 16px; font-weight: 800; }
+.sleeprun { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.sleeprun[hidden], .sleepbtns[hidden] { display: none; }
+.sleepleft { width: 100%; font-variant-numeric: tabular-nums; }
+.sleepbtns { display: flex; gap: 8px; }
+.sleepstop { margin-left: auto; }
+.sleepchoices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sleeppop .chip { background: var(--hover-2); }
+.sleeppop .chip:hover { background: var(--press); }
+.sleepsong { grid-column: 1 / -1; }
+.sleepcustom { display: flex; gap: 8px; }
+.sleepcustom .text { flex: 1 1 auto; width: 0; max-width: none; background: var(--bg); }
+.sleepcustom .btn { height: 44px; }
+@media (prefers-reduced-motion: reduce) { .sleeppop:popover-open { animation: none; } }
+/* (A narrower window: the volume slider gives up the room the countdown takes.) */
+@media (max-width: 1100px) {
+  .barside .vol.side { flex: 1 1 40px; min-width: 0; }
+  .barside .vol.side input { width: 100%; min-width: 0; }
+  .barside .sleepbtn.on { padding: 0 6px; }
+}
