@@ -3003,9 +3003,9 @@ function cachedRow(name, sig, build) {
 // Spotify page), at most every 30 minutes, a moment after Home shows: Home never waits for it. Kept with the time
 // it was asked; when Spotify is off, not signed in or doesn't answer, nothing shows and nothing is said.
 const SP_HOME_STALE = 30 * 60000, SP_HOME_RETRY = 5 * 60000, SP_ROWS_STALE = 6 * 3600000;
-const SP_HOME_V = 2; // (lists kept before 2 have no covers: asked for again)
+const SP_HOME_V = 3; // (lists kept before 3 are short and have no covers: asked for again)
 let homeSpotify = stored('homeSpotify', { at: 0, lists: [] });
-let spHomeAsking = false, spHomeTried = 0;
+let spHomeAsking = false, spHomeTried = 0, spHomeEarly = 0;
 const spotifyHomeLists = () => ($('spotifyOn').checked && homeSpotify && Array.isArray(homeSpotify.lists) ? homeSpotify.lists : []);
 function refreshHomeSpotify() {
   if (spHomeAsking || offline || typeof PlLink === 'undefined' || !$('spotifyOn').checked) return;
@@ -3014,7 +3014,11 @@ function refreshHomeSpotify() {
   spHomeAsking = true;
   spHomeTried = now;
   PlLink.homeLists().then((r) => {
-    if (!r || !r.ok || !Array.isArray(r.lists)) return;
+    if (!r || !r.ok || !Array.isArray(r.lists)) {
+      // (While telnes starts, Spotify's page is often not ready yet: asked again soon, a few times.)
+      if (spHomeEarly++ < 6) { spHomeTried = 0; setTimeout(refreshHomeSpotify, 15000); }
+      return;
+    }
     const lists = r.lists.filter((p) => /^[A-Za-z0-9]{22}$/.test(String(p.id)) && typeof p.name === 'string' && p.name && p.name.length <= 150).slice(0, 200)
       .map((p) => ({ id: p.id, name: p.name, art: safeArt(p.art) || '', count: Number(p.count) || 0 }));
     homeSpotify = { v: SP_HOME_V, at: Date.now(), lists };

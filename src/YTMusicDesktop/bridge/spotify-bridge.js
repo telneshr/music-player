@@ -718,22 +718,26 @@
   const scrollerOf = (el) => { for (let x = el; x; x = x.parentElement) { const s = getComputedStyle(x); if (/(auto|scroll)/.test(s.overflowY) && x.scrollHeight > x.clientHeight + 4) return x; } return null; };
   const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
   const menuItem = (re) => { const menu = document.querySelector('#context-menu'); return menu && [...menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"], button')].find((x) => re.test((x.innerText || x.textContent || '').trim().split('\n')[0].trim())); };
+  // The playlists in the library beside the page. Each row's name carries the playlist's id in its own id
+  // ("listrow-title-spotify:playlist:..."); the rows were links before 2026-12.
+  const libraryRows = () => {
+    const found = [...document.querySelectorAll('[id^="listrow-title-spotify:playlist:"]')].map((t) => ({ el: t, id: t.id.slice(-22), name: t.textContent }));
+    for (const a of document.querySelectorAll('a[href^="/playlist/"]')) {
+      if (a.closest('nav, aside, [aria-label*="Library" i]')) found.push({ el: a, id: idIn(a, 'playlist'), name: a.getAttribute('aria-label') || a.innerText || '' });
+    }
+    return found.map((x) => ({ id: x.id, name: x.name.trim().split('\n')[0].slice(0, 150), row: x.el.closest('[role="row"], li, [role="listitem"]') || x.el.closest('[aria-labelledby]') || x.el }))
+      .filter((x) => /^[A-Za-z0-9]{22}$/.test(x.id) && x.name);
+  };
   let plTurn = 0;
   const plLists = async (rid) => {
-    const lib = () => [...document.querySelectorAll('a[href^="/playlist/"]')].filter((a) => a.closest('nav, aside, [aria-label*="Library" i]'));
-    await until(() => lib().length > 0, 5000);
+    if (!await until(() => libraryRows().length > 0, 10000)) { post({ type: 'plLists', rid, ok: false, lists: [], why: 'notFound' }); return; } // (not there yet, or no playlists)
     const seen = new Map();
-    const box = lib()[0] && scrollerOf(lib()[0]);
+    const first = libraryRows()[0], box = first && scrollerOf(first.row);
     for (let round = 0, still = 0; round < 60 && still < 3; round++) {
       const before = seen.size;
       // (Covers come a moment after their rows; a playlist without one isn't waited for long.)
-      await until(() => lib().every((a) => coverIn(a.closest('[role="row"], li') || a)), 300);
-      for (const a of lib()) {
-        const id = idIn(a, 'playlist');
-        const row = a.closest('[role="row"], li') || a;
-        const name = (a.getAttribute('aria-label') || a.innerText || row.innerText || '').trim().split('\n')[0].slice(0, 150);
-        if (id && name && !(seen.get(id) || {}).art) seen.set(id, { id, name, art: coverIn(row) });
-      }
+      await until(() => libraryRows().every((x) => coverIn(x.row)), 300);
+      for (const x of libraryRows()) if (!(seen.get(x.id) || {}).art) seen.set(x.id, { id: x.id, name: x.name, art: coverIn(x.row) });
       still = seen.size === before ? still + 1 : 0;
       if (!box) break;
       box.scrollTop += box.clientHeight * 0.8;
