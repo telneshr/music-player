@@ -117,7 +117,8 @@
       playerState: p && p.getPlayerState ? p.getPlayerState() : null,
       mediaReady: v ? v.readyState : null,
       mediaError: v && v.error ? v.error.code : null,
-      volume: p && p.getVolume ? p.getVolume() : 100,
+      volume: sleeper.volume ?? (p && p.getVolume ? p.getVolume() : 100),
+      sleep: sleeper.armed, slept: sleeper.slept,
       liked: !!(like && like.getAttribute('like-status') === 'LIKE'),
       eq: eq.key,
       at: Date.now(), // when the position was read (it can reach the interface a moment later)
@@ -908,7 +909,26 @@
     audio.ts = []; audio.es = [];
   }, 33);
 
+  // The sleep timer (sleeper.js). The page keeps the volume, so one left low by a fade cut short is
+  // remembered on it and put back.
+  const VOLUME_KEPT = 'telnesSleepVolume';
+  const sleeper = telnesSleeper({
+    now: () => Date.now(),
+    playing: () => { const v = video(); return !!(v && !v.paused); },
+    key: () => { const p = player(); return p && p.getVideoData ? p.getVideoData().video_id || '' : ''; },
+    pos: () => songTime(player(), video()),
+    dur: () => { const p = player(); return songLength(p, video(), p && p.getVideoData ? p.getVideoData().video_id || '' : ''); },
+    volume: () => { const p = player(); return p && p.getVolume ? p.getVolume() : null; },
+    setVolume: (v) => { const p = player(); if (p && p.setVolume) p.setVolume(Math.round(v)); },
+    pause: () => { const p = player(); if (p && p.pauseVideo) p.pauseVideo(); },
+    remember: (v) => { try { if (v == null) localStorage.removeItem(VOLUME_KEPT); else localStorage.setItem(VOLUME_KEPT, String(v)); } catch { /* not kept */ } },
+    remembered: () => { try { const v = localStorage.getItem(VOLUME_KEPT); return v == null ? null : Number(v); } catch { return null; } },
+  });
+  setInterval(() => sleeper.tick(), 100);
+  const ASKED = ['toggle', 'play', 'next', 'prev', 'seek', 'jump', 'jumpAuto', 'resume'];
+
   const commands = {
+    sleep: (c) => sleeper.set(c.id, c.value),
     audio: (c) => { audio.on = !!c.value && connectAudio(); },
     vis: (c) => { vis.fps = c.value > 0 && connectAudio() ? c.value : 0; setMeter(vis.fps > 0); },
     eq: (c) => setEq(c.id),
@@ -939,6 +959,8 @@
   window.chrome.webview.addEventListener('message', (e) => {
     const c = e.data, run = c && commands[c.cmd];
     if (!run) return;
+    if (ASKED.includes(c.cmd)) sleeper.asked();
+    if (c.cmd === 'volume') sleeper.userVolume(c.value);
     try { run(c); } catch (err) { post({ type: 'error', cmd: c.cmd, name: err.name }); }
     sendState();
   });
@@ -979,7 +1001,7 @@
       const b = buttonsIn(box).find((x) => labelOf(x).some((t) => YES.test(t))) || buttonsIn(box)[0];
       if (b) { b.click(); did = 'stillThere'; }
       const v = video(), p = player();
-      if (v && v.paused && p && p.playVideo) setTimeout(() => { const w = video(); if (w && w.paused) p.playVideo(); }, 400);
+      if (v && v.paused && p && p.playVideo && !sleeper.slept) setTimeout(() => { const w = video(); if (w && w.paused) p.playVideo(); }, 400);
     }
     // Offers of Premium: in the bar at the bottom or in a dialog.
     const offers = [...document.querySelectorAll(OFFERS)].filter(shown);

@@ -148,8 +148,7 @@ public partial class MainWindow : Window
         player.NewWindowRequested += OnPlayerNewWindowRequested;
         player.PermissionRequested += OnPermissionRequested;
         player.WebMessageReceived += OnPlayerMessage;
-        await player.AddScriptToExecuteOnDocumentCreatedAsync(
-            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "bridge", "player-bridge.js")));
+        await player.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript("player-bridge.js"));
 
         LoadDrawMode();
         uiLight = drawMode == "on";
@@ -182,6 +181,11 @@ public partial class MainWindow : Window
         }
         catch (Exception e) { Log("media sessions failed " + e.GetType().Name); }
     }
+
+    // A player page's script, with the sleep timer's part (bridge/sleeper.js) in front of it, in a block of
+    // their own so nothing is added to the page's names.
+    static string BridgeScript(string bridge) => "{\n" + File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "bridge", "sleeper.js"))
+        + "\n" + File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "bridge", bridge)) + "\n}";
 
     // ---------- Windows media controls: the overlay, headphones and other apps reading the song ----------
     MediaPlayer? mediaOwner; // plays nothing: it only gives the app its own entry in Windows' media controls
@@ -529,6 +533,7 @@ public partial class MainWindow : Window
             SongLink(songIdNow, fromSpotify), fromSpotify));
         lastFromPage["state"] = json;
         if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(json);
+        CheckSleep(root);
     }
 
     void OnUiMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -567,6 +572,7 @@ public partial class MainWindow : Window
                 SendDiscord();
                 SendDrawMode();
                 SendUploads();
+                TellSleep();
                 return;
             case "setDrawMode":
                 SetDrawMode(id);
@@ -775,6 +781,9 @@ public partial class MainWindow : Window
                 return;
             case "mix":
                 mixOn = value != 0;
+                return;
+            case "sleep":
+                SleepAsked(id, value);
                 return;
             case "spotifyFind":
                 FindOnSpotify(id);

@@ -309,6 +309,8 @@ const Mixes = (() => {
 
   function onState(s) {
     if (!run || !s) return;
+    // The sleep timer paused it: the mix waits for play rather than going on to its next song.
+    if (s.slept) { run.since = Date.now(); return; }
     const e = run.songs[run.at];
     const isIt = run.via === 'yt'
       ? !!run.ytId && s.source !== 'spotify' && s.id === run.ytId
