@@ -329,6 +329,10 @@
                 <span class="settext"><span class="setname">Play songs from Spotify when it has them</span><span class="setdesc">Songs you click anywhere, Home too, play from Spotify when it has the same name, length and an artist. Otherwise they play from YouTube Music.</span></span>
                 <input class="switch" id="spotifyFirst" type="checkbox">
               </label>
+              <label class="setrow" id="spotifyAutoLikeRow" hidden>
+                <span class="settext"><span class="setname">Also add to Spotify's Liked Songs</span><span class="setdesc">Spotify puts a song in Liked Songs when you save it to a playlist. Off: telnes takes it out again right away, unless it was already there.</span></span>
+                <input class="switch" id="spotifyAutoLike" type="checkbox">
+              </label>
               <form id="spApiForm" class="setrow block" hidden>
                 <label class="settext" for="spApiId"><span class="setname">Spotify app for linking playlists</span><span class="setdesc">Your own Spotify developer app’s Client ID. Linking YouTube Music and Spotify playlists is faster and surer with it. Without it, telnes uses the Spotify page, more slowly.</span></label>
                 <div class="setform">

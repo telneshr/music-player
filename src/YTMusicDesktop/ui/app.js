@@ -2396,7 +2396,8 @@ const askSpotifySaved = (q) => new Promise((resolve) => {
   const wait = { rid, done: (m) => { clearTimeout(timer); resolve(m); } };
   const timer = setTimeout(() => { if (spotifySavedWait === wait) spotifySavedWait = null; resolve({ ok: false, why: '', lists: [] }); }, 30000);
   spotifySavedWait = wait;
-  send('spotifySaved', 0, JSON.stringify({ ...q, rid }));
+  // (Off in Settings: Spotify's own save in Liked Songs, on the way to a playlist, is taken back.)
+  send('spotifySaved', 0, JSON.stringify({ ...q, rid, quiet: !stored('spotifyAutoLike', true) }));
 });
 // (Through the popover's own line, so nothing else is asked of the Spotify page while one ask is out.)
 const spotifyTurn = (ctx, job) => (ctx.spChain = ctx.spChain.then(() => (savePop === ctx ? job() : null), () => null));
@@ -2421,6 +2422,20 @@ async function loadSpotifySection(ctx, sec, ref, others = []) {
       : m.why === 'notFound' ? 'Not found on Spotify.' : 'Spotify didn\'t show its playlists.', m.why === 'elsewhere' ? null : () => loadSpotifySection(ctx, sec, ref));
     return;
   }
+  // Kept out of Liked Songs, a song in none of the lists isn't pressed just to look: the playlists' names
+  // are the ones read last time (the first time, they're read once and the song is taken back).
+  let fromKept = false;
+  if (m.bare && !stored('spotifyAutoLike', true)) {
+    const kept = stored('spotifySaveLists', []);
+    if (kept.length) { m = { ...m, bare: false, lists: kept.map((l) => ({ ...l, on: false })) }; fromKept = true; }
+    else {
+      const m2 = await spotifyTurn(ctx, () => askSpotifySaved({ ...(ref || {}), peek: true }));
+      if (savePop !== ctx) return;
+      if (m2 && m2.ok && m2.lists.length) m = m2;
+      if (m2 && m2.stillLiked) popSay(ctx, 'Spotify kept this song in Liked Songs.');
+    }
+  }
+  if (!m.bare && !fromKept && m.lists.length) store('spotifySaveLists', m.lists.map((l) => ({ name: l.name, art: l.art })));
   if (m.bare) {
     // In none of Spotify's lists yet: its list can only be read once the song is in Liked Songs.
     const only = saveRow(ctx, 'Liked Songs', false, async (want) => {
@@ -2440,7 +2455,10 @@ async function loadSpotifySection(ctx, sec, ref, others = []) {
     popSay(ctx, want ? 'Saving…' : 'Removing…');
     const r = await spotifyTurn(ctx, () => askSpotifySaved({ ...(ref || {}), name: l.name, on: want }));
     const ok = !!(r && r.ok && ((r.changed && r.changed.name === l.name && r.changed.on === want) || (r.lists || []).some((x) => x.name === l.name && x.on === want)));
-    popSay(ctx, !ok ? 'Spotify didn\'t take this, so nothing changed.' : want ? `Saved to "${l.name}".` : `Removed from "${l.name}".`);
+    // (A playlist renamed or gone since its name was kept: the names are read again next time.)
+    if (!ok && fromKept && r && r.why === 'notFound') store('spotifySaveLists', []);
+    popSay(ctx, r && r.stillLiked ? (ok && want ? `Saved to "${l.name}", but Spotify kept it in Liked Songs too.` : 'Spotify kept this song in Liked Songs.')
+      : !ok ? 'Spotify didn\'t take this, so nothing changed.' : want ? `Saved to "${l.name}".` : `Removed from "${l.name}".`);
     return ok;
   }, l.art, i === 0 ? 'liked' : 'playlists').b));
 }
@@ -4116,6 +4134,8 @@ $('updateBtn').addEventListener('click', () => send(updateInfo && updateInfo.sta
 $('spotifyOn').addEventListener('change', () => send('setSpotify', $('spotifyOn').checked ? 1 : 0));
 $('spotifyFirst').checked = !!stored('spotifyFirst', false);
 $('spotifyFirst').addEventListener('change', () => store('spotifyFirst', $('spotifyFirst').checked));
+$('spotifyAutoLike').checked = !!stored('spotifyAutoLike', true);
+$('spotifyAutoLike').addEventListener('change', () => store('spotifyAutoLike', $('spotifyAutoLike').checked));
 $('drawMode').addEventListener('change', () => send('setDrawMode', 0, $('drawMode').value));
 // The games telnes noticed: on, it draws lighter while that one runs; off, the game is ignored.
 function showGames(list, now) {
@@ -4404,7 +4424,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'motionCover') MotionCovers.answer(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
-  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = !m.on; PlLink.showSetting(); if (m.on) setTimeout(refreshHomeSpotify, 3000); }
+  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = $('spotifyAutoLikeRow').hidden = !m.on; PlLink.showSetting(); if (m.on) setTimeout(refreshHomeSpotify, 3000); }
   else if (m.type === 'devMode') {
     const was = settings.devMode;
     settings.devMode = !!m.on;

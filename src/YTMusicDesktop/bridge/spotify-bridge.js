@@ -534,15 +534,29 @@
       try { el.dispatchEvent(new (t.startsWith('pointer') ? PointerEvent : MouseEvent)(t, { bubbles: true, composed: true, view: window })); } catch (err) { /* (a row that can't be hovered is read as it is) */ }
     });
   };
-  let sheetWhy = '', sheetBare = null;
-  const openNowSheet = async () => {
+  // `quiet` (Settings: "Also add to Spotify's Liked Songs" is off): a song in none of the lists is never
+  // pressed just to look, and one pressed to reach the list (sheetAuto) is taken out of Liked Songs again.
+  // `peek` presses it anyway, to read the playlists' names once, and takes it back. sheetTick is that song's
+  // own tick (null once another song plays).
+  let sheetWhy = '', sheetBare = null, sheetAuto = false, sheetTick = () => null;
+  const nowKey = () => {
+    const w = nowPlaying(), t = w && w.querySelector('[data-testid="context-item-info-title"], [data-testid="context-item-link"], a[href*="/track/"]');
+    return t ? (t.textContent || '').trim() : '';
+  };
+  const isTicked = (b) => !!b && b.getAttribute('aria-checked') === 'true';
+  const openNowSheet = async (c) => {
     let b = likeButton();
     if (!b) return false;
+    const key = nowKey();
+    sheetTick = () => (nowKey() === key ? likeButton() : null);
     if (b.getAttribute('aria-checked') !== 'true') {
+      if (c.quiet && !c.peek && !c.name) { sheetBare = { tick: b }; return true; }
+      sheetAuto = true;
       b.click();
       if (!await until(() => { const x = likeButton(); return x && x.getAttribute('aria-checked') === 'true'; }, 3000)) return false;
       await wait(400);
-      b = likeButton();
+      b = c.quiet ? sheetTick() : likeButton();
+      if (!b) return false;
     }
     b.click();
     return until(() => sheetRows().length > 0, 3000);
@@ -558,23 +572,68 @@
     await wait(150);
     const tick = [...row.querySelectorAll('button[aria-checked]')].find((x) => !x.getAttribute('role'));
     if (!tick) { sheetWhy = 'noMenu'; return false; }
-    if (tick.getAttribute('aria-checked') !== 'true') { sheetBare = { tick }; return true; }
+    const ticked = isTicked(tick);
+    if (!ticked && !(c.quiet && (c.peek || c.name))) { sheetBare = { tick }; return true; }
     if (!still() || otherDevice()) { sheetWhy = 'elsewhere'; return false; }
+    if (!ticked) {
+      sheetTick = () => tick;
+      sheetAuto = true;
+      tick.click();
+      if (!await until(() => isTicked(tick), 3000)) return false;
+      await wait(400);
+    }
     tick.click();
     return until(() => sheetRows().length > 0, 3000);
   };
   const openSheet = async (c, still) => {
-    sheetWhy = ''; sheetBare = null;
+    sheetWhy = ''; sheetBare = null; sheetAuto = false; sheetTick = () => null;
     if (sheet()) { closeSheet(); await until(() => !sheet(), 1500); }
-    return c.album ? openRowSheet(c, still) : openNowSheet();
+    return c.album ? openRowSheet(c, still) : openNowSheet(c);
   };
-  let savedTurn = 0;
-  const savedIn = async (c) => {
-    const turn = ++savedTurn;
-    const still = () => turn === savedTurn;
+  // Presses the list's Done; true once the list is gone.
+  const sheetDone = async () => {
+    const form = sheet() && sheet().closest('form');
+    const done = form && [...form.querySelectorAll('button')].find((b) => !b.getAttribute('role') && b.getAttribute('data-testid') !== 'expand-button' && !/^cancel$/i.test((b.innerText || '').trim()));
+    if (done) done.click(); else if (form && form.requestSubmit) form.requestSubmit();
+    return until(() => !sheet(), 3000);
+  };
+  // Unticks every row but `keep`. (Only for a song that was in none of them before telnes pressed its tick.)
+  const untickOthers = async (keep) => {
+    for (const name of sheetRows().filter((r) => r.on && r.name !== keep).map((r) => r.name)) {
+      const r = sheetRows().find((x) => x.name === name);
+      if (r && r.on) { r.b.click(); await wait(200); }
+    }
+    return !sheetRows().some((r) => r.on && r.name !== keep);
+  };
+  // Takes the song telnes had to save out of Liked Songs again; false when it's still there.
+  const takeBack = async () => {
+    for (let go = 0; go < 2; go++) {
+      if (!sheet()) {
+        const b = sheetTick();
+        if (!b) return false;
+        if (!isTicked(b)) return true;
+        b.click();
+        if (!await until(() => sheetRows().length > 0, 3000)) continue;
+      }
+      await untickOthers('');
+      if (!await sheetDone()) { closeSheet(); await until(() => !sheet(), 1500); }
+      if (await until(() => { const b = sheetTick(); return !!b && !isTicked(b); }, 3000)) return true;
+    }
+    return false;
+  };
+  // One at a time: a newer ask waits until the one before has taken its song back.
+  let savedTurn = 0, savedChain = Promise.resolve();
+  const savedIn = (c) => {
+    const turn = ++savedTurn, still = () => turn === savedTurn;
+    const run = savedChain.then(() => (still() ? savedInNow(c, still) : null));
+    savedChain = run.catch(() => {});
+    return run;
+  };
+  const savedInNow = async (c, still) => {
     const rid = c.rid || '';
     const answer = (ok, extra) => { if (still()) post({ type: 'savedIn', rid, ok, lists: sheetRows().map((r) => ({ name: r.name, on: r.on, art: r.art })), ...extra }); };
     if (!await openSheet(c, still)) {
+      if (c.quiet && sheetAuto) { const why = sheetWhy, back = await takeBack(); answer(false, { why, stillLiked: !back }); return; }
       if (still()) { answer(false, { why: sheetWhy }); closeSheet(); }
       return;
     }
@@ -591,22 +650,42 @@
       return;
     }
     const name = typeof c.name === 'string' ? c.name : '';
+    if (c.quiet && sheetAuto) { await savedQuietly(c, name, answer); return; }
     if (!name) { answer(true); closeSheet(); return; }
     const row = sheetRows().find((r) => r.name === name);
     if (!row) { answer(false, { why: 'notFound' }); closeSheet(); return; }
     if (row.on !== !!c.on) {
       row.b.click();
       await wait(300);
-      const form = sheet() && sheet().closest('form');
-      const done = form && [...form.querySelectorAll('button')].find((b) => !b.getAttribute('role') && b.getAttribute('data-testid') !== 'expand-button' && !/^cancel$/i.test((b.innerText || '').trim()));
-      if (done) done.click(); else if (form && form.requestSubmit) form.requestSubmit();
-      const closed = await until(() => !sheet(), 3000);
-      if (!closed) { answer(false); closeSheet(); return; }
+      if (!await sheetDone()) { answer(false); closeSheet(); return; }
       if (still()) post({ type: 'savedIn', rid, ok: true, changed: { name, on: !!c.on } });
       return;
     }
     answer(true);
     closeSheet();
+  };
+  // The list is open only because telnes saved the song in Liked Songs a moment ago: the playlist asked for
+  // is ticked and Liked Songs unticked in the same go.
+  const savedQuietly = async (c, name, answer) => {
+    const lists = sheetRows().map((r) => ({ name: r.name, on: false, art: r.art }));
+    const row = name ? sheetRows().find((r) => r.name === name) : null;
+    if (!row || !c.on) {
+      const back = await takeBack();
+      if (!name) answer(true, { lists, stillLiked: !back });
+      else if (!row) answer(false, { why: 'notFound', stillLiked: !back });
+      else answer(true, { changed: { name, on: false }, stillLiked: !back });
+      return;
+    }
+    // (Liked Songs itself was asked for: it's there now.)
+    if (row.on) { answer(true, { changed: { name, on: true }, lists: [] }); closeSheet(); return; }
+    row.b.click();
+    await wait(300);
+    const alone = await untickOthers(name);
+    const took = sheetRows().some((r) => r.name === name && r.on);
+    if (took && await sheetDone()) { answer(true, { changed: { name, on: true }, lists: [], stillLiked: !alone }); return; }
+    closeSheet();
+    await until(() => !sheet(), 1500);
+    answer(false, { lists: [], stillLiked: !await takeBack() });
   };
 
   // ---------- linking playlists without the Web API (2026-12-10; the Web API needs Premium) ----------
@@ -753,7 +832,7 @@
       return;
     }
     if (c && c.cmd === 'savedIn') {
-      const ask = { name: typeof c.name === 'string' ? c.name : '', on: !!c.on, like: !!c.like, rid: String(c.rid || '').slice(0, 40) };
+      const ask = { name: typeof c.name === 'string' ? c.name : '', on: !!c.on, like: !!c.like, quiet: !!c.quiet, peek: !!c.peek, rid: String(c.rid || '').slice(0, 40) };
       if (c.album !== undefined && c.album !== '') {
         if (!/^[A-Za-z0-9]{22}$/.test(c.album)) { post({ type: 'savedIn', rid: ask.rid, ok: false, lists: [], why: 'notFound' }); return; }
         ask.album = c.album; ask.track = /^[A-Za-z0-9]{22}$/.test(c.track || '') ? c.track : ''; ask.title = String(c.title || '').slice(0, 300);

@@ -490,7 +490,7 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .ltiming { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; }
 .ltiming[hidden] { display: none; }
 .ltiming-hint { flex: none; padding: 20px 24px 8px; text-align: center; font: 600 14px var(--font); color: rgba(255, 255, 255, .72); }
-.ltiming-lines { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 30vh 32px; scrollbar-width: thin; }
+.ltiming-lines { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 30vh 32px; }
 .tl {
   display: flex; align-items: baseline; gap: 16px; max-width: 900px; margin: 0 auto 4px; padding: 8px 12px; border-radius: 16px;
   cursor: pointer; opacity: .5; transition: opacity .16s cubic-bezier(.22, .8, .24, 1), background-color .16s cubic-bezier(.22, .8, .24, 1);

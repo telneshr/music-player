@@ -154,6 +154,9 @@
     'Play songs from Spotify when it has them': 'Reproduciraj pjesme iz usluge Spotify kad ih ima',
     "Songs you click anywhere, Home too, play from Spotify when it has the same name, length and an artist. Otherwise they play from YouTube Music.":
       'Pjesme koje klikneš bilo gdje, i na početnoj, sviraju iz usluge Spotify kad ona ima pjesmu istog naziva, iste duljine i barem jednog zajedničkog izvođača. Inače sviraju s YouTube Music.',
+    "Also add to Spotify's Liked Songs": 'Dodaj i u Omiljene pjesme na Spotifyju',
+    'Spotify puts a song in Liked Songs when you save it to a playlist. Off: telnes takes it out again right away, unless it was already there.':
+      'Spotify stavi pjesmu u Omiljene pjesme kad je spremiš na playlistu. Isključeno: telnes je odmah opet makne, osim ako je već bila tamo.',
     'Blocks ads. Updates by itself. Turn it off if YouTube has problems.': 'Blokira oglase. Ažurira se sam. Isključi ga ako YouTube ima problema.',
 
     // ---------- Settings: Appearance ----------
@@ -507,6 +510,7 @@
     'Not found on YouTube Music.': 'Nije pronađeno na YouTube Music.',
     "Spotify didn't show its playlists.": 'Spotify nije prikazao svoje playliste.',
     'Saved to Liked Songs.': 'Spremljeno u Omiljene pjesme.',
+    'Spotify kept this song in Liked Songs.': 'Spotify je zadržao ovu pjesmu u Omiljenim pjesmama.',
     "Spotify didn't take this, so nothing changed.": 'Spotify nije prihvatio ovo pa se ništa nije promijenilo.',
     'Still looking for this song on YouTube Music. Try again in a moment.': 'Pjesma se još traži na YouTube Music. Pokušaj ponovno za trenutak.',
     "This song wasn't found on YouTube Music, so it can't be added to your playlists or downloaded there.": 'Ova pjesma nije pronađena na YouTube Music pa se ne može dodati na tvoje playliste niti preuzeti odande.',
@@ -611,6 +615,7 @@
     [/^Created "(.+)" with this song\.$/, (m, n) => 'Stvorena ' + q(n) + ' s ovom pjesmom.'],
     [/^This song is already in "(.+)"\. Press it again to add a second copy\.$/, (m, n) => 'Ova je pjesma već u ' + q(n) + '. Pritisni ponovno za dodavanje druge kopije.'],
     [/^Added to "(.+)"\.$/, (m, n) => 'Dodano u ' + q(n) + '.'],
+    [/^Saved to "(.+)", but Spotify kept it in Liked Songs too\.$/, (m, n) => 'Spremljeno u ' + q(n) + ', ali ju je Spotify zadržao i u Omiljenim pjesmama.'],
     [/^Saved to "(.+)"\.$/, (m, n) => 'Spremljeno u ' + q(n) + '.'],
     [/^Removed from "(.+)"\.$/, (m, n) => 'Uklonjeno iz ' + q(n) + '.'],
     [/^Couldn't find the song in "(.+)" yet\. Try again in a moment\.$/, (m, n) => 'Pjesma još nije pronađena u ' + q(n) + '. Pokušaj ponovno za trenutak.'],

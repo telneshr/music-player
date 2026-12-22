@@ -290,12 +290,13 @@ public partial class MainWindow
     // ---------- the heart: Spotify's "Add to playlist" list ----------
     // Asks for the list (no name), or to put the song in that one (on) or take it out. Without an album it's
     // the song Spotify is playing; with one (and its track) it's that song, from its row on its album's page.
-    // `like` saves a song that is in nothing yet in Liked Songs.
+    // `like` saves a song that is in nothing yet in Liked Songs. `quiet`: a song Spotify puts in Liked Songs on
+    // the way is taken out again; `peek` reads the lists of a song in none of them that way.
     static readonly string[] SavedWhy = ["", "off", "signedOut", "elsewhere", "notFound", "noMenu"];
 
     void SpotifySavedIn(string? ask)
     {
-        string name = "", album = "", track = "", title = "", rid = ""; bool on = false, like = false;
+        string name = "", album = "", track = "", title = "", rid = ""; bool on = false, like = false, quiet = false, peek = false;
         try
         {
             using var doc = JsonDocument.Parse(ask ?? "{}");
@@ -304,6 +305,8 @@ public partial class MainWindow
             name = S("name"); album = S("album"); track = S("track"); title = S("title"); rid = S("rid");
             on = r.TryGetProperty("on", out var o) && o.ValueKind == JsonValueKind.True;
             like = r.TryGetProperty("like", out var lk) && lk.ValueKind == JsonValueKind.True;
+            quiet = r.TryGetProperty("quiet", out var qt) && qt.ValueKind == JsonValueKind.True;
+            peek = r.TryGetProperty("peek", out var pk) && pk.ValueKind == JsonValueKind.True;
         }
         catch (JsonException) { }
         if (rid.Length > 40) rid = "";
@@ -313,7 +316,7 @@ public partial class MainWindow
         if (!spotifyOn) { TellSaved("off", rid); return; }
         if (!spotifySignedIn || Spotify.CoreWebView2 == null) { TellSaved("signedOut", rid); return; }
         Log(name.Length == 0 && !like ? "spotify saved-in list" : "spotify saved-in change");
-        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "savedIn", name, on, like, album, track, title, rid }));
+        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "savedIn", name, on, like, quiet, peek, album, track, title, rid }));
     }
 
     void TellSaved(string why, string rid)
@@ -326,6 +329,7 @@ public partial class MainWindow
     {
         bool ok = root.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
         bool bare = root.TryGetProperty("bare", out var br) && br.ValueKind == JsonValueKind.True;
+        bool stillLiked = root.TryGetProperty("stillLiked", out var sl) && sl.ValueKind == JsonValueKind.True;
         var why = root.TryGetProperty("why", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() ?? "" : "";
         if (Array.IndexOf(SavedWhy, why) < 0) why = "notFound";
         var rid = root.TryGetProperty("rid", out var ri) && ri.ValueKind == JsonValueKind.String ? ri.GetString() ?? "" : "";
@@ -344,7 +348,7 @@ public partial class MainWindow
         if (root.TryGetProperty("changed", out var c) && c.ValueKind == JsonValueKind.Object
             && c.TryGetProperty("name", out var cn) && cn.ValueKind == JsonValueKind.String && (cn.GetString() ?? "").Length is > 0 and <= 150)
             changed = new { name = cn.GetString(), on = c.TryGetProperty("on", out var co) && co.ValueKind == JsonValueKind.True };
-        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifySaved", ok, why, rid, bare, lists, changed }));
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifySaved", ok, why, rid, bare, stillLiked, lists, changed }));
     }
 
     // ---------- "Play next" / "Add to queue" while Spotify plays ----------
