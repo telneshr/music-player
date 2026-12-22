@@ -172,7 +172,7 @@ const Mixes = (() => {
     if (c && c.url) setCover($('detailArt'), c.url, 680, c.video);
     $('detailBtns').hidden = false;
     $('detailPlay').hidden = $('detailShuffle').hidden = !m.songs.length;
-    $('detailPlay').onclick = () => play(m.id, 0);
+    $('detailPlay').onclick = () => play(m.id, null, false, PlaySort.order(m.id));
     $('detailShuffle').onclick = () => play(m.id, 0, true);
     $('detailRename').hidden = false;
     $('detailRename').onclick = () => askName('Rename mixed playlist', m.name, (name) => update(m.id, (x) => { x.name = name.slice(0, 150); }));
@@ -199,7 +199,7 @@ const Mixes = (() => {
     const b = make('button', 'track mixrow');
     b.type = 'button';
     b.dataset.mixAt = String(i);
-    b.addEventListener('click', () => play(m.id, i));
+    b.addEventListener('click', () => play(m.id, i, false, PlaySort.order(m.id)));
     const img = make('img', 'thumb small');
     img.alt = '';
     img.loading = 'lazy';
@@ -213,10 +213,11 @@ const Mixes = (() => {
       if (j < 0 || j >= x.songs.length || !sameSong(x.songs[i], e)) return;
       [x.songs[i], x.songs[j]] = [x.songs[j], x.songs[i]];
     });
+    // (Moving a song means nothing while the list is shown sorted.)
     const entries = () => [
-      { label: 'Play from here', run: () => play(m.id, i) },
-      ...(i > 0 ? [{ label: 'Move up', run: () => move(-1) }] : []),
-      ...(i < m.songs.length - 1 ? [{ label: 'Move down', run: () => move(1) }] : []),
+      { label: 'Play from here', run: () => play(m.id, i, false, PlaySort.order(m.id)) },
+      ...(i > 0 && !PlaySort.order(m.id) ? [{ label: 'Move up', run: () => move(-1) }] : []),
+      ...(i < m.songs.length - 1 && !PlaySort.order(m.id) ? [{ label: 'Move down', run: () => move(1) }] : []),
       '-',
       { label: 'Remove from this playlist', danger: true, run: removeIt },
     ];
@@ -245,15 +246,18 @@ const Mixes = (() => {
   let run = null, sending = false;
   const mixSend = (cmd, value, id) => { sending = true; try { send(cmd, value, id); } finally { sending = false; } };
 
-  function play(id, from = 0, shuffled = false) {
+  // `order`: the songs' places as the playlist page shows them when it is sorted; else it's their own order.
+  function play(id, from = 0, shuffled = false, order = null) {
     const m = find(id);
     if (!m || !m.songs.length) return;
-    let songs = m.songs.slice(from);
+    let places = order && order.length === m.songs.length ? order : m.songs.map((_, i) => i);
+    places = places.slice(Math.max(0, places.indexOf(from ?? places[0])));
     if (shuffled) {
-      songs = m.songs.slice();
-      for (let i = songs.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [songs[i], songs[j]] = [songs[j], songs[i]]; }
+      places = m.songs.map((_, i) => i);
+      for (let i = places.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [places[i], places[j]] = [places[j], places[i]]; }
     }
-    run = { id, name: m.name, songs, at: 0, from: shuffled ? -1 : from, seen: false, since: 0, last: null, via: '', ytId: '', fellBack: false };
+    const songs = places.map((i) => m.songs[i]);
+    run = { id, name: m.name, songs, at: 0, places: shuffled ? null : places, seen: false, since: 0, last: null, via: '', ytId: '', fellBack: false };
     mixSend('mix', 1);
     start();
   }
@@ -354,7 +358,7 @@ const Mixes = (() => {
   function onPlayAsked() { if (!sending) stop(); }
 
   function markRows() {
-    const on = run && detailItem && detailItem.mix === run.id && run.from >= 0 ? run.from + run.at : -1;
+    const on = run && detailItem && detailItem.mix === run.id && run.places ? run.places[run.at] : -1;
     all_('.mixrow').forEach((r) => {
       const now = Number(r.dataset.mixAt) === on;
       r.classList.toggle('current', now);

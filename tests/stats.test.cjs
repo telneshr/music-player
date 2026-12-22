@@ -27,11 +27,14 @@ function database() {
         createObjectStore() {},
         transaction() {
           const tx = {}, changes = [];
-          tx.objectStore = () => ({ put: (v, k) => changes.push(() => rows.set(k, structuredClone(v))), clear: () => changes.push(() => rows.clear()) });
+          tx.objectStore = () => ({
+            put: (v, k) => changes.push(() => rows.set(k, structuredClone(v))), clear: () => changes.push(() => rows.clear()),
+            getAllKeys: (range, count) => { const asked = {}; setImmediate(() => { asked.result = [...rows.keys()].sort().slice(0, count); asked.onsuccess(); }); return asked; },
+          });
           setImmediate(() => {
             if (db.fail) { tx.error = new Error('full'); tx.onabort(); return; }
             changes.forEach((c) => c());
-            tx.oncomplete();
+            if (tx.oncomplete) tx.oncomplete(); // (a read waits for its own answer)
           });
           return tx;
         },
@@ -221,4 +224,32 @@ test('nothing saved is changed by joining', () => {
   const before = app.saved();
   app.stats.top(0); app.stats.top(7); app.stats.recent(); app.stats.save();
   assert.deepEqual(app.saved(), before);
+});
+
+test('a playlist row counts its own song, and the same song on the other service', () => {
+  const songs = {
+    yt1: song('Paper Boats (Official Video)', 'Demo Band', 100, 3),
+    yt2: song('Paper Boats', 'Demo Band', 100, 5),
+    [SP(1, 'Paper Boats')]: song('Paper Boats - Remastered 2011', 'Demo Band', 60, 2),
+    yt3: song('Paper Boats (Live)', 'Demo Band', 60, 7),
+    yt4: song('Stone River', 'Other Act', 60, 4),
+  };
+  const plays = load({ songs, days: {} }).stats.counter();
+  // By name: both uploads and the Spotify one, each once. The live version stays apart.
+  assert.equal(plays({ ids: ['yt2'], title: 'Paper Boats', artist: 'Demo Band' }), 10);
+  // A row whose id was never heard (another upload, or played on Spotify only) is found by name.
+  assert.equal(plays({ ids: ['never'], title: 'Paper Boats', artist: 'Demo Band' }), 10);
+  assert.equal(plays({ ids: [SP(9, 'Paper Boats'), 'yt2'], title: 'Paper Boats', artist: 'Demo Band' }), 10);
+  // An id counts even where the names differ; another artist's song of the same name doesn't.
+  assert.equal(plays({ ids: ['yt4'], title: 'Stone River (Lyrics)', artist: 'Someone' }), 4);
+  assert.equal(plays({ ids: ['x'], title: 'Stone River', artist: 'Demo Band' }), 0);
+  assert.equal(plays({ ids: [''], title: '', artist: '' }), 0);
+});
+
+test('counted since the first day kept, in the storage or the older days', async () => {
+  assert.equal(await load(null).stats.since(), '');
+  assert.equal(await load({ songs: {}, days: { [day(3)]: {}, [day(12)]: {} } }).stats.since(), day(12));
+  const db = database();
+  db.rows.set(day(200), {});
+  assert.equal(await load({ songs: {}, days: { [day(3)]: {} } }, { db }).stats.since(), day(200));
 });

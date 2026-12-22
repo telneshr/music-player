@@ -1371,10 +1371,12 @@ function applyData(m) {
 // Long lists arrive in batches: the next one is fetched as the end of the list comes into view.
 function addLoadMore(list, token, path, addItems) {
   if (!token) return;
-  const marker = make('p', 'note', 'Loading more…');
+  const marker = make('p', 'note morenote', 'Loading more…');
   list.after(marker);
-  const observer = new IntersectionObserver((seen) => {
-    if (!seen.some((e) => e.isIntersecting)) return;
+  // (Also asked for at once by a sorted playlist, which needs the whole of it: playsort.js.)
+  const fetchRest = () => {
+    if (list.loadRest !== fetchRest) return;
+    list.loadRest = null;
     observer.disconnect();
     const reqId = nextRequest++;
     pending.set(reqId, {
@@ -1387,7 +1389,9 @@ function addLoadMore(list, token, path, addItems) {
       },
     });
     send('fetch', 0, JSON.stringify({ kind: 'more', token, path, reqId }));
-  }, { rootMargin: '600px' });
+  };
+  const observer = new IntersectionObserver((seen) => { if (seen.some((e) => e.isIntersecting)) fetchRest(); }, { rootMargin: '600px' });
+  list.loadRest = fetchRest;
   observer.observe(marker);
 }
 

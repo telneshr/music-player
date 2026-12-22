@@ -278,6 +278,40 @@ const Stats = (() => {
     return { songs, artists };
   }
 
+  // How often each song of a playlist has been played (playsort.js), over all time: counted by the row's
+  // own ids, and by name, so a play on the other service, or of another upload of the song, counts too.
+  // Each entry counts once. Made once for a whole list.
+  function counter() {
+    const byName = new Map(); // title as compared → the songs
+    for (const [id, song] of Object.entries(data.songs)) {
+      const name = nameOf(song), list = byName.get(name.core);
+      if (list) list.push({ id, song, name }); else byName.set(name.core, [{ id, song, name }]);
+    }
+    return ({ ids, title, artist }) => {
+      const seen = new Set();
+      let plays = 0;
+      const add = (id, song) => { if (!seen.has(id)) { seen.add(id); plays += song.p || 0; } };
+      ids.forEach((id) => { if (id && data.songs[id]) add(id, data.songs[id]); });
+      const mine = nameOf({ t: title, a: artist });
+      (byName.get(mine.core) || []).forEach((x) => { if (sameSong(mine, x.name)) add(x.id, x.song); });
+      return plays;
+    };
+  }
+
+  // The first day counted ('' when nothing is): the oldest day kept, here or in the older days' database.
+  async function since() {
+    const here = Object.keys(data.days).sort()[0] || '';
+    try {
+      const store = (await openArchive()).transaction('days', 'readonly').objectStore('days');
+      const older = await new Promise((resolve, reject) => {
+        const request = store.getAllKeys(null, 1);
+        request.onsuccess = () => resolve(request.result[0]);
+        request.onerror = () => reject(request.error);
+      });
+      return older && (!here || older < here) ? String(older) : here;
+    } catch { return here; }
+  }
+
   const timeText = (secs) => {
     const m = Math.round(secs / 60);
     if (m < 1) return 'under a minute';
@@ -394,5 +428,5 @@ const Stats = (() => {
   }));
   window.addEventListener('beforeunload', save);
 
-  return { note, render, save, handOver, takeOver, recent, top };
+  return { note, render, save, handOver, takeOver, recent, top, counter, since, get on() { return on; } };
 })();

@@ -1,0 +1,14 @@
+/* Your plays in a playlist, and sorting by them (playsort.js). */
+.playsort { margin-bottom: 14px; }
+.playsort .chips { margin-bottom: 8px; }
+.playsortnote { color: var(--muted); font-size: 13px; }
+.yourplays { justify-self: end; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.track.counted { grid-template-columns: 34px 44px minmax(0, 2fr) minmax(0, 1.2fr) 92px 52px; }
+.track.counted.nothumb { grid-template-columns: 34px minmax(0, 2fr) minmax(0, 1.2fr) 92px 52px; }
+/* (The row's buttons sit left of the counts.) */
+.trackwrap:has(.counted) .rowacts { right: 176px; }
+@media (max-width: 860px) {
+  .track.counted { grid-template-columns: 26px 44px minmax(0, 1fr) 84px 46px; }
+  .track.counted.nothumb { grid-template-columns: 26px minmax(0, 1fr) 84px 46px; }
+  .trackwrap:has(.counted) .rowacts { right: 156px; }
+}
