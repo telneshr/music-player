@@ -115,8 +115,10 @@ const PlayingScreen = (() => {
     if (!changed('up', [t && t.title, t && t.artist, t && t.art, around.note, canRadio])) return;
     upSong.hidden = !t;
     upNote.hidden = !!t || !around.note;
+    up.classList.toggle('blank', !t && !around.note); // (the volume takes the room)
     if (t) {
       cover(upArt, t.art);
+      upArt.classList.toggle('spotifyart', t.src === 'sp');
       upTitle.textContent = [t.title, t.artist].filter(Boolean).map(latinName).join(' · ');
       upSong.title = upTitle.textContent;
       return;
@@ -127,20 +129,22 @@ const PlayingScreen = (() => {
     radio.hidden = !canRadio;
   }
 
-  // (Spotify's covers aren't to be covered or dimmed, so its songs get no neighbours on the shelf.)
+  // (Spotify's covers aren't to be covered or dimmed, so its songs get no neighbours on the shelf,
+  // in a mixed playlist too. The shelf stops there, rather than show a later song as the next one.)
   function drawShelf(s) {
     const mix = typeof Mixes !== 'undefined' && !!Mixes.running;
+    const shown = (list) => { const at = list.findIndex((t) => t.src === 'sp'); return list.slice(0, at < 0 ? 2 : Math.min(at, 2)); };
     const sides = s.source === 'spotify' || !s.title ? [] : [
-      ...around.prev.slice(0, 2).map((t, i) => [-(i + 1), t]),
-      ...around.next.slice(0, 2).map((t, i) => [i + 1, t]),
+      ...shown(around.prev).map((t, i) => [-(i + 1), t]),
+      ...shown(around.next).map((t, i) => [i + 1, t]),
     ];
     if (!changed('shelf', [mix, sides.map(([d, t]) => [d, t.id, t.title, t.art, t.index])])) return;
-    const old = new Map([...shelf.children].map((e) => [e.dataset.key, e]));
+    const old = new Map([...shelf.children].map((e) => [e.dataset.key, e])), kept = new Set();
     sides.forEach(([d, t]) => {
       const key = String(t.id || t.title);
+      // (The same song can be on both sides, as with a repeating queue: each place gets its own.)
       let disc = old.get(key);
-      if (disc) old.delete(key);
-      else {
+      if (!disc || kept.has(disc)) {
         disc = button('npdisc');
         disc.dataset.key = key;
         const img = make('img');
@@ -150,20 +154,21 @@ const PlayingScreen = (() => {
         disc.addEventListener('click', () => disc.run && disc.run());
         shelf.append(disc);
       }
+      kept.add(disc);
       disc.dataset.at = d;
       // The queue can jump to any song; a mixed playlist only goes on.
-      disc.run = !mix ? () => send('jump', t.index, t.id) : d === 1 ? () => view.querySelector('.npcontrols [data-cmd="next"]').click() : null;
+      disc.run = d === 1 ? () => view.querySelector('.npcontrols [data-cmd="next"]').click() : !mix ? () => send('jump', t.index, t.id) : null;
       disc.tabIndex = disc.run ? 0 : -1;
       disc.title = latinName(t.title || '');
       disc.setAttribute('aria-label', disc.title);
     });
-    old.forEach((e) => e.remove());
+    [...shelf.children].forEach((e) => { if (!kept.has(e)) e.remove(); });
   }
 
   function drawNothing() {
     const lists = homeRecent.slice(0, 3);
     if (!changed('nothing', lists.map((i) => [i.title, i.art]))) return;
-    carryOn.hidden = !lists.length;
+    setText(carryOn, lists.length ? 'Pick up where you left off.' : 'Pick a song to start');
     wall.replaceChildren(...lists.map((item) => {
       const b = button('nplist', null, () => playList(item));
       const img = make('img'), name = make('span', '', item.title);

@@ -28,6 +28,8 @@ body[data-cover=plain][data-playing]:not([data-playing=simple]):not(.biglyrics) 
   &.onplaying .ambient, &.onplaying .ambientveil { visibility: hidden; }
   & #view-playing { background: var(--tone, var(--panel)); }
   & #view-playing .npart { object-fit: contain; border-radius: 8px; -webkit-mask: none; mask: none; }
+  /* (Nor faded or scaled in on a new song: this wins over the script's animation.) */
+  & #view-playing .npart { opacity: 1 !important; scale: 1 !important; }
   & #view-playing .npart:is(.tsync, .checked, .wordsync) { border-radius: 11px; } /* (the frame goes round it: 8px inside) */
   & #view-playing .npupart, & #view-playing .nplist img { object-fit: contain; border-radius: 8px; }
 }
@@ -71,6 +73,9 @@ body[data-playing=cards]:not(.biglyrics) #view-playing {
 body[data-playing=cards]:not(.biglyrics) #view-playing {
   & .npupsong { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
   & .npupart { width: 44px; height: 44px; object-fit: cover; border-radius: 10px; flex: none; }
+  & .npupart.spotifyart { object-fit: contain; border-radius: 8px; }
+  & #npUp.blank { display: none; }
+  & .npl:has(#npUp.blank) .npcontrols .vol { grid-column: 2 / 4; padding: 0 8px; }
   & .npuptext, & .npupnote { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
   & .npupnote { padding-left: 4px; }
   & #npUp small { font-size: 12px; font-weight: 700; color: var(--muted); }
@@ -172,10 +177,10 @@ body[data-playing=shelf]:not(.biglyrics) #view-playing {
     & .npl > .npart { width: min(68vw, 40vh); margin-top: 8px; }
   }
   body[data-playing=shelf]:not(.biglyrics) #view-playing {
-    --disc: min(52vw, 32vh);
-    grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--disc) minmax(360px, 1fr) auto auto auto auto; overflow-y: auto; padding: 4px 8px 12px;
+    --disc: min(44vw, 24vh);
+    grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--disc) minmax(220px, 1fr) auto auto auto auto; overflow-y: auto; padding: 4px 8px 12px;
     & .npl > #npHead { display: none; } /* (no room for it beside the tabs) */
-    & .npr { padding-top: 8px; }
+    & .npr { padding-top: 8px; min-height: 0; overflow: hidden; }
     & .panes { margin: 0; }
     & .tabs .tabend { display: none; }
     & #npDock { grid-row: 3 / 7; }
