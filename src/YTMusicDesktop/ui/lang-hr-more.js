@@ -261,7 +261,7 @@
     'Reading both playlists…': 'Čitanje obiju playlista…',
     'Taken off YouTube Music since the last sync.': 'Uklonjeno s YouTube Musica od zadnjeg usklađivanja.',
     'Taken off Spotify since the last sync.': 'Uklonjeno sa Spotifyja od zadnjeg usklađivanja.',
-    'Same name and artist, but a different length (or the same length, another artist). Tick the ones that are the same song.': 'Isto ime i izvođač, ali druga duljina (ili ista duljina, drugi izvođač). Označi one koji su ista pjesma.',
+    'Same name and artist, but a different length or guest artist (or the same length, another artist). Tick the ones that are the same song.': 'Isto ime i izvođač, ali druga duljina ili gostujući izvođač (ili ista duljina, drugi izvođač). Označi one koji su ista pjesma.',
     'No twin was found for these. They stay where they are and are never taken away for that.': 'Za ove nije pronađen par. Ostaju gdje jesu i zbog toga se nikad ne uklanjaju.',
     'Only on YouTube Music': 'Samo na YouTube Musicu',
     'Only on Spotify': 'Samo na Spotifyju',

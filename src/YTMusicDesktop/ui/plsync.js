@@ -12,7 +12,7 @@
 // - A song with no twin on the other service gets an "only on YouTube Music / only on Spotify" badge and is
 //   never deleted because of that.
 // - An unsure twin (same name and artist but a different length, or the same name and length but no artist
-//   in common) goes to "Needs your okay" instead of being added.
+//   in common, or a guest named on one side only) goes to "Needs your okay" instead of being added.
 // - Taking away 5 or more songs on one side in one sync waits for the person's okay too.
 // - Every applied step can be undone: undoSteps gives the steps that reverse them.
 (function (root) {
@@ -23,6 +23,20 @@
   const foldName = (s) => String(s || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   const coreTitle = (t) => foldName(String(t || '').replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, ''));
   const artistsOf = (a) => String(a || '').split(/\s*(?:,|&|\+|\bx\b|\bfeat\.?|\bft\.?|\bwith\b|\band\b)\s*/i).map(foldName).filter(Boolean);
+  // Does a found song have a guest this one doesn't? (As app.js: hasOtherGuest, which says how it decides.)
+  const TITLE_GUEST = /[([]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^)\]]+)|[\s-](?:feat\.|ft\.|featuring)\s+([^()[\]|]+)|\s-\s+with\s+([^()[\]|]+)/gi;
+  const FROM_WORDS = /(?:\s[-–—]\s+|[([]\s*)from\s+[^()[\]]*/i;
+  const JOINING = /^(?:and|und|et|the|feat|ft|featuring|with|topic|music)$/;
+  function hasOtherGuest(s, artist, title) {
+    const known = foldName((s.artist || '') + ' ' + (s.title || '')), from = foldName((FROM_WORDS.exec(title) || [''])[0]);
+    const guests = [...String(title || '').matchAll(TITLE_GUEST)].map((m) => (m[1] || m[2] || m[3]).split(/\s+-\s+/)[0])
+      .filter((g) => !/\b(?:lyrics?|subtitles?|video|audio|translation|prevod(?:om)?|tekst(?:om)?)\b/i.test(g));
+    if (artistsOf(s.artist).length > 1) guests.push(String(artist || ''));
+    return guests.join(' ').normalize('NFC').split(/[^\p{L}\p{N}]+/u).map(foldName)
+      .some((w) => w.length > 1 && !JOINING.test(w) && !known.includes(w) && !from.includes(w));
+  }
+  // Either side may be the one with the guest: there's no song playing here.
+  const guestDiffers = (a, b) => hasOtherGuest(a, b.artist, b.title) || hasOtherGuest(b, a.artist, a.title);
 
   /** How sure it is that `cand` (on the other service) is the same song as `song`: 'sure', 'unsure' or null. */
   function likeness(song, cand) {
@@ -30,7 +44,7 @@
     const mine = artistsOf(song.artist), theirs = artistsOf(cand.artist);
     const shared = mine.some((a) => theirs.includes(a));
     const known = song.dur > 0 && cand.dur > 0, off = known ? Math.abs(song.dur - cand.dur) : 0;
-    if (shared && off <= SURE_SECONDS) return 'sure';
+    if (shared && off <= SURE_SECONDS) return guestDiffers(song, cand) ? 'unsure' : 'sure'; // (same name, other words)
     if (shared && off <= UNSURE_SECONDS) return 'unsure';
     if (!shared && known && off <= SURE_SECONDS) return 'unsure';
     return null;
@@ -44,7 +58,7 @@
       if (!k) continue;
       const off = song.dur > 0 && c.dur > 0 ? Math.abs(song.dur - c.dur) : 1.5;
       const sameAlbum = song.album && c.album && foldName(song.album) === foldName(c.album);
-      const score = (k === 'sure' ? 100 : 0) + (sameAlbum ? 10 : 0) - off;
+      const score = (k === 'sure' ? 100 : 0) + (sameAlbum ? 10 : 0) - (guestDiffers(song, c) ? 30 : 0) - off;
       if (!best || score > best.score) { best = { score, c }; kind = k; }
     }
     return best ? { kind, song: best.c } : { kind: 'none', song: null };
@@ -125,17 +139,19 @@
         needTwin.push({ side: other, song });
       }
     }
-    return { steps, needTwin, okay, lonely, pairs };
+    const have = { yt: new Set(yt.map((s) => s.id)), sp: new Set(sp.map((s) => s.id)) };
+    return { steps, needTwin, okay, lonely, pairs, have };
   }
 
   /**
    * Adds the twins looked up to a plan: answers is a Map from the song's id to the candidates found on the
    * other service ([] for none). Sure twins become add steps, unsure ones wait for an okay, none: lonely.
+   * A song already on that side is never added there again (the search finds it too).
    */
   function withTwins(p, answers) {
     const steps = p.steps.slice(), okay = p.okay.slice(), lonely = p.lonely.slice();
     for (const { side, song } of p.needTwin) {
-      const j = judge(song, answers.get(song.id) || []);
+      const j = judge(song, (answers.get(song.id) || []).filter((c) => !(p.have && p.have[side].has(c.id))));
       const from = side === 'yt' ? 'sp' : 'yt';
       if (j.kind === 'sure') steps.push({ op: 'add', side, song: j.song, twinOf: song, because: 'addedOnOther' });
       else if (j.kind === 'unsure') okay.push({ op: 'add', side, song: j.song, twinOf: song, because: 'addedOnOther', why: 'unsure' });
@@ -169,7 +185,7 @@
     return done.slice().reverse().map((st) => ({ ...st, op: st.op === 'add' ? 'remove' : 'add', because: 'undo' }));
   }
 
-  const api = { plan, withTwins, remember, undoSteps, judge, likeness, pairUp, coreTitle, artistsOf, DELETE_GUARD };
+  const api = { plan, withTwins, remember, undoSteps, judge, likeness, pairUp, coreTitle, artistsOf, hasOtherGuest, DELETE_GUARD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PlSync = api;
 })(typeof window !== 'undefined' ? window : globalThis);
