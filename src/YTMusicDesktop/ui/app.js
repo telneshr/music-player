@@ -4199,11 +4199,13 @@ $('winClose').addEventListener('click', () => send('winClose', 0));
 
 // ---------- the lyrics' buttons: icons under the tabs, and in the full-screen bar ----------
 // The lyrics only work them.
+// (In this order so a button that isn't there for a song leaves the ones before it where they are: the
+// rarer a button, the further right.)
 const LYRIC_TOOLS = [
-  ['report', 'Report wrong lyrics', 'flag'],
   ['genius', 'Look this song up on Genius, in your browser', 'explore'],
-  ['latin', 'Latin letters', 'abc'],
+  ['report', 'Report wrong lyrics', 'flag'],
   ['translate', 'Translate', 'translate'],
+  ['latin', 'Latin letters', 'abc'],
 ];
 const lyricTools = ['lyricTools', 'bigTools'].map((id) => Object.fromEntries(LYRIC_TOOLS.map(([key, label, icon]) => {
   const b = make('button', 'ib tool');
