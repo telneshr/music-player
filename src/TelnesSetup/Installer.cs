@@ -83,6 +83,18 @@ static class Installer
         }).ToArray();
     }
 
+    /// <summary>Asks a running telnes to close by itself, so the song playing goes on afterwards. False when none
+    /// listens (it isn't running, or is 1.2.0 or older).</summary>
+    static bool AskToClose()
+    {
+        try
+        {
+            if (!EventWaitHandle.TryOpenExisting(InstanceName + ".Update", out var ask)) return false;
+            using (ask) return ask.Set();
+        }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
     /// <summary>Waits for telnes to close by itself (an update it started), then closes what's left.</summary>
     public static void CloseTelnes(string target, bool test, TimeSpan wait)
     {
@@ -127,7 +139,8 @@ static class Installer
 
         // 2. Swap the folders.
         progress(0.82, "Closing telnes");
-        CloseTelnes(target, test, updating ? TimeSpan.FromSeconds(20) : TimeSpan.Zero);
+        var closing = updating || (!test && AskToClose());
+        CloseTelnes(target, test, closing ? TimeSpan.FromSeconds(updating ? 20 : 8) : TimeSpan.Zero);
         progress(0.85, "Putting telnes in place");
         DeleteFolder(old);
         if (Directory.Exists(target)) Retry(() => Directory.Move(target, old));

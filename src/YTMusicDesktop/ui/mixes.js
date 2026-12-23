@@ -362,6 +362,15 @@ const Mixes = (() => {
     run.at = at;
     start();
   }
+  // An update closes telnes: what's playing, and going on with it at the same place afterwards.
+  const handOver = () => (run ? { id: run.id, name: run.name, songs: run.songs, at: run.at, places: run.places, fellBack: run.fellBack } : null);
+  function carryOn(h, song) {
+    if (!h || !Array.isArray(h.songs) || !h.songs[h.at]) return;
+    run = { id: h.id, name: h.name, songs: h.songs, at: h.at, places: h.places || null, seen: false, since: 0, last: null, via: '', ytId: '', fellBack: false };
+    mixSend('mix', 1);
+    resumeTo = song.pos > 3 ? { id: song.id, pos: Math.floor(song.pos) } : null;
+    start(!!h.fellBack);
+  }
   function stop() {
     if (!run) return;
     run = null;
@@ -398,5 +407,5 @@ const Mixes = (() => {
     });
   }
 
-  return { fill, fillAdd, savedIn, setIn, list: all, shown, upcoming, jumpTo, coverOf, play, open, onChange(fn) { listeners.push(fn); }, entryOfNow, entryOfVideo, renderLibrary, onState, onSpotifyPlayed, onKey, onPlayAsked, get playing() { return !!run; }, get playingName() { return run ? run.name : ''; }, get running() { return run ? { at: run.at, count: run.songs.length, songs: run.songs } : null; } };
+  return { fill, fillAdd, savedIn, setIn, list: all, shown, upcoming, jumpTo, handOver, carryOn, coverOf, play, open, onChange(fn) { listeners.push(fn); }, entryOfNow, entryOfVideo, renderLibrary, onState, onSpotifyPlayed, onKey, onPlayAsked, get playing() { return !!run; }, get playingName() { return run ? run.name : ''; }, get running() { return run ? { at: run.at, count: run.songs.length, songs: run.songs } : null; } };
 })();

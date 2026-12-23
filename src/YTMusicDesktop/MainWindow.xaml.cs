@@ -107,6 +107,7 @@ public partial class MainWindow : Window
             Width = 1400; Height = 860;
         }
 #endif
+        ReadContinue();
         SourceInitialized += (_, _) => { DarkTitleBar(); StartOwnBar(); };
         Closing += OnClosing;
         PreviewKeyDown += OnPreviewKey;
@@ -577,6 +578,7 @@ public partial class MainWindow : Window
                 SendDrawMode();
                 SendUploads();
                 TellSleep();
+                SendContinue();
                 return;
             case "setDrawMode":
                 SetDrawMode(id);
@@ -700,7 +702,7 @@ public partial class MainWindow : Window
                 _ = CheckUpdate(byHand: true);
                 return;
             case "applyUpdate":
-                if (updateReady != null && Updater.Apply(updateReady, IsVisible ? "" : StartHiddenArg)) { updateApplied = true; Quit(); }
+                _ = ApplyUpdate();
                 return;
             case "setAdblock":
                 try { if (value == 1) File.Delete(AdblockOffFile); else File.WriteAllText(AdblockOffFile, ""); }

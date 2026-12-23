@@ -68,5 +68,14 @@ public partial class App : Application
                 Dispatcher.BeginInvoke(window.ShowFromTray);
         }) { IsBackground = true };
         waiter.Start();
+
+        // An installer asks telnes to close by itself, so the song playing goes on after the update
+        // (install.ps1 and src\TelnesSetup\Installer.cs use this name).
+        var update = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".Update");
+        new Thread(() =>
+        {
+            update.WaitOne();
+            Dispatcher.BeginInvoke(() => _ = window.CloseForUpdate());
+        }) { IsBackground = true }.Start();
     }
 }

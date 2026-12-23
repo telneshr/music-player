@@ -10,6 +10,15 @@ $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'telnes.
 $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'telnes.lnk'
 $appIdKey = 'HKCU:\Software\Classes\AppUserModelId\telnes.Music'
 
+# Asks telnes to close by itself, so the song playing goes on after the update (see App.xaml.cs).
+function Request-TelnesClose {
+    try { $ask = [Threading.EventWaitHandle]::OpenExisting('Local\YTMusicDesktop.Update') } catch { return } # (not running, or older)
+    [void]$ask.Set()
+    $ask.Dispose()
+    $until = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $until -and (Get-Process telnes -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 200 }
+}
+
 function Stop-Telnes {
     Get-Process telnes, YTMusicDesktop -ErrorAction SilentlyContinue | Stop-Process -Force -Confirm:$false
     Start-Sleep -Seconds 2
@@ -38,6 +47,7 @@ if (Test-Path (Join-Path $ready 'telnes.exe')) {
     if ($LASTEXITCODE -ne 0) { throw 'The build failed, so nothing was installed.' }
 }
 
+Request-TelnesClose
 Stop-Telnes
 if (Test-Path $target) { Remove-Item $target -Recurse -Force -Confirm:$false }
 New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null

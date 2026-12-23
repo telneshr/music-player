@@ -4268,6 +4268,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     if (done) done(!!m.ok);
   }
   else if (m.type === 'resumeNow' && resuming) resumeNow();
+  else if (m.type === 'continue') Continue.take(m.data);
   else if (m.type === 'audioOff') { Vis.unavailable(); Eq.unavailable(); }
   else if (m.type === 'downloads') Downloads.apply(m);
 });
