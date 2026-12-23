@@ -130,6 +130,19 @@ test('"Listen again": a whole row, none of it standing as covers, in the mix cho
   }
 });
 
+test('"Listen again": songs by one artist stand apart', () => {
+  const loved = ['Favourite', 'Second'].flatMap((a) => Array.from({ length: 3 }, (_, i) => song(a + i, a, { plays: 60 - i * 25, late: 5, last: 5 })));
+  for (const mix of ['now', 'mix', 'old']) {
+    for (const d of days) {
+      const row = again([...now, ...gone, ...loved], d, mix, []);
+      for (const a of ['Favourite', 'Second']) {
+        const at = row.map((x, i) => (x.artist === a ? i : -1)).filter((i) => i >= 0);
+        at.slice(1).forEach((x, i) => assert.ok(x - at[i] > 4, `${mix} ${d} ${a}: ${at}`));
+      }
+    }
+  }
+});
+
 test('"Listen again": songs from Spotify and YouTube Music alike', () => {
   const both = now.map((x, i) => (i % 2 ? { ...x, id: 'sp:' + x.id } : x));
   const kinds = again(both, 'd', 'mix', []).map((x) => x.id.startsWith('sp:'));

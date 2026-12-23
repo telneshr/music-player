@@ -20,18 +20,14 @@ body[data-playing]:not([data-playing=simple]):not(.biglyrics) #view-playing {
   & #npNoLyrics { display: flex; position: absolute; left: 0; right: 0; bottom: 16px; z-index: 1; flex-direction: column; align-items: center; gap: 12px; text-align: center; font-weight: 700; color: var(--text-2); }
 }
 
-/* Spotify's covers: whole, square, with rounded corners, and a plain colour behind instead of a blur. */
+/* Spotify's covers: whole, square, with rounded corners, and behind them a few of their colours instead of a blur (roomPicture in app.js). */
 body[data-cover=plain][data-playing]:not([data-playing=simple]):not(.biglyrics) {
-  &.onplaying .ambient, &.onplaying .ambientveil { visibility: hidden; }
   & #view-playing .npart { object-fit: contain; border-radius: 8px; -webkit-mask: none; mask: none; }
   /* (Nor faded or scaled in on a new song: this wins over the script's animation.) */
   & #view-playing .npart { opacity: 1 !important; scale: 1 !important; }
   & #view-playing .npart:is(.tsync, .checked, .wordsync) { border-radius: 11px; } /* (the frame goes round it: 8px inside) */
   & #view-playing .npupart, & #view-playing .nplist img { object-fit: contain; border-radius: 8px; }
 }
-
-/* (The whole window takes that colour: on this screen alone it would end in a square corner.) */
-body[data-cover=plain]:is([data-playing=cards], [data-playing=cover], [data-playing=shelf]):not(.biglyrics).onplaying .ambient.on + .ambientveil { visibility: visible; background: var(--plain, var(--bg)); transition: opacity .6s ease, background-color .6s ease; }
 
 /* ---------- nothing playing ---------- */
 body.nosong[data-playing]:not([data-playing=simple]):not(.biglyrics) #view-playing {

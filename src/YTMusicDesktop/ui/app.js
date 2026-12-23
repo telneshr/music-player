@@ -154,6 +154,20 @@ const stored = (key, fallback) => {
 let testCopy = false; // (set by a test copy, which shares the real data folder)
 const store = (key, value) => { if (testCopy) return; try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
+// Whether Spotify's covers may be blurred, cropped and covered like any other. Off unless the person
+// turned it on in Settings, past its warning.
+const SpotifyCovers = {
+  free: stored('spotifyCovers', false) === true,
+  set(on) {
+    this.free = on;
+    store('spotifyCovers', on);
+    $('ambient').asked = null;
+    refreshAmbient();
+    PlayingScreen.recolour();
+    if (homeRequest) renderHome(homeShelves, homeRequest);
+  },
+};
+
 const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), homeCovers: stored('homeCovers', 'next'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), aiFirst: stored('aiFirst', 'gemini'), checkStyle: stored('checkStyle', 'tile'), devMode: false };
 let telnesDeKeySet = false; // (whether telnes.de's write key is saved: it stays with the app too)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
@@ -1089,7 +1103,7 @@ function refreshAmbient() {
   // Remembers what was asked for, as a saved cover may be what's showing.
   if (src && ambient.asked !== src) {
     ambient.asked = src;
-    roomPicture(src).then((pre) => { if (ambient.asked === src) Motion.room(ambient, pre || src, !!pre); });
+    roomPicture(src, CrateModel.spotifyArt(src)).then((pre) => { if (ambient.asked === src) Motion.room(ambient, pre || src, !!pre); });
   }
   ambient.classList.toggle('on', !!src);
 }
@@ -1100,7 +1114,8 @@ function refreshAmbient() {
 // back, it's blurred the old way.) Its look is the style sheet's for .ambient: blur 90px on a layer
 // 128% of the window, saturate 1.9, brightness 0.42.
 const ROOM = { blur: 90, saturate: 1.9, bright: 0.42, layer: 1.28, size: 256 };
-function roomPicture(src) {
+// `few`: a Spotify cover isn't to be blurred, so only nine of its colours are taken, which run into each other.
+function roomPicture(src, few = false) {
   return new Promise((resolve) => {
     const img = new Image();
     if (/^https?:/.test(src)) img.crossOrigin = 'anonymous';
@@ -1114,8 +1129,17 @@ function roomPicture(src) {
         const r = ROOM.blur * N / layer, pad = Math.ceil(r * 3), sq = Math.min(img.naturalWidth, img.naturalHeight);
         if (!sq) { resolve(null); return; }
         g.filter = `blur(${r.toFixed(2)}px) saturate(${ROOM.saturate}) brightness(${ROOM.bright})`;
+        let from = img, x = (img.naturalWidth - sq) / 2, y = (img.naturalHeight - sq) / 2, side = sq;
+        if (few) {
+          from = document.createElement('canvas');
+          from.width = from.height = 3;
+          const t = from.getContext('2d');
+          t.imageSmoothingQuality = 'high';
+          t.drawImage(img, x, y, sq, sq, 0, 0, 3, 3);
+          x = y = 0; side = 3;
+        }
         // Drawn a little larger than the canvas, so its edges don't fade to nothing.
-        g.drawImage(img, (img.naturalWidth - sq) / 2, (img.naturalHeight - sq) / 2, sq, sq, -pad, -pad, N + 2 * pad, N + 2 * pad);
+        g.drawImage(from, x, y, side, side, -pad, -pad, N + 2 * pad, N + 2 * pad);
         resolve(c.toDataURL('image/png'));
       } catch { resolve(null); } // a cover that can't be read back
     };
@@ -3262,7 +3286,7 @@ function statsRow(key, all) {
   return { title: 'Not played lately', songs: songs.length < 4 ? [] : songs };
 }
 // (On "Not played lately" and "Listen again" a Spotify song gets no play button over its cover: Spotify's rules. Pressing the cover plays it.)
-const statsCards = (key, songs) => songs.map(songEntry).map((e) => (['forgotten', 'listenAgain'].includes(key) && e.sp ? { ...e, play: null } : e));
+const statsCards = (key, songs) => songs.map(songEntry).map((e) => (['forgotten', 'listenAgain'].includes(key) && e.sp && !SpotifyCovers.free ? { ...e, play: null } : e));
 function buildHomeRow(key, choice) {
   switch (key) {
     case 'listenAgain':
@@ -3892,6 +3916,18 @@ $('updateBtn').addEventListener('click', () => send(updateInfo && updateInfo.sta
 $('spotifyOn').addEventListener('change', () => send('setSpotify', $('spotifyOn').checked ? 1 : 0));
 $('spotifyFirst').checked = !!stored('spotifyFirst', false);
 $('spotifyFirst').addEventListener('change', () => store('spotifyFirst', $('spotifyFirst').checked));
+$('spotifyCovers').checked = SpotifyCovers.free;
+$('spotifyCovers').addEventListener('change', () => {
+  const box = $('spotifyCovers');
+  if (!box.checked) { SpotifyCovers.set(false); return; }
+  // Only the button in the window turns it on.
+  box.checked = false;
+  askConfirm({
+    title: 'Treat Spotify\'s covers like any other?',
+    text: 'Spotify asks apps to show its covers whole: not blurred, cropped or covered. telnes doesn\'t recommend turning this on. It\'s your own decision, and you are responsible for what comes of it, not telnes.',
+    yes: 'Turn it on', run: async () => ({ ok: true }), done: () => { box.checked = true; SpotifyCovers.set(true); },
+  });
+});
 $('spotifyAutoLike').checked = !!stored('spotifyAutoLike', true);
 $('spotifyAutoLike').addEventListener('change', () => store('spotifyAutoLike', $('spotifyAutoLike').checked));
 $('drawMode').addEventListener('change', () => send('setDrawMode', 0, $('drawMode').value));
@@ -4186,7 +4222,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'motionCover') MotionCovers.answer(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
-  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = $('spotifyAutoLikeRow').hidden = !m.on; PlLink.showSetting(); SpLists.render(); if (m.on) setTimeout(refreshHomeSpotify, 3000); }
+  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = $('spotifyAutoLikeRow').hidden = $('spotifyCoversRow').hidden = !m.on; PlLink.showSetting(); SpLists.render(); if (m.on) setTimeout(refreshHomeSpotify, 3000); }
   else if (m.type === 'devMode') {
     const was = settings.devMode;
     settings.devMode = !!m.on;

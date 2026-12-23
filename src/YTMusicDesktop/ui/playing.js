@@ -187,11 +187,11 @@ const PlayingScreen = (() => {
     if (artOf !== art) return;
     const [top] = pixels ? Theme.coverHues(pixels) : [];
     const sat = top ? Math.round(Math.max(68, Math.min(92, top.sat))) : 0;
-    colours = top ? { accent: `hsl(${top.hue} ${sat}% 70%)`, tone: `hsl(${top.hue} ${Math.round(sat * .6)}% 22%)` } : null;
+    colours = top ? { accent: `hsl(${top.hue} ${sat}% 70%)`, tone: Theme.coverTone(pixels) } : null;
     paint();
   }
 
-  // The accent goes on this screen only (and its lyrics): the rest of the app keeps the theme's.
+  // The accent goes on this screen only (not on its lyrics: Theme.wordColour): the rest of the app keeps the theme's.
   let painted = '';
   function paint() {
     const full = document.body.classList.contains('biglyrics');
@@ -199,11 +199,7 @@ const PlayingScreen = (() => {
     for (const [name, value] of [['--accent', on && colours.accent], ['--tone', on && colours.tone]]) {
       if (value) view.style.setProperty(name, value); else view.style.removeProperty(name);
     }
-    // (Behind a Spotify song the whole window takes the colour, on Big cover and Shelf: playing.css.)
-    if (on) document.body.style.setProperty('--plain', colours.tone); else document.body.style.removeProperty('--plain');
     const want = on ? colours.accent : document.documentElement.style.getPropertyValue('--accent');
-    const doc = lyricsFrame.contentDocument;
-    if (want && doc && doc.documentElement && doc.documentElement.style.getPropertyValue('--fill') !== want) doc.documentElement.style.setProperty('--fill', want);
     if (painted !== want) { painted = want; SeekBar.refresh(); }
   }
 
@@ -249,8 +245,13 @@ const PlayingScreen = (() => {
     // (How Spotify's covers are treated: shown whole, unblurred, nothing on them.)
     // (Also one waiting to carry on after a restart: its look changed when play was pressed, 2026-12-23.)
     const spotify = s.source === 'spotify' || (resuming && !!lastSong && lastSong.source === 'spotify');
-    document.body.dataset.cover = spotify ? 'plain' : '';
+    document.body.dataset.cover = spotify && !SpotifyCovers.free ? 'plain' : '';
     draw();
+  }
+  // The choice about Spotify's covers changed (Settings).
+  function recolour() {
+    Object.keys(drawn).forEach((k) => delete drawn[k]);
+    if (last) onState(last, dj);
   }
 
   // ---------- choosing ----------
@@ -319,5 +320,5 @@ const PlayingScreen = (() => {
   // (The queue can arrive between two reports of the song.)
   if (window.chrome && window.chrome.webview) window.chrome.webview.addEventListener('message', (e) => { if (e.data && e.data.type === 'queue') setTimeout(draw, 0); });
 
-  return { onState, choose };
+  return { onState, choose, recolour };
 })();

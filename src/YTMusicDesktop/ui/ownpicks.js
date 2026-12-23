@@ -77,7 +77,27 @@ const OwnPicks = (() => {
   function again(songs, day, mix, covers) {
     const there = new Set(covers.map((x) => x.id));
     const list = choose(songs.filter((x) => x.plays > 0 && !there.has(x.id)), day, ROW, mix, ROW_PER_ARTIST);
-    return list.length >= ROW_LEAST ? list : [];
+    return list.length >= ROW_LEAST ? spread(list) : [];
+  }
+
+  // Songs by one artist kept apart: one that would stand within four of another changes places with a song of
+  // its kind (played now, or not for a while) where both then stand well, so the mix stays as it was.
+  function spread(list) {
+    const by = (x) => fold(first(x));
+    const near = (i) => list.some((x, at) => at !== i && Math.abs(at - i) <= 4 && by(x) === by(list[i]));
+    const swap = (i, j) => { [list[i], list[j]] = [list[j], list[i]]; };
+    for (let i = 1; i < list.length; i++) {
+      if (!list.slice(Math.max(0, i - 4), i).some((x) => by(x) === by(list[i]))) continue;
+      // (Those after it first: the start of the row is what's seen.)
+      for (const j of [...list.keys()].sort((x, y) => (x < i) - (y < i) || Math.abs(x - i) - Math.abs(y - i))) {
+        if (j === i || away(list[j]) !== away(list[i])) continue;
+        const was = near(j);
+        swap(i, j);
+        if (!near(i) && (was || !near(j))) break;
+        swap(i, j);
+      }
+    }
+    return list;
   }
 
   // Why it's there, in a few words.

@@ -161,6 +161,13 @@
     "Also add to Spotify's Liked Songs": 'Dodaj i u Omiljene pjesme na Spotifyju',
     'Spotify puts a song in Liked Songs when you save it to a playlist. Off: telnes takes it out again right away, unless it was already there.':
       'Spotify stavi pjesmu u Omiljene pjesme kad je spremiš na playlistu. Isključeno: telnes je odmah opet makne, osim ako je već bila tamo.',
+    "Treat Spotify's covers like any other": 'Prikazuj Spotify omote kao i sve druge',
+    "Blurs, crops and covers them as telnes does with YouTube Music's. Spotify asks apps not to, so this isn't recommended.":
+      'Zamućuje ih, obrezuje i prekriva kao i one s YouTube Music. Spotify traži od aplikacija da to ne rade, pa se ne preporučuje.',
+    "Treat Spotify's covers like any other?": 'Prikazivati Spotify omote kao i sve druge?',
+    "Spotify asks apps to show its covers whole: not blurred, cropped or covered. telnes doesn't recommend turning this on. It's your own decision, and you are responsible for what comes of it, not telnes.":
+      'Spotify traži da aplikacije njegove omote prikazuju cijele: ne zamućene, obrezane ni prekrivene. telnes ne preporučuje da ovo uključiš. To je tvoja odluka i za posljedice odgovaraš ti, a ne telnes.',
+    'Turn it on': 'Uključi',
     'Blocks ads. Updates by itself. Turn it off if YouTube has problems.': 'Blokira oglase. Ažurira se sam. Isključi ga ako YouTube ima problema.',
 
     // ---------- Settings: Appearance ----------

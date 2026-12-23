@@ -14,6 +14,8 @@ const Theme = (() => {
   let chosen = THEMES[stored('theme', 'telnes')] ? stored('theme', 'telnes') : 'telnes';
   let follow = stored('followCover', false);
   let coverAccent = '', sampled = '', sent = '';
+  // The words being sung: white while the app's colour is the cover's, as the background has that colour too.
+  const wordColour = () => (follow ? '#ffffff' : THEMES[chosen].accent);
 
   function apply() {
     const t = THEMES[chosen], root = document.documentElement.style;
@@ -23,7 +25,7 @@ const Theme = (() => {
     root.setProperty('--raise', t.raise);
     root.setProperty('--accent', accent);
     const doc = lyricsFrame.contentDocument;
-    if (doc && doc.documentElement) doc.documentElement.style.setProperty('--fill', accent);
+    if (doc && doc.documentElement) doc.documentElement.style.setProperty('--fill', wordColour());
     SeekBar.refresh();
     // (The mini player takes the seek bar's look with the colours.)
     const message = JSON.stringify({ type: 'theme', bg: t.bg, panel: t.panel, raise: t.raise, accent, bar: stored('barStyle', 'line') });
@@ -56,6 +58,19 @@ const Theme = (() => {
   function accentFrom(pixels) {
     const [top] = coverHues(pixels);
     return top ? `hsl(${top.hue} ${Math.round(Math.max(68, Math.min(92, top.sat)))}% 70%)` : '';
+  }
+
+  // The cover's colour as a whole, dark: a dull cover gives a dull one.
+  function coverTone(pixels) {
+    let r = 0, g = 0, b = 0;
+    for (let i = 0; i < pixels.length; i += 4) { r += pixels[i]; g += pixels[i + 1]; b += pixels[i + 2]; }
+    const n = pixels.length / 4 * 255;
+    r /= n; g /= n; b /= n;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    if (!(d > 0)) return 'hsl(0 0% 22%)';
+    const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    const s = d / (1 - Math.abs(max + min - 1));
+    return `hsl(${Math.round(h * 60)} ${Math.round(Math.min(.55, s) * 100)}% 22%)`;
   }
 
   // A cover's pixels at a small size, or nothing if it can't be read.
@@ -138,5 +153,5 @@ const Theme = (() => {
   apply();
   sampled = null;
   sample(state.art);
-  return { apply, sample, coverHues, coverPixels };
+  return { apply, sample, coverHues, coverTone, coverPixels, wordColour };
 })();

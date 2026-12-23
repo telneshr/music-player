@@ -10,7 +10,8 @@ const CrateModel = (() => {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
   // Spotify's rules: its artwork is shown as it is, so nothing of telnes' goes over one of its covers.
-  const spotifyArt = (url) => /^https:\/\/[^/]*(\.scdn\.co|\.spotifycdn\.com)\//.test(String(url || ''));
+  // (Not when the person let telnes treat them like any other cover: Settings, SpotifyCovers.)
+  const spotifyArt = (url) => !(typeof SpotifyCovers !== 'undefined' && SpotifyCovers.free) && /^https:\/\/[^/]*(\.scdn\.co|\.spotifycdn\.com)\//.test(String(url || ''));
 
   // The front sleeve's side, from the width of Home and the height of the view.
   const frontSize = (width, height) => (width <= 760 ? Math.min(280, width) : clamp(Math.round(height * .49), 248, 460));

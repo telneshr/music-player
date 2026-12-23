@@ -348,6 +348,10 @@
                 <span class="settext"><span class="setname">Also add to Spotify's Liked Songs</span><span class="setdesc">Spotify puts a song in Liked Songs when you save it to a playlist. Off: telnes takes it out again right away, unless it was already there.</span></span>
                 <input class="switch" id="spotifyAutoLike" type="checkbox">
               </label>
+              <label class="setrow" id="spotifyCoversRow" hidden>
+                <span class="settext"><span class="setname">Treat Spotify's covers like any other</span><span class="setdesc">Blurs, crops and covers them as telnes does with YouTube Music's. Spotify asks apps not to, so this isn't recommended.</span></span>
+                <input class="switch" id="spotifyCovers" type="checkbox">
+              </label>
               <form id="spApiForm" class="setrow block" hidden>
                 <label class="settext" for="spApiId"><span class="setname">Spotify app for linking playlists</span><span class="setdesc">Your own Spotify developer app’s Client ID. Linking YouTube Music and Spotify playlists is faster and surer with it. Without it, telnes uses the Spotify page, more slowly.</span></label>
                 <div class="setform">
