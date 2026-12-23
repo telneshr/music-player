@@ -221,17 +221,22 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   // "Made by telnes": worked out on this PC from the listening stats (ownpicks.js). One list for the day.
   // How many of them are played now, and how many weren't for a while: "now", "mix" or "old" (Settings).
   let ownMix = stored('ownMix', 'mix');
-  let ownFor = null, ownDay = '', ownAs = '', own = [];
+  let ownFor = null, ownDay = '', ownAs = '', ownHidden = null, own = [], again = [];
   function madeHere() {
     if (typeof Stats === 'undefined' || !Stats.on) return [];
     const sp = $('spotifyOn').checked, day = new Date().toLocaleDateString('sv') + (sp ? '' : ' without Spotify');
-    if (own.length && ownFor === Stats.songs() && ownDay === day && ownAs === ownMix) return own;
-    own = OwnPicks.choose(Stats.taste().filter((x) => (sp || !isSpotifyId(x.id)) && !hiddenFromHome(x)), day, CrateModel.MOST + 2, ownMix).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }));
+    if (own.length && ownFor === Stats.songs() && ownDay === day && ownAs === ownMix && ownHidden === homeHidden) return own;
+    const songs = Stats.taste().filter((x) => (sp || !isSpotifyId(x.id)) && !hiddenFromHome(x));
+    own = OwnPicks.choose(songs, day, CrateModel.MOST + 2, ownMix).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }));
+    again = OwnPicks.again(songs, day, ownMix, own);
     ownFor = Stats.songs();
     ownDay = day;
     ownAs = ownMix;
+    ownHidden = homeHidden;
     return own;
   }
+  // The songs of Home's row "Listen again" when telnes picks; none when that row is YouTube Music's.
+  const listenAgain = () => (settings.homeCovers === 'own' && madeHere().length ? again : []);
   // (With new songs between them, when those are switched on: newsongs.js.)
   const withNew = (quiet) => { const known = madeHere(), fresh = known.length ? NewSongs.now(quiet) : []; return fresh.length ? NewSongsModel.mix(known, fresh) : known; };
   const PICKS = { picks: recommended, own: withNew };
@@ -728,6 +733,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     render,
     playlists,
     previewTop,
+    listenAgain,
     // Whether the covers chosen have songs to show (else the ones that play next stand there).
     hasPicks: () => !!PICKS[settings.homeCovers] && PICKS[settings.homeCovers](true).length > 0,
     previewTiles,

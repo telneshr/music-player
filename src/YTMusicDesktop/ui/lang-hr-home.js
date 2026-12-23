@@ -46,7 +46,9 @@
     'Off: only songs you know. When on, telnes asks YouTube Music once a day for artists similar to a few you play. It isn\'t told your account, but it sees those artists\' names.':
       'Isključeno: samo pjesme koje znaš. Kad je uključeno, telnes jednom dnevno pita YouTube Music za izvođače slične nekima koje slušaš. Tvoj račun mu ne kaže, ali imena tih izvođača vidi.',
     'On: everything you\'ve played in telnes counts.': 'Uključeno: broji se sve što je svirano u telnesu.',
-    'Always chosen by YouTube Music, not by telnes.': 'Uvijek bira YouTube Music, a ne telnes.',
+    'Chosen by telnes from what you play, in the mix set above.': 'Bira telnes iz onoga što slušaš, u omjeru odabranom gore.',
+    'Chosen by YouTube Music, as listening stats are off.': 'Bira YouTube Music jer je statistika slušanja isključena.',
+    'Chosen by YouTube Music until telnes knows more songs you play.': 'Bira YouTube Music dok telnes ne upozna više pjesama koje slušaš.',
     'Songs you know, chosen by YouTube Music.': 'Pjesme koje znaš, po izboru YouTube Musica.',
     'What you played last in telnes.': 'Što je zadnje svirano u telnesu.',
     'The songs you\'ve played most of all.': 'Tvoje najslušanije pjesme uopće.',

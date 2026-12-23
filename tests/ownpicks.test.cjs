@@ -113,3 +113,40 @@ test('the old ones change from day to day; those played only twice come in when 
   assert.equal(why(21), AWAY);
   assert.notEqual(why(20), AWAY);
 });
+
+// ---------- the row "Listen again" ----------
+const { again } = require('../src/YTMusicDesktop/ui/ownpicks.js');
+
+test('"Listen again": a whole row, none of it standing as covers, in the mix chosen', () => {
+  const olds8 = { now: 1, mix: 3, old: 5 };
+  for (const mix of ['now', 'mix', 'old']) {
+    for (const d of days) {
+      const covers = choose([...now, ...gone], d, 10, mix), row = again([...now, ...gone], d, mix, covers);
+      whole(row, 20);
+      assert.ok(!row.some((x) => ids(covers).includes(x.id)));
+      assert.equal(olds(row, 8), olds8[mix]);
+      assert.deepEqual(ids(row), ids(again([...gone, ...now], d, mix, covers)), 'the same all day');
+    }
+  }
+});
+
+test('"Listen again": songs from Spotify and YouTube Music alike', () => {
+  const both = now.map((x, i) => (i % 2 ? { ...x, id: 'sp:' + x.id } : x));
+  const kinds = again(both, 'd', 'mix', []).map((x) => x.id.startsWith('sp:'));
+  assert.ok(kinds.includes(true) && kinds.includes(false));
+});
+
+test('"Listen again": too little for a whole row gives nothing, never a short one', () => {
+  for (let n = 0; n <= 40; n++) {
+    const songs = now.slice(0, n), covers = choose(songs, 'd', 10, 'mix'), row = again(songs, 'd', 'mix', covers);
+    assert.ok(!row.length || row.length >= 12, `${n} songs gave ${row.length}`);
+    assert.equal(row.length > 0, n >= 22, `${n} songs`);
+  }
+  // Many songs by few artists: not a row of one artist.
+  assert.deepEqual(again(Array.from({ length: 60 }, (_, i) => song('f' + i, 'One of ' + i % 3)), 'd', 'mix', []), []);
+});
+
+test('"Listen again": nothing that was only begun or is mostly skipped', () => {
+  const odd = [song('begun', 'Now 1', { plays: 0 }), song('skipped', 'Now 2', { plays: 2, skips: 5 })];
+  for (const d of days) assert.ok(!again([...now.slice(0, 14), ...odd], d, 'mix', []).some((x) => ['begun', 'skipped'].includes(x.id)));
+});

@@ -38,7 +38,7 @@ const HomeCustomModel = (() => {
 
   // What stands under each part: where its songs come from, as things are chosen now. (homecustom.test.cjs goes
   // through every choice, and checks that each line has its Croatian one.)
-  // o: { covers, any (that choice has songs to show), mix, newSongs, stats (being kept), topAll, spotify }
+  // o: { covers, any (that choice has songs to show), mix, again (telnes has a row of "Listen again"), newSongs, stats (being kept), topAll, spotify }
   function notes(o) {
     const still = 'Listening stats are off, so new plays don\'t change it.', own = o.covers === 'own';
     const covers = {
@@ -55,8 +55,10 @@ const HomeCustomModel = (() => {
       newSongs: (o.newSongs ? 'Once a day, telnes asks YouTube Music for artists similar to a few you play.' : 'Off: only songs you know. When on, telnes asks YouTube Music once a day for artists similar to a few you play.') + ' It isn\'t told your account, but it sees those artists\' names.',
       topAll: o.topAll ? 'On: everything you\'ve played in telnes counts.' : 'Off: only the last 30 days count.',
       rows: {
-        // (YouTube Music's own row whatever stands at the top, which isn't clear once telnes picks the covers.)
-        listenAgain: own ? 'Always chosen by YouTube Music, not by telnes.' : 'Songs you know, chosen by YouTube Music.',
+        listenAgain: !own ? 'Songs you know, chosen by YouTube Music.'
+          : !o.stats ? 'Chosen by YouTube Music, as listening stats are off.'
+            : !o.again ? 'Chosen by YouTube Music until telnes knows more songs you play.'
+              : 'Chosen by telnes from what you play, in the mix set above.',
         recent: o.stats ? 'What you played last in telnes.' : still,
         topSongs: !o.stats ? still : o.topAll ? 'The songs you\'ve played most of all.' : 'The songs you played most in the last 30 days.',
         topArtists: !o.stats ? still : o.topAll ? 'The artists you\'ve played most of all.' : 'The artists you played most in the last 30 days.',
@@ -130,7 +132,7 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
   // A row as Home has it now: { title, cards }, or a copy of the real one, or WAIT (its songs aren't here yet), or
   // null (nothing to show, so Home leaves it out).
   function content(key) {
-    if (['recent', 'topSongs', 'forgotten'].includes(key)) { const r = statsRow(key, choice.topAll); return { title: r.title, cards: statsCards(key, r.songs) }; }
+    if (['recent', 'topSongs', 'forgotten'].includes(key) || (key === 'listenAgain' && Crate.listenAgain().length)) { const r = statsRow(key, choice.topAll); return { title: r.title, cards: statsCards(key, r.songs) }; }
     if (key === 'topArtists') { const pics = artistPics(); return { title: topArtistsTitle(choice.topAll), cards: Stats.top(choice.topAll ? 0 : 30, HOME_ROW_ITEMS).artists.map((a) => artistEntry(a, pics)) }; }
     if (key === 'listenAgain') return { title: 'Listen again', cards: homeYt.loaded ? (homeShelves[0] ? songsFirst(homeShelves[0].items).map(entryOfItem) : []) : WAIT };
     const id = key.slice(3), kept = (name) => { const k = Lists.get(name); return k ? songsOf(k) : WAIT; };
@@ -233,7 +235,7 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
     return item ? { name: item.title, own: true } : sp ? { name: sp.name, own: true, note: 'Spotify' } : k.startsWith('yt:') ? { name: id, own: true } : null;
   };
   const notesNow = () => M.notes({
-    covers: $('homeCovers').value, any: Crate.hasPicks(), mix: $('ownMix').value, newSongs: $('newSongs').checked,
+    covers: $('homeCovers').value, any: Crate.hasPicks(), again: Crate.listenAgain().length > 0, mix: $('ownMix').value, newSongs: $('newSongs').checked,
     stats: Stats.on, topAll: choice.topAll, spotify: $('spotifyOn').checked,
   });
   // Every row there is a place for, those not shown now included, in today's order.
@@ -507,9 +509,12 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
   function coversChanged() {
     if (!dlg.open) return;
     before = null;
+    changed = true; // ("Listen again" goes by them too)
     showReset();
-    mark();
+    drawn.delete('listenAgain');
     drawTop();
+    arrange();
+    mark();
     view.scrollTo({ top: 0, behavior: calmMotion.matches ? 'auto' : 'smooth' });
   }
   ['homeCovers', 'ownMix', 'newSongs'].forEach((id) => $(id).addEventListener('change', coversChanged));
@@ -525,7 +530,6 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
   // ---------- open and close ----------
   function open() {
     choice = homeChoice();
-    changed = false;
     before = null;
     opened = new Set();
     drawList();
@@ -540,6 +544,7 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
     showReset();
   }
   dlg.addEventListener('close', () => {
+    if (dlg.open) return; // (this comes a moment late: it can be open again)
     if (drag) dragDone(false);
     document.body.append($('toast'));
     drawn.clear();
@@ -547,6 +552,7 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
     topNode = null;
     // (Only now: a row that was added asks for its songs when the real Home draws it.)
     if (changed) renderHomeRows();
+    changed = false;
   });
   $('homeCustomize').addEventListener('click', open);
   $('homeDialogDone').addEventListener('click', () => dlg.close());

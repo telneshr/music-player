@@ -3230,21 +3230,24 @@ function homeKeys(choice) {
   return keys;
 }
 // The rows that come from the listening stats: what each is called, and its songs.
+// ("Listen again" is one of them while telnes picks the covers: crate.js. No songs: it's YouTube Music's row.)
 function statsRow(key, all) {
+  if (key === 'listenAgain') return { title: 'Listen again', songs: typeof Crate !== 'undefined' ? Crate.listenAgain() : [] };
   if (key === 'recent') return { title: 'Recently played', songs: Stats.recent(HOME_ROW_ITEMS) };
   if (key === 'topSongs') return { title: all ? 'Your top songs of all time' : 'Your top songs this month', songs: Stats.top(all ? 0 : 30, HOME_ROW_ITEMS).songs };
   const songs = Stats.forgotten(HOME_ROW_ITEMS);
   return { title: 'Not played lately', songs: songs.length < 4 ? [] : songs };
 }
-// (On "Not played lately" a Spotify song gets no play button over its cover: Spotify's rules. Pressing the cover plays it.)
-const statsCards = (key, songs) => songs.map(songEntry).map((e) => (key === 'forgotten' && e.sp ? { ...e, play: null } : e));
+// (On "Not played lately" and "Listen again" a Spotify song gets no play button over its cover: Spotify's rules. Pressing the cover plays it.)
+const statsCards = (key, songs) => songs.map(songEntry).map((e) => (['forgotten', 'listenAgain'].includes(key) && e.sp ? { ...e, play: null } : e));
 function buildHomeRow(key, choice) {
   switch (key) {
-    case 'listenAgain': return homeYt.loaded ? homeYt.listen : homeYt.skel;
+    case 'listenAgain':
     case 'recent':
     case 'topSongs':
     case 'forgotten': {
       const { title, songs } = statsRow(key, choice.topAll);
+      if (key === 'listenAgain' && !songs.length) return homeYt.loaded ? homeYt.listen : homeYt.skel;
       return cachedRow(key, title + songs.map((x) => x.id + (key === 'topSongs' ? x.plays : '')).join(','), () => homeRow(title, statsCards(key, songs)));
     }
     case 'topArtists': return topArtistsRow(choice.topAll);
@@ -3295,7 +3298,7 @@ function renderHome(shelves, req) {
   Object.assign(homeYt, { loaded: true, listen: first ? homeRow('Listen again', songsFirst(first.items).slice(0, 24).map(entryOfItem)) : null, shelves: new Map() });
   renderHomeRows();
   if (typeof Crate !== 'undefined') Crate.render();
-  if (homeYt.listen && req.options.scrollTo === undefined) Motion.reveal(homeYt.listen);
+  if (homeYt.listen && homeYt.listen.isConnected && req.options.scrollTo === undefined) Motion.reveal(homeYt.listen);
 }
 
 // A very long list appears at once and fills in behind the scenes, so opening it never freezes.

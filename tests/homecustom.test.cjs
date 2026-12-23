@@ -53,7 +53,7 @@ test('the small Home is as wide as the real one, until that would be too small t
 // Every choice there is, with everything that changes what's true about it.
 const each = (o) => Object.entries(o).reduce((all, [k, values]) => all.flatMap((x) => values.map((v) => ({ ...x, [k]: v }))), [{}]);
 const yes = [true, false];
-const EVERY = each({ covers: ['next', 'picks', 'own'], any: yes, mix: ['now', 'mix', 'old'], newSongs: yes, stats: yes, topAll: yes, spotify: yes });
+const EVERY = each({ covers: ['next', 'picks', 'own'], any: yes, again: yes, mix: ['now', 'mix', 'old'], newSongs: yes, stats: yes, topAll: yes, spotify: yes });
 
 test('what stands under each part says what is chosen', () => {
   for (const o of EVERY) {
@@ -61,8 +61,9 @@ test('what stands under each part says what is chosen', () => {
     assert.equal(/YouTube Music/.test(n.covers), o.covers === 'picks' || (o.covers === 'own' && o.any && o.stats && o.newSongs), all);
     assert.equal(/stays on this PC/.test(n.covers), o.covers === 'own' && o.any && o.stats && !o.newSongs, all);
     assert.equal(/play next/.test(n.covers), o.covers === 'next' || !o.any || (o.covers === 'own' && !o.stats), all);
-    assert.equal(/not by telnes/.test(n.rows.listenAgain), o.covers === 'own', all);
-    assert.match(n.rows.listenAgain, /chosen by YouTube Music/, all);
+    const telnes = o.covers === 'own' && o.stats && o.again;
+    assert.match(n.rows.listenAgain, telnes ? /^Chosen by telnes/ : /chosen by YouTube Music/i, all);
+    assert.equal(/stats are off/.test(n.rows.listenAgain), o.covers === 'own' && !o.stats, all);
     assert.match(n.newSongs, o.newSongs ? /^Once a day/ : /^Off/, all);
     assert.match(n.topAll, o.topAll ? /^On/ : /^Off/, all);
     for (const k of ['topSongs', 'topArtists']) assert.match(n.rows[k], !o.stats ? /stats are off/ : o.topAll ? /most of all/ : /last 30 days/, all);

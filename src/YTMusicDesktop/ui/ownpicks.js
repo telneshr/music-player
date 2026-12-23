@@ -9,6 +9,7 @@
 const OwnPicks = (() => {
   const LEAST = 5;        // fewer than this isn't a list yet
   const PER_ARTIST = 2;   // so one favourite doesn't fill it
+  const ROW = 20, ROW_LEAST = 12, ROW_PER_ARTIST = 3; // for the row "Listen again": fewer than 12 wouldn't fill a wide window
   const AWAY_DAYS = 21, AWAY_PLAYS = 3; // as Home's "Not played lately"
   const AWAY_FEW = 2;     // enough plays when there aren't many of those
   const AWAY_BEST = 24;   // the best of them take turns from day to day
@@ -42,7 +43,7 @@ const OwnPicks = (() => {
 
   // songs: { id, title, artist, plays, late (plays in the last 30 days), skips, last (days since it was heard) }
   // mix: "now", "mix" or "old", as in MIXES.
-  function choose(songs, day, max, mix) {
+  function choose(songs, day, max, mix, perArtist = PER_ARTIST) {
     const liked = artists(songs), turns = MIXES[mix] || MIXES.mix;
     const ranked = songs.filter((x) => x.id && x.title && !disliked(x) && ((x.plays || 0) > 0 || liked(x) >= .4))
       .map((x) => ({ x, score: often(x) * .6 + liked(x) * 2 + rested(x.last) - 1.5 * (x.skips || 0) / (1 + (x.plays || 0)) + chance(day + '|' + x.id) * 1.6 }))
@@ -52,11 +53,11 @@ const OwnPicks = (() => {
     const old = [...often3.slice(0, AWAY_BEST).sort((a, b) => roll(a) - roll(b)), ...often3.slice(AWAY_BEST), ...gone.filter((x) => x.plays < AWAY_PLAYS)];
     const now = ranked.filter((x) => !away(x));
     const count = new Map(), list = [];
-    // The next one of a kind whose artist isn't there twice already.
+    // The next one of a kind whose artist isn't there twice (`perArtist` times) already.
     const next = (kind) => {
       while (kind.length) {
         const x = kind.shift(), a = fold(first(x)), n = count.get(a) || 0;
-        if (a && n >= PER_ARTIST) continue;
+        if (a && n >= perArtist) continue;
         count.set(a, n + 1);
         return x;
       }
@@ -71,6 +72,14 @@ const OwnPicks = (() => {
     return list.length >= LEAST ? list : [];
   }
 
+  // Home's row "Listen again" while telnes picks the covers: more of the same, all played before, without the songs
+  // that stand as covers (`covers`). Nothing when it wouldn't be a whole row: YouTube Music's stays then.
+  function again(songs, day, mix, covers) {
+    const there = new Set(covers.map((x) => x.id));
+    const list = choose(songs.filter((x) => x.plays > 0 && !there.has(x.id)), day, ROW, mix, ROW_PER_ARTIST);
+    return list.length >= ROW_LEAST ? list : [];
+  }
+
   // Why it's there, in a few words.
   function why(x) {
     if (away(x)) return 'Not played for a while';
@@ -78,6 +87,6 @@ const OwnPicks = (() => {
     return first(x) ? `Because you play ${first(x)}` : 'You played this before';
   }
 
-  return { LEAST, choose, chance };
+  return { LEAST, choose, again, chance };
 })();
 if (typeof module !== 'undefined') module.exports = OwnPicks;
