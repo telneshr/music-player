@@ -32,7 +32,7 @@ export const MISTRAL_SMALL_FIRST = ['mistral-small-latest', 'mistral-medium-late
 export const MISTRAL_BIG_FIRST = ['mistral-medium-latest', 'mistral-small-latest'];
 // DeepSeek (a third key, optional). Flash first for everything: on 2026-12-23 it was the newer of the two
 // (V4.1 of December, where Pro was V4 of August), and the cheaper one. It thinks before answering unless
-// told not to, so it's told not to where Gemini's Lite models would go first.
+// told not to, so it's told not to: a song took 41 to 87 s with thinking, even set to low, and 9 to 20 s without.
 const DEEPSEEK_ENDPOINT = 'https://api.deepseek.com/chat/completions';
 export const DEEPSEEK_MODELS = ['deepseek-flash', 'deepseek-v4-pro'];
 // A key they reject, or one with no credit left (402: also every free Mistral plan's key from 2027-01-01),
@@ -46,9 +46,10 @@ const BUSY_REST_MS = 30 * 60 * 1000;
 // several seconds to say it; one past its allowance for the minute is fine again soon.
 const DAY_LIMIT_REST_MS = 60 * 60 * 1000, MINUTE_LIMIT_REST_MS = 60 * 1000;
 
-/** Who can answer: Google's Gemini, Mistral, DeepSeek. */
+/** Who can answer, best translator first: the same six songs scored blind on 2026-12-23 gave Gemini 3.1 Lite 8.3 of 10,
+ *  DeepSeek Flash 7.6 (thinking first 7.3, Pro 6.6) and Mistral Medium 6.3 (in a round of its own). */
 export type AiName = 'gemini' | 'mistral' | 'deepseek';
-export const AI_NAMES: AiName[] = ['gemini', 'mistral', 'deepseek'];
+export const AI_NAMES: AiName[] = ['gemini', 'deepseek', 'mistral'];
 type ChatName = 'mistral' | 'deepseek';
 const CHAT_TITLES = { mistral: 'Mistral', deepseek: 'DeepSeek' };
 
@@ -107,7 +108,7 @@ export class Gemini {
   has(who: AiName): boolean { return !!(who === 'gemini' ? this.key : this.chat[who].key); }
 
   // Whichever key comes first answers; when it can't (no key, rejected, busy, out of credit), the other.
-  // `fuller`: Mistral and DeepSeek answer with their fuller ways (unless said, when Gemini's Lite models don't go first).
+  // `fuller`: Mistral answers with its bigger model first (unless said, when Gemini's Lite models don't go first).
   private async call(body: any, models: string[], limitMs: number, signal?: AbortSignal, fuller = !/lite/.test(models[0] || '')): Promise<{ data?: any; model?: string; problem?: string }> {
     if (!this.enabled) return { problem: 'No Gemini key' };
     const order = [this.first, ...AI_NAMES.filter((n) => n !== this.first)];
@@ -149,7 +150,7 @@ export class Gemini {
             model: m, messages: [{ role: 'user', content: text }],
             temperature: typeof g.temperature === 'number' ? g.temperature : 0.2,
             max_tokens: Math.min(Number(g.maxOutputTokens) || 4096, 32768),
-            ...(deep ? { thinking: { type: fuller ? 'enabled' : 'disabled' }, ...(fuller ? { reasoning_effort: 'low' } : {}) } : {}),
+            ...(deep ? { thinking: { type: 'disabled' } } : {}),
             response_format: schema && !deep ? { type: 'json_schema', json_schema: { name: 'answer', schema, strict: false } } : { type: 'json_object' },
           }),
           signal: ctl.signal,

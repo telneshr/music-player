@@ -491,7 +491,7 @@
                 <select id="letterEffect" class="text"><option value="off">Off</option><option value="pop">Pop in</option><option value="trail">Glowing trail</option></select>
               </div>
               <div class="setrow">
-                <label class="settext" for="trLang"><span class="setname">Translate lyrics into</span><span class="setdesc">Needs a Gemini API key.</span></label>
+                <label class="settext" for="trLang"><span class="setname">Translate lyrics into</span><span class="setdesc">Needs an API key, under AI below.</span></label>
                 <input id="trLang" class="text" type="text" autocomplete="off">
               </div>
               <div class="setrow">
@@ -509,7 +509,7 @@
 
           <section class="setsec" id="set-ai" aria-labelledby="set-ai-h">
             <h2 class="seth" id="set-ai-h"><span class="sethic"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z" fill="currentColor" stroke="none"/></svg></span>AI</h2>
-            <p class="setlead">Optional. Lyrics, translations and everything else work without these.</p>
+            <p class="setlead">Optional. Lyrics work without these, but translating and explaining them needs an API key: very few songs come with a translation.</p>
             <div class="setpanel" id="aiTimingPanel" hidden>
               <label class="setrow">
                 <span class="settext"><span class="setname">AI word timing (in development)</span><span class="setdesc">Adds “Time the words with AI” to the lyrics menus, to time the words on this PC as the song plays. Still being worked on, so it can get words wrong.</span></span>
@@ -529,7 +529,7 @@
             </div>
             <div class="setpanel" id="aiFirstPanel" hidden>
               <div class="setrow">
-                <label class="settext" for="aiFirst"><span class="setname">Ask first</span><span class="setdesc">Who translates and explains. The others answer only when this one is busy or unavailable. In a test on six songs, Gemini translated better and faster than Mistral.</span></label>
+                <label class="settext" for="aiFirst"><span class="setname">Ask first</span><span class="setdesc">Who translates and explains. The others answer only when this one is busy or unavailable. In a test on six songs, Gemini translated best and fastest, then DeepSeek, then Mistral.</span></label>
                 <select id="aiFirst" class="text"></select>
               </div>
             </div>

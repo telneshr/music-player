@@ -5033,7 +5033,7 @@ ${exception.mark.snippet}`;
   var BUSY_REST_MS = 30 * 60 * 1e3;
   var DAY_LIMIT_REST_MS = 60 * 60 * 1e3;
   var MINUTE_LIMIT_REST_MS = 60 * 1e3;
-  var AI_NAMES = ["gemini", "mistral", "deepseek"];
+  var AI_NAMES = ["gemini", "deepseek", "mistral"];
   var CHAT_TITLES = { mistral: "Mistral", deepseek: "DeepSeek" };
   function toJsonSchema(s) {
     if (!s || typeof s !== "object") return s;
@@ -5089,7 +5089,7 @@ ${exception.mark.snippet}`;
       return !!(who === "gemini" ? this.key : this.chat[who].key);
     }
     // Whichever key comes first answers; when it can't (no key, rejected, busy, out of credit), the other.
-    // `fuller`: Mistral and DeepSeek answer with their fuller ways (unless said, when Gemini's Lite models don't go first).
+    // `fuller`: Mistral answers with its bigger model first (unless said, when Gemini's Lite models don't go first).
     async call(body, models, limitMs, signal, fuller = !/lite/.test(models[0] || "")) {
       if (!this.enabled) return { problem: "No Gemini key" };
       const order = [this.first, ...AI_NAMES.filter((n) => n !== this.first)];
@@ -5135,7 +5135,7 @@ ${exception.mark.snippet}`;
               messages: [{ role: "user", content: text }],
               temperature: typeof g.temperature === "number" ? g.temperature : 0.2,
               max_tokens: Math.min(Number(g.maxOutputTokens) || 4096, 32768),
-              ...deep ? { thinking: { type: fuller ? "enabled" : "disabled" }, ...fuller ? { reasoning_effort: "low" } : {} } : {},
+              ...deep ? { thinking: { type: "disabled" } } : {},
               response_format: schema && !deep ? { type: "json_schema", json_schema: { name: "answer", schema, strict: false } } : { type: "json_object" }
             }),
             signal: ctl.signal

@@ -35,11 +35,11 @@ test('a quick question: Flash, not thinking, told the shape in words', async () 
   assert.match(body.messages[0].content, /JSON object only[\s\S]*"items"/);
 });
 
-test('a question that needs thought: Flash thinks, and Pro answers when Flash is overloaded', async () => {
+test('Pro answers when Flash is overloaded, and neither thinks first (that takes a minute)', async () => {
   const { g, calls } = deep((_to, body) => (body.model === 'deepseek-flash' ? refused(503) : says('\n\n{"explanation":"Plain."}')));
   assert.deepEqual(await g.explain(['x y'], ['x y'], 'English', SONG), { text: 'Plain.' });
   assert.deepEqual(calls.map((c) => c.body.model), ['deepseek-flash', 'deepseek-v4-pro']);
-  assert.deepEqual(calls[0].body.thinking, { type: 'enabled' });
+  assert.ok(calls.every((c) => c.body.thinking.type === 'disabled'));
 });
 
 test('first when chosen; with no credit or a blank answer the others are asked', async () => {
@@ -62,4 +62,10 @@ test('first but with no key saved: skipped', async () => {
 test('no credit is the problem said when nobody else can answer', async () => {
   const { g } = deep(() => refused(402));
   assert.deepEqual(await g.explain(['x'], ['x'], 'English', SONG), { problem: 'DeepSeek needs credit' });
+});
+
+test('with every key, DeepSeek is asked after Gemini and before Mistral', async () => {
+  const { g, calls } = deep((to) => (to === 'mistral' ? says('{"explanation":"From Mistral."}') : refused(429)), true);
+  assert.deepEqual(await g.explain(['x'], ['x'], 'English', SONG), { text: 'From Mistral.' });
+  assert.deepEqual([...new Set(calls.map((c) => c.to))], ['gemini', 'deepseek', 'mistral']);
 });

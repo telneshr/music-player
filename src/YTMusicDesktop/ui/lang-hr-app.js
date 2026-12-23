@@ -224,7 +224,7 @@
     'Glowing trail': 'Svjetleći trag',
     'Gives each named singer their own colour. Off, all lines use the usual colour, still on their own sides.': 'Svaki imenovani pjevač dobiva svoju boju. Kad je isključeno, svi retci imaju uobičajenu boju, i dalje na svojim stranama.',
     'Translate lyrics into': 'Prevedi tekstove na',
-    'Needs a Gemini API key.': 'Treba Gemini API ključ.',
+    'Needs an API key, under AI below.': 'Treba API ključ, niže pod AI.',
     'Timing shift': 'Pomak vremena',
     'In milliseconds. More than 0 shows lyrics earlier.': 'U milisekundama. Više od 0 prikazuje tekst ranije.',
     'My LRCLIB uploads': 'Moja slanja na LRCLIB',
@@ -234,7 +234,8 @@
     'Open': 'Otvori',
 
     // ---------- Settings: AI ----------
-    'Optional. Lyrics, translations and everything else work without these.': 'Neobavezno. Tekstovi, prijevodi i sve ostalo rade i bez toga.',
+    'Optional. Lyrics work without these, but translating and explaining them needs an API key: very few songs come with a translation.':
+      'Neobavezno. Tekstovi rade i bez toga, ali za prevođenje i objašnjavanje treba API ključ: vrlo malo pjesama dolazi s prijevodom.',
     'AI word timing (in development)': 'AI usklađivanje riječi (u razvoju)',
     'Adds “Time the words with AI” to the lyrics menus, to time the words on this PC as the song plays. Still being worked on, so it can get words wrong.':
       'Dodaje „Sinkroniziraj riječi uz AI“ u izbornike tekstova, za usklađivanje riječi na ovom računalu dok pjesma svira. Još se radi na tome, pa može pogriješiti u riječima.',
@@ -259,8 +260,8 @@
     "Optional. Translates, explains lines, reads your timing notes and works out messy titles. With more than one key, each is a backup for the others. Free-plan Mistral keys stop working for this on 1 January 2027.":
       'Neobavezno. Prevodi, objašnjava retke, čita tvoje bilješke o usklađivanju i razrješava neuredne naslove. Uz više ključeva svaki je rezerva ostalima. Besplatni Mistral ključevi za ovo prestaju raditi 1. siječnja 2027.',
     'Ask first': 'Koga pitati prvog',
-    'Who translates and explains. The others answer only when this one is busy or unavailable. In a test on six songs, Gemini translated better and faster than Mistral.':
-      'Tko prevodi i objašnjava. Ostali odgovaraju samo kad je ovaj zauzet ili nedostupan. U testu na šest pjesama Gemini je prevodio bolje i brže od Mistrala.',
+    'Who translates and explains. The others answer only when this one is busy or unavailable. In a test on six songs, Gemini translated best and fastest, then DeepSeek, then Mistral.':
+      'Tko prevodi i objašnjava. Ostali odgovaraju samo kad je ovaj zauzet ili nedostupan. U testu na šest pjesama najbolje i najbrže je prevodio Gemini, zatim DeepSeek, pa Mistral.',
     'Saved. Type a new key to replace it.': 'Spremljeno. Upiši novi ključ da ga zamijeniš.',
     'Key saved and encrypted on this PC.': 'Ključ je spremljen i šifriran na ovom računalu.',
     'No key saved.': 'Nema spremljenog ključa.',
