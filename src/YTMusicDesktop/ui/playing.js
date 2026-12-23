@@ -247,7 +247,9 @@ const PlayingScreen = (() => {
     last = s;
     dj = djNow;
     // (How Spotify's covers are treated: shown whole, unblurred, nothing on them.)
-    document.body.dataset.cover = s.source === 'spotify' ? 'plain' : '';
+    // (Also one waiting to carry on after a restart: its look changed when play was pressed, 2026-12-23.)
+    const spotify = s.source === 'spotify' || (resuming && !!lastSong && lastSong.source === 'spotify');
+    document.body.dataset.cover = spotify ? 'plain' : '';
     draw();
   }
 
