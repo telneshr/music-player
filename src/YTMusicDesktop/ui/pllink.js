@@ -10,7 +10,7 @@
 const PlLink = (() => {
   const TEST = 'telnes link test';
   const links = () => stored('plLinks', []);
-  const keepLinks = (list) => { store('plLinks', list); if (typeof SpLists !== 'undefined') SpLists.render(); };
+  const keepLinks = (list) => { store('plLinks', list); if (typeof SpLists !== 'undefined') SpLists.render(); if (typeof SpPage !== 'undefined') SpPage.refresh(); };
   const linkedFrom = (spId) => links().find((l) => l.sp.id === spId) || null;
   const linkFor = (ytId) => links().find((l) => l.yt.id === ytId) || null;
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -18,16 +18,16 @@ const PlLink = (() => {
   // ---------- asking C# (both ways answer by rid) ----------
   let nextRid = 1;
   const waiting = new Map();
-  const ask = (cmd, body, limitMs = 120000) => new Promise((resolve) => {
+  const ask = (cmd, body, limitMs = 120000, onPart = null) => new Promise((resolve) => {
     const rid = 'pl' + nextRid++;
     const timer = setTimeout(() => { waiting.delete(rid); resolve({ ok: false, why: 'slow' }); }, limitMs);
-    waiting.set(rid, (m) => { clearTimeout(timer); resolve(m); });
+    waiting.set(rid, (m) => { if (m.part) { if (onPart) onPart(m); return; } clearTimeout(timer); resolve(m); });
     send(cmd, 0, JSON.stringify({ ...body, rid }));
   });
   function answer(m) {
     const done = waiting.get(m.rid);
     if (!done) return false;
-    waiting.delete(m.rid);
+    if (!m.part) waiting.delete(m.rid);
     done(m);
     return true;
   }
@@ -64,13 +64,13 @@ const PlLink = (() => {
       const m = await ask('spPage', { op: 'lists' });
       return m.ok ? { ok: true, lists: m.lists } : { ok: false, why: m.why };
     },
-    async read(id) {
+    async read(id, onPart = null) {
       if (viaApi()) {
         const m = await ask('spApi', { op: 'read', playlist: id });
         if (m.ok) return { ok: true, songs: m.data.map(spSong) };
         if (m.why !== 'denied' && m.why !== 'signedOut') return { ok: false, why: m.why };
       }
-      const m = await ask('spPage', { op: 'read', playlist: id }, 300000);
+      const m = await ask('spPage', { op: 'read', playlist: id }, 300000, onPart && ((p) => onPart(p.songs.map(spSong))));
       return m.ok ? { ok: true, songs: m.songs.map(spSong) } : { ok: false, why: m.why };
     },
     async search(song) {
@@ -474,7 +474,7 @@ const PlLink = (() => {
   let shown = null;
   function markButton() {
     const b = $('detailLink');
-    if (!b || !shown) return;
+    if (!b || !shown || (detailItem && detailItem.sp)) return; // (a Spotify playlist's page has its own: sppage.js)
     const linked = !!linkFor(shown.id);
     b.classList.toggle('on', linked);
     const label = linked ? 'Linked with Spotify: sync' : 'Link with Spotify';
@@ -527,10 +527,11 @@ const PlLink = (() => {
     await apiStatus();
     return Sp.lists();
   }
-  async function homeSongs(id) {
+  // `onPart` gets a long playlist's first songs while the rest is still being read.
+  async function homeSongs(id, onPart) {
     if (!spotifyIsOn()) return { ok: false, why: 'off' };
     await apiStatus();
-    return Sp.read(id);
+    return Sp.read(id, onPart);
   }
   return { open, openFrom, linkedFrom, forget, showFor, answer, onFound, showSetting, homeLists, homeSongs };
 })();

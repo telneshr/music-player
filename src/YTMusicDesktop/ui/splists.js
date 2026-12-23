@@ -2,7 +2,7 @@
 
 // The person's Spotify playlists on the Playlists page (2026-12-23), under YouTube Music's own. It is the list
 // Home keeps (app.js: homeSpotify, refreshHomeSpotify): nothing is read here a second time. A cover opens the
-// playlist on the Spotify page, as on Home; the button under it makes the same playlist on YouTube Music, or
+// playlist in telnes, as on Home (sppage.js); the button under it makes the same playlist on YouTube Music, or
 // checks both for changes once they are linked (pllink.js).
 const SpListsModel = {
   WAITS: 3, // (so many tries while telnes starts, when Spotify's page is often not ready, before saying so)
@@ -23,7 +23,7 @@ else window.SpLists = (() => {
     const e = spListEntry(p), wrap = make('div', 'cardwrap spwrap');
     const b = make('button', 'card');
     b.type = 'button';
-    b.title = 'Open on Spotify';
+    if (isSpotifyDj(p.id)) b.title = 'Open on Spotify';
     b.addEventListener('click', e.open);
     const txt = make('span', 'txt'), sub = make('span', 't2', e.sub);
     sub.dataset.tr = '';

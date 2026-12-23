@@ -363,7 +363,7 @@
     remembered: () => null,
   });
   setInterval(() => sleeper.tick(), 100);
-  const ASKED = ['toggle', 'playTrack', 'next', 'prev', 'seek', 'jump', 'resume', 'aiBack', 'djNext'];
+  const ASKED = ['toggle', 'playTrack', 'playList', 'next', 'prev', 'seek', 'jump', 'resume', 'aiBack', 'djNext'];
 
   const commands = {
     // The DJ's button in the bar (its logo, or while it talks the unnamed one before Lyrics): its next pick.
@@ -466,21 +466,92 @@
     if (!found) return;
     const hit = found.hit;
     if (!hit) return reply(false, 'notFound');
-    const play = [...hit.r.querySelectorAll('button')].find((b) => /^play\b/i.test(b.getAttribute('aria-label') || ''));
-    if (!play || hit.r.getAttribute('aria-disabled') === 'true') return reply(false, 'unavailable', hit.id);
-    if (otherDevice()) return reply(false, 'elsewhere');
+    const why = await startRow(hit, () => turn === playTurn);
+    if (why !== null) reply(!why, why, hit.id);
+  };
+  // Presses a row's own Play and waits to hear the song: '' once it plays, else why not (null: another ask came).
+  const startRow = async (hit, still) => {
+    const button = (what) => [...hit.r.querySelectorAll('button')].find((b) => what.test(b.getAttribute('aria-label') || ''));
+    const play = button(/^play\b/i);
+    if (!play || hit.r.getAttribute('aria-disabled') === 'true') return 'unavailable';
+    if (otherDevice()) return 'elsewhere';
     play.click();
-    for (let i = 0; i < 44 && turn === playTurn; i++) {
+    for (let i = 0; i < 44 && still(); i++) {
       await wait(250);
       const m = navigator.mediaSession.metadata;
-      if (playsHere() && m && core(m.title) === core(hit.t)) return reply(true, '', hit.id);
+      if (playsHere() && m && core(m.title) === core(hit.t)) return '';
       // Nothing after 3 s: Spotify may be sending the play to a player that's gone. This page takes it back.
-      if (i === 11 && !playsHere() && !playsElsewhere() && await claimHere() && turn === playTurn) {
-        const again = [...hit.r.querySelectorAll('button')].find((b) => /^play\b/i.test(b.getAttribute('aria-label') || ''));
+      if (i === 11 && !playsHere() && !playsElsewhere() && await claimHere() && still()) {
+        const again = button(/^play\b/i);
         if (again && hit.r.isConnected) again.click();
       }
     }
-    reply(false, 'notStarted', hit.id);
+    return still() ? 'notStarted' : null;
+  };
+
+  // ---------- a song of a playlist, played from that playlist (telnes' page of it: ui/sppage.js) ----------
+  // Started from its row on the playlist's own page, as a click there does, so the rest of the playlist comes
+  // after it. Never from its album instead: when it can't be done, the answer says why. `at` is about where
+  // the song is in the list (Spotify draws only the rows in view). `shuffle`: true or false sets it, else it stays.
+  const listSection = (id) => $(`[data-testid="playlist-page"][data-test-uri="spotify:playlist:${id}"]`);
+  const listRows = (id) => { const s = listSection(id); return s ? [...s.querySelectorAll('[data-testid="playlist-tracklist"] [data-testid="tracklist-row"]')] : []; };
+  const rowPlace = (r) => Number((r.closest('[aria-rowindex]') || r).getAttribute('aria-rowindex')) || 0; // (2 is the first song)
+  const listRow = async (c, still) => {
+    const hit = () => listRows(c.playlist).map((r) => ({ r, a: r.querySelector('a[href*="/track/"]') })).filter((x) => idIn(x.a, 'track') === c.track)
+      .map((x) => ({ r: x.r, t: x.a.textContent, id: c.track, off: Math.abs(rowPlace(x.r) - 2 - c.at) })).sort((a, b) => a.off - b.off)[0] || null;
+    const first = listRows(c.playlist)[0], box = first && scrollerOf(first);
+    if (!box) return hit();
+    // Right to where it should be...
+    const high = first.getBoundingClientRect().height || 56;
+    const top = first.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - (rowPlace(first) - 2) * high;
+    box.scrollTop = Math.max(0, top + c.at * high - box.clientHeight / 2);
+    await until(() => { const h = hit(); return !still() || (!!h && h.off < 3); }, 2000);
+    if (hit() || !still()) return hit();
+    // ...and, when the playlist has changed since, through all of it.
+    box.scrollTop = 0;
+    for (let i = 0; i < 400 && still(); i++) {
+      await wait(250);
+      if (hit()) return hit();
+      const was = box.scrollTop;
+      box.scrollTop += box.clientHeight * 0.7;
+      if (box.scrollTop === was) return null;
+    }
+    return null;
+  };
+  // Shuffle's button names what it does next, and the list that plays: "Disable Shuffle for My list".
+  const shuffleSays = () => { const b = shuffleButton(); return (b && b.getAttribute('aria-label')) || ''; };
+  const setShuffle = async (on, still) => {
+    for (let i = 0; i < 3 && still(); i++) {
+      if (!/shuffle/i.test(shuffleSays()) || /^enable shuffle/i.test(shuffleSays()) !== on) return;
+      const said = shuffleSays();
+      shuffleButton().click();
+      await until(() => shuffleSays() !== said, 1500);
+    }
+  };
+  let listBusy = 0; // (reading the playlist waits while a song is looked for in it: plRead)
+  const playList = async (c) => {
+    const turn = ++playTurn, still = () => turn === playTurn;
+    const reply = (ok, why) => { if (still()) post({ type: 'played', list: c.playlist, ok, why: why || '', track: c.track }); };
+    if (c.playlist.startsWith('37i9dQZF1EYkqdzj')) return reply(false, 'notFound');
+    if (otherDevice()) return reply(false, 'elsewhere');
+    listBusy++;
+    try {
+      if (!await go('/playlist/' + c.playlist, () => listRows(c.playlist).length > 0, still)) return reply(false, 'notFound');
+      const name = ($('[data-testid="playlist-tracklist"]') || document.body).getAttribute('aria-label') || '';
+      const hit = await listRow(c, still);
+      if (!still()) return;
+      if (!hit) return reply(false, 'notFound');
+      // (Playing already: its button says pause. It starts over, as clicking a song does.)
+      const on = [...hit.r.querySelectorAll('button')].some((b) => /^pause\b/i.test(b.getAttribute('aria-label') || ''));
+      if (on) seekHere(0);
+      const why = on ? '' : await startRow(hit, still);
+      if (why || !still()) return reply(false, why);
+      const from = () => (shuffleSays().match(/shuffle for (.+)$/i) || [])[1] || '';
+      await until(() => !still() || from() === name, 3000);
+      if (name && from() && from() !== name) return reply(true, 'otherList');
+      if (typeof c.shuffle === 'boolean') await setShuffle(c.shuffle, still);
+      reply(true);
+    } finally { listBusy--; }
   };
 
   // ---------- "Play next" / "Add to queue" while Spotify plays ----------
@@ -824,14 +895,29 @@
   const plRead = async (c) => {
     // (The DJ: no songs, and opening its page starts it. Only a click opens it: openPlaylist.)
     if (c.playlist.startsWith('37i9dQZF1EYkqdzj')) { post({ type: 'plRead', rid: c.rid, ok: false, why: 'notFound', songs: [] }); return; }
-    const turn = ++plTurn, still = () => turn === plTurn;
-    const rows = () => [...document.querySelectorAll('[data-testid="tracklist-row"]')];
-    const onIt = () => rows().length > 0 || /\b0 songs\b/i.test(document.body.innerText.slice(0, 4000));
-    if (!await go('/playlist/' + c.playlist, onIt, still)) { if (still()) post({ type: 'plRead', rid: c.rid, ok: false, why: 'notFound', songs: [] }); return; }
+    const turn = ++plTurn, path = '/playlist/' + c.playlist, still = () => turn === plTurn;
+    const no = (why) => post({ type: 'plRead', rid: c.rid, ok: false, why, songs: [] });
+    const rows = () => listRows(c.playlist); // (only this playlist's: the page before stays a while)
+    // (An empty playlist has its row of buttons, but no Play among them and no songs' table, for 3 s.)
+    let bareSince = 0;
+    const bare = () => {
+      const s = listSection(c.playlist), bar = s && s.querySelector('[data-testid="action-bar-row"]');
+      if (!bar || bar.querySelector('[data-testid="play-button"]') || s.querySelector('[data-testid="playlist-tracklist"]')) { bareSince = 0; return false; }
+      bareSince = bareSince || performance.now();
+      return performance.now() - bareSince > 3000;
+    };
+    const onIt = () => rows().length > 0 || bare();
+    if (!await go(path, onIt, still)) return no(still() ? 'notFound' : 'replaced');
     await wait(600);
     const songs = new Map();
     const box = rows()[0] && scrollerOf(rows()[0]);
-    for (let round = 0, same = 0; round < 400 && same < 4 && still() && songs.size < 5000; round++) {
+    let top = box ? box.scrollTop = 0 : 0;
+    for (let round = 0, same = 0; round < 400 && same < 4 && songs.size < 5000; round++) {
+      // (A song of it being started moves the same list: the reading goes on from its own place after.)
+      while (listBusy && still()) await wait(200);
+      if (!still()) return no('replaced');
+      if (location.pathname !== path) return no('moved');
+      if (box && Math.abs(box.scrollTop - top) > 2) { box.scrollTop = top; await wait(300); }
       const before = songs.size;
       for (const r of rows()) {
         const at = Number((r.closest('[aria-rowindex]') || r).getAttribute('aria-rowindex')) || 0;
@@ -840,11 +926,15 @@
       }
       same = songs.size === before ? same + 1 : 0;
       if (!box) break;
-      box.scrollTop += box.clientHeight * 0.7;
+      // (The first ones go ahead at once: a long playlist takes a while.)
+      if (!round && songs.size) post({ type: 'plRead', rid: c.rid, ok: true, part: true, songs: [...songs.values()] });
+      box.scrollTop = top + box.clientHeight * 0.7;
+      top = box.scrollTop;
       await wait(300);
     }
     if (box) box.scrollTop = 0;
-    if (still()) post({ type: 'plRead', rid: c.rid, ok: true, name: (document.querySelector('main h1') || {}).textContent || '', songs: [...songs.values()] });
+    if (!still()) return no('replaced');
+    post({ type: 'plRead', rid: c.rid, ok: true, name: (document.querySelector('main h1') || {}).textContent || '', songs: [...songs.values()] });
   };
   const plChange = async (c) => {
     const turn = ++plTurn, still = () => turn === plTurn;
@@ -940,6 +1030,11 @@
     }
     if (c && c.cmd === 'playTrack' && /^[A-Za-z0-9]{22}$/.test(c.album || '')) {
       playTrack(c).catch((err) => post({ type: 'played', ok: false, why: 'notStarted', track: '', name: err.name }));
+      return;
+    }
+    if (c && c.cmd === 'playList' && /^[A-Za-z0-9]{22}$/.test(c.playlist || '') && /^[A-Za-z0-9]{22}$/.test(c.track || '')) {
+      playList({ playlist: c.playlist, track: c.track, at: Math.max(0, Math.floor(Number(c.at) || 0)), shuffle: c.shuffle })
+        .catch(() => post({ type: 'played', list: c.playlist, ok: false, why: 'notStarted', track: '' }));
       return;
     }
     const run = c && commands[c.cmd];

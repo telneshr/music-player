@@ -199,7 +199,7 @@ public partial class MainWindow
     // Commands about the song playing go to the page it plays on.
     // ---------- one song of a mixed playlist, played on Spotify's page (see mixes.js) ----------
     static readonly System.Text.RegularExpressions.Regex SpotifyIdShape = new(@"\A[A-Za-z0-9]{22}\z");
-    static readonly string[] PlayedWhy = ["", "elsewhere", "notFound", "unavailable", "notStarted", "off"];
+    static readonly string[] PlayedWhy = ["", "elsewhere", "notFound", "unavailable", "notStarted", "off", "otherList"];
 
     /// <summary>The interface asks for a song: by its album and title (and its own id, once known).</summary>
     /// <summary>The song waiting to continue is the one Spotify's page holds (on) or not any more (off).</summary>
@@ -230,6 +230,28 @@ public partial class MainWindow
         Log("spotify play from a mixed playlist");
         Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "playTrack", album, track, title }));
     }
+
+    /// <summary>A song of a Spotify playlist, played from that playlist (ui/sppage.js): {playlist, track, at, shuffle?}. Never the DJ.</summary>
+    void PlayListOnSpotify(string? ask)
+    {
+        string playlist = "", track = ""; int at = 0; bool? shuffle = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(ask ?? "{}");
+            var r = doc.RootElement;
+            playlist = Str(r, "playlist"); track = Str(r, "track");
+            if (r.TryGetProperty("at", out var a) && a.ValueKind == JsonValueKind.Number && a.TryGetInt32(out var n)) at = Math.Clamp(n, 0, 20000);
+            if (r.TryGetProperty("shuffle", out var s) && s.ValueKind is JsonValueKind.True or JsonValueKind.False) shuffle = s.GetBoolean();
+        }
+        catch (JsonException) { }
+        if (!SpotifyIdShape.IsMatch(playlist)) return;
+        if (!SpotifyIdShape.IsMatch(track) || playlist.StartsWith(SpDj, StringComparison.Ordinal)) { TellPlayed(false, "notFound", "", playlist); return; }
+        if (!spotifyOn || Spotify.CoreWebView2 == null) { TellPlayed(false, "off", "", playlist); return; }
+        Log("spotify play from a playlist");
+        SpRoom(true); // (the song's row has to be drawn to be pressed)
+        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "playList", playlist, track, at, shuffle }));
+    }
+    const string SpDj = "37i9dQZF1EYkqdzj"; // (Spotify's DJ: opening its page starts it)
 
     /// <summary>Home: a Spotify playlist is opened on the Spotify page, {playlist}. Nothing is played.</summary>
     void OpenSpotifyList(string? ask)
@@ -394,13 +416,16 @@ public partial class MainWindow
         bool ok = root.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
         var why = root.TryGetProperty("why", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() ?? "" : "";
         var track = root.TryGetProperty("track", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() ?? "" : "";
-        TellPlayed(ok, Array.IndexOf(PlayedWhy, why) >= 0 ? why : "notStarted", SpotifyIdShape.IsMatch(track) ? track : "");
+        var list = Str(root, "list");
+        if (!SpotifyIdShape.IsMatch(list)) list = "";
+        if (list.Length > 0) SpRoom(false);
+        TellPlayed(ok, Array.IndexOf(PlayedWhy, why) >= 0 ? why : "notStarted", SpotifyIdShape.IsMatch(track) ? track : "", list);
     }
 
-    void TellPlayed(bool ok, string why, string track)
+    void TellPlayed(bool ok, string why, string track, string list = "")
     {
         Log($"spotify play {(ok ? "started" : "not started: " + why)}");
-        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyPlayed", ok, why, track }));
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyPlayed", ok, why, track, list }));
     }
 
     // While a mixed playlist plays, the next and previous song are its own: the keys, Windows' controls,

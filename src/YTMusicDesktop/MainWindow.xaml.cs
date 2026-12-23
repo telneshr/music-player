@@ -805,6 +805,9 @@ public partial class MainWindow : Window
             case "spotifyPlay":
                 PlayOnSpotify(id);
                 return;
+            case "spotifyPlayList":
+                PlayListOnSpotify(id);
+                return;
             case "spotifySaved":
                 SpotifySavedIn(id);
                 return;
