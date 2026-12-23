@@ -950,7 +950,7 @@ function applyState(s) {
   if (age) s = { ...s, pos: s.pos + age };
   const playingChanged = s.playing !== state.playing;
   state.pos = s.pos; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
-  state.title = s.title; state.artist = s.artist; state.volume = s.volume; state.liked = !!s.liked;
+  state.title = s.title; state.artist = s.artist; state.volume = s.volume ?? state.volume; state.liked = !!s.liked;
   savePopFollows(s);
   SeekBar.kick();
   feedLyrics(s);
@@ -1049,7 +1049,7 @@ function applyState(s) {
 
   all('[data-seek]').forEach((e) => { e.max = Math.max(1, Math.floor(s.dur)); });
   all('[data-dur]').forEach((e) => { e.textContent = fmt(s.dur); });
-  if (!state.volumeHeld) all('[data-volume]').forEach((e) => { e.value = s.volume; fillSlider(e); });
+  if (!state.volumeHeld && s.volume != null) all('[data-volume]').forEach((e) => { e.value = s.volume; fillSlider(e); });
 
   if (!homeLocalReady) { homeLocalReady = true; if (typeof Mixes !== 'undefined') Mixes.onChange(renderHomeLocal); renderHomeLocal(); }
   if (s.signedIn && !homeLoaded) { homeLoaded = true; loadHome(); loadRailLists(); }

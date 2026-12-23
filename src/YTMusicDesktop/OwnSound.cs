@@ -32,6 +32,10 @@ sealed class OwnSound : IDisposable
     bool failed;
     readonly uint target = (uint)Environment.ProcessId;
 
+    /// <summary>What the levels are multiplied by, so the bars move the same at any volume (as volume.js does).</summary>
+    public double EvenOut { get => Volatile.Read(ref evenOut); set => Volatile.Write(ref evenOut, value); }
+    double evenOut = 1;
+
     /// <summary>--own-sound-check out.txt [pid]: three seconds of the levels of that process's sound
     /// (telnes' own by default), a line of numbers every 100 ms. Levels only: no sound is written.</summary>
     public static int RunCheck(string[] args)
@@ -103,7 +107,7 @@ sealed class OwnSound : IDisposable
         {
             for (int k = 0; k < Fft; k++) re[k] = ring[(ringAt + k) % Fft] * window[k];
             n = counted;
-            for (int i = 0; i < 6; i++) { s[i] = n > 0 ? (int)Math.Round(Math.Sqrt(sums[i] / n) * 100000) : 0; sums[i] = 0; }
+            for (int i = 0; i < 6; i++) { s[i] = n > 0 ? (int)Math.Round(Math.Sqrt(sums[i] / n) * EvenOut * 100000) : 0; sums[i] = 0; }
             counted = 0;
         }
         if (n == 0) return; // (nothing played since: the bars sink by themselves)
@@ -114,7 +118,7 @@ sealed class OwnSound : IDisposable
             int from = edges[i], to = Math.Max(from + 1, edges[i + 1]);
             double sum = 0;
             for (int k = from; k < to; k++) sum += Math.Sqrt(re[k] * re[k] + im[k] * im[k]) / Fft;
-            b[i] = (int)Math.Round(sum / (to - from) * 100000);
+            b[i] = (int)Math.Round(sum / (to - from) * EvenOut * 100000);
         }
         send(JsonSerializer.Serialize(new { type = "vis", b, s }));
     }

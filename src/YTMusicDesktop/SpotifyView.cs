@@ -121,6 +121,7 @@ public partial class MainWindow
         var root = doc.RootElement;
         var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
         if (type == "error") { Log("spotify command failed " + json); return; }
+        if (type == "volume") { PageVolume(root, "spotify"); return; }
         if (type == "played") { SpotifyPlayed(root); return; }
         // (A song the page never started: the interface plays it from YouTube Music. Names and times only.)
         if (type == "stuck")
@@ -145,6 +146,7 @@ public partial class MainWindow
 #if DEBUG
         if (probeDir != null) try { File.WriteAllText(Path.Combine(probeDir, "spotify-state.json"), json); } catch (IOException) { }
 #endif
+        AskedVolume(root, "spotify");
         var now = root.TryGetProperty("signedIn", out var si) && si.ValueKind == JsonValueKind.True;
         if (now != spotifySignedIn) { spotifySignedIn = now; Log("spotify signedIn " + now); }
         var playing = root.GetProperty("playing").GetBoolean();

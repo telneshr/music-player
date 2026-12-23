@@ -64,6 +64,7 @@ public partial class MainWindow : Window
         int want = SpotifyPlays ? visFps : 0;
         if (want == 0 && ownSound == null) return;
         ownSound ??= new OwnSound(json => Dispatcher.BeginInvoke(() => { if (uiReady && SpotifyPlays) Ui.CoreWebView2?.PostWebMessageAsJson(json); }), Log);
+        ownSound.EvenOut = EvenOut;
         ownSound.Set(want);
     }
     // SkipSpotify: nothing while Spotify plays (it shows itself on Discord when the account is connected
@@ -182,9 +183,10 @@ public partial class MainWindow : Window
         catch (Exception e) { Log("media sessions failed " + e.GetType().Name); }
     }
 
-    // A player page's script, with the sleep timer's part (bridge/sleeper.js) in front of it, in a block of
-    // their own so nothing is added to the page's names.
+    // A player page's script, with the sleep timer's and the volume's parts (bridge/sleeper.js, volume.js) in
+    // front of it, in a block of their own so nothing is added to the page's names.
     static string BridgeScript(string bridge) => "{\n" + File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "bridge", "sleeper.js"))
+        + "\n" + File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "bridge", "volume.js"))
         + "\n" + File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "bridge", bridge)) + "\n}";
 
     // ---------- Windows media controls: the overlay, headphones and other apps reading the song ----------
@@ -438,8 +440,10 @@ public partial class MainWindow : Window
         var root = doc.RootElement;
         var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
 
+        if (type == "volume") { PageVolume(root, "youtube"); return; }
         if (type == "state")
         {
+            AskedVolume(root, "youtube");
             var now = root.GetProperty("signedIn").GetBoolean();
 #if DEBUG
             if (GfxTest != null) now = true; // (the interface must show, though nobody is signed in there)
@@ -817,7 +821,10 @@ public partial class MainWindow : Window
             case "spPage": // the same through Spotify's hidden page, without the Web API
                 SpPage(id);
                 return;
-            case "toggle" or "next" or "prev" or "like" or "seek" or "volume" or "shuffle" or "repeat" or "djNext":
+            case "volume":
+                SetVolume(value, "");
+                return;
+            case "toggle" or "next" or "prev" or "like" or "seek" or "shuffle" or "repeat" or "djNext":
                 Log("cmd " + cmd);
                 if (MixTakes(cmd)) return;
                 // Only these fields ever reach the page; about the song playing, so to the page it plays on.
@@ -831,6 +838,68 @@ public partial class MainWindow : Window
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
                 return;
         }
+    }
+
+    // ---------- the volume: one for both player pages, kept here (see bridge/volume.js) ----------
+    string VolumeFile => Path.Combine(dataDir, "volume.txt");
+    double? volumeKept;
+    DispatcherTimer? volumeSaver;
+
+    double Volume => volumeKept ??= ReadVolume();
+
+    double ReadVolume()
+    {
+        try
+        {
+            if (double.TryParse(File.ReadAllText(VolumeFile), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v is >= 0 and <= 100) return v;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return 60;
+    }
+
+    // For the visualizers' levels while Spotify plays: as evenOut in bridge/volume.js.
+    double EvenOut => Volume > 0 ? 0.5 / Math.Pow(Volume / 100, 3) : 1;
+
+    // From the interface (from: ""), or a page's own slider: the other page follows.
+    void SetVolume(double v, string from)
+    {
+        if (!double.IsFinite(v)) return;
+        volumeKept = Math.Clamp(v, 0, 100);
+        if (from != "youtube") SendVolume("youtube");
+        if (from != "spotify") SendVolume("spotify");
+        if (ownSound != null) ownSound.EvenOut = EvenOut;
+        // (Saved once the slider rests.)
+        if (volumeSaver == null)
+        {
+            volumeSaver = new() { Interval = TimeSpan.FromMilliseconds(400) };
+            volumeSaver.Tick += (_, _) => SaveVolume();
+        }
+        volumeSaver.Stop();
+        volumeSaver.Start();
+    }
+
+    void SaveVolume()
+    {
+        if (volumeSaver is not { IsEnabled: true }) return;
+        volumeSaver.Stop();
+#if DEBUG
+        if (probeDir != null) return; // (a test copy shares the real data folder)
+#endif
+        try { File.WriteAllText(VolumeFile, Volume.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("volume not saved " + e.GetType().Name); }
+    }
+
+    void SendVolume(string page) => (page == "spotify" ? Spotify : Player).CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "volume", value = Volume }));
+
+    void PageVolume(JsonElement root, string page)
+    {
+        if (root.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.Number) SetVolume(v.GetDouble(), page);
+    }
+
+    // A page that has just loaded doesn't know the volume yet: its reports have none.
+    void AskedVolume(JsonElement root, string page)
+    {
+        if (!root.TryGetProperty("volume", out var v) || v.ValueKind != JsonValueKind.Number) SendVolume(page);
     }
 
     // ---------- animated covers (see MotionCovers.cs) ----------
@@ -1767,6 +1836,7 @@ public partial class MainWindow : Window
         }
         quitting = true;
         discord?.Dispose();
+        SaveVolume();
         ownSound?.Dispose();
         mini?.CloseForGood();
         tray.Visible = false;

@@ -30,7 +30,11 @@
       watched.add(w);
       const P = w.HTMLMediaElement.prototype, play = P.play;
       P.play = function (...args) {
-        if (!this.loop && !this.muted && !this.isConnected) media = this;
+        if (!this.loop && !this.muted && !this.isConnected) {
+          if (media !== this) this.addEventListener('volumechange', () => { if (media === this) volume.apply(); });
+          media = this;
+          volume.apply();
+        }
         return play.apply(this, args);
       };
     } catch { /* (another site's frame) */ }
@@ -211,7 +215,7 @@
       playerState: null,
       mediaReady: media ? media.readyState : null,
       mediaError: media && media.error ? media.error.code : null,
-      volume: Math.round(sleeper.volume ?? (media ? media.volume * 100 : 100)),
+      volume: volume.level,
       sleep: sleeper.armed, slept: sleeper.slept,
       liked: liked(),
       dj: djState(),
@@ -325,15 +329,35 @@
       if (await claimHere() && !playsHere()) { if (!act('play')) click('control-button-playpause'); }
     }, 3000);
   };
-  // The sleep timer (sleeper.js). The volume set here is the audio's own, which nothing keeps.
+  // The volume (volume.js), with the page's own slider. While Spotify plays on another device, that slider
+  // is the other device's volume: left alone. (The slider's number is set the way React hears of it; its
+  // steps of a tenth are too coarse.)
+  const volumeSlider = () => { const i = $('[data-testid="volume-bar"] input[type="range"]'); return i && !i.disabled && !otherDevice() ? i : null; };
+  const volume = telnesVolume({
+    now: () => Date.now(),
+    settle: 2500, // (Spotify answers the page about a new volume up to 1.5 s later)
+    setGain: (g) => { if (media && Math.abs(media.volume - g) > 0.0002) media.volume = g; },
+    page: () => { const i = volumeSlider(), v = i ? parseFloat(i.getAttribute('value')) : NaN; return Number.isFinite(v) ? v * 100 : null; },
+    setPage: (v) => {
+      const i = volumeSlider();
+      if (!i) return;
+      i.step = 'any';
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, String(v / 100));
+      i.dispatchEvent(new Event('input', { bubbles: true }));
+    },
+    moved: (v) => post({ type: 'volume', value: v }),
+  });
+  setInterval(() => volume.tick(), 100);
+
+  // The sleep timer (sleeper.js).
   const sleeper = telnesSleeper({
     now: () => Date.now(),
     playing: () => playsHere(),
     key: () => (ms && ms.metadata && ms.metadata.title) || barTitle(),
     pos: () => songTime(),
     dur: () => songLength(),
-    volume: () => (media ? media.volume * 100 : null),
-    setVolume: (v) => { if (media) media.volume = Math.min(1, Math.max(0, v / 100)); },
+    volume: () => volume.level,
+    setVolume: (v) => volume.fade(volume.level > 0 ? v / volume.level : 1),
     pause: () => { clearTimeout(claimWait); if (playsHere() && !act('pause')) click('control-button-playpause'); },
     remember: () => {},
     remembered: () => null,
@@ -357,7 +381,7 @@
     next: () => { if (!act('nexttrack')) click('control-button-skip-forward'); },
     prev: () => { if (!act('previoustrack')) click('control-button-skip-back'); },
     seek: (c) => { if (Number.isFinite(c.value) && c.value >= 0) seekHere(c.value); },
-    volume: (c) => { if (media && Number.isFinite(c.value)) media.volume = Math.min(1, Math.max(0, c.value / 100)); },
+    volume: (c) => volume.set(c.value),
     like: () => { const b = likeButton(); if (b) b.click(); },
     shuffle: () => { const b = shuffleButton(); if (b) b.click(); },
     repeat: () => click('control-button-repeat'),

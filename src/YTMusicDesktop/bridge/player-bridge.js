@@ -136,7 +136,7 @@
       playerState: p && p.getPlayerState ? p.getPlayerState() : null,
       mediaReady: v ? v.readyState : null,
       mediaError: v && v.error ? v.error.code : null,
-      volume: sleeper.volume ?? (p && p.getVolume ? p.getVolume() : 100),
+      volume: volume.level,
       sleep: sleeper.armed, slept: sleeper.slept,
       liked: !!(like && like.getAttribute('like-status') === 'LIKE'),
       eq: eq.key,
@@ -839,9 +839,10 @@
     if (listen.from < 0) listen.from = Math.max(0, start);
     const l = buf.getChannelData(0), r = buf.numberOfChannels > 1 ? buf.getChannelData(1) : l;
     const c = new Int16Array(size * 2);
+    const even = v.volume > 0 ? 32767 / v.volume : 32767; // (the song as it is, whatever the volume)
     for (let i = 0; i < size; i++) {
-      c[2 * i] = Math.max(-1, Math.min(1, l[i])) * 32767;
-      c[2 * i + 1] = Math.max(-1, Math.min(1, r[i])) * 32767;
+      c[2 * i] = Math.max(-32767, Math.min(32767, l[i] * even));
+      c[2 * i + 1] = Math.max(-32767, Math.min(32767, r[i] * even));
     }
     listen.chunks.push(c); listen.n += size; listen.next = start + size / rate;
     // (The next piece goes on from where this one ends: the player's clock wobbles a little, and
@@ -933,10 +934,10 @@
       const from = vis.edges[i], to = Math.max(from + 1, vis.edges[i + 1]);
       let sum = 0;
       for (let k = from; k < to; k++) sum += Math.pow(10, audio.bins[k] / 20);
-      b.push(Math.round(sum / (to - from) * 100000));
+      b.push(Math.round(sum / (to - from) * volume.evenOut * 100000));
     }
     if (!meter.on || !meter.n) { post({ type: 'vis', b }); return; }
-    const s = Array.from(meter.sums, (sum) => Math.round(Math.sqrt(sum / meter.n) * 100000));
+    const s = Array.from(meter.sums, (sum) => Math.round(Math.sqrt(sum / meter.n) * volume.evenOut * 100000));
     meter.sums.fill(0);
     meter.n = 0;
     post({ type: 'vis', b, s });
@@ -948,10 +949,12 @@
     audio.analyser.getFloatFrequencyData(audio.bins);
     let e = 0;
     for (let i = audio.from; i <= audio.to; i++) e += Math.pow(10, audio.bins[i] / 20);
+    e *= volume.evenOut;
     // Sound has passed through, so the connection is fine: a song's own long silence means nothing.
     if (e >= 0.00001) audio.proved = true;
     // Complete silence from the start, for this long, means the connection cut the sound: undo it for good.
-    else if (!audio.proved && ++audio.silent >= 625) {
+    // (Turned down to nothing, it's silent anyway.)
+    else if (!audio.proved && v.volume > 0 && ++audio.silent >= 625) {
       localStorage.setItem('telnes.noAudioLevels', '1');
       post({ type: 'audioOff' });
       location.reload();
@@ -967,20 +970,40 @@
     audio.ts = []; audio.es = [];
   }, 33);
 
-  // The sleep timer (sleeper.js). The page keeps the volume, so one left low by a fade cut short is
-  // remembered on it and put back.
-  const VOLUME_KEPT = 'telnesSleepVolume';
+  // The volume (volume.js), with the page's own slider. The page can set its number by itself (its last
+  // one, as it starts), so only a change made with the mouse or keyboard there is the person's.
+  let handAt = -Infinity;
+  for (const what of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown']) {
+    window.addEventListener(what, (e) => { if (e.isTrusted && (what !== 'pointermove' || e.buttons)) handAt = Date.now(); }, { capture: true, passive: true });
+  }
+  const volume = telnesVolume({
+    now: () => Date.now(),
+    settle: 600,
+    setGain: (g) => {
+      const v = video();
+      if (!v) return;
+      if (!v.telnesVolume) { v.telnesVolume = true; for (const what of ['volumechange', 'play']) v.addEventListener(what, () => volume.apply()); }
+      if (Math.abs(v.volume - g) > 0.0002) v.volume = g;
+    },
+    page: () => { const p = player(); return p && p.getVolume && p.setVolume ? (p.isMuted && p.isMuted() ? 0 : p.getVolume()) : null; },
+    setPage: (v) => { const p = player(); if (v > 0 && p.isMuted && p.isMuted() && p.unMute) p.unMute(); p.setVolume(Math.round(v)); },
+    moved: (v) => post({ type: 'volume', value: v }),
+    byHand: () => Date.now() - handAt < 2000,
+  });
+  setInterval(() => volume.tick(), 100);
+
+  // The sleep timer (sleeper.js).
   const sleeper = telnesSleeper({
     now: () => Date.now(),
     playing: () => { const v = video(); return !!(v && !v.paused); },
     key: () => { const p = player(); return p && p.getVideoData ? p.getVideoData().video_id || '' : ''; },
     pos: () => songTime(player(), video()),
     dur: () => { const p = player(); return songLength(p, video(), p && p.getVideoData ? p.getVideoData().video_id || '' : ''); },
-    volume: () => { const p = player(); return p && p.getVolume ? p.getVolume() : null; },
-    setVolume: (v) => { const p = player(); if (p && p.setVolume) p.setVolume(Math.round(v)); },
+    volume: () => volume.level,
+    setVolume: (v) => volume.fade(volume.level > 0 ? v / volume.level : 1),
     pause: () => { const p = player(); if (p && p.pauseVideo) p.pauseVideo(); },
-    remember: (v) => { try { if (v == null) localStorage.removeItem(VOLUME_KEPT); else localStorage.setItem(VOLUME_KEPT, String(v)); } catch { /* not kept */ } },
-    remembered: () => { try { const v = localStorage.getItem(VOLUME_KEPT); return v == null ? null : Number(v); } catch { return null; } },
+    remember: () => {},
+    remembered: () => null,
   });
   setInterval(() => sleeper.tick(), 100);
   const ASKED = ['toggle', 'play', 'next', 'prev', 'seek', 'jump', 'jumpAuto', 'resume'];
@@ -1002,7 +1025,7 @@
     seek: (c) => player().seekTo(c.value, true),
     // (Plays on if paused: the AI listening again to the lines marked, which it moves the song to.)
     resume: () => { const v = video(); if (v && v.paused) player().playVideo(); },
-    volume: (c) => player().setVolume(c.value),
+    volume: (c) => volume.set(c.value),
     jump: (c) => jump(c.value, c.id),
     jumpAuto: (c) => { if (Number.isInteger(c.value) && typeof c.id === 'string') jumpAuto(c.value, c.id); },
     autoplay: (c) => setAutoplay(c.value === 1),
