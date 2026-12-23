@@ -531,7 +531,9 @@ const PlLink = (() => {
   async function homeSongs(id, onPart) {
     if (!spotifyIsOn()) return { ok: false, why: 'off' };
     await apiStatus();
-    return Sp.read(id, onPart);
+    const r = await Sp.read(id, onPart);
+    if (r.ok) MainList.keep(id, r.songs);
+    return r;
   }
   return { open, openFrom, linkedFrom, forget, showFor, answer, onFound, showSetting, homeLists, homeSongs };
 })();

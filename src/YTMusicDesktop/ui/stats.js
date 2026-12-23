@@ -471,7 +471,7 @@ const Stats = (() => {
         artists: linksOf(x.song), album: null,
       };
       // A Spotify song has no YouTube id: given one, its row and menu would send YouTube a wrong one.
-      if (isSpotifyId(x.id)) return songRow(item, () => playSpotifyId({ id: x.id }));
+      if (isSpotifyId(x.id)) return songRow(item, () => playSpotifyId({ id: x.id, artist: x.song.a }));
       Object.assign(item, { id: x.id, endpoint: { watchEndpoint: { videoId: x.id } } });
       return songRow(item, () => playItem(item));
     }));
@@ -500,5 +500,5 @@ const Stats = (() => {
   }));
   window.addEventListener('beforeunload', save);
 
-  return { note, render, save, handOver, takeOver, recent, top, forgotten, taste, playedToday, counter, since, songs: () => data.songs, get on() { return on; } };
+  return { note, render, save, handOver, takeOver, recent, top, forgotten, taste, playedToday, counter, since, nameOf, sameSong, songs: () => data.songs, get on() { return on; } };
 })();

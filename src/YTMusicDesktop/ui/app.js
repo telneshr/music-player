@@ -5,6 +5,7 @@ const all = (sel) => Array.from(document.querySelectorAll(sel));
 const send = (cmd, value, id) => {
   // (A song asked for that a mixed playlist didn't ask for ends the mix.)
   if (cmd === 'play' && typeof Mixes !== 'undefined') Mixes.onPlayAsked();
+  if (typeof MainList !== 'undefined') MainList.onSend(cmd);
   window.chrome.webview.postMessage({ cmd, value, id });
 };
 
@@ -1366,7 +1367,7 @@ function switchView(name) {
     renderHomeLocal();
     setTimeout(refreshHomeSpotify, 1500);
   }
-  if (name === 'settings') showHiddenStatus();
+  if (name === 'settings') { showHiddenStatus(); MainList.showSetting(); }
   if (name === 'stats') Stats.render();
   if (name === 'downloads') Downloads.render();
   if (typeof Search !== 'undefined') Search.viewChanged(name); // (not yet there while telnes starts)
@@ -1479,6 +1480,8 @@ function playItem(item, fromSpotify = false) {
     else toast('You\'re offline, and this song isn\'t downloaded.');
     return;
   }
+  // (A single song that's in a playlist of theirs plays from there: mainlist.js, off until a playlist is picked.)
+  if (MainList.takesItem(item, () => playItem(item, fromSpotify))) return;
   if (spotifyFirst(item, e, fromSpotify)) return;
   send('play', 0, JSON.stringify(e));
 }
@@ -2965,6 +2968,7 @@ function playSpotifyId(x) {
   const sp = /^sp:([A-Za-z0-9]{22}):(.+)$/.exec(String(x.id));
   if (!sp) return;
   if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so this song can\'t play.'); return; }
+  if (MainList.takesSpotify({ albumId: sp[1], title: sp[2], artist: x.artist }, () => playSpotifyId(x))) return;
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   send('spotifyPlay', 0, JSON.stringify({ album: sp[1], track: '', title: sp[2] }));
 }
@@ -2974,7 +2978,7 @@ function playList(item) {
   if (item.mix) { Mixes.play(item.mix); return; }
   if (offline) { openItem(item); return; }
   const id = browseIdOf(item);
-  if (item.play) { playItem(item); return; }
+  if (item.play) { MainList.asIs(() => playItem(item)); return; }
   if (id.startsWith('VL')) {
     send('play', 0, JSON.stringify({ watchPlaylistEndpoint: { playlistId: id.slice(2) } }));
     return;
@@ -2982,7 +2986,7 @@ function playList(item) {
   fetchData({ kind: 'browse', browseId: id, params: item.endpoint.browseEndpoint.params }).then((m) => {
     const songs = m.ok ? (m.shelves || []).flatMap((s) => s.items).filter((i) => !(i.endpoint && i.endpoint.browseEndpoint)) : [];
     if (!songs.length) { toast('Could not load this. Try again in a moment.'); return; }
-    playItem(songs[0]);
+    MainList.asIs(() => playItem(songs[0])); // (the whole of it, not that one song)
   });
 }
 
@@ -3171,6 +3175,7 @@ function openSpotifyList(id) {
 }
 function playSpotifyTrack(x) {
   if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so this song can\'t play.'); return; }
+  if (MainList.takesSpotify(x, () => playSpotifyTrack(x))) return;
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   send('spotifyPlay', 0, JSON.stringify({ album: x.albumId, track: x.id, title: x.title }));
 }
@@ -3257,7 +3262,7 @@ function spotifyListRow(p) {
       } else { songs = []; failed = true; }
     }
     // (Reading it opens it on Spotify's page, so one that can't be read isn't tried again at once.)
-    return { row: homeRow(p.name, songs.map(spSongEntry), { notr: true, seeAll: () => SpPage.open(p) }), failed, again: SP_HOME_RETRY };
+    return { row: homeRow(p.name, songs.map((x, at) => spSongEntry({ ...x, list: p.id, listName: p.name, at })), { notr: true, seeAll: () => SpPage.open(p) }), failed, again: SP_HOME_RETRY };
   });
 }
 
@@ -4243,7 +4248,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'state') { applyState(m); Eq.check(m.eq); }
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
-  else if (m.type === 'spotifyPlayed') { if (!SpPage.onPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
+  else if (m.type === 'spotifyPlayed') { if (!MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
   else if (m.type === 'spotifyStuck') onSpotifyStuck(m);
   else if (m.type === 'spApi' || m.type === 'spPage') PlLink.answer(m);
   else if (m.type === 'spotifyFound') { if (!PlLink.onFound(m) && !onSpotifySaveFound(m) && !onSpotifyQueueFound(m)) onSpotifyFound(m); }
@@ -4254,7 +4259,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'motionCover') MotionCovers.answer(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
-  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = $('spotifyAutoLikeRow').hidden = $('spotifyCoversRow').hidden = !m.on; PlLink.showSetting(); SpLists.render(); SpPage.refresh(); if (m.on) setTimeout(refreshHomeSpotify, 3000); }
+  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = $('spotifyAutoLikeRow').hidden = $('spotifyCoversRow').hidden = !m.on; PlLink.showSetting(); MainList.showSetting(); SpLists.render(); SpPage.refresh(); if (m.on) setTimeout(refreshHomeSpotify, 3000); }
   else if (m.type === 'devMode') {
     const was = settings.devMode;
     settings.devMode = !!m.on;

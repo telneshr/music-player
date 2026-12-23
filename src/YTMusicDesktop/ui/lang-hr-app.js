@@ -161,6 +161,15 @@
     'Play songs from Spotify when it has them': 'Reproduciraj pjesme iz usluge Spotify kad ih ima',
     "Songs you click anywhere, Home too, play from Spotify when it has the same name, length and an artist. Otherwise they play from YouTube Music.":
       'Pjesme koje klikneš bilo gdje, i na početnoj, sviraju iz usluge Spotify kad ona ima pjesmu istog naziva, iste duljine i barem jednog zajedničkog izvođača. Inače sviraju s YouTube Music.',
+    'Main playlist': 'Glavna playlista',
+    "A song you click on Home or in Search starts from this playlist when it's in there, so songs you know come next. If it isn't, your other playlists are looked through. This goes before “Play songs from Spotify when it has them”. A song in none of them plays as usual.":
+      'Pjesma koju klikneš na početnoj ili u pretraživanju kreće s ove playliste ako je na njoj, pa nakon nje slijede pjesme koje poznaješ. Ako nije, traži se na tvojim ostalim playlistama. Ovo ima prednost pred postavkom „Reproduciraj pjesme iz usluge Spotify kad ih ima“. Pjesma koje nema ni na jednoj svira kao i dosad.',
+    'Picked before': 'Prije odabrano',
+    'Reading its songs…': 'Čitanje njezinih pjesama…',
+    'Spotify is off, so only your other playlists are looked through.': 'Spotify je isključen, pa se traži samo na tvojim ostalim playlistama.',
+    "You're offline. Its songs are read when you're back.": 'Nisi na internetu. Njezine pjesme učitat će se kad se vratiš.',
+    "This playlist isn't there any more. Pick another one.": 'Ove playliste više nema. Odaberi drugu.',
+    "Its songs couldn't be read. telnes tries again later.": 'Njezine pjesme nisu se mogle učitati. telnes će pokušati kasnije.',
     "Also add to Spotify's Liked Songs": 'Dodaj i u Omiljene pjesme na Spotifyju',
     'Spotify puts a song in Liked Songs when you save it to a playlist. Off: telnes takes it out again right away, unless it was already there.':
       'Spotify stavi pjesmu u Omiljene pjesme kad je spremiš na playlistu. Isključeno: telnes je odmah opet makne, osim ako je već bila tamo.',
@@ -658,6 +667,10 @@
 
     // ----- queue, Spotify queue -----
     [/^Playing next: (.+)$/, (m, n) => 'Sljedeće svira: ' + n],
+    [/^Playing from (.+)$/, (m, n) => 'Svira s playliste: ' + n],
+    [/^(\d+) songs ready on YouTube Music, (\d+) on Spotify$/, (m, n, s) => 'Spremno pjesama: ' + n + ' (YouTube Music), ' + s + ' (Spotify)'],
+    [/^(\d+) songs? ready(?: on (Spotify|YouTube Music))?$/, (m, n, on) => 'Spremno pjesama: ' + n + (on ? ' (' + on + ')' : '')],
+    [/^Couldn't start it from (.+)$/, (m, n) => (n === 'its playlist' ? 'Nije krenula s playliste' : 'Nije krenula s playliste ' + n)],
     [/^Spotify is playing, and (.+) can't be looked for there\.$/, (m, n) => 'Spotify svira, a ' + (n === 'this' ? 'ovo' : n) + ' se tamo ne može potražiti.'],
     [/^Adding to Spotify's queue: (.+)$/, (m, n) => 'Dodavanje u Spotify red: ' + n],
     [/^Added to Spotify's queue: (.+)$/, (m, n) => 'Dodano u Spotify red: ' + n],

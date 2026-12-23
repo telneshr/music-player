@@ -125,7 +125,7 @@ const Search = (() => {
 
   function choose(o) {
     closeDrop();
-    o.run();
+    MainList.fromSearch(o.run); // (a song in this list counts as one clicked in Search, whatever screen is behind it)
     if (o.key.startsWith('q:')) return;
     // (A song or playlist, not a search: what was typed has done its job.)
     box.blur();
@@ -486,7 +486,7 @@ const Search = (() => {
       if (isSong) playItem(top);
       else if (!isArtist) playList(top);
       else if (artistPlay) send('play', 0, JSON.stringify(artistPlay));
-      else if (firstSong) playItem(firstSong);
+      else if (firstSong) MainList.asIs(() => playItem(firstSong)); // (the artist, not that one song)
       else openItem(top);
     });
     const buttons = make('div', 'topbtns');
