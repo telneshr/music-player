@@ -696,7 +696,8 @@
       const failed = q.kind === 'feedback'
         ? !(res && res.feedbackResponses && res.feedbackResponses.every((r) => r.isProcessed))
         : res && res.status && res.status !== 'STATUS_SUCCEEDED';
-      post({ ...reply, ok: !failed, playlists: q.kind === 'options' ? addOptions(res) : undefined });
+      post({ ...reply, ok: !failed, playlists: q.kind === 'options' ? addOptions(res) : undefined,
+        playlistId: q.kind === 'create' && res && isId(res.playlistId) ? res.playlistId : undefined });
     } catch (err) {
       post({ ...reply, ok: false });
     }

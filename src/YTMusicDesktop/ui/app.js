@@ -1321,7 +1321,11 @@ function switchView(name) {
   if (name !== 'search' && document.activeElement === $('q')) $('q').blur();
   $('bar').hidden = name === 'playing';
   refreshAmbient();
-  if (name === 'library') { if (!libraryLoaded) loadLibrary(); else Mixes.renderLibrary(); }
+  if (name === 'library') {
+    if (!libraryLoaded) loadLibrary(); else Mixes.renderLibrary();
+    SpLists.render();
+    refreshHomeSpotify();
+  }
   if (name === 'home') {
     if (Date.now() - lazyAt > HOME_STALE) { lazyRows.clear(); lazyAt = Date.now(); }
     renderHomeLocal();
@@ -1622,6 +1626,8 @@ function setOffline(on) {
   offlineShown = false;
   $('offlinePill').hidden = !on;
   renderHomeLocal(); // (the playlist tiles say when there are none because it's offline)
+  SpLists.render();
+  if (!on && current === 'library') refreshHomeSpotify();
   clearInterval(offlineTimer);
   if (on) {
     showDownloadsIfOffline();
@@ -3075,7 +3081,7 @@ function cachedRow(name, sig, build) {
 const SP_HOME_STALE = 30 * 60000, SP_HOME_RETRY = 5 * 60000, SP_ROWS_STALE = 6 * 3600000;
 const SP_HOME_V = 4; // (lists kept before 4 are short and have no covers: asked for again)
 let homeSpotify = stored('homeSpotify', { at: 0, lists: [] });
-let spHomeAsking = false, spHomeTried = 0, spHomeEarly = 0;
+let spHomeAsking = false, spHomeTried = 0, spHomeEarly = 0, spHomeWhy = '';
 const spotifyHomeLists = () => ($('spotifyOn').checked && homeSpotify && Array.isArray(homeSpotify.lists) ? homeSpotify.lists : []);
 function refreshHomeSpotify() {
   if (spHomeAsking || offline || typeof PlLink === 'undefined' || !$('spotifyOn').checked) return;
@@ -3085,6 +3091,7 @@ function refreshHomeSpotify() {
   spHomeTried = now;
   PlLink.homeLists().then((r) => {
     if (!r || !r.ok || !Array.isArray(r.lists)) {
+      spHomeWhy = (r && r.why) || 'failed';
       // (While telnes starts, Spotify's page is often not ready yet: asked again soon, a few times.)
       if (spHomeEarly++ < 6) { spHomeTried = 0; setTimeout(refreshHomeSpotify, 15000); }
       return;
@@ -3094,7 +3101,15 @@ function refreshHomeSpotify() {
     homeSpotify = { v: SP_HOME_V, at: Date.now(), lists };
     store('homeSpotify', homeSpotify);
     renderHomeLocal();
-  }).catch(() => {}).finally(() => { spHomeAsking = false; });
+  }).catch(() => {}).finally(() => { spHomeAsking = false; SpLists.render(); });
+}
+// What the Playlists page says about them (splists.js).
+const spotifyListsState = () => ({ on: $('spotifyOn').checked, read: homeSpotify.at > 0, offline, tries: spHomeEarly, why: spHomeWhy });
+function askSpotifyListsAgain() {
+  spHomeTried = spHomeEarly = 0;
+  spHomeWhy = '';
+  SpLists.render();
+  refreshHomeSpotify();
 }
 // A Spotify playlist opens on the Spotify page (its own page, nothing is played there).
 function openSpotifyList(id) {
@@ -3507,6 +3522,7 @@ function afterPlaylistGone() {
   // Going back must not lead to the playlist that no longer exists.
   const goneId = browseIdOf(detailItem);
   visited = visited.filter((v) => !v.item || browseIdOf(v.item) !== goneId);
+  PlLink.forget(goneId.replace(/^VL/, ''));
   detailItem = null;
   switchView('library');
   loadLibrary();
@@ -4170,7 +4186,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'motionCover') MotionCovers.answer(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
-  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = $('spotifyAutoLikeRow').hidden = !m.on; PlLink.showSetting(); if (m.on) setTimeout(refreshHomeSpotify, 3000); }
+  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = $('spotifyAutoLikeRow').hidden = !m.on; PlLink.showSetting(); SpLists.render(); if (m.on) setTimeout(refreshHomeSpotify, 3000); }
   else if (m.type === 'devMode') {
     const was = settings.devMode;
     settings.devMode = !!m.on;

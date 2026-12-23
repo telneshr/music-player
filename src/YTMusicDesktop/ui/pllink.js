@@ -10,7 +10,8 @@
 const PlLink = (() => {
   const TEST = 'telnes link test';
   const links = () => stored('plLinks', []);
-  const keepLinks = (list) => store('plLinks', list);
+  const keepLinks = (list) => { store('plLinks', list); if (typeof SpLists !== 'undefined') SpLists.render(); };
+  const linkedFrom = (spId) => links().find((l) => l.sp.id === spId) || null;
   const linkFor = (ytId) => links().find((l) => l.yt.id === ytId) || null;
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -145,7 +146,7 @@ const PlLink = (() => {
 
   // ---------- the window ----------
   const dlg = () => $('plLinkDialog');
-  let ctx = null; // { yt: {id, name}, link, plan, now, run }
+  let ctx = null; // { yt: {id, name}, link, plan, now, run, from } (from: opened from this Spotify playlist)
   const body = () => $('plLinkBody');
   const foot = (...btns) => { const f = $('plLinkFoot'); f.replaceChildren(make('span', 'spacer'), ...btns); };
   const button = (text, cls, run) => { const b = make('button', cls && cls.startsWith('textbtn') ? cls : 'btn' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', run); return b; };
@@ -166,6 +167,27 @@ const PlLink = (() => {
     if (ctx.link) showLinked(); else pickList();
   }
   const spotifyIsOn = () => $('spotifyOn').checked;
+
+  // From a Spotify playlist (splists.js): one that is linked shows its link; else the same playlist is made new
+  // on YouTube Music. What would go in it is looked up and shown first; it is made when the person presses the
+  // button (sync), and the two are linked from then on. The link isn't kept before that: it has no yt.id.
+  async function openFrom(p) {
+    if (isSpotifyDj(p.id)) return;
+    const link = linkedFrom(p.id);
+    ctx = { yt: link ? link.yt : { id: '', name: p.name }, link, run: 0, from: p };
+    $('plLinkHead').textContent = link ? 'Linked with YouTube Music' : 'Make this playlist on YouTube Music';
+    $('plLinkWhat').textContent = '';
+    say('Checking Spotify…');
+    foot(close());
+    dlg().showModal();
+    const mine = ctx;
+    await apiStatus();
+    if (ctx !== mine || !dlg().open) return;
+    if (!spotifyIsOn()) { say('Turn on “Play from Spotify too” in Settings and sign in to Spotify first.'); return; }
+    if (link) { showLinked(); return; }
+    ctx.link = { yt: ctx.yt, sp: { id: p.id, name: p.name }, mem: { pairs: [], last: null, lonely: { yt: [], sp: [] } }, at: Date.now(), synced: 0 };
+    preview();
+  }
 
   async function pickList() {
     const run = ++ctx.run;
@@ -211,7 +233,7 @@ const PlLink = (() => {
 
   function showLinked() {
     const l = ctx.link;
-    $('plLinkWhat').textContent = `Kept in step with “${l.sp.name}” on Spotify. ${how()}`;
+    $('plLinkWhat').textContent = ctx.from ? `Kept in step with “${l.yt.name}” on YouTube Music. ${how()}` : `Kept in step with “${l.sp.name}” on Spotify. ${how()}`;
     const when = l.synced ? 'Last synced ' + new Date(l.synced).toLocaleString() + '.' : 'Not synced yet.';
     body().replaceChildren(make('p', 'spnote', when));
     foot(button('Unlink', 'textbtn danger', unlink), button('Check for changes', 'primary', preview));
@@ -239,15 +261,18 @@ const PlLink = (() => {
   async function preview() {
     const run = ++ctx.run, l = ctx.link;
     const live = () => run === ctx.run && dlg().open;
-    $('plLinkWhat').textContent = `“${l.yt.name}” on YouTube Music and “${l.sp.name}” on Spotify. ${how()}`;
+    const isNew = !l.yt.id;
+    $('plLinkWhat').textContent = isNew ? `A new YouTube Music playlist with the songs of “${l.sp.name}”. You see them first; nothing is made before you press the button.`
+      : `“${l.yt.name}” on YouTube Music and “${l.sp.name}” on Spotify. ${how()}`;
     foot(button('Cancel', '', () => { ctx.run++; dlg().close(); }));
-    say('Reading both playlists…');
-    const [yt, sp] = await Promise.all([Yt.read(l.yt.id), Sp.read(l.sp.id)]);
+    say(isNew ? 'Reading the Spotify playlist…' : 'Reading both playlists…');
+    const [yt, sp] = await Promise.all([isNew ? { ok: true, songs: [] } : Yt.read(l.yt.id), Sp.read(l.sp.id)]);
     if (!live()) return;
     if (!yt.ok || !sp.ok) {
       if (!sp.ok && sp.why === 'denied' && viaApi()) api.signedIn = false; // (falls back to the page next time)
       say(whyText(!yt.ok ? yt.why : sp.why)); foot(close()); return;
     }
+    if (isNew && !sp.songs.length) { say('No songs were found in this Spotify playlist.'); foot(close()); return; }
     const now = { yt: yt.songs, sp: sp.songs };
     let plan = PlSync.plan(now, l.mem);
     const answers = new Map();
@@ -325,11 +350,12 @@ const PlLink = (() => {
     if (ctx.failed) body().append(make('p', 'scmuted plnote', ctx.failed + (ctx.failed === 1 ? ' song couldn’t be looked up this time; it will be next time.' : ' songs couldn’t be looked up this time; they will be next time.')));
     const count = () => rows.filter((r) => r.cb.checked).length;
     const go = button('', 'primary', () => sync(rows.filter((r) => r.cb.checked).map((r) => r.it), rows.filter((r) => !r.cb.checked).map((r) => r.it)));
-    const label = () => { const n = count(); go.textContent = n ? 'Sync ' + n + (n === 1 ? ' change' : ' changes') : 'Save without changes'; };
+    const isNew = !l.yt.id;
+    const label = () => { const n = count(); go.disabled = isNew && !n; go.textContent = isNew ? 'Make playlist with ' + n + (n === 1 ? ' song' : ' songs') : n ? 'Sync ' + n + (n === 1 ? ' change' : ' changes') : 'Save without changes'; };
     rows.forEach((r) => r.cb.addEventListener('change', label));
     label();
     if (!rows.length && !lonely.length) body().replaceChildren(make('p', 'spnote', 'Both playlists already hold the same songs.'));
-    foot(button('Unlink', 'textbtn danger', unlink), button('Cancel', '', () => dlg().close()), go);
+    foot(...(isNew ? [] : [button('Unlink', 'textbtn danger', unlink)]), button('Cancel', '', () => dlg().close()), go);
   }
   const fmt = (s) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
 
@@ -352,12 +378,33 @@ const PlLink = (() => {
   async function sync(chosen, declined) {
     const l = ctx.link;
     if (!allowed(l)) { say('This test copy only changes playlists named “telnes link test”.'); foot(close()); return; }
+    const mine = ctx, showing = () => ctx === mine; // (this one goes on if another is opened meanwhile)
     ctx.run++;
     foot();
-    const before = JSON.parse(JSON.stringify(l.mem));
-    const { done, failed } = await runSteps(chosen, l, (t) => say(t));
+    const before = JSON.parse(JSON.stringify(l.mem)), isNew = !l.yt.id;
+    let first = null;
+    if (isNew) {
+      if (!chosen.length) return;
+      // (In Spotify's order. YouTube Music makes a playlist with its first song in it.)
+      const place = new Map(mine.now.sp.map((s, i) => [s.id, i]));
+      chosen = chosen.slice().sort((a, b) => place.get(a.twinOf.id) - place.get(b.twinOf.id));
+      say('Making the playlist…');
+      first = chosen[0];
+      const made = await act({ kind: 'create', title: l.yt.name, videoId: first.song.id });
+      if (!made.ok || !made.playlistId) {
+        if (made.ok) freshPlaylist();
+        if (showing()) { say(made.ok ? 'The playlist was made with its first song, but YouTube Music didn’t say where it is, so the rest couldn’t be added.' : 'YouTube Music didn’t take this, so nothing was made.'); foot(close()); }
+        return;
+      }
+      // (Kept at once: if telnes closes before every song is in, the next check adds the rest.)
+      l.yt = mine.yt = { id: made.playlistId, name: l.yt.name };
+      keepLinks([...links().filter((x) => x.sp.id !== l.sp.id), l]);
+      chosen = chosen.slice(1);
+    }
+    const { done, failed } = await runSteps(chosen, l, (t) => { if (showing()) say(t); });
+    if (first) done.unshift(first);
     // The link's memory: what both hold now; unsure twins not ticked count as songs on one side only.
-    const mem = PlSync.remember(ctx.now, ctx.plan, done);
+    const mem = PlSync.remember(mine.now, mine.plan, done);
     for (const d of declined) if (d.why === 'unsure' && d.twinOf) mem.lonely[d.side === 'yt' ? 'sp' : 'yt'].push(d.twinOf.id);
     // (A step that failed is tried again next time: its song isn't remembered as handled.)
     for (const f of failed) {
@@ -373,15 +420,34 @@ const PlLink = (() => {
         if (gone && !mem.last[from].includes(gone)) mem.last[from].push(gone);
       }
     }
-    const fresh = { ...l, mem, synced: Date.now(), undo: { steps: PlSync.undoSteps(done), mem: before } };
+    const fresh = { ...l, mem, synced: Date.now(), undo: isNew ? null : { steps: PlSync.undoSteps(done), mem: before } };
     keepLinks([...links().filter((x) => x.yt.id !== l.yt.id), fresh]);
-    ctx.link = fresh;
+    mine.link = fresh;
+    if (isNew) freshPlaylist();
+    if (!showing()) { toast(isNew ? 'Playlist made on YouTube Music' : done.length ? 'Playlists synced' : 'Nothing to change'); return; }
     const added = done.filter((s) => s.op === 'add').length, removed = done.length - added;
     const parts = [added ? added + ' added' : '', removed ? removed + ' taken away' : ''].filter(Boolean).join(', ');
-    body().replaceChildren(make('p', 'spnote', done.length ? 'Synced: ' + parts + '.' : 'Nothing changed.'));
+    body().replaceChildren(make('p', 'spnote', isNew ? `Made “${l.yt.name}” on YouTube Music with ${done.length === 1 ? '1 song' : done.length + ' songs'}.` : done.length ? 'Synced: ' + parts + '.' : 'Nothing changed.'));
+    if (isNew) body().append(make('p', 'scmuted plnote', 'It stays linked with the Spotify playlist. Nothing changes by itself: the button under the cover checks both for changes when you want.'));
     if (failed.length) body().append(make('p', 'scmuted plnote', failed.length + (failed.length === 1 ? ' change didn’t go through: ' : ' changes didn’t go through: ') + whyText(failed[0].why) + ' They will be tried again next time.'));
+    if (isNew) {
+      foot(button('Done', '', () => dlg().close()), button('Open playlist', 'primary', () => { dlg().close(); openDetail({ title: l.yt.name, subtitle: '', art: '', endpoint: { browseEndpoint: { browseId: 'VL' + l.yt.id } } }); }));
+      return;
+    }
     foot(done.length ? button('Undo', '', undo) : make('span'), button('Done', 'primary', () => dlg().close()));
     toast(done.length ? 'Playlists synced' : 'Nothing to change');
+  }
+
+  // A playlist of the person's was just made: the bar and the Playlists page show it.
+  function freshPlaylist() {
+    libraryLoaded = false;
+    loadRailLists();
+    if (current === 'library') loadLibrary();
+  }
+
+  /** A YouTube Music playlist was deleted in telnes: its link goes too. */
+  function forget(ytId) {
+    if (linkFor(ytId)) keepLinks(links().filter((l) => l.yt.id !== ytId));
   }
 
   async function undo() {
@@ -466,5 +532,5 @@ const PlLink = (() => {
     await apiStatus();
     return Sp.read(id);
   }
-  return { open, showFor, answer, onFound, showSetting, homeLists, homeSongs };
+  return { open, openFrom, linkedFrom, forget, showFor, answer, onFound, showSetting, homeLists, homeSongs };
 })();

@@ -1,0 +1,132 @@
+// Tests for the Spotify group on the Playlists page (ui/splists.js) and for making a Spotify playlist on YouTube
+// Music (ui/pllink.js: openFrom). A made-up page stands in; no service is reached. Run: node --test tests/
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ui = (f) => path.join(__dirname, '../src/YTMusicDesktop/ui', f);
+const read = (f) => fs.readFileSync(ui(f), 'utf8');
+const Model = require(ui('splists.js'));
+const PlSync = require(ui('plsync.js'));
+const DJ = '37i9dQZF1EYkqdzj48dyYq', LIST = { id: '3t3Mg06VIqMZ6pe2jKBhlM', name: 'telnes link test', art: '', count: 3 };
+
+test('what the group shows: kept lists first, then why there are none', () => {
+  const v = (x) => Model.view({ on: true, count: 0, read: false, offline: false, tries: 0, why: '', ...x });
+  assert.equal(v({ on: false, count: 5 }), '');
+  assert.equal(v({ count: 5, offline: true, tries: 9, why: 'signedOut' }), 'lists');
+  assert.equal(v({}), 'loading');
+  assert.equal(v({ tries: 2, why: 'notFound' }), 'loading');
+  assert.equal(v({ tries: 3, why: 'notFound' }), 'failed');
+  assert.equal(v({ tries: 3, why: 'signedOut' }), 'signedOut');
+  assert.equal(v({ read: true }), 'empty');
+  assert.equal(v({ offline: true }), 'offline');
+});
+
+// ---------- a small page: elements that hold what they are given ----------
+function element(tag, cls = '', text = '') {
+  const e = {
+    tag, className: cls, own: text, kids: [], dataset: {}, attrs: {}, listeners: {}, hidden: false, disabled: false, open: false, checked: false, value: '',
+    append(...k) { e.kids.push(...k); }, replaceChildren(...k) { e.own = ''; e.kids = k; },
+    setAttribute(n, v) { e.attrs[n] = v; }, addEventListener(n, fn) { e.listeners[n] = fn; },
+    click() { return e.listeners.click && e.listeners.click(); }, showModal() { e.open = true; }, close() { e.open = false; },
+    classList: { toggle() {} }, querySelectorAll: () => [],
+    get textContent() { return e.own + e.kids.map((k) => (k && k.textContent) || '').join(' '); }, set textContent(v) { e.kids = []; e.own = v; },
+  };
+  return e;
+}
+const every = (e, ok) => [e, ...e.kids.flatMap((k) => (k && k.kids ? every(k, () => true) : []))].filter(ok);
+
+function page({ testCopy = false, name = LIST.name, create = { ok: true, playlistId: 'PLnew' }, addFails = [] } = {}) {
+  const els = {}, asked = [], kept = {}, toasts = [];
+  const $ = (id) => els[id] || (els[id] = element('div'));
+  $('spotifyOn').checked = true;
+  const songs = ['One', 'Two', 'Three'].map((t, i) => ({ id: 't' + i, title: t, artist: 'Demo Band', dur: 200 + i }));
+  const context = {
+    $, make: element, testCopy, console, setTimeout: (fn, ms) => (ms > 5000 ? 0 : setTimeout(fn, 0)), clearTimeout,
+    stored: (k, f) => (k in kept ? JSON.parse(kept[k]) : f), store: (k, v) => { kept[k] = JSON.stringify(v); },
+    browseIdOf: (i) => i.id, isSpotifyDj: (id) => id.startsWith('37i9dQZF1EYkqdzj'), lengthIn: Number, toast: (t) => toasts.push(t), PlSync,
+    libraryLoaded: true, loadRailLists: () => asked.push('rail'), loadLibrary: () => asked.push('library'), current: 'library', openDetail: (i) => asked.push(['open', i.endpoint.browseEndpoint.browseId]),
+    send: (cmd, n, body) => {
+      const q = body ? JSON.parse(body) : {};
+      asked.push([cmd, q.op]);
+      const answer = q.op === 'status' ? { ok: true, data: { clientId: true, signedIn: true } } : q.op === 'read' ? { ok: true, data: songs } : { ok: false, why: 'failed' };
+      setTimeout(() => api.answer({ rid: q.rid, ...answer }), 0);
+    },
+    fetchData: async (q) => { const s = songs.find((x) => q.query.startsWith(x.title)); return { ok: true, shelves: [{ items: [{ id: 'v' + s.id, title: s.title, artists: [{ name: s.artist }], time: s.dur }] }] }; },
+    act: async (q) => { asked.push(['act', q.kind, q.videoId, q.playlistId || q.title]); return q.kind === 'create' ? create : { ok: !addFails.includes(q.videoId) }; },
+  };
+  const api = vm.runInNewContext(`${read('pllink.js')}; PlLink`, context);
+  const foot = (re) => every($('plLinkFoot'), (e) => e.tag === 'button' && re.test(e.textContent))[0];
+  const until = async (ok) => { for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 2)); assert.ok(ok(), $('plLinkBody').textContent); };
+  return { api, $, asked, kept, foot, until, acts: () => asked.filter((a) => a[0] === 'act'), body: () => $('plLinkBody').textContent, from: { ...LIST, name } };
+}
+
+test('a Spotify playlist on YouTube Music: the songs are shown first, and nothing is made before the button', async () => {
+  const p = page();
+  p.api.openFrom(p.from);
+  await p.until(() => p.foot(/^Make playlist/));
+  assert.equal(p.foot(/^Make playlist/).textContent, 'Make playlist with 3 songs');
+  assert.equal(p.foot(/Unlink/), undefined);
+  assert.deepEqual([p.acts(), p.kept.plLinks], [[], undefined]);
+  p.foot(/^Make playlist/).click();
+  await p.until(() => p.foot(/^Open playlist/));
+  assert.deepEqual(p.acts(), [['act', 'create', 'vt0', LIST.name], ['act', 'add', 'vt1', 'PLnew'], ['act', 'add', 'vt2', 'PLnew']]);
+  assert.match(p.body(), /with 3 songs/);
+  const [link] = JSON.parse(p.kept.plLinks);
+  assert.deepEqual([link.yt.id, link.sp.id, link.mem.pairs.length, link.undo], ['PLnew', LIST.id, 3, null]);
+  assert.ok(p.api.linkedFrom(LIST.id));
+  p.api.forget('PLnew');
+  assert.equal(p.api.linkedFrom(LIST.id), null);
+});
+
+test('a song that didn’t go in is tried again at the next check', async () => {
+  const p = page({ addFails: ['vt2'] });
+  p.api.openFrom(p.from);
+  await p.until(() => p.foot(/^Make playlist/));
+  p.foot(/^Make playlist/).click();
+  await p.until(() => p.foot(/^Open playlist/));
+  const [link] = JSON.parse(p.kept.plLinks);
+  const next = PlSync.plan({ yt: [0, 1].map((i) => ({ id: 'vt' + i, title: 'x' + i })), sp: [0, 1, 2].map((i) => ({ id: 't' + i, title: 'y' + i })) }, link.mem);
+  assert.deepEqual(next.needTwin.map((n) => [n.side, n.song.id]), [['yt', 't2']]);
+  assert.deepEqual(next.steps, []);
+});
+
+test('nothing is kept when YouTube Music refuses, or doesn’t say where the new playlist is', async () => {
+  for (const [create, says] of [[{ ok: false }, /nothing was made/], [{ ok: true }, /didn’t say where it is/]]) {
+    const p = page({ create });
+    p.api.openFrom(p.from);
+    await p.until(() => p.foot(/^Make playlist/));
+    p.foot(/^Make playlist/).click();
+    await p.until(() => says.test(p.body()));
+    assert.equal(p.acts().length, 1);
+    assert.equal(p.kept.plLinks, undefined);
+  }
+});
+
+test('a test copy makes only the test playlist', async () => {
+  const p = page({ testCopy: true, name: 'Somebody’s real one' });
+  p.api.openFrom(p.from);
+  await p.until(() => p.foot(/^Make playlist/));
+  p.foot(/^Make playlist/).click();
+  assert.match(p.body(), /This test copy only/);
+  assert.deepEqual(p.acts(), []);
+});
+
+test('the DJ is never read: no window, no question, and its card has no such button', () => {
+  const p = page();
+  p.api.openFrom({ id: DJ, name: 'DJ' });
+  assert.deepEqual([p.asked, p.$('plLinkDialog').open], [[], false]);
+  const window = {}, opened = [];
+  vm.runInNewContext(read('splists.js'), {
+    window, $: p.$, make: element, svgIcon: () => element('svg'), coverBox: () => element('img'), emptyState: element, isSpotifyDj: (id) => id === DJ,
+    PlLink: { linkedFrom: () => null, openFrom: () => {} }, spListEntry: (x) => ({ title: x.name, sub: 'Spotify', open: () => opened.push(x.id) }),
+    spotifyHomeLists: () => [{ id: DJ, name: 'DJ' }, LIST], spotifyListsState: () => ({ on: true }),
+  });
+  window.SpLists.render();
+  const [dj, other] = p.$('libSpotify').kids[0].kids;
+  assert.deepEqual([dj.kids.length, other.kids.length, opened.length], [1, 2, 0]);
+  other.kids[0].click();
+  assert.deepEqual(opened, [LIST.id]);
+});

@@ -635,13 +635,26 @@ input[data-volume]:active::-webkit-slider-thumb { width: 2px; }
 .libgrid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr); gap: 32px; align-items: start; }
 .libmain { min-width: 0; }
 .libmain .grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 22px 18px; }
-.libmain .grid.few { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.few .card { flex-direction: row; align-items: center; gap: 22px; padding: 14px; background: var(--panel); border-radius: 16px; }
+.libmain .grid.few { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+.few .card { flex-direction: row; align-items: center; gap: 16px; padding: 12px; background: var(--panel); border-radius: 16px; }
 .few .card:hover { background: color-mix(in srgb, var(--panel), #fff 6%); }
 .few .card:hover .t1 { text-decoration: none; }
-.few .cardart { width: 160px; flex: none; }
-.few .t1 { font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
+.few .cardart { width: 96px; flex: none; }
+.few .t1 { font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
 .few .t2 { font-size: 14px; }
+/* Spotify's group: its covers as they are (its rules), so nothing on them, and no lift or shine. */
+.sechead { display: flex; align-items: center; gap: 10px; }
+.sechead .fi { flex: none; width: 22px; height: 22px; color: var(--text-2); }
+.secnote { margin: -8px 0 16px; }
+.spwrap { container-type: inline-size; }
+.spwrap .cardart { object-fit: contain; }
+.spwrap .card:hover .cardart { filter: none; translate: none; }
+.spwrap .txt { padding-right: 44px; }
+.spbring { position: absolute; top: calc(100cqw + 4px); right: 0; width: 40px; height: 40px; }
+.spbring.on { color: #1ed760; }
+.few .spwrap .txt { padding-right: 48px; }
+.few .spbring { top: calc(50% - 20px); right: 16px; }
+#libSpotify .skelcard .skelart { width: 100%; height: auto; aspect-ratio: 1; }
 .libside { position: sticky; top: 0; display: flex; flex-direction: column; min-width: 0; padding: 18px 10px 12px 18px; border-radius: 16px; background: var(--panel); }
 .libside .sec { margin-bottom: 10px; }
 .libscroll { max-height: calc(100vh - 300px); padding-right: 6px; }
