@@ -367,6 +367,11 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 ::-webkit-scrollbar-thumb { border: 4px solid transparent; border-radius: 6px; background: rgba(255, 255, 255, .16); background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, .28); }
 ::-webkit-scrollbar-corner { background: transparent; }
+/* The boxes with round corners that scroll themselves, as in styles.css: the bar stops short of the corners
+   and the thumb sits 2 px further in from the edge. */
+.lmenu::-webkit-scrollbar-track { margin: 12px 0; }
+.lmenu-hint::-webkit-scrollbar-track { margin: 6px 0; }
+:is(.lmenu, .lmenu-hint)::-webkit-scrollbar-thumb { border-width: 4px 6px 4px 2px; border-radius: 4px 8px 8px 4px / 6px; }
 /* Writing the words again: the hint box. */
 .lmenu-hint {
   display: block; box-sizing: border-box; width: 300px; max-width: calc(100vw - 40px); margin: 8px 6px; padding: 9px 11px;
