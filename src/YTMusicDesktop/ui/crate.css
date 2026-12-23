@@ -1,7 +1,7 @@
 /* Home's crate (crate.js): the song at the front, the songs coming next behind it like records, the words
    under them, then your playlists as tiles. --f (set by crate.js) is the front sleeve's side. */
 .hometop { --f: 278px; }
-.crate { position: relative; z-index: 1; height: var(--f); margin-top: 4px; }
+.crate { position: relative; z-index: 1; height: var(--f); margin-top: 16px; } /* (room for the words on a cover pulled out) */
 .crateglow { position: absolute; left: calc(var(--f) * -.2); top: calc(var(--f) * -.2); width: calc(var(--f) * 1.4); height: calc(var(--f) * 1.4); background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 24%, transparent), transparent); pointer-events: none; }
 .crate.bare .crateglow, .crate.loading .crateglow { display: none; }
 .herowrap { position: absolute; left: 0; top: 0; z-index: 20; width: var(--f); height: var(--f); }
@@ -29,10 +29,17 @@
 .crate.browsing .sleeve { transition: transform .6s var(--calm), opacity .45s ease; }
 .sleeve.out .shade { opacity: 0; }
 /* Pulled out like a record from a shelf: its right side tips down on the way out, while its top left corner
-   stays at the edge of the record in front, with the rest of that side behind it. The words under it make room. */
+   stays at the edge of the record in front, with the rest of that side behind it. Its name stands on its upper edge and tips with it. */
 .sleeve.out .face { rotate: 4deg; transition: rotate .6s var(--calm) .12s; }
-.cratethen { transition: translate .5s var(--calm); }
-.crate.pulled + .cratecap .cratethen { translate: 0 26px; transition: translate .6s var(--calm) .06s; }
+.tag { position: absolute; left: 0; bottom: 100%; display: block; width: 100%; padding: 0 calc(4px / var(--size, 1)) calc(5px / var(--size, 1)); transform-origin: 0 100%; opacity: 0; color: var(--text); text-align: left; pointer-events: none; transition: rotate .5s var(--calm), opacity .15s ease; }
+.tag b, .tag small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tag b { font-size: calc(15px / var(--size, 1)); font-weight: 700; line-height: 1.3; }
+.tag small { color: var(--text-2); font-size: calc(12px / var(--size, 1)); font-weight: 600; line-height: 1.3; }
+.tag.roomy b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+.sleeve.out .tag { rotate: 4deg; opacity: 1; transition: rotate .6s var(--calm) .12s, opacity .3s ease .25s; }
+/* (What comes next steps aside: the cover pulled out tips into its place.) */
+.cratethen { transition: opacity .2s ease; }
+.crate.pulled + .cratecap .cratethen { opacity: 0; pointer-events: none; }
 .crate:not(.slides) .sleeve:is(:hover, :focus-visible) .shade { opacity: 0; }
 .crate:not(.slides) .sleeve:is(:hover, :focus-visible) .face { translate: 0 -14px; }
 .sleeve:focus-visible { outline: none; }
@@ -112,5 +119,5 @@
 .pltiles.cards .plskel { height: auto; aspect-ratio: .8; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sleeve, .crate.browsing .sleeve, .sleeve.leaving, .face, .sleeve.out .face, .sleeve .shade, .cratethen, .crate.pulled + .cratecap .cratethen, .plopen, .plplay { transition: none; }
+  .sleeve, .crate.browsing .sleeve, .sleeve.leaving, .face, .sleeve.out .face, .sleeve .shade, .tag, .sleeve.out .tag, .cratethen, .plopen, .plplay { transition: none; }
 }

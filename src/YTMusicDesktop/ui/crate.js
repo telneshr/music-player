@@ -122,7 +122,7 @@ const CrateModel = (() => {
     return { mode: 'song', next, front: song, back: back.slice(0, MOST) };
   }
 
-  // The words beside the song: what's after it, or what the record pointed at is (`i` from 1; 0 for none).
+  // The words beside the song: what's after it (`i` 0), or those on a record pulled out (`i` from 1).
   // [the small line, the name]
   const FROM_WHERE = { recent: 'Played lately', last: 'Played lately', listen: 'Listen again', picks: 'Recommended', lists: 'Your playlists', kept: 'From the same playlist' };
   function after(crate, i) {
@@ -303,6 +303,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     if (newSpotify || b.classList.contains('sp') || box.classList.contains('spfront')) return;
     sleeves.delete(k);
     forget(b);
+    b.classList.remove('out');
     b.classList.add('forward');
     b.style.transform = 'translate(0px, 0px) scale(1)';
     setTimeout(() => b.remove(), 700);
@@ -342,6 +343,11 @@ const Crate = typeof document === 'undefined' ? null : (() => {
         b = make('button', 'sleeve');
         b.type = 'button';
         b.addEventListener('click', () => click(b.record));
+        // What it is, on its upper edge once it's out (never on the cover: Spotify's rules).
+        b.tag = make('span', 'tag');
+        b.tag.setAttribute('aria-hidden', 'true');
+        b.tag.append(make('b'), make('small'));
+        b.tag.firstChild.dataset.notr = '';
         sleeves.set(key, b);
       }
       b.record = x;
@@ -354,8 +360,13 @@ const Crate = typeof document === 'undefined' ? null : (() => {
         // (The face lifts when pointed at; the button stays put, so it can't slip from under the pointer.)
         const face = make('span', 'face');
         face.append(coverNode(x, size), ...(sp ? [] : [make('span', 'shade')]));
-        b.replaceChildren(face);
+        b.replaceChildren(face, b.tag);
       }
+      const [line, name] = CrateModel.after(shown, i + 1);
+      setText(b.tag.firstChild, latinName(name));
+      setText(b.tag.lastChild, line);
+      b.tag.classList.toggle('roomy', p.y > 44); // (room above for a name on two lines)
+      b.style.setProperty('--size', p.size);
       b.classList.toggle('sp', sp);
       b.classList.toggle('flat', !!(records[i + 1] && records[i + 1].spotify));
       b.classList.toggle('raise', p.raise);
@@ -404,7 +415,6 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     out = b;
     box.classList.add('browsing');
     stand();
-    words(b ? standing.indexOf(b) + 1 : 0);
   }
 
   function drawPick() {
@@ -431,8 +441,8 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     slot.querySelector('button').classList.add('primary');
   }
 
-  function words(i = 0) {
-    const [line, name] = CrateModel.after(shown, i);
+  function words() {
+    const [line, name] = CrateModel.after(shown, 0);
     const after = $('crateAfter'), what = $('crateNext');
     setText(after, line);
     const text = latinName(name);
@@ -459,7 +469,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     drawPick();
     drawEmpty();
     drawRecords(width, f);
-    words(standing.indexOf(out) + 1);
+    words();
   }
 
   function render(force = false) {
