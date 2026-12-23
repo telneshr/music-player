@@ -100,6 +100,14 @@ const OwnPicks = (() => {
     return list;
   }
 
+  // The covers further along, for browsing through them: `covers`, then songs that aren't in the row "Listen again"
+  // (`row`), then those of the row. `max` in all; each song once, and it ends when there are no more.
+  function further(songs, day, mix, covers, row, max) {
+    if (!covers.length) return [];
+    const there = new Set([...covers, ...row].map((x) => x.id));
+    return [...covers, ...choose(songs.filter((x) => !there.has(x.id)), day, max, mix, ROW_PER_ARTIST), ...row].slice(0, max);
+  }
+
   // Why it's there, in a few words.
   function why(x) {
     if (away(x)) return 'Not played for a while';
@@ -107,6 +115,6 @@ const OwnPicks = (() => {
     return first(x) ? `Because you play ${first(x)}` : 'You played this before';
   }
 
-  return { LEAST, choose, again, chance };
+  return { LEAST, choose, again, further, chance };
 })();
 if (typeof module !== 'undefined') module.exports = OwnPicks;

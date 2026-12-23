@@ -163,3 +163,25 @@ test('"Listen again": nothing that was only begun or is mostly skipped', () => {
   const odd = [song('begun', 'Now 1', { plays: 0 }), song('skipped', 'Now 2', { plays: 2, skips: 5 })];
   for (const d of days) assert.ok(!again([...now.slice(0, 14), ...odd], d, 'mix', []).some((x) => ['begun', 'skipped'].includes(x.id)));
 });
+
+// ---------- the covers further along ----------
+const { further } = require('../src/YTMusicDesktop/ui/ownpicks.js');
+
+test('further along: the covers in sight first, then others, the row\'s last, none twice', () => {
+  for (const mix of ['now', 'mix', 'old']) {
+    for (const d of days) {
+      const songs = [...now, ...gone], covers = choose(songs, d, 10, mix), row = again(songs, d, mix, covers);
+      const list = further(songs, d, mix, covers, row, 40);
+      whole(list, 40);
+      assert.deepEqual(ids(list.slice(0, 10)), ids(covers));
+      assert.ok(!list.slice(0, 40 - row.length).some((x) => ids(row).includes(x.id)));
+      assert.deepEqual(ids(list), ids(further([...gone, ...now], d, mix, covers, row, 40)), 'the same all day');
+    }
+  }
+});
+
+test('further along: with few songs it just ends', () => {
+  const covers = choose(many.slice(0, 8), 'd', 10);
+  assert.deepEqual(ids(further(many.slice(0, 8), 'd', 'mix', covers, [], 40)), ids(covers));
+  assert.deepEqual(further(many.slice(0, 3), 'd', 'mix', [], [], 40), []);
+});

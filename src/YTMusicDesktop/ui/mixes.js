@@ -356,7 +356,7 @@ const Mixes = (() => {
     start();
   }
   // For Home's crate: what the playlist playing plays next, and starting from one of those.
-  const upcoming = () => (run ? run.songs.slice(run.at + 1, run.at + 9).map((e, i) => ({ at: run.at + 1 + i, title: e.title, artist: e.artist, art: e.art || '', id: e.src === 'yt' ? e.id : '', spotify: e.src === 'sp' })) : []);
+  const upcoming = () => (run ? run.songs.slice(run.at + 1).map((e, i) => ({ at: run.at + 1 + i, title: e.title, artist: e.artist, art: e.art || '', id: e.src === 'yt' ? e.id : '', spotify: e.src === 'sp' })) : []);
   function jumpTo(at) {
     if (!run || at < 0 || at >= run.songs.length) return;
     run.at = at;

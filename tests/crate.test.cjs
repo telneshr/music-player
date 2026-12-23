@@ -46,9 +46,10 @@ test('a song twice in the queue: the one marked as playing counts', () => {
   assert.deepEqual(titles(crate), ['Song c']);
 });
 
-test('never more than eight records behind', () => {
-  const ids = Array.from({ length: 30 }, (_, i) => 'q' + i);
-  assert.equal(stack({ song: song('q0'), queue: queue(ids, 0) }).back.length, C.MOST);
+test('the whole queue is there to browse, but never more than eight records stand at once', () => {
+  const ids = Array.from({ length: 30 }, (_, i) => 'q' + i), crate = stack({ song: song('q0'), queue: queue(ids, 0) });
+  assert.equal(crate.back.length, 29);
+  assert.equal(C.layout(4000, 460, crate.back, false).length, C.MOST);
 });
 
 test('a Spotify queue is matched by the title, as its ids are only places', () => {
@@ -170,4 +171,82 @@ test('recommendations, when chosen, stand there instead of what comes next', () 
   assert.deepEqual(C.after(r, 2), ['Recommended', 'Y']);
   assert.equal(stack({ song, queue, picks: [] }).next, 'queue'); // none known: what comes next
   assert.equal(stack({ song: null, picks: [{ id: 'x', title: 'X' }], recent: [{ id: 'r', title: 'R' }] }).front.title, 'X');
+});
+
+// ---------- browsing through the covers ----------
+const SIZES = [[700, 280], [800, 280], [968, 278], [1136, 318], [1790, 460], [2400, 460]];
+const near = (a, b, what) => assert.ok(Math.abs(a - b) < .01, `${what}: ${a} and ${b}`);
+
+test('browsing: at rest they stand where they always did, also at the end', () => {
+  for (const [width, f] of SIZES) {
+    const t = C.track(width, f, 30), places = C.layout(width, f, Array(30).fill({}), false);
+    assert.equal(t.count + t.most, 30);
+    places.forEach((p, i) => { near(p.x, C.spot(t, i).x, 'x'); near(p.size, C.spot(t, i).size, 'size'); });
+    // The last ones, drawn by themselves: no wider apart.
+    C.layout(width, f, Array(30).fill({}).slice(t.most, t.most + t.count), false).forEach((p, i) => near(p.x, places[i].x, 'end'));
+  }
+});
+
+test('browsing: as many as fit, or fewer, are all there is', () => {
+  assert.equal(C.track(968, 278, 4).most, 0);
+  assert.deepEqual([C.track(968, 278, 0).count, C.track(968, 278, 0).most], [0, 0]);
+  assert.deepEqual([C.track(290, 280, 9).count, C.track(290, 280, 9).most], [0, 0]); // no room beside the front one
+});
+
+test('browsing: on the way nothing leaves the crate, and records come and go behind others', () => {
+  for (const [width, f] of SIZES) {
+    const t = C.track(width, f, 30), end = (k) => C.spot(t, k).x + f * C.spot(t, k).size;
+    for (let k = -1.4; k < t.count + 1; k += .1) {
+      const p = C.spot(t, k);
+      assert.ok(p.x >= -.01 && end(k) <= width + .01, `${width}: ${k}`);
+      assert.ok(end(k + 1) >= end(k) - .01 && C.spot(t, k + 1).size < p.size + .001);
+      assert.ok(p.under >= 0 && p.under <= 1);
+      assert.ok(k < 0 || p.x <= end(k - 1) + .01, 'no gap');
+    }
+    near(end(-1), f, 'wholly behind the front one');
+    near(end(t.count), end(t.count - 1), 'wholly behind the last one');
+  }
+});
+
+test('browsing: pulled past an end it gives way, a little', () => {
+  assert.equal(C.stretch(3.4, 10), 3.4);
+  assert.ok(C.stretch(-1, 10) < 0 && C.stretch(-50, 10) > -.5);
+  assert.ok(C.stretch(11, 10) > 10 && C.stretch(90, 10) < 10.5);
+  assert.ok(C.stretch(-2, 0) < C.stretch(-1, 0));
+});
+
+test('browsing: it gets where it is going, softly, without swinging past', () => {
+  let pos = 0, speed = 0, steps = 0, fastest = 0;
+  while ((pos !== 8 || speed) && steps < 400) {
+    const was = pos;
+    [pos, speed] = C.spring(pos, speed, 8, 1 / 60);
+    assert.ok(pos >= was && pos <= 8);
+    if (!steps) assert.ok(pos < .1, 'a soft start');
+    fastest = Math.max(fastest, pos - was);
+    steps++;
+  }
+  assert.ok(steps > 30 && steps < 100, `${steps} pictures`);
+  assert.ok(fastest < .5);
+});
+
+test('browsing: the list changes, and what is in sight stays in sight', () => {
+  const list = (ids) => ids.split('').map((id) => song(id));
+  assert.equal(C.hold(list('abcdefgh'), 3, list('bcdefgh'), 4), 2); // the next song started
+  assert.equal(C.hold(list('abcdefgh'), 3, list('abcdefghij'), 4), 3); // some were added
+  assert.equal(C.hold(list('abcdefgh'), 3, list('abcefgh'), 4), 3); // the first in sight is gone: the one after it
+  assert.equal(C.hold(list('abcdefgh'), 3, list('xyz'), 4), 0); // another list
+  assert.equal(C.hold(list('abcdefgh'), 0, list('hgfedcba'), 4), 0); // at the start it stays the start
+  assert.equal(C.hold(list('abcabcabc'), 6, list('bcabcabc'), 2), 5); // there more than once: the nearest
+});
+
+test('browsing: the words beside the song are about the first one in sight', () => {
+  const ids = Array.from({ length: 30 }, (_, i) => 'q' + i), crate = stack({ song: song('q0'), queue: queue(ids, 0) });
+  assert.deepEqual(C.beside(crate, 0), ['Next', 'Song q1']);
+  assert.deepEqual(C.beside(crate, 11), ['In 12 songs', 'Song q12']);
+  const picks = stack({ song: song('a'), picks: ids.map((id) => song(id)) });
+  assert.deepEqual(C.beside(picks, 9), C.beside(picks, 0));
+});
+
+test('nothing playing: the rest of the list is there to browse as well', () => {
+  assert.equal(stack({ picks: Array.from({ length: 40 }, (_, i) => song('p' + i)) }).back.length, 39);
 });

@@ -4,9 +4,11 @@
 // Below it, your playlists as tiles. The first part here only works out what goes where
 // (tests/crate.test.cjs); the second draws it.
 const CrateModel = (() => {
-  // How big each record is, from the front one back, and how many can stand behind it.
-  const SIZES = [1, .945, .89, .835, .78, .725, .67, .615, .56];
-  const MOST = SIZES.length - 1;
+  // How big each record is, from the front one back, and how many can stand behind it. (The last size is only
+  // for one on its way in or out, behind the last one.)
+  const SIZES = [1, .945, .89, .835, .78, .725, .67, .615, .56, .505];
+  const MOST = SIZES.length - 2;
+  const STORE = 40; // songs to browse through when they aren't a queue: about five times what stands there
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
   // Spotify's rules: its artwork is shown as it is, so nothing of telnes' goes over one of its covers.
@@ -20,16 +22,52 @@ const CrateModel = (() => {
   // one floor. `raise` says whether one may come forward over the others when pointed at: not if that would
   // cover a Spotify cover.
   function layout(width, f, records, frontSpotify) {
-    const room = width - f, usual = clamp(Math.round(room / 108), 1, MOST), count = Math.min(usual, records.length);
-    if (room < 40 || !count) return [];
-    const strip = Math.min(room / count, f * .45);
-    const ahead = [{ right: f, spotify: !!frontSpotify }];
-    return records.slice(0, count).map((r, at) => {
-      const size = SIZES[at + 1], w = f * size, right = f + (at + 1) * strip, x = right - w;
-      const place = { x, y: f - w, size, under: Math.max(0, 1 - strip / w), raise: !ahead.some((a) => a.spotify && a.right > x) };
-      ahead.push({ right, spotify: !!r.spotify });
+    const t = track(width, f, records.length), ahead = [{ right: f, spotify: !!frontSpotify }];
+    return records.slice(0, t.count).map((r, at) => {
+      const p = spot(t, at);
+      const place = { ...p, raise: !ahead.some((a) => a.spotify && a.right > p.x) };
+      ahead.push({ right: p.x + f * p.size, spotify: !!r.spotify });
       return place;
     });
+  }
+
+  // Browsing: the records move along behind the front one, which stays. How many stand there at once, how far
+  // apart, and how many records it goes on for (`most`: none when all of them fit).
+  function track(width, f, length) {
+    const room = width - f, count = room < 40 ? 0 : Math.min(clamp(Math.round(room / 108), 1, MOST), length);
+    return { f, count, strip: count ? Math.min(room / count, f * .45) : 0, most: count ? length - count : 0 };
+  }
+  // Where a record is at place `k` (0: right behind the front one), also between two places. Before the first
+  // place it's wholly behind the front one, and after the last wholly behind the last: that's where they come
+  // from and go to, so none has to be cut off or fade.
+  function spot(t, k) {
+    const at = clamp(k, -1, t.count), low = Math.min(Math.floor(at), SIZES.length - 3);
+    const size = SIZES[low + 1] + (SIZES[low + 2] - SIZES[low + 1]) * (at - low), w = t.f * size;
+    const right = (n) => t.f + clamp(n + 1, 0, t.count) * t.strip;
+    return { x: right(k) - w, y: t.f - w, size, under: Math.max(0, 1 - (right(k) - right(k - 1)) / w) };
+  }
+  // Pulled past either end it gives way less and less, never by half a record.
+  const PAST = .45;
+  const stretch = (pos, most) => { const at = clamp(pos, 0, most), over = pos - at; return at + PAST * over / (Math.abs(over) + 1); };
+  // A step of the movement towards `goal` (records, records per second): starts softly, keeps its speed when the goal
+  // changes on the way, stops without swinging.
+  const PULL = 8.5;
+  function spring(pos, speed, goal, dt) {
+    const by = pos - goal, c = speed + PULL * by, e = Math.exp(-PULL * dt);
+    const to = goal + (by + c * dt) * e, now = (speed - PULL * c * dt) * e;
+    return Math.abs(to - goal) < .008 && Math.abs(now) < .1 ? [goal, 0] : [to, now];
+  }
+  // The list changed while browsed to place `at`: where the same records stand now. The first of those in sight
+  // that's still in it counts, the nearest one if it's there twice. The start when none is.
+  function hold(was, at, back, count) {
+    if (at <= 0) return 0;
+    for (const x of was.slice(at, at + count)) {
+      const key = keyOf(x);
+      let best = -1;
+      back.forEach((y, i) => { if (keyOf(y) === key && (best < 0 || Math.abs(i - at) < Math.abs(best - at))) best = i; });
+      if (best >= 0) return best;
+    }
+    return 0;
   }
 
   // The same places with record `i` slid out, so the whole of it is seen: it starts where the record before it
@@ -78,7 +116,7 @@ const CrateModel = (() => {
     return at >= 0 ? at : queue.findIndex((t) => same(t, song));
   }
 
-  // What's in the crate. `next` says what the records behind are: the queue or a mixed playlist (what really
+  // What's in the crate, all of it (what fits is shown, the rest comes by browsing). `next` says what the records behind are: the queue or a mixed playlist (what really
   // comes next), "last" (nothing does), or songs to start from.
   function stack(o) {
     if (!o.ready) return { mode: 'loading', next: '', front: null, back: [] };
@@ -87,7 +125,7 @@ const CrateModel = (() => {
       for (const [what, list] of [['picks', o.picks], ['recent', o.recent], ['listen', o.listen], ['lists', o.lists]]) {
         if (list && list.length) {
           const each = what === 'lists' ? list : others(list, null); // (two playlists may have one name)
-          return { mode: 'pick', next: what, front: from(each, what)[0], back: from(each.slice(1, MOST + 1), what) };
+          return { mode: 'pick', next: what, front: from(each, what)[0], back: from(each.slice(1), what) };
         }
       }
       return { mode: o.waiting ? 'loading' : 'empty', next: '', front: null, back: [] };
@@ -120,7 +158,7 @@ const CrateModel = (() => {
       next = next === 'queue' || next === 'mix' ? 'last' : 'recent';
       back = from(others(o.recent, song), 'recent');
     }
-    return { mode: 'song', next, front: song, back: back.slice(0, MOST) };
+    return { mode: 'song', next, front: song, back };
   }
 
   // The words beside the song: what's after it (`i` 0), or those on a record pulled out (`i` from 1).
@@ -134,6 +172,9 @@ const CrateModel = (() => {
     return [crate.next === 'last' ? 'Last song in the queue' : '', ''];
   }
 
+  // The same with the records browsed to place `at`: for what comes next, the first one in sight.
+  const beside = (crate, at) => after(crate, at > 0 && (crate.next === 'queue' || crate.next === 'mix') ? at + 1 : 0);
+
   // Your playlists in the tiles: the one playing first, then those opened lately, then the rest as they came.
   function order(entries, isPlaying, opened) {
     const rank = (e) => { if (isPlaying(e)) return -1; const at = opened.indexOf(e.key); return at < 0 ? opened.length : at; };
@@ -143,7 +184,7 @@ const CrateModel = (() => {
   // How many tiles go across, and whether they're big square cards, from the width of Home.
   const columns = (width) => (width >= 2200 ? { n: 9, cards: true } : width >= 1200 ? { n: 7, cards: true } : { n: width > 900 ? 4 : width > 640 ? 3 : 2, cards: false });
 
-  return { MOST, spotifyArt, frontSize, layout, slide, keyOf, same, stack, after, order, columns };
+  return { MOST, STORE, spotifyArt, frontSize, layout, track, spot, stretch, spring, hold, slide, keyOf, same, stack, after, beside, order, columns };
 })();
 
 if (typeof module !== 'undefined') module.exports = CrateModel;
@@ -213,8 +254,8 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     [...homeShelves.slice(1), ...homeShelves.slice(0, 1)].forEach((s) => s.items.filter((i) => i.id && !browseIdOf(i)).forEach((i) => add(itemRecord(i))));
     const fresh = songs.filter((x) => !lately.has(CrateModel.keyOf(x))), known = songs.filter((x) => lately.has(CrateModel.keyOf(x)));
     songs.length = 0;
-    if (stats) Stats.forgotten(CrateModel.MOST + 2).forEach((x) => add({ ...x, spotify: isSpotifyId(x.id) }));
-    picks = [...fresh, ...songs, ...known].slice(0, CrateModel.MOST + 2);
+    if (stats) Stats.forgotten(CrateModel.STORE / 2).forEach((x) => add({ ...x, spotify: isSpotifyId(x.id) }));
+    picks = [...fresh, ...songs, ...known].slice(0, CrateModel.STORE);
     picksFor = homeShelves;
     return picks;
   }
@@ -228,8 +269,10 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const sp = $('spotifyOn').checked, day = new Date().toLocaleDateString('sv') + (sp ? '' : ' without Spotify');
     if (own.length && ownFor === Stats.songs() && ownDay === day && ownAs === ownMix && ownHidden === homeHidden) return own;
     const songs = Stats.taste().filter((x) => (sp || !isSpotifyId(x.id)) && !hiddenFromHome(x));
-    own = OwnPicks.choose(songs, day, CrateModel.MOST + 2, ownMix).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }));
-    again = OwnPicks.again(songs, day, ownMix, own);
+    // (The row leaves out the covers in sight; those further along start with what neither has.)
+    const covers = OwnPicks.choose(songs, day, CrateModel.MOST + 2, ownMix);
+    again = OwnPicks.again(songs, day, ownMix, covers);
+    own = OwnPicks.further(songs, day, ownMix, covers, again, CrateModel.STORE).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }));
     ownFor = Stats.songs();
     ownDay = day;
     ownAs = ownMix;
@@ -256,8 +299,8 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       mix: mixRunning() ? Mixes.upcoming() : null,
       picks: PICKS[settings.homeCovers] ? PICKS[settings.homeCovers](quiet) : null,
       kept: kept ? songsOfShelves(kept.shelves).filter((i) => i.id).map(itemRecord) : null,
-      get recent() { return recent || (recent = typeof Stats === 'undefined' ? [] : Stats.recent(CrateModel.MOST + 2).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }))); },
-      get listen() { return listen || (listen = homeShelves.length ? homeShelves[0].items.slice(0, CrateModel.MOST + 1).map(itemRecord) : []); },
+      get recent() { return recent || (recent = typeof Stats === 'undefined' ? [] : Stats.recent(CrateModel.STORE).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }))); },
+      get listen() { return listen || (listen = homeShelves.length ? homeShelves[0].items.slice(0, CrateModel.STORE).map(itemRecord) : []); },
       get lists() { return lists || (lists = playlistEntries().map((e) => ({ key: e.key, title: e.title, artist: '', art: artOf(e), spotify: !!e.spotify, entry: e }))); },
       before: shown,
     };
@@ -309,7 +352,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   // The record that was next comes forward as the front one, and the cover that was in front slides away.
   function advance(key, newSpotify) {
     const entry = [...sleeves].find(([k]) => k.slice(0, k.lastIndexOf('#')) === key);
-    if (!entry || calm.matches) return;
+    if (!entry || calm.matches || entry[1].classList.contains('away')) return;
     const [k, b] = entry;
     if (newSpotify || b.classList.contains('sp') || box.classList.contains('spfront')) return;
     sleeves.delete(k);
@@ -335,19 +378,39 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     }
   }
 
+  // Everything behind the front one drawn anew, browsed to where it was.
   function drawRecords(width, f) {
-    const frontSp = box.classList.contains('spfront');
-    const records = shown.back.map((x) => ({ ...x, spotify: CrateModel.spotifyArt(x.art) }));
-    const places = CrateModel.layout(width, f, records, frontSp);
-    rest = places;
+    const seen = new Map();
+    keys = shown.back.map((x) => { const k = CrateModel.keyOf(x), nth = seen.get(k) || 0; seen.set(k, nth + 1); return k + '#' + nth; });
     space = { width, f };
-    box.classList.toggle('slides', !!CrateModel.slide(places, 0, f, width));
+    track = CrateModel.track(width, f, shown.back.length);
+    if (!held) goal = Math.max(0, Math.min(track.most, Math.round(goal)));
+    if (!moving) pos = goal;
+    if (moving) { laid = ''; lay(performance.now()); } else settled();
+    arrows();
+  }
+  // The records standing still: those in sight, and nothing else.
+  function settled() {
+    sleevesFor(pos, pos + track.count);
+    const records = shown.back.slice(pos, pos + track.count).map((x) => ({ spotify: CrateModel.spotifyArt(x.art) }));
+    rest = CrateModel.layout(space.width, space.f, records, box.classList.contains('spfront'));
+    standing = rest.map((p, i) => sleeves.get(keys[pos + i]));
+    standing.forEach((b, i) => {
+      b.classList.toggle('raise', rest[i].raise);
+      b.tag.classList.toggle('roomy', rest[i].y > 44); // (room above for a name on two lines)
+    });
+    box.classList.toggle('slides', !!CrateModel.slide(rest, 0, space.f, space.width));
+    if (!standing.includes(out)) out = null;
+    stand();
+  }
+
+  // The records from place `from` up to `to` of the list, made or brought up to date; the others go.
+  function sleevesFor(from, to) {
+    const f = space.f, want = [];
     const size = Math.min(720, Math.ceil(f * .95 * (window.devicePixelRatio || 1) / 40) * 40);
-    const seen = new Map(), want = [];
-    places.forEach((p, i) => {
-      const x = shown.back[i], base = CrateModel.keyOf(x), nth = seen.get(base) || 0;
-      seen.set(base, nth + 1);
-      const key = base + '#' + nth;
+    const spotify = (i) => !!shown.back[i] && CrateModel.spotifyArt(shown.back[i].art);
+    for (let i = from; i < to; i++) {
+      const x = shown.back[i], key = keys[i], p = CrateModel.spot(track, i - pos);
       let b = sleeves.get(key);
       const fresh = !b;
       if (fresh) {
@@ -362,8 +425,8 @@ const Crate = typeof document === 'undefined' ? null : (() => {
         sleeves.set(key, b);
       }
       b.record = x;
-      b.dataset.i = String(i + 1);
-      const sp = records[i].spotify;
+      b.at = i;
+      const sp = spotify(i);
       const art = x.art || '';
       if (b.art !== art || size > b.size) { // (also when the window grew: a sharper one)
         b.art = art;
@@ -376,16 +439,12 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       const [line, name] = CrateModel.after(shown, i + 1);
       setText(b.tag.firstChild, nameBehind(shown, i + 1, name));
       setText(b.tag.lastChild, line);
-      b.tag.classList.toggle('roomy', p.y > 44); // (room above for a name on two lines)
-      b.style.setProperty('--size', p.size);
       b.classList.toggle('sp', sp);
-      b.classList.toggle('flat', !!(records[i + 1] && records[i + 1].spotify));
-      b.classList.toggle('raise', p.raise);
+      b.classList.toggle('flat', spotify(i + 1));
       const playable = !x.entry;
       b.setAttribute('aria-label', playable ? 'Play: ' + songName(x.title, x.artist) : songName(x.title, x.artist));
-      b.style.zIndex = String(19 - i);
-      b.style.setProperty('--dim', ((i + 1) * .07).toFixed(2));
-      if (fresh) {
+      if (fresh && moving) back.append(b);
+      else if (fresh) {
         b.style.transform = `translate(${(p.x + 60).toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.size})`;
         b.classList.add('arriving');
         back.append(b);
@@ -393,11 +452,13 @@ const Crate = typeof document === 'undefined' ? null : (() => {
         b.classList.remove('arriving');
       }
       want.push(b);
-    });
-    for (const [key, b] of sleeves) if (!want.includes(b)) { sleeves.delete(key); drop(b); }
-    standing = want;
-    if (!standing.includes(out)) out = null;
-    stand();
+    }
+    // (One that browsing took out of sight is hidden behind another by now: nothing to fade.)
+    for (const [key, b] of sleeves) {
+      if (want.includes(b)) continue;
+      sleeves.delete(key);
+      if (moving || b.classList.contains('away')) { forget(b); b.remove(); } else drop(b);
+    }
     // Tab goes front to back. (Nodes already in order aren't moved: moving one would cut its movement short.)
     let next = null;
     for (let i = want.length - 1; i >= 0; i--) {
@@ -405,7 +466,15 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       if (next && !(b.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING)) back.insertBefore(b, next);
       next = b;
     }
-    around.classList.toggle('flat', !!(records[0] && records[0].spotify));
+  }
+
+  // One record at place `k`, `by` pixels beside it.
+  function put(b, p, k, by = 0) {
+    b.style.zIndex = String(19 - Math.max(0, Math.ceil(k)));
+    b.style.setProperty('--size', p.size.toFixed(4));
+    b.style.setProperty('--dim', ((Math.max(0, k) + 1) * .07).toFixed(2));
+    b.style.setProperty('--under', (p.under * 100).toFixed(1) + '%');
+    b.style.transform = `translate(${(p.x + by).toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.size.toFixed(4)})`;
   }
 
   // Puts the records where they stand, one of them slid out if it's pointed at.
@@ -415,11 +484,11 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const places = (at >= 0 && CrateModel.slide(rest, at, space.f, space.width)) || rest;
     box.classList.toggle('pulled', places !== rest);
     standing.forEach((b, i) => {
-      const p = places[i];
+      b.classList.remove('away');
       b.classList.toggle('out', places !== rest && i === at);
-      b.style.setProperty('--under', (p.under * 100).toFixed(1) + '%');
-      b.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.size})`;
+      put(b, places[i], i);
     });
+    around.classList.toggle('flat', !!standing[0] && standing[0].classList.contains('sp'));
   }
   function slideOut(b) {
     if (b === out) return;
@@ -427,6 +496,164 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     box.classList.add('browsing');
     stand();
   }
+
+  // ---------- browsing: the records move along, the front one stays ----------
+  // Only on purpose: dragging them, the arrows, scrolling sideways, or the arrow keys. `pos` is the place in the list
+  // of the first record in sight, between two places while moving; `goal` is where it's going.
+  const LAG_MS = 320, FLING_S = .2;
+  let track = CrateModel.track(0, 0, 0), keys = [], pos = 0, goal = 0, speed = 0;
+  let moving = false, held = null, frame = 0, last = 0, lagFrom = 0, laid = '', usedAt = 0, songOf = '';
+  const used = () => { usedAt = Date.now(); };
+  const inUse = () => !!held || Date.now() - usedAt < 20000;
+
+  function setOff() {
+    if (moving) return;
+    pointAt(null);
+    moving = true;
+    laid = '';
+    // (A cover pulled out goes back in on the way, from where it really is.)
+    standing.forEach((b, i) => { b.lag = new DOMMatrix(getComputedStyle(b).transform).e - rest[i].x; b.classList.remove('out'); });
+    out = null;
+    standing = [];
+    box.classList.remove('pulled', 'browsing');
+    box.classList.add('moving');
+    lagFrom = last = performance.now();
+  }
+  const ask = () => { if (!frame) frame = requestAnimationFrame(tick); };
+  function tick(now) {
+    frame = 0;
+    if (!moving) return;
+    if (!held) [pos, speed] = CrateModel.spring(pos, speed, goal, Math.max(0, Math.min(.05, (now - last) / 1000)));
+    last = now;
+    const lagging = now - lagFrom < LAG_MS;
+    if (!held && pos === goal && !lagging) { arrive(); return; }
+    lay(now);
+    if (!held || lagging) ask();
+  }
+  // The records while they move, with those about to come in sight.
+  function lay(now) {
+    const from = Math.max(0, Math.floor(Math.min(pos, goal)) - 1), to = Math.min(keys.length, Math.ceil(Math.max(pos, goal)) + track.count + 1);
+    if (laid !== from + '-' + to) { laid = from + '-' + to; sleevesFor(from, to); }
+    const left = Math.max(0, 1 - (now - lagFrom) / LAG_MS) ** 3;
+    let first = null;
+    for (let i = from; i < to; i++) {
+      const b = sleeves.get(keys[i]), k = i - pos;
+      const away = k <= -1 || k >= track.count;
+      b.classList.toggle('away', away);
+      put(b, CrateModel.spot(track, k), k, (b.lag || 0) * left);
+      if (!away && !first) first = b;
+    }
+    around.classList.toggle('flat', !!first && first.classList.contains('sp'));
+    arrows();
+  }
+  function arrive() {
+    pos = goal;
+    speed = 0;
+    for (const b of sleeves.values()) b.lag = 0;
+    settled();
+    moving = false;
+    box.classList.remove('moving');
+    words();
+    arrows();
+    const b = document.activeElement;
+    if (standing.includes(b) && b.matches(':focus-visible')) slideOut(b);
+  }
+  // Goes on to where record `to` is the first in sight.
+  function glide(to) {
+    used();
+    goal = Math.max(0, Math.min(track.most, Math.round(to)));
+    if (goal === pos && !moving) return;
+    setOff();
+    const far = 3 * track.count; // (a long way: only the last part of it is seen)
+    if (Math.abs(goal - pos) > far) pos = goal - Math.sign(goal - pos) * far;
+    if (calm.matches) arrive(); else { lay(performance.now()); ask(); }
+  }
+  function arrows() {
+    const at = Math.round(goal), set = (b, what, on) => { if (b[what] !== on) b[what] = on; };
+    set($('crateBrowse'), 'hidden', !track.most);
+    set($('cratePrev'), 'disabled', at <= 0);
+    set($('crateMore'), 'disabled', at >= track.most);
+    set($('crateStart'), 'hidden', at <= 0);
+  }
+  $('cratePrev').addEventListener('click', () => glide(Math.round(goal) - track.count));
+  $('crateMore').addEventListener('click', () => glide(Math.round(goal) + track.count));
+  $('crateStart').addEventListener('click', (e) => { if (e.currentTarget.matches(':focus-visible')) front.focus(); glide(0); });
+
+  // Dragging. It counts from a few pixels on, and then the click that ends it doesn't.
+  const DRAG_PX = 6;
+  let pressed = null, swallow = false;
+  box.addEventListener('pointerdown', (e) => {
+    swallow = false;
+    pressed = !e.button && e.isPrimary && track.count && !e.target.closest('.heroplay') ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+  });
+  addEventListener('pointermove', (e) => {
+    if (!pressed || e.pointerId !== pressed.id) return;
+    if (!(e.buttons & 1) || !track.count) { letGo(); return; } // (let go outside the window, or nothing left to drag)
+    if (!held || held.wheel) {
+      const x = Math.abs(e.clientX - pressed.x);
+      if (x < DRAG_PX || x < Math.abs(e.clientY - pressed.y)) return;
+      setOff();
+      held = { x: e.clientX, at: pos, path: [] };
+      box.classList.add('held');
+    }
+    used();
+    pos = goal = CrateModel.stretch(held.at - (e.clientX - held.x) / track.strip, track.most);
+    held.path = [...held.path.filter((p) => e.timeStamp - p.t < 100), { t: e.timeStamp, x: e.clientX }];
+    ask();
+  });
+  function letGo(e) {
+    pressed = null;
+    if (!held || held.wheel) return;
+    const first = held.path[0], end = held.path[held.path.length - 1], over = e ? e.timeStamp : end.t;
+    // (Thrown it goes on a little; held still before letting go, it doesn't.)
+    speed = track.count && end.t > first.t && over - end.t < 80 ? -(end.x - first.x) / track.strip / ((end.t - first.t) / 1000) : 0;
+    speed = Math.max(-30, Math.min(30, speed));
+    held = null;
+    last = performance.now();
+    box.classList.remove('held');
+    swallow = true;
+    setTimeout(() => { swallow = false; }, 60);
+    glide(pos + Math.max(-track.count, Math.min(track.count, speed * FLING_S)));
+  }
+  addEventListener('pointerup', (e) => { if (pressed && e.pointerId === pressed.id) letGo(e); });
+  addEventListener('pointercancel', (e) => { if (pressed && e.pointerId === pressed.id) letGo(); });
+  box.addEventListener('click', (e) => { if (swallow) { swallow = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  box.addEventListener('dragstart', (e) => e.preventDefault());
+
+  // Scrolling sideways (touchpad, or Shift and the wheel). The usual wheel goes on scrolling the page.
+  let wheelEnd = 0;
+  $('homeTop').addEventListener('wheel', (e) => {
+    const by = (e.shiftKey ? e.deltaX || e.deltaY : Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0) * (e.deltaMode ? 40 : 1);
+    if (!by || e.ctrlKey || !track.most) return;
+    e.preventDefault();
+    if (held && !held.wheel) return;
+    clearTimeout(wheelEnd);
+    if (Math.abs(by) >= 80) { held = null; glide(Math.round(goal) + Math.sign(by)); return; } // (a notch of a wheel: one record)
+    used();
+    setOff();
+    held = { wheel: true, at: 0 };
+    speed = 0;
+    pos = goal = Math.max(0, Math.min(track.most, pos + by / track.strip));
+    ask();
+    wheelEnd = setTimeout(() => { if (held && held.wheel) { held = null; last = performance.now(); glide(pos); } }, 140);
+  }, { passive: false });
+
+  // The arrow keys, once Tab has reached a cover: on to the next one, further along when it's out of sight.
+  // (After a mouse click they move through the song, as everywhere in telnes.)
+  box.addEventListener('keydown', (e) => {
+    const b = e.target.closest('.sleeve');
+    if ((!b && e.target !== front) || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !e.target.matches(':focus-visible')) return;
+    const at = b ? b.at : -1, end = track.count ? keys.length - 1 : -1;
+    const to = { ArrowRight: Math.min(end, at + 1), ArrowLeft: at - 1, Home: -1, End: end }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (to < 0) { front.focus(); glide(0); return; }
+    const first = Math.round(goal);
+    glide(to < first ? to : to >= first + track.count ? to - track.count + 1 : first);
+    const next = sleeves.get(keys[to]);
+    if (next) next.focus({ preventScroll: true });
+  });
 
   function drawPick() {
     const picked = shown.mode === 'pick' ? shown.front : null;
@@ -457,10 +684,10 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   }
 
   function words() {
-    const [line, name] = CrateModel.after(shown, 0);
+    const at = Math.round(goal), [line, name] = CrateModel.beside(shown, at);
     const after = $('crateAfter'), what = $('crateNext');
     setText(after, line);
-    const text = nameBehind(shown, 0, name);
+    const text = nameBehind(shown, at + 1, name);
     setText(what, text);
     what.title = text;
   }
@@ -499,7 +726,18 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     sig = now;
     const f = CrateModel.frontSize(width, height);
     $('homeTop').style.setProperty('--f', f + 'px');
+    const was = shown.back, song = playingSong();
     shown = CrateModel.stack(inputs());
+    // Another song: back to the start, unless someone is browsing. Then the covers in sight stay in sight.
+    const songNow = song ? CrateModel.keyOf(song) : '';
+    if (songNow !== songOf && !inUse()) pos = goal = speed = 0;
+    else {
+      const at = Math.round(goal), by = CrateModel.hold(was, at, shown.back, track.count) - Math.max(0, at);
+      pos += by;
+      goal += by;
+      if (held) held.at += by;
+    }
+    songOf = songNow;
     draw(width, f);
     tilesPlaying();
     // (YouTube may never answer: the empty crate shows then.)
@@ -521,6 +759,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   back.addEventListener('pointermove', (e) => {
     if (e.pointerType === 'touch' || (e.clientX === lastX && e.clientY === lastY)) return;
     lastX = e.clientX; lastY = e.clientY;
+    if (goal > 0) used();
     const b = e.target.closest('.sleeve');
     if (standing.includes(b)) pointAt(b);
   });
@@ -682,7 +921,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       const live = !pick && !resuming && !!state.playing;
       Object.entries({ loading: now.mode === 'loading', bare: now.mode === 'empty', pick, playing: live }).forEach(([c, on]) => el.classList.toggle(c, on));
     }
-    crate.classList.remove('browsing', 'pulled', 'slides');
+    crate.classList.remove('browsing', 'pulled', 'slides', 'moving', 'held');
     crate.classList.add('still');
     crate.classList.toggle('spfront', spFront);
     top.querySelectorAll('.heroart').forEach((e) => e.remove());
@@ -696,6 +935,10 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const [line, name] = CrateModel.after(now, 0);
     at('crateAfter').textContent = line;
     at('crateNext').textContent = nameBehind(now, 0, name);
+    at('crateBrowse').hidden = !CrateModel.track(width, f, records.length).most;
+    at('cratePrev').disabled = true;
+    at('crateMore').disabled = false;
+    at('crateStart').hidden = true;
     at('crateEmpty').hidden = now.mode !== 'empty';
     at('crateEmpty').replaceChildren(...(now.mode === 'empty' ? [nothingYet()] : []));
     behind.replaceChildren(...CrateModel.layout(width, f, records, spFront).map((p, i) => {

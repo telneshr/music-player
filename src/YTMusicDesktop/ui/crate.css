@@ -26,6 +26,11 @@
 .sleeve .shade { position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(0, 0, 0, .7) var(--under, 0%), transparent calc(var(--under, 0%) + 26%)), rgba(0, 0, 0, var(--dim, 0)); transition: opacity .2s ease; pointer-events: none; }
 /* The one pointed at slides out whole (crate.js). Where there's no room for that, it only lifts. */
 .hometop { --calm: cubic-bezier(.4, 0, .2, 1); } /* (a soft start as well: the usual curve jumps off) */
+/* Browsing (crate.js moves them, so nothing here does). One on its way in or out waits behind another. */
+.crate.moving .sleeve:not(.forward, .leaving) { transition: none; }
+.sleeve.away { opacity: 0; pointer-events: none; }
+.crate { touch-action: pan-y; user-select: none; }
+.crate.held, .crate.held * { cursor: grabbing; }
 .crate.browsing .sleeve { transition: transform .6s var(--calm), opacity .45s ease; }
 .sleeve.out .shade { opacity: 0; }
 /* Pulled out like a record from a shelf: its right side tips down on the way out, while its top left corner
@@ -39,12 +44,12 @@
 .sleeve.out .tag { rotate: 4deg; opacity: 1; transition: rotate .6s var(--calm) .12s, opacity .3s ease .25s; }
 /* (What comes next steps aside: the cover pulled out tips into its place.) */
 .cratethen { transition: opacity .2s ease; }
-.crate.pulled + .cratecap .cratethen { opacity: 0; pointer-events: none; }
-.crate:not(.slides) .sleeve:is(:hover, :focus-visible) .shade { opacity: 0; }
-.crate:not(.slides) .sleeve:is(:hover, :focus-visible) .face { translate: 0 -14px; }
+.crate:is(.pulled, .moving) + .cratecap .cratethen { opacity: 0; pointer-events: none; }
+.crate:not(.slides, .moving) .sleeve:is(:hover, :focus-visible) .shade { opacity: 0; }
+.crate:not(.slides, .moving) .sleeve:is(:hover, :focus-visible) .face { translate: 0 -14px; }
 .sleeve:focus-visible { outline: none; }
 .sleeve:focus-visible .face { outline: 2px solid var(--accent); outline-offset: 2px; }
-.crate:not(.slides) .sleeve.raise:is(:hover, :focus-visible) { z-index: 19 !important; }
+.crate:not(.slides, .moving) .sleeve.raise:is(:hover, :focus-visible) { z-index: 19 !important; }
 .sleeve.arriving, .sleeve.gone { opacity: 0; }
 .sleeve.forward { z-index: 30 !important; }
 .sleeve.forward .shade { opacity: 0; }
@@ -68,7 +73,7 @@
 /* Over the sleeve's shadow, and letting clicks through to what stands there. */
 .cratecap { position: relative; z-index: 2; pointer-events: none; }
 .cratecap .link, .cratecap button, .cratecap .cratenext { pointer-events: auto; }
-.cratecap { display: grid; grid-template-columns: var(--f) minmax(0, 1fr); gap: 24px; align-items: start; min-height: 68px; margin-top: 14px; }
+.cratecap { display: grid; grid-template-columns: var(--f) minmax(0, 1fr) auto; gap: 24px; align-items: start; min-height: 68px; margin-top: 14px; }
 .cratenow { display: flex; flex-direction: column; min-width: 0; }
 .cratesong { display: flex; flex-direction: column; min-width: 0; }
 .cratecap .herotitle { display: block; overflow: hidden; font-size: 22px; font-weight: 800; letter-spacing: -.01em; line-height: 28px; white-space: nowrap; text-overflow: ellipsis; }
@@ -78,12 +83,16 @@
 .cratethen { display: flex; flex-direction: column; min-width: 0; padding-top: 5px; }
 .crateafter { color: var(--muted); font-size: 13px; }
 .cratenext { overflow: hidden; font-size: 15px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
+/* The arrows of Home's rows, under the covers: on one they could stand over Spotify's. (Low enough for a cover tipping out.) */
+.cratebrowse { display: flex; align-items: center; gap: 8px; padding-top: 8px; }
+.cratebrowse .textbtn { flex: none; margin: 0 8px 0 0; white-space: nowrap; }
+.cratecap.loading .cratebrowse { visibility: hidden; }
 .cratecap.loading .cratenow, .cratecap.loading .cratethen { visibility: hidden; }
 .cratecap.bare { min-height: 0; margin-top: 6px; }
 .cratecap.bare .cratenow, .cratecap.bare .cratethen { visibility: hidden; height: 0; }
 .crate.spfront:not(.playing) + .cratecap .cratenow { padding-right: 62px; }
 @container home (max-width: 760px) {
-  .cratecap { grid-template-columns: minmax(0, 1fr); }
+  .cratecap { grid-template-columns: minmax(0, 1fr) auto; }
   .cratethen { display: none; }
   .crate.spfront .heroplay { left: 0; right: auto; }
   .crate.spfront:not(.playing) + .cratecap .cratenow { padding: 0 0 0 62px; }

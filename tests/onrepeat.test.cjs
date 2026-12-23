@@ -170,7 +170,7 @@ test('Home\'s crate: what a mixed playlist plays next, and starting from one of 
   const many = load(songs(12));
   many.M.play('onrepeat');
   assert.deepEqual(plain(many.M.upcoming().map((x) => [x.at, x.id])).slice(0, 2), [[1, 'yt1'], [2, 'yt2']]);
-  assert.equal(many.M.upcoming().length, 8);
+  assert.equal(many.M.upcoming().length, 11); // (all of them: Home's covers can be browsed)
   many.M.jumpTo(3);
   assert.equal(playedIds(many).pop(), 'yt3');
   assert.equal(many.M.upcoming()[0].id, 'yt4');
