@@ -10,7 +10,64 @@ const Motion = (() => {
   const FADE = [{ opacity: 0 }, { opacity: 1 }];
   const MOST_RISING = 12; // per list: the rest are below the fold anyway
 
-  const screen = (el) => play(el, RISE, { duration: 280 });
+  let stopFlight, entrance;
+  function screen(el) {
+    stopFlight?.();
+    entrance?.cancel();
+    entrance = play(el, RISE, { duration: 280 });
+  }
+
+  // Capture before the old screen disappears. Skip clipped cards and unloaded art.
+  function snapshot(img) {
+    if (calm.matches || !img?.naturalWidth) return;
+    const r = img.getBoundingClientRect();
+    if (!r.width || document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) !== img) return;
+    return { rect: r, src: img.currentSrc };
+  }
+
+  function connect(from, target) {
+    if (!from || !target || calm.matches || !target.offsetWidth) return;
+    // Keep the destination stationary while the rest of the screen fades in.
+    entrance?.cancel();
+    entrance = fade(target.closest('.view'), 220);
+    const r = target.getBoundingClientRect(), start = from.rect;
+    if (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) !== target) return;
+    const copy = new Image();
+    copy.alt = '';
+    copy.src = from.src;
+    Object.assign(copy.style, {
+      position: 'fixed', pointerEvents: 'none', zIndex: '100', objectFit: 'cover',
+      left: r.x + 'px', top: r.y + 'px', width: r.width + 'px', height: r.height + 'px',
+      borderRadius: '10px', transformOrigin: 'top left'
+    });
+    document.body.append(copy);
+    const duration = 320;
+    const revealArt = play(target, [{ opacity: 0 }, { opacity: 0, offset: .78 }, { opacity: 1 }], { duration });
+    const flight = play(copy, [
+      { transform: `translate(${start.x - r.x}px, ${start.y - r.y}px) scale(${start.width / r.width}, ${start.height / r.height})`, opacity: 1 },
+      { opacity: 1, offset: .86 },
+      { transform: 'none', opacity: 0 }
+    ], { duration });
+    stopFlight = flight.onfinish = () => {
+      flight.onfinish = null;
+      flight.cancel();
+      copy.remove();
+      revealArt.cancel();
+      stopFlight = null;
+    };
+  }
+
+  function reorder(moving, anchor, after) {
+    const rows = calm.matches ? [] : [...moving.parentElement.children];
+    const tops = rows.map(row => row.getBoundingClientRect().top);
+    if (after) anchor.after(moving); else anchor.before(moving);
+    rows.forEach((row, i) => {
+      const by = tops[i] - row.getBoundingClientRect().top;
+      if (!by) return;
+      if (row === moving) play(row, [{ opacity: .5, scale: .985 }, { opacity: 1, scale: 1 }], { duration: 180 });
+      else play(row, [{ translate: `0 ${by}px` }, { translate: '0 0' }], { duration: 160 });
+    });
+  }
   const fade = (el, duration = 240) => play(el, FADE, { duration, easing: 'ease' });
 
   // A list that just arrived comes in one row after another.
@@ -72,5 +129,5 @@ const Motion = (() => {
     fade(img, 280);
   }, true);
 
-  return { screen, fade, reveal, cover, song, pop, room };
+  return { screen, snapshot, connect, reorder, fade, reveal, cover, song, pop, room };
 })();

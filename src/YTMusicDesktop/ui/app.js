@@ -1056,6 +1056,7 @@ function applyState(s) {
     all('img.npart[data-art], img.heroart[data-art]').forEach((img) => MotionCovers.show(img, album));
   }
 
+  $('view-playing').classList.toggle('paused', !!s.title && !s.playing);
   all('[data-toggle]').forEach((e) => { e.setAttribute('aria-label', s.playing ? 'Pause' : 'Play'); e.classList.toggle('playing', s.playing); });
   // These are drawings, which have no "hidden" setting of their own: only the attribute works.
   all('[data-iplay]').forEach((e) => e.toggleAttribute('hidden', s.playing));
@@ -1245,7 +1246,7 @@ function queueRow(t, at) {
     const slot = t.index + (after ? 1 : 0);
     const to = from < slot ? slot - 1 : slot;
     if (to !== from) {
-      if (after) wrap.after(moving); else wrap.before(moving);
+      Motion.reorder(moving, wrap, after);
       queueAct({ kind: 'queueMove', index: from, videoId: queueDragging.t.id, to }, 'Could not move this song.');
     }
   });
@@ -1325,8 +1326,15 @@ function goBack() {
   // These screens still hold the last one opened, so only a different one is fetched again.
   if (last.view === 'detail' && last.item !== detailItem) { fillDetail(last.item, last.scroll); return; }
   if (last.view === 'artist' && last.item !== artistItem) { fillArtist(last.item, last.scroll); return; }
+  const returning = current === 'detail' && last.artId && last.artId === browseIdOf(detailItem);
+  const from = returning && Motion.snapshot($('detailArt'));
   switchView(last.view);
   $('view-' + last.view).scrollTop = last.scroll;
+  if (from) {
+    const cards = all('#view-home img.cardart');
+    const target = cards.find(img => img.coverItem && browseIdOf(img.coverItem) === last.artId && Motion.snapshot(img));
+    Motion.connect(from, target);
+  }
 }
 
 function switchView(name) {
@@ -1451,9 +1459,9 @@ function addLoadMore(list, token, path, addItems, extra = {}) {
 
 const isArtistItem = (item) => /^(UC|MPLA)/.test(browseIdOf(item));
 
-function openItem(item) {
+function openItem(item, origin) {
   const e = item.endpoint;
-  if (e && e.browseEndpoint) { if (isArtistItem(item)) openArtist(item); else { noteRecent(item); openDetail(item); } }
+  if (e && e.browseEndpoint) { if (isArtistItem(item)) openArtist(item); else { noteRecent(item); openDetail(item, origin); } }
   else playItem(item);
 }
 
@@ -1691,7 +1699,7 @@ function songRow(item, onClick, menuOptions) {
 function card(item) {
   const b = make('button', 'card');
   b.type = 'button';
-  b.addEventListener('click', () => openItem(item));
+  b.addEventListener('click', () => openItem(item, img));
   attachMenu(b, item);
   const img = make('img', 'cardart');
   img.alt = '';
@@ -3409,9 +3417,12 @@ function renderShelf(shelf, options, path) {
   return wrap;
 }
 
-function openDetail(item) {
+function openDetail(item, origin) {
+  const from = current === 'home' && !item.mix && Motion.snapshot(origin);
   rememberScreen();
+  if (from) visited.at(-1).artId = browseIdOf(item);
   fillDetail(item);
+  if (from) Motion.connect(from, $('detailArt'));
 }
 
 function fillDetail(item, scrollTo = 0) {

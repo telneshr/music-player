@@ -777,6 +777,16 @@ img[src$="/sddefault.jpg"] { object-view-box: inset(12.5% 0); }
 .queuerow.dragging { opacity: .4; }
 .queuerow.dropbefore { box-shadow: 0 -2px 0 var(--accent); }
 .queuerow.dropafter { box-shadow: 0 2px 0 var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  /* Move the contents only, keeping drag hit tests and the insertion line steady. */
+  .queuerow[draggable=true] > .row { transition: translate .16s var(--ease), background-color .12s ease; }
+  .queuerow.dropbefore > .row { translate: 0 4px; }
+  .queuerow.dropafter > .row { translate: 0 -4px; }
+
+  /* Independent of the new-song scale animation. Leave plain Spotify covers untouched. */
+  #view-playing :is(img, video).npart { transition: transform .32s var(--ease); }
+  body:not([data-cover=plain]) #view-playing.paused :is(img, video).npart { transform: scale(.975); }
+}
 
 /* ---------- playlist filter ---------- */
 .detailmain { min-width: 0; }
