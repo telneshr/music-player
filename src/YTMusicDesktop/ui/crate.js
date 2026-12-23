@@ -268,7 +268,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     if (typeof Stats === 'undefined' || !Stats.on) return [];
     const sp = $('spotifyOn').checked, day = new Date().toLocaleDateString('sv') + (sp ? '' : ' without Spotify');
     if (own.length && ownFor === Stats.songs() && ownDay === day && ownAs === ownMix && ownHidden === homeHidden) return own;
-    const songs = Stats.taste().filter((x) => (sp || !isSpotifyId(x.id)) && !hiddenFromHome(x));
+    const songs = Stats.taste(sp).filter((x) => (sp || !isSpotifyId(x.id)) && !hiddenFromHome(x));
     // (The row leaves out the covers in sight; those further along start with what neither has.)
     const covers = OwnPicks.choose(songs, day, CrateModel.MOST + 2, ownMix);
     again = OwnPicks.again(songs, day, ownMix, covers);
@@ -282,7 +282,12 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   // The songs of Home's row "Listen again" when telnes picks; none when that row is YouTube Music's.
   const listenAgain = () => (settings.homeCovers === 'own' && madeHere().length ? again : []);
   // (With new songs between them, when those are switched on: newsongs.js.)
-  const withNew = (quiet) => { const known = madeHere(), fresh = known.length ? NewSongs.now(quiet) : []; return fresh.length ? NewSongsModel.mix(known, fresh) : known; };
+  // (The list stays the same all day; what was played from it since says so.)
+  function sayToday(list) {
+    const played = list.length ? Stats.playedToday() : null;
+    return list.map((x) => (played(x) ? { ...x, why: OwnPicks.TODAY } : x));
+  }
+  const withNew = (quiet) => { const known = sayToday(madeHere()), fresh = known.length ? NewSongs.now(quiet) : []; return fresh.length ? NewSongsModel.mix(known, fresh) : known; };
   const PICKS = { picks: recommended, own: withNew };
 
   function inputs(quiet = false) {
@@ -299,7 +304,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       mix: mixRunning() ? Mixes.upcoming() : null,
       picks: PICKS[settings.homeCovers] ? PICKS[settings.homeCovers](quiet) : null,
       kept: kept ? songsOfShelves(kept.shelves).filter((i) => i.id).map(itemRecord) : null,
-      get recent() { return recent || (recent = typeof Stats === 'undefined' ? [] : Stats.recent(CrateModel.STORE).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }))); },
+      get recent() { return recent || (recent = typeof Stats === 'undefined' ? [] : Stats.recent(CrateModel.STORE, 30).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }))); },
       get listen() { return listen || (listen = homeShelves.length ? homeShelves[0].items.slice(0, CrateModel.STORE).map(itemRecord) : []); },
       get lists() { return lists || (lists = playlistEntries().map((e) => ({ key: e.key, title: e.title, artist: '', art: artOf(e), spotify: !!e.spotify, entry: e }))); },
       before: shown,
@@ -573,11 +578,9 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     set($('crateBrowse'), 'hidden', !track.most);
     set($('cratePrev'), 'disabled', at <= 0);
     set($('crateMore'), 'disabled', at >= track.most);
-    set($('crateStart'), 'hidden', at <= 0);
   }
   $('cratePrev').addEventListener('click', () => glide(Math.round(goal) - track.count));
   $('crateMore').addEventListener('click', () => glide(Math.round(goal) + track.count));
-  $('crateStart').addEventListener('click', (e) => { if (e.currentTarget.matches(':focus-visible')) front.focus(); glide(0); });
 
   // Dragging. It counts from a few pixels on, and then the click that ends it doesn't.
   const DRAG_PX = 6;
@@ -938,7 +941,6 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     at('crateBrowse').hidden = !CrateModel.track(width, f, records.length).most;
     at('cratePrev').disabled = true;
     at('crateMore').disabled = false;
-    at('crateStart').hidden = true;
     at('crateEmpty').hidden = now.mode !== 'empty';
     at('crateEmpty').replaceChildren(...(now.mode === 'empty' ? [nothingYet()] : []));
     behind.replaceChildren(...CrateModel.layout(width, f, records, spFront).map((p, i) => {

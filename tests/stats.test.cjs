@@ -299,3 +299,42 @@ test('a skip is noticed only while "Made by telnes" is chosen', async () => {
   assert.deepEqual(await skipIn('own'), [1, 0, 0]);
   assert.deepEqual(await skipIn('next'), [0, 0, 0]);
 });
+
+// ---------- a music video and its song ----------
+const COVER = 'https://yt3.googleusercontent.com/x=w544-h544', STILL = 'https://i.ytimg.com/vi/v/sddefault.jpg';
+const known = (t, a, art, s, p) => ({ t, a, art, ar: [], s, p });
+
+test('a music video whose name leaves out the guests is its song, with the song\'s cover', () => {
+  const songs = { song: known('Bright (feat. One & Two) [Remix]', 'Demo', COVER, 900, 7), video: known('Bright (Remix)', 'Demo', STILL, 4000, 20) };
+  const list = plain(load({ songs, days: { [day(28)]: { video: [600, 3] }, [day(4)]: { song: [200, 1] }, [day(2)]: { song: [9, 0] } } }).stats.taste());
+  assert.deepEqual(list.map((x) => [x.id, x.art, x.plays, x.late, x.last, x.played, x.secs]), [['song', COVER, 27, 4, 2, 4, 4900]]);
+});
+
+test('a song that is only a video on YouTube Music: Spotify\'s stands for it, when Spotify is on', () => {
+  const cover = 'https://i.scdn.co/image/a';
+  for (const [name, secs] of [['Bright', 90], ['Bright (feat. One)', 90], ['Bright (feat. One)', 900]]) { // (the last: heard more on Spotify)
+    const sp = 'sp:' + 'a'.repeat(22) + ':' + name;
+    const { stats } = load({ songs: { video: known('Bright', 'Demo', STILL, 100, 2), [sp]: known(name, 'Demo', cover, secs, 1) }, days: {} });
+    assert.deepEqual(plain(stats.taste()).map((x) => [x.id, x.plays]), [['video', 3]]);
+    assert.deepEqual(plain(stats.taste(true)).map((x) => [x.id, x.art, x.plays]), [[sp, cover, 3]]);
+  }
+});
+
+test('two songs with their own covers, one with a guest, stay two; so does a video of another song', () => {
+  const songs = { a: known('Foe (feat. One)', 'Demo', COVER, 90, 3), b: known('Foe', 'Demo', COVER + '2', 80, 3), v: known('Bright (Live)', 'Demo', STILL, 70, 3), w: known('Bright', 'Demo', COVER, 60, 3), x: known('Bright (Live)', 'Nobody', COVER, 50, 3) };
+  assert.equal(load({ songs, days: {} }).stats.taste().length, 5);
+});
+
+test('"Not played lately" goes by the song when only its video wasn\'t heard', () => {
+  const songs = { song: known('Bright (feat. One) [Remix]', 'Demo', COVER, 900, 7), video: known('Bright (Remix)', 'Demo', STILL, 400, 3), old: known('Old', 'Demo', COVER, 400, 3) };
+  assert.deepEqual(plain(load({ songs, days: { [day(28)]: { video: [600, 3] }, [day(4)]: { song: [200, 1] } } }).stats.forgotten().map((x) => x.id)), ['old']);
+});
+
+test('played lately: counted, and in the days asked for; and what was played today', () => {
+  const songs = { a: known('A', 'Demo', COVER, 90, 3), b: known('B', 'Demo', COVER, 90, 3), c: known('C', 'Demo', COVER, 9, 0) };
+  const { stats } = load({ songs, days: { [day(40)]: { b: [90, 1] }, [day(1)]: { a: [90, 1] }, [day(0)]: { a: [90, 1], b: [3, 0], c: [9, 0] } } });
+  assert.deepEqual(plain(stats.recent(9, 30).map((x) => x.id)), ['a']);
+  assert.equal(stats.recent(9).length, 3);
+  const today = stats.playedToday();
+  assert.deepEqual([{ id: 'a' }, { id: 'sp:1', title: 'A', artist: 'Demo' }, { id: 'b', title: 'B', artist: 'Demo' }].map((x) => today({ title: '', artist: '', ...x })), [true, true, false]);
+});

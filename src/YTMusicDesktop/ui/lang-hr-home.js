@@ -9,7 +9,6 @@
 
   Object.assign(hr.exact, {
     'Last song in the queue': 'Zadnja pjesma u redu',
-    'Back to start': 'Natrag na početak',
     'Recommended': 'Preporučeno',
     'Played lately': 'Nedavno slušano',
     'From the same playlist': 'S iste playliste',

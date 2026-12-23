@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { choose } = require('../src/YTMusicDesktop/ui/ownpicks.js');
+const { choose, again, further } = require('../src/YTMusicDesktop/ui/ownpicks.js');
 const NewSongs = require('../src/YTMusicDesktop/ui/newsongs.js');
 
 const song = (id, artist, more = {}) => ({ id, title: 'T' + id, artist, plays: 4, late: 0, skips: 0, last: 10, ...more });
@@ -28,12 +28,37 @@ test('one heard today waits behind the same song after a rest', () => {
   }
 });
 
-test('says why; too little to go by gives nothing', () => {
-  const list = choose([...many.slice(0, 5), song('a', 'A', { last: 40 }), song('b', 'B', { plays: 9, last: 3 }), song('c', 'Demo One, Two', { plays: 1 })], 'd', 20);
+test('says why, and only what is true today', () => {
+  const list = choose([...Array.from({ length: 30 }, (_, i) => song('m' + i, 'Artist ' + i, { plays: 6, late: 3, last: 5 })),
+    song('a', 'A', { last: 40, plays: 30 }), song('b', 'B', { plays: 9, late: 9, last: 3 }), song('c', 'C', { plays: 35, late: 1, last: 13 }),
+    song('d', 'D', { plays: 12, late: 9, last: 0, played: 12 }), song('e', 'E', { plays: 4, late: 2, last: 0, played: 1 }), song('f', 'F', { late: 1, last: 0, played: 0 }),
+    song('g', 'G', { last: 5, played: 999 })], 'd', 60);
   const why = (id) => list.find((x) => x.id === id).why;
   assert.equal(why('a'), 'Not played for a while');
   assert.equal(why('b'), 'You play this a lot');
-  assert.equal(why('c'), 'Because you play Demo One');
+  assert.equal(why('c'), 'You used to play this a lot');
+  assert.equal(why('d'), 'Last played 12 days ago'); // (often this month, but not this week; only begun today)
+  assert.equal(why('e'), 'Played yesterday');
+  assert.equal(why('f'), 'Played today');
+  assert.equal(why('g'), 'You played this before');
+  assert.equal(why('m1'), 'Last played 5 days ago');
+});
+
+test('"a lot" goes by how much the person listens', () => {
+  const heavy = Array.from({ length: 40 }, (_, i) => song('h' + i, 'Heavy ' + i, { plays: 40 - i, late: 40 - i, last: 1 }));
+  const lots = (songs) => choose(songs, 'd', 60).filter((x) => x.why === 'You play this a lot').map((x) => x.late);
+  assert.equal(Math.min(...lots(heavy)), 15);
+  assert.equal(Math.min(...lots(heavy.map((x) => ({ ...x, late: Math.ceil(x.late / 8), plays: 5 })))), 5);
+  // The same song says the same as a cover, further along and in "Listen again".
+  const covers = choose(heavy, 'd', 10), row = again(heavy, 'd', 'mix', covers);
+  [...row, ...further(heavy, 'd', 'mix', covers, row, 40)].forEach((x) => assert.equal(x.why === 'You play this a lot', x.late >= 15, x.id));
+});
+
+test('songs hardly played, only begun or left early each time stay out; a shorter row is fine', () => {
+  const weak = [song('never', 'Artist 1', { plays: 0 }), song('once', 'Artist 1', { plays: 1, late: 1 }), song('twice', 'Artist 2', { plays: 2, late: 2 }), song('left', 'Artist 3', { plays: 5, late: 5, secs: 160 })];
+  const list = choose([...many, ...weak], 'd', 40);
+  assert.deepEqual(ids(list).sort(), ids(many).sort());
+  assert.ok(ids(choose([...many, song('heard', 'X', { plays: 5, secs: 700 })], 'd', 40)).includes('heard'));
   assert.deepEqual(choose(many.slice(0, 4), 'd', 8), []);
   assert.deepEqual(choose([], 'd', 8), []);
 });
@@ -115,7 +140,6 @@ test('the old ones change from day to day; those played only twice come in when 
 });
 
 // ---------- the row "Listen again" ----------
-const { again } = require('../src/YTMusicDesktop/ui/ownpicks.js');
 
 test('"Listen again": a whole row, none of it standing as covers, in the mix chosen', () => {
   const olds8 = { now: 1, mix: 3, old: 5 };
@@ -165,7 +189,6 @@ test('"Listen again": nothing that was only begun or is mostly skipped', () => {
 });
 
 // ---------- the covers further along ----------
-const { further } = require('../src/YTMusicDesktop/ui/ownpicks.js');
 
 test('further along: the covers in sight first, then others, the row\'s last, none twice', () => {
   for (const mix of ['now', 'mix', 'old']) {

@@ -196,8 +196,23 @@ const Stats = (() => {
     && a.guests.every((g) => b.all.has(g)) && b.guests.every((g) => a.all.has(g))
     && (a.all.size < 2 || b.all.size < 2 || (a.all.size === b.all.size && [...a.all].every((n) => b.all.has(n))));
 
+  // A music video and its song: the video's name often leaves out the guests ("Light It Up (Remix)" is "Light It Up
+  // (feat. Nyla & Fuse ODG) [Remix]"), and its picture is a still of the video, not the cover.
+  const isStill = (song) => /^https:\/\/[^/]*ytimg\.com\//.test(song.art || '');
+  const sameVideo = (x, y) => {
+    if (!isStill(x) && !isStill(y)) return false;
+    const a = nameOf(x), b = nameOf(y);
+    return !!a.core && a.core === b.core && (b.all.has(a.first) || a.all.has(b.first));
+  };
+
   // Spotify's entries are added to the YouTube Music one of the same song (the most listened, where there
   // are several), which keeps its id, cover and links: its row has the whole menu.
+  function add(twin, x) {
+    if (!twin.sp) twin.sp = x.sp || (isSpotifyId(x.id) && x.song.art ? x : null); // (see taste)
+    twin.s += x.s;
+    twin.p += x.p;
+    if ('late' in x) { twin.late += x.late; twin.k += x.k; twin.last = Math.min(twin.last, x.last); twin.played = Math.min(twin.played, x.played); }
+  }
   function joined(entries) {
     const youtube = new Map(); // title → the YouTube Music entries
     entries.filter((x) => !isSpotifyId(x.id)).sort((a, b) => b.song.s - a.song.s || (a.id < b.id ? -1 : 1)).forEach((x) => {
@@ -208,9 +223,7 @@ const Stats = (() => {
       if (!isSpotifyId(x.id)) return true;
       const mine = nameOf(x.song), twin = (youtube.get(mine.core) || []).find((y) => sameSong(mine, nameOf(y.song)));
       if (!twin) return true;
-      twin.s += x.s;
-      twin.p += x.p;
-      if ('late' in x) { twin.late += x.late; twin.k += x.k; twin.last = Math.min(twin.last, x.last); }
+      add(twin, x);
       return false;
     });
   }
@@ -260,13 +273,15 @@ const Stats = (() => {
   // The songs heard lately, newest first: the latest day first, and within a day the song heard for the
   // first time that day last (the days keep songs in that order, so a song played twice in one day stays
   // where it first came). Songs from Spotify are in too (their ids start with "sp:").
-  function recent(max = 20) {
+  // (`days`: only songs that counted as played, not those only begun, and only in so many days.)
+  function recent(max = 20, days = 0) {
+    const from = days ? dayKey(new Date(Date.now() - days * 86400000)) : '';
     const seen = new Set(), list = [], listed = [];
     for (const day of Object.keys(data.days).sort().reverse()) {
       const ids = Object.keys(data.days[day]).reverse();
       for (const id of ids) {
         const song = data.songs[id];
-        if (!song || !song.t || seen.has(id)) continue;
+        if (!song || !song.t || seen.has(id) || day < from || (days && !data.days[day][id][1])) continue;
         seen.add(id);
         // (Heard on the other service too: listed once, where it was heard last.)
         const spotify = isSpotifyId(id), name = nameOf(song);
@@ -281,46 +296,47 @@ const Stats = (() => {
 
   // Songs played often and then not for three weeks, most played first: Home's "Not played lately".
   function forgotten(max = 20) {
-    const since = dayKey(new Date(Date.now() - 21 * 86400000));
-    const heard = new Set(Object.keys(data.days).filter((d) => d >= since).flatMap((d) => Object.keys(data.days[d])));
-    const lately = new Map(); // title → the songs heard since, as compared by name (the other service's too)
-    heard.forEach((id) => {
-      const song = data.songs[id];
-      if (!song || !song.t) return;
-      const name = nameOf(song);
-      lately.set(name.core, [...(lately.get(name.core) || []), name]);
-    });
-    return summary(0).songs
-      .filter((x) => x.p >= 3 && x.song.t && !heard.has(x.id) && !(lately.get(nameOf(x.song).core) || []).some((n) => sameSong(n, nameOf(x.song))))
-      .sort((a, b) => b.p - a.p || b.s - a.s).slice(0, max)
-      .map((x) => ({ id: x.id, title: x.song.t, artist: x.song.a || '', art: x.song.art || '', artists: linksOf(x.song) }));
+    return taste().filter((x) => x.plays >= 3 && x.last > 21).sort((a, b) => b.plays - a.plays || b.secs - a.secs).slice(0, max)
+      .map(({ id, title, artist, art, artists }) => ({ id, title, artist, art, artists }));
   }
 
-  // Every song with what "Made by telnes" goes by: its plays, those of the last 30 days, its skips, and how many
-  // days ago it was heard (999: before the days kept here). Two uploads of a song are one here: heard yesterday
-  // as one of them, it isn't "Not played for a while" as the other.
-  function taste() {
+  // Whether a song was played today, on either service.
+  function playedToday() {
+    const today = Object.entries(data.days[dayKey()] || {}).filter(([id, [, p]]) => p > 0 && data.songs[id]);
+    const ids = new Set(today.map(([id]) => id)), names = today.map(([id]) => nameOf(data.songs[id]));
+    return (x) => ids.has(x.id) || names.some((n) => sameSong(n, nameOf({ t: x.title, a: x.artist })));
+  }
+
+  // Every song with what "Made by telnes" goes by: its plays, those of the last 30 days, its skips, the seconds
+  // heard, and how many days ago it was heard, and played (999: before the days kept here). Two uploads of a song
+  // are one here, and so are the song and its video: heard yesterday as one of them, it isn't "Not played for a
+  // while" as the other. The one with a real cover stands for both; with
+  // `spotify`, the one from there when YouTube Music only has the video.
+  function taste(spotify = false) {
     const today = Date.parse(dayKey() + 'T12:00:00'), lately = new Map();
     Object.keys(data.days).forEach((d) => {
       const ago = Math.round((today - Date.parse(d + 'T12:00:00')) / 86400000);
       Object.entries(data.days[d]).forEach(([id, [, p]]) => {
-        const e = lately.get(id) || { last: 999, late: 0 };
-        lately.set(id, { last: Math.min(e.last, ago), late: e.late + (ago < 30 ? p : 0) });
+        const e = lately.get(id) || { last: 999, played: 999, late: 0 };
+        lately.set(id, { last: Math.min(e.last, ago), played: p ? Math.min(e.played, ago) : e.played, late: e.late + (ago < 30 ? p : 0) });
       });
     });
+    const away = (x) => !spotify && isSpotifyId(x.id); // (never in the place of one YouTube Music has)
     const byName = new Map(); // title as compared → its songs, the most listened first
     return joined(Object.entries(data.songs).filter(([, song]) => song.t)
-      .map(([id, song]) => ({ id, song, s: song.s, p: song.p, k: song.k || 0, last: 999, late: 0, ...lately.get(id) })))
+      .map(([id, song]) => ({ id, song, s: song.s, p: song.p, k: song.k || 0, last: 999, played: 999, late: 0, ...lately.get(id) })))
       .sort((a, b) => b.s - a.s || (a.id < b.id ? -1 : 1))
       .filter((x) => {
-        const name = nameOf(x.song), list = byName.get(name.core) || [], twin = list.find((y) => sameSong(name, nameOf(y.song)));
+        const name = nameOf(x.song), list = byName.get(name.core) || [], twin = list.find((y) => sameSong(name, nameOf(y.song)) || sameVideo(x.song, y.song));
         if (!twin) { byName.set(name.core, [...list, x]); return true; }
-        twin.p += x.p; twin.late += x.late; twin.k += x.k; twin.last = Math.min(twin.last, x.last);
+        if (away(x) !== away(twin) ? away(twin) : isStill(twin.song) && !isStill(x.song) && x.song.art) { twin.id = x.id; twin.song = x.song; }
+        add(twin, x);
         return false;
       })
+      .map((x) => (spotify && x.sp && isStill(x.song) ? { ...x, id: x.sp.id, song: x.sp.song } : x))
       .map((x) => ({
         id: x.id, title: x.song.t, artist: x.song.a || '', names: (x.song.ar || []).map((a) => a.name).filter(Boolean),
-        art: x.song.art || '', artists: linksOf(x.song), plays: x.p, late: x.late, skips: x.k, last: x.last,
+        art: x.song.art || '', artists: linksOf(x.song), plays: x.p, late: x.late, skips: x.k, last: x.last, played: x.played, secs: Math.round(x.s),
       }));
   }
 
@@ -484,5 +500,5 @@ const Stats = (() => {
   }));
   window.addEventListener('beforeunload', save);
 
-  return { note, render, save, handOver, takeOver, recent, top, forgotten, taste, counter, since, songs: () => data.songs, get on() { return on; } };
+  return { note, render, save, handOver, takeOver, recent, top, forgotten, taste, playedToday, counter, since, songs: () => data.songs, get on() { return on; } };
 })();

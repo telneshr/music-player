@@ -85,7 +85,6 @@
 .cratenext { overflow: hidden; font-size: 15px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
 /* The arrows of Home's rows, under the covers: on one they could stand over Spotify's. (Low enough for a cover tipping out.) */
 .cratebrowse { display: flex; align-items: center; gap: 8px; padding-top: 8px; }
-.cratebrowse .textbtn { flex: none; margin: 0 8px 0 0; white-space: nowrap; }
 .cratecap.loading .cratebrowse { visibility: hidden; }
 .cratecap.loading .cratenow, .cratecap.loading .cratethen { visibility: hidden; }
 .cratecap.bare { min-height: 0; margin-top: 6px; }
