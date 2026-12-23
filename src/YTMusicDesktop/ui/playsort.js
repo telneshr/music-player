@@ -1,6 +1,6 @@
 'use strict';
 
-// Your own plays in a playlist, and sorting by them (YouTube Music and mixed playlists). Only what is
+// Your own plays in a playlist, and sorting by them (YouTube Music, Spotify and mixed playlists). Only what is
 // shown is sorted: the playlist on the account is never reordered. The counts are telnes' listening stats
 // (stats.js), so they start when telnes started counting. The page's rows are read and moved here, so
 // the code that builds them stays as it is.
@@ -8,7 +8,7 @@
   // Rows as they are to be shown: by plays, the most or the least first; same count, the playlist's order.
   const arrange = (rows, mode) => rows.slice().sort((a, b) => (mode === 'most' ? b.plays - a.plays
     : mode === 'least' ? a.plays - b.plays : 0) || a.at - b.at);
-  const playsText = (n) => (n ? `Played ${n}×` : 'Not played');
+  const playsText = (n) => (n ? (n === 1 ? '1 play' : `${n} plays`) : 'Not played');
   if (typeof module !== 'undefined' && module.exports) { module.exports = { arrange, playsText }; return; }
 
   const MODES = [['', 'Playlist order'], ['most', 'Most played'], ['least', 'Least played']];
@@ -16,28 +16,28 @@
   const body = $('detailBody');
   let shownKey = '', since = '', planned = false;
 
-  const bar = make('div', 'playsort');
-  bar.hidden = true;
-  const chips = make('div', 'chips');
-  chips.setAttribute('role', 'group');
-  chips.setAttribute('aria-label', 'Sort by your plays');
-  chips.append(...MODES.map(([mode, label]) => {
-    const b = make('button', 'chip', label);
-    b.type = 'button';
-    b.dataset.sort = mode;
-    b.addEventListener('click', () => choose(mode));
-    return b;
-  }));
+  const pick = make('button', 'pick');
+  pick.type = 'button';
+  pick.hidden = true;
+  pick.setAttribute('aria-haspopup', 'menu');
+  const chosen = make('b', '', MODES[0][1]);
+  pick.append(make('span', '', 'Sort:'), ' ', chosen, svgIcon('expand'));
+  pick.addEventListener('click', () => {
+    const r = pick.getBoundingClientRect(), mode = modeOf(shownKey);
+    SongMenu.open(r.left, r.bottom + 6, MODES.map(([id, label]) => ({ label, on: id === mode, run: () => choose(id) })));
+  });
   const note = make('p', 'playsortnote');
   note.setAttribute('role', 'status');
-  bar.append(chips, note);
-  $('detailFilterBox').before(bar);
+  note.hidden = true;
+  $('detailTools').append(pick);
+  $('detailTools').after(note);
 
   // The playlist showing: a mixed one, or one of YouTube Music's (albums keep their own order).
   const keyNow = () => {
     if (current !== 'detail' || !detailItem) return '';
     // ("On repeat" is in the order of its own counts already: onrepeat.js.)
     if (detailItem.mix) return detailItem.mix === OnRepeat.ID ? '' : 'mix:' + detailItem.mix;
+    if (detailItem.sp) return 'sp:' + detailItem.sp;
     const id = browseIdOf(detailItem);
     return id.startsWith('VL') ? id : '';
   };
@@ -74,7 +74,7 @@
       row.dataset.plays = String(n);
       button.classList.add('counted');
       const cell = make('span', 'yourplays', playsText(n));
-      cell.title = 'Your own plays, counted by telnes';
+      cell.title = 'Your own plays, counted by telnes' + (since ? ' since ' + sinceText() : '');
       button.querySelector('.len').before(cell);
     });
   }
@@ -101,13 +101,12 @@
       shownKey = key;
       if (key) Stats.since().then((day) => { since = day; plan(); });
     }
-    bar.hidden = !has;
-    if (!has) return;
+    pick.hidden = !has;
+    if (!has) { note.hidden = true; return; }
     const mode = modeOf(key);
-    chips.querySelectorAll('.chip').forEach((c) => {
-      c.classList.toggle('on', c.dataset.sort === mode);
-      c.setAttribute('aria-pressed', String(c.dataset.sort === mode));
-    });
+    chosen.textContent = MODES.find(([id]) => id === mode)[1];
+    // (In the playlist's own order there's nothing to explain: the counts say what they are when pointed at.)
+    note.hidden = !mode;
     let moved = false;
     lists.forEach((list) => {
       const rows = [...list.children];

@@ -20,7 +20,10 @@ const SongMenu = (() => {
       if (entry === '-') { const line = make('div', 'menuline'); line.setAttribute('role', 'separator'); return line; }
       const b = make('button', 'menuitem' + (entry.danger ? ' danger' : ''), entry.label);
       b.type = 'button';
-      b.setAttribute('role', 'menuitem');
+      b.setAttribute('role', entry.on === undefined ? 'menuitem' : 'menuitemradio');
+      // (`on`: one of a few to choose from, with a tick on the one chosen now.)
+      if (entry.on !== undefined) b.setAttribute('aria-checked', String(entry.on));
+      if (entry.icon || entry.on !== undefined) { b.classList.add('withic'); const ic = svgIcon(entry.icon || 'check'); if (entry.on === false) ic.style.visibility = 'hidden'; b.prepend(ic); }
       b.addEventListener('click', () => { close(); entry.run(); });
       return b;
     }));

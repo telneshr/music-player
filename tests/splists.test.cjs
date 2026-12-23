@@ -1,4 +1,4 @@
-// Tests for the Spotify group on the Playlists page (ui/splists.js) and for making a Spotify playlist on YouTube
+// Tests for what the Playlists page says about Spotify's playlists (ui/splists.js) and for making a Spotify playlist on YouTube
 // Music (ui/pllink.js: openFrom). A made-up page stands in; no service is reached. Run: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -39,14 +39,14 @@ function element(tag, cls = '', text = '') {
 const every = (e, ok) => [e, ...e.kids.flatMap((k) => (k && k.kids ? every(k, () => true) : []))].filter(ok);
 
 function page({ testCopy = false, name = LIST.name, create = { ok: true, playlistId: 'PLnew' }, addFails = [] } = {}) {
-  const els = {}, asked = [], kept = {}, toasts = [];
+  const els = {}, asked = [], kept = {}, toasts = [], confirm = [];
   const $ = (id) => els[id] || (els[id] = element('div'));
   $('spotifyOn').checked = true;
   const songs = ['One', 'Two', 'Three'].map((t, i) => ({ id: 't' + i, title: t, artist: 'Demo Band', dur: 200 + i }));
   const context = {
     $, make: element, testCopy, console, setTimeout: (fn, ms) => (ms > 5000 ? 0 : setTimeout(fn, 0)), clearTimeout,
     stored: (k, f) => (k in kept ? JSON.parse(kept[k]) : f), store: (k, v) => { kept[k] = JSON.stringify(v); },
-    browseIdOf: (i) => i.id, isSpotifyDj: (id) => id.startsWith('37i9dQZF1EYkqdzj'), lengthIn: Number, toast: (t) => toasts.push(t), PlSync,
+    browseIdOf: (i) => i.id, isSpotifyDj: (id) => id.startsWith('37i9dQZF1EYkqdzj'), lengthIn: Number, toast: (t) => toasts.push(t), askConfirm: (q) => confirm.push(q), Lists: { fetchWhole: async () => null, get: () => null }, PlSync,
     libraryLoaded: true, loadRailLists: () => asked.push('rail'), loadLibrary: () => asked.push('library'), current: 'library', openDetail: (i) => asked.push(['open', i.endpoint.browseEndpoint.browseId]),
     send: (cmd, n, body) => {
       const q = body ? JSON.parse(body) : {};
@@ -60,7 +60,7 @@ function page({ testCopy = false, name = LIST.name, create = { ok: true, playlis
   const api = vm.runInNewContext(`${read('pllink.js')}; PlLink`, context);
   const foot = (re) => every($('plLinkFoot'), (e) => e.tag === 'button' && re.test(e.textContent))[0];
   const until = async (ok) => { for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 2)); assert.ok(ok(), $('plLinkBody').textContent); };
-  return { api, $, asked, kept, foot, until, acts: () => asked.filter((a) => a[0] === 'act'), body: () => $('plLinkBody').textContent, from: { ...LIST, name } };
+  return { api, $, asked, kept, confirm, foot, until, acts: () => asked.filter((a) => a[0] === 'act'), body: () => $('plLinkBody').textContent, from: { ...LIST, name } };
 }
 
 test('a Spotify playlist on YouTube Music: the songs are shown first, and nothing is made before the button', async () => {
@@ -114,19 +114,28 @@ test('a test copy makes only the test playlist', async () => {
   assert.deepEqual(p.acts(), []);
 });
 
-test('the DJ is never read: no window, no question, and its card has no such button', () => {
+test('the DJ is never read: no window, no question', () => {
   const p = page();
   p.api.openFrom({ id: DJ, name: 'DJ' });
   assert.deepEqual([p.asked, p.$('plLinkDialog').open], [[], false]);
-  const window = {}, opened = [];
-  vm.runInNewContext(read('splists.js'), {
-    window, $: p.$, make: element, svgIcon: () => element('svg'), coverBox: () => element('img'), emptyState: element, isSpotifyDj: (id) => id === DJ,
-    PlLink: { linkedFrom: () => null, openFrom: () => {} }, spListEntry: (x) => ({ title: x.name, sub: 'Spotify', open: () => opened.push(x.id) }),
-    spotifyHomeLists: () => [{ id: DJ, name: 'DJ' }, LIST], spotifyListsState: () => ({ on: true }),
-  });
-  window.SpLists.render();
-  const [dj, other] = p.$('libSpotify').kids[0].kids;
-  assert.deepEqual([dj.kids.length, other.kids.length, opened.length], [1, 2, 0]);
-  other.kids[0].click();
-  assert.deepEqual(opened, [LIST.id]);
+});
+
+test('"Check for changes" goes straight to looking; unlinking asks first and touches no playlist', async () => {
+  const p = page();
+  p.api.openFrom(p.from);
+  await p.until(() => p.foot(/^Make playlist/));
+  p.foot(/^Make playlist/).click();
+  await p.until(() => p.foot(/^Open playlist/));
+  const before = p.acts().length;
+  p.api.openFrom(p.from);
+  await p.until(() => p.foot(/^Unlink/));
+  p.api.openFrom(p.from, true);
+  await p.until(() => /Reading both playlists|went wrong|same songs/.test(p.body()));
+  p.api.renamed('PLnew', 'telnes link test 2');
+  assert.equal(p.api.linkFor('PLnew').yt.name, 'telnes link test 2');
+  p.api.askUnlink(p.api.linkFor('PLnew'));
+  assert.ok(p.api.linkFor('PLnew'));
+  p.confirm[0].done();
+  assert.equal(p.api.linkFor('PLnew'), null);
+  assert.equal(p.acts().length, before);
 });

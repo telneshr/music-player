@@ -10,7 +10,7 @@
 const PlLink = (() => {
   const TEST = 'telnes link test';
   const links = () => stored('plLinks', []);
-  const keepLinks = (list) => { store('plLinks', list); if (typeof SpLists !== 'undefined') SpLists.render(); if (typeof SpPage !== 'undefined') SpPage.refresh(); };
+  const keepLinks = (list) => { store('plLinks', list); if (typeof Playlists !== 'undefined') { Playlists.render(); Playlists.markPage(); } if (typeof SpPage !== 'undefined') SpPage.refresh(); };
   const linkedFrom = (spId) => links().find((l) => l.sp.id === spId) || null;
   const linkFor = (ytId) => links().find((l) => l.yt.id === ytId) || null;
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -154,7 +154,8 @@ const PlLink = (() => {
   const close = button.bind(null, 'Close', '', () => dlg().close());
   const how = () => (viaApi() && !writesViaPage ? 'Through your Spotify app.' : 'Through the Spotify page, song by song. Slower; your Spotify app in Settings makes it faster.');
 
-  async function open(item) {
+  // `check`: a linked one goes straight to looking for changes.
+  async function open(item, check = false) {
     const id = browseIdOf(item).replace(/^VL/, '');
     ctx = { yt: { id, name: item.title }, link: linkFor(id), run: 0 };
     $('plLinkHead').textContent = 'Link with Spotify';
@@ -164,14 +165,14 @@ const PlLink = (() => {
     dlg().showModal();
     await apiStatus();
     if (!spotifyIsOn()) { say('Turn on “Play from Spotify too” in Settings and sign in to Spotify first.'); return; }
-    if (ctx.link) showLinked(); else pickList();
+    if (!ctx.link) pickList(); else if (check) preview(); else showLinked();
   }
   const spotifyIsOn = () => $('spotifyOn').checked;
 
   // From a Spotify playlist (splists.js): one that is linked shows its link; else the same playlist is made new
   // on YouTube Music. What would go in it is looked up and shown first; it is made when the person presses the
   // button (sync), and the two are linked from then on. The link isn't kept before that: it has no yt.id.
-  async function openFrom(p) {
+  async function openFrom(p, check = false) {
     if (isSpotifyDj(p.id)) return;
     const link = linkedFrom(p.id);
     ctx = { yt: link ? link.yt : { id: '', name: p.name }, link, run: 0, from: p };
@@ -184,7 +185,7 @@ const PlLink = (() => {
     await apiStatus();
     if (ctx !== mine || !dlg().open) return;
     if (!spotifyIsOn()) { say('Turn on “Play from Spotify too” in Settings and sign in to Spotify first.'); return; }
-    if (link) { showLinked(); return; }
+    if (link) { if (check) preview(); else showLinked(); return; }
     ctx.link = { yt: ctx.yt, sp: { id: p.id, name: p.name }, mem: { pairs: [], last: null, lonely: { yt: [], sp: [] } }, at: Date.now(), synced: 0 };
     preview();
   }
@@ -247,6 +248,16 @@ const PlLink = (() => {
     foot(close());
   }
 
+  /** From the playlist page's menu. The two playlists aren't touched. */
+  const askUnlink = (link) => askConfirm({
+    title: 'Unlink these playlists?', text: 'Both stay as they are. telnes forgets which songs belong together, so linking them again starts from the beginning.', yes: 'Unlink',
+    run: async () => ({ ok: true }), done: () => { keepLinks(links().filter((l) => l.yt.id !== link.yt.id)); markButton(); toast('Unlinked'); },
+  });
+  /** The YouTube Music one got a new name here. */
+  function renamed(ytId, name) {
+    if (linkFor(ytId)) keepLinks(links().map((l) => (l.yt.id === ytId ? { ...l, yt: { ...l.yt, name } } : l)));
+  }
+
   const whyText = (why) => ({
     signedOut: 'Spotify isn’t signed in. Sign in on the Spotify page (menu), or again in Settings for your Spotify app.',
     noClient: 'Your Spotify app’s Client ID is missing. Add it in Settings.',
@@ -292,6 +303,7 @@ const PlLink = (() => {
     const failed = new Set([...answers].filter(([, v]) => v === null).map(([k]) => k));
     plan = PlSync.withTwins({ ...plan, needTwin: plan.needTwin.filter((n) => !failed.has(n.song.id)) }, new Map([...answers].filter(([, v]) => v)));
     ctx.now = now; ctx.plan = plan; ctx.failed = failed.size;
+    if (!isNew) { l.checked = Date.now(); keepLinks(links().map((x) => (x.yt.id === l.yt.id ? { ...x, checked: l.checked } : x))); }
     showPlan();
   }
 
@@ -428,7 +440,7 @@ const PlLink = (() => {
     const added = done.filter((s) => s.op === 'add').length, removed = done.length - added;
     const parts = [added ? added + ' added' : '', removed ? removed + ' taken away' : ''].filter(Boolean).join(', ');
     body().replaceChildren(make('p', 'spnote', isNew ? `Made “${l.yt.name}” on YouTube Music with ${done.length === 1 ? '1 song' : done.length + ' songs'}.` : done.length ? 'Synced: ' + parts + '.' : 'Nothing changed.'));
-    if (isNew) body().append(make('p', 'scmuted plnote', 'It stays linked with the Spotify playlist. Nothing changes by itself: the button under the cover checks both for changes when you want.'));
+    if (isNew) body().append(make('p', 'scmuted plnote', 'It stays linked with the Spotify playlist. Nothing changes by itself: “Check for changes” on its page looks at both when you want.'));
     if (failed.length) body().append(make('p', 'scmuted plnote', failed.length + (failed.length === 1 ? ' change didn’t go through: ' : ' changes didn’t go through: ') + whyText(failed[0].why) + ' They will be tried again next time.'));
     if (isNew) {
       foot(button('Done', '', () => dlg().close()), button('Open playlist', 'primary', () => { dlg().close(); openDetail({ title: l.yt.name, subtitle: '', art: '', endpoint: { browseEndpoint: { browseId: 'VL' + l.yt.id } } }); }));
@@ -535,5 +547,5 @@ const PlLink = (() => {
     if (r.ok) MainList.keep(id, r.songs);
     return r;
   }
-  return { open, openFrom, linkedFrom, forget, showFor, answer, onFound, showSetting, homeLists, homeSongs };
+  return { open, openFrom, linkedFrom, linkFor, askUnlink, renamed, forget, showFor, answer, onFound, showSetting, homeLists, homeSongs };
 })();

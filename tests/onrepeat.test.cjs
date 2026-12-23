@@ -15,7 +15,7 @@ const songs = (n, plays = 5) => Array.from({ length: n }, (_, i) => ({ id: 'yt' 
 
 function load(top, { statsOn = true } = {}) {
   const saved = new Map([['mixes', JSON.stringify([{ id: 'm1', name: 'Mine', songs: [{ src: 'yt', id: 'yt0', title: 'Song 0', artist: 'Demo Band' }] }])], ['statsOn', JSON.stringify(statsOn)]]);
-  const sent = [], menus = [];
+  const sent = [], menus = [], said = [];
   const element = (tag = '', cls = '', text = '') => ({
     tag, cls, textContent: text, classList: { add() {}, toggle(c, v) { this[c] = v; } }, dataset: {}, children: [], hidden: false, handlers: {},
     append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; }, addEventListener(t, f) { this.handlers[t] = f; }, setAttribute() {},
@@ -30,12 +30,12 @@ function load(top, { statsOn = true } = {}) {
     I18N: { tr: (s) => s }, Stats: { top: (days, max) => { assert.equal(days, 30); return { songs: context.top.slice(0, max) }; } },
     current: 'home', detailItem: null, lastStateSeen: null, send: (...a) => sent.push(a), toast() {}, setCover() {}, svgIcon: element, rowAction: element,
     REMOVE_ICON: '', MORE_ICON: '', emptyState: (t) => element('empty', '', t), attachMenu: (el, item) => menus.push(item), songEntry: (x) => ({ item: { id: x.id, title: x.title } }),
-    PlaySort: { order: () => null }, Downloads: { showList() {} }, MotionCovers: { show() {} }, Vis: { markRow() {} }, SongMenu: { open() {} }, askConfirm() {}, fmt: String,
+    PlaySort: { order: () => null }, Playlists: { says: (x) => said.push(x), markPage() {}, drawBar() {}, render() {}, forget() {} }, Downloads: { showList() {} }, MotionCovers: { show() {} }, Vis: { markRow() {} }, SongMenu: { open() {} }, askConfirm() {}, fmt: String,
     switchView: (n) => { context.current = n; }, openDetail: (i) => context.Mixes_.fill(i), youTubeTwin: async () => null, lengthIn: () => 0,
   });
   context.top = top;
   vm.runInContext(read('ui/onrepeat.js') + read('ui/mixes.js') + ';globalThis.Mixes_ = Mixes; globalThis.OnRepeat_ = OnRepeat;', context);
-  return { M: context.Mixes_, O: context.OnRepeat_, context, sent, rows, menus, el: (id) => context.$(id), saved: () => JSON.parse(saved.get('mixes')) };
+  return { said, M: context.Mixes_, O: context.OnRepeat_, context, sent, rows, menus, el: (id) => context.$(id), saved: () => JSON.parse(saved.get('mixes')) };
 }
 const playedIds = (app) => app.sent.filter((s) => s[0] === 'play').map((s) => JSON.parse(s[2]).watchEndpoint.videoId);
 
@@ -51,11 +51,10 @@ test('the songs played most, first in the lists shown, but never kept or offered
   assert.deepEqual(app.saved().map((m) => m.id), ['m1']);
 });
 
-test('too few songs, songs played once, or stats turned off: not shown, and the Library says why', () => {
+test('too few songs, songs played once, or stats turned off: not shown, and it says why', () => {
   for (const app of [load([]), load(songs(4)), load(songs(9).map((x) => ({ ...x, plays: 1 })))]) {
     assert.equal(app.O.now(), null);
-    app.M.renderLibrary();
-    assert.match(app.el('libMixes').children.at(-1).textContent, /5 songs at least twice/);
+    assert.match(app.O.missing(), /5 songs at least twice/);
   }
   const off = load(songs(9), { statsOn: false });
   assert.equal(off.O.now(), null);
@@ -94,7 +93,7 @@ test('one made here still opens with its own buttons', () => {
   const app = load(songs(6));
   app.context.openDetail({ mix: 'm1', title: 'Mine' });
   assert.equal(app.el('detailRename').hidden || app.el('detailDelete').hidden, false);
-  assert.match(app.el('detailSub').children[0].textContent, /kept in telnes/);
+  assert.deepEqual([app.said[0].songs, app.said[0].note], [1, 'Mixed, kept in telnes.']);
 });
 
 // ---------- Spotify playlists' covers ----------

@@ -674,8 +674,11 @@
       && ['/browse/edit_playlist', { playlistId: q.playlistId, actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: q.videoId, dedupeOption: 'DEDUPE_OPTION_SKIP' }] }],
     remove: (q) => isId(q.playlistId) && isId(q.videoId) && isSetId(q.setVideoId)
       && ['/browse/edit_playlist', { playlistId: q.playlistId, actions: [{ action: 'ACTION_REMOVE_VIDEO', removedVideoId: q.videoId, setVideoId: q.setVideoId }] }],
-    create: (q) => typeof q.title === 'string' && q.title.trim() && isId(q.videoId)
-      && ['/playlist/create', { title: q.title.trim().slice(0, 150), privacyStatus: 'PRIVATE', videoIds: [q.videoId] }],
+    // (With its first song, or empty when no song is named.)
+    create: (q) => typeof q.title === 'string' && q.title.trim() && (q.videoId === undefined || isId(q.videoId))
+      && ['/playlist/create', { title: q.title.trim().slice(0, 150), privacyStatus: 'PRIVATE', ...(q.videoId ? { videoIds: [q.videoId] } : {}) }],
+    rename: (q) => isId(q.playlistId) && typeof q.title === 'string' && q.title.trim()
+      && ['/browse/edit_playlist', { playlistId: q.playlistId, actions: [{ action: 'ACTION_SET_PLAYLIST_NAME', playlistName: q.title.trim().slice(0, 150) }] }],
     deletePlaylist: (q) => isId(q.playlistId) && ['/playlist/delete', { playlistId: q.playlistId }],
     removeFromLibrary: (q) => isId(q.playlistId) && ['/like/removelike', { target: { playlistId: q.playlistId } }],
     feedback: (q) => typeof q.token === 'string' && /^[\w%=-]+$/.test(q.token) && ['/feedback', { feedbackTokens: [q.token] }],

@@ -277,7 +277,6 @@
     'No Spotify playlist of yours is free to link. Make one in Spotify first.': 'Nijedna tvoja Spotify playlista nije slobodna za povezivanje. Prvo napravi jednu na Spotifyju.',
     'Spotify playlists': 'Spotify playliste',
     // (from a Spotify playlist, and the Playlists page's Spotify group: splists.js)
-    'A cover opens the playlist. The button under it makes the same playlist on YouTube Music.': 'Naslovnica otvara playlistu. Gumb ispod nje napravi istu playlistu na YouTube Musicu.',
     'Open on Spotify': 'Otvori na Spotifyju',
     // (a Spotify playlist's page in telnes: sppage.js)
     'Open in Spotify': 'Otvori na Spotifyju',
@@ -312,7 +311,6 @@
     'The playlist was made with its first song, but YouTube Music didn’t say where it is, so the rest couldn’t be added.': 'Playlista je napravljena s prvom pjesmom, ali YouTube Music nije javio gdje je, pa ostale nije bilo moguće dodati.',
     'YouTube Music didn’t take this, so nothing was made.': 'YouTube Music ovo nije prihvatio, pa ništa nije napravljeno.',
     'Playlist made on YouTube Music': 'Playlista napravljena na YouTube Musicu',
-    'It stays linked with the Spotify playlist. Nothing changes by itself: the button under the cover checks both for changes when you want.': 'Ostaje povezana sa Spotify playlistom. Ništa se ne mijenja samo od sebe: gumb ispod naslovnice provjerava promjene na obje kad želiš.',
     'Open playlist': 'Otvori playlistu',
     'This test copy only links playlists named “telnes link test”.': 'Ova testna kopija povezuje samo playliste s imenom „telnes link test”.',
     'This test copy only changes playlists named “telnes link test”.': 'Ova testna kopija mijenja samo playliste s imenom „telnes link test”.',
@@ -371,7 +369,6 @@
     [/^Last synced (.+)\.$/, 'Zadnje usklađeno $1.'],
     [/^Sleep timer: pauses in ([\d:]+)$/, 'Mjerač za spavanje: pauzira za $1'],
     [/^Pauses in ([\d:]+)$/, 'Pauzira za $1'],
-    [/^Played (\d+)×$/, 'Pušteno $1×'],
     [/^Your own plays, (counted by telnes since (.+?)\.|as telnes counts them\. Nothing is counted yet\.)( Playing follows the order shown\.| Only the view is sorted: playing still follows the playlist’s own order\.)?$/, (m, a, day, more) => (day ? 'Tvoja slušanja, telnes ih broji od ' + day + '.' : 'Tvoja slušanja, kako ih telnes broji. Još ništa nije izbrojano.')
       + (!more ? '' : more.includes('Playing follows') ? ' Puštanje prati prikazani redoslijed.' : ' Sortiran je samo prikaz: puštanje i dalje prati redoslijed playliste.')],
     [/^(\d+) songs?$/, (m, n) => songs(Number(n))],
@@ -389,5 +386,84 @@
     [/^(\d+) songs? couldn’t be looked up this time; (?:it|they) will be next time\.$/, (m, n) => songs(Number(n)) + ' ovaj put nije bilo moguće potražiti; bit će sljedeći put.'],
     [/^(\d+) changes? didn’t go through: (.+) They will be tried again next time\.$/, (m, n, why) => n + ' ' + hrPlural(Number(n), 'promjena nije prošla', 'promjene nisu prošle', 'promjena nije prošlo') + ': ' + trIn(why) + ' Pokušat će se ponovno sljedeći put.'],
     [/^Undone, except (\d+) changes?\.$/, (m, n) => 'Poništeno, osim ' + n + '.'],
+  );
+})();
+
+// ---- playlists.js: the Playlists page, and a playlist's own page around its songs (2026-12-23) ----
+(() => {
+  const L = window.TELNES_LANG.hr;
+  const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
+  const count = (n, one, few, many) => n + ' ' + plural(Number(n), one, few, many);
+  const songs = (n) => count(n, 'pjesma', 'pjesme', 'pjesama');
+  const long = (t) => t.replace(/(\d+) hours?/, (m, n) => count(n, 'sat', 'sata', 'sati')).replace(/(\d+) minutes?/, (m, n) => count(n, 'minuta', 'minute', 'minuta'));
+  const when = (t) => ({ today: 'danas', yesterday: 'jučer' }[t] || t.replace(/^(\d+) days ago$/, 'prije $1 dana').replace(/^on /, ''));
+  Object.assign(L.exact, {
+    'Your library': 'Tvoja biblioteka',
+    'Recently played': 'Nedavno slušano',
+    'New playlist': 'Nova playlista',
+    'On YouTube Music': 'Na YouTube Musicu',
+    'Mixed, with Spotify songs too': 'Miješana, i sa Spotify pjesmama',
+    'New playlist on YouTube Music': 'Nova playlista na YouTube Musicu',
+    'Rename playlist': 'Preimenuj playlistu',
+    'Mixed': 'Miješane',
+    'Downloaded': 'Preuzeto',
+    'Find a playlist': 'Pronađi playlistu',
+    'Find in this playlist': 'Pronađi na ovoj playlisti',
+    'Find in this album': 'Pronađi na ovom albumu',
+    'Find in this list': 'Pronađi na ovom popisu',
+    'Sort:': 'Poredaj:',
+    'Lately played': 'Nedavno slušano',
+    'Name': 'Naziv',
+    'Most songs': 'Najviše pjesama',
+    'Pinned': 'Prikvačeno',
+    'All playlists': 'Sve playliste',
+    'More playlists': 'Ostale playliste',
+    'On Spotify': 'Na Spotifyju',
+    'No playlist here has that name.': 'Nijedna playlista ovdje nema taj naziv.',
+    'Open Downloads, with single songs too': 'Otvori Preuzimanja, i s pojedinačnim pjesmama',
+    'Open Downloads': 'Otvori Preuzimanja',
+    'No playlist downloaded yet': 'Još nema preuzetih playlista',
+    'Press Download on a playlist to hear it without internet.': 'Pritisni Preuzmi na playlisti da je slušaš bez interneta.',
+    'Your playlists show up when you\'re back.': 'Tvoje playliste pojavit će se kad se vratiš.',
+    'YouTube Music didn\'t answer.': 'YouTube Music nije odgovorio.',
+    'No albums yet': 'Još nema albuma',
+    'Albums you save on YouTube Music show up here.': 'Ovdje se prikazuju albumi koje spremiš na YouTube Music.',
+    'Nothing played yet': 'Još ništa nije slušano',
+    'Songs you play on YouTube Music show up here.': 'Ovdje se prikazuju pjesme koje slušaš na YouTube Musicu.',
+    'Spotify picks the songs': 'Spotify bira pjesme',
+    'Updates by itself': 'Ažurira se sama',
+    'Linked': 'Povezano',
+    'Unpin from the left bar': 'Otkvači s lijeve trake',
+    'Pin to the left bar': 'Prikvači na lijevu traku',
+    'Hide in telnes': 'Sakrij u telnesu',
+    'Show again': 'Ponovno prikaži',
+    'Show 1 hidden playlist': 'Prikaži 1 skrivenu playlistu',
+    'Close hidden playlists': 'Zatvori skrivene playliste',
+    'Make it on YouTube Music': 'Napravi je na YouTube Musicu',
+    'Check for changes': 'Provjeri promjene',
+    'Link with Spotify': 'Poveži sa Spotifyjem',
+    'Unlink from Spotify': 'Prekini vezu sa Spotifyjem',
+    'Unlink from YouTube Music': 'Prekini vezu s YouTube Musicom',
+    'Unlink these playlists?': 'Prekinuti vezu ovih playlista?',
+    'Both stay as they are. telnes forgets which songs belong together, so linking them again starts from the beginning.': 'Obje ostaju kakve jesu. telnes zaboravlja koje pjesme idu zajedno, pa ponovno povezivanje počinje ispočetka.',
+    'Unlinked': 'Veza je prekinuta',
+    'Mixed, kept in telnes.': 'Miješana, spremljena u telnesu.',
+    'On Spotify.': 'Na Spotifyju.',
+    'Your most played songs of the last 30 days.': 'Tvoje najslušanije pjesme u zadnjih 30 dana.',
+    'It stays linked with the Spotify playlist. Nothing changes by itself: “Check for changes” on its page looks at both when you want.': 'Ostaje povezana sa Spotify playlistom. Ništa se ne mijenja samo od sebe: „Provjeri promjene” na njezinoj stranici pregleda obje kad želiš.',
+  });
+  // (First of all: the older ones know "12 songs" too, without what follows it.)
+  L.patterns.unshift(
+    [/^(\d+) songs?, linked$/, (m, n) => songs(n) + ', povezano'],
+    [/^(\d+) songs?(?:, (.+))?\.$/, (m, n, t) => songs(n) + (t ? ', ' + long(t) : '') + '.'],
+    [/^Last played (.+)\.$/, (m, t) => 'Zadnji put slušano ' + when(t) + '.'],
+    [/^Linked with “(.+)” on (Spotify|YouTube Music), (?:checked (.+)|not checked yet)$/, (m, name, s, t) => 'Povezano s „' + name + '” na ' + (s === 'Spotify' ? 'Spotifyju' : 'YouTube Musicu') + ', ' + (t ? 'provjereno ' + when(t) : 'još nije provjereno')],
+    [/^Show (\d+) hidden playlists$/, (m, n) => 'Prikaži skrivene playliste (' + n + ')'],
+    [/^More for ([\s\S]+)$/, (m, n) => 'Više za ' + n],
+    [/^Hidden: ([\s\S]+)$/, (m, n) => 'Skriveno: ' + n],
+    [/^Made ([\s\S]+) on YouTube Music\. Only you can see it\.$/, (m, n) => 'Napravljeno na YouTube Musicu: ' + n + '. Vidiš je samo ti.'],
+    [/^Renamed to ([\s\S]+)$/, (m, n) => 'Novi naziv: ' + n],
+    [/^(\d+) plays?$/, (m, n) => count(n, 'slušanje', 'slušanja', 'slušanja')],
+    [/^Your own plays, counted by telnes(?: since (.+))?$/, (m, day) => 'Tvoja slušanja, kako ih telnes broji' + (day ? ' od ' + day : '')],
   );
 })();

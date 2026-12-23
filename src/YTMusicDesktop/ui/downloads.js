@@ -104,7 +104,8 @@ const Downloads = (() => {
     shownList = id ? { id, title, count } : null;
     $('detailDownload').hidden = !id;
     if (!id) return;
-    const now = listState(id);
+    const now = listState(id), text = $('detailDownload').querySelector('span');
+    text.textContent = !now ? 'Download' : now.state === 'done' ? 'Downloaded' : now.state === 'failed' ? 'Try again' : `Downloading ${now.done} of ${now.total}`;
     setButton($('detailDownload'), now ? now.state : '', {
       none: 'Download', done: 'Downloaded. Press to remove', failed: 'Download failed. Press to try again',
       busy: now && now.total ? `Downloading ${now.done} of ${now.total}. Press to remove` : 'Downloading. Press to remove', paused: 'Download paused. Press to remove',
@@ -182,11 +183,12 @@ const Downloads = (() => {
     if (shownList) showList(shownList.id, shownList.title, shownList.count);
     refreshCurrent();
     if (current === 'downloads') render();
+    Playlists.render();
     showDownloadsIfOffline();
   }
 
   // How many songs a line like "posto • 389 tracks" says a list has.
   const songsIn = (text) => Number(((text || '').match(/(\d[\d,.]*)\s+(tracks|songs)/i) || [])[1]?.replace(/[,.]/g, '')) || 0;
 
-  return { apply, render, hasAny, endpointFor, stateOfSong, markRow, songEntry, listEntry, showList, refreshCurrent, pressSong, songsIn };
+  return { apply, render, hasAny, endpointFor, stateOfSong, listState, markRow, songEntry, listEntry, showList, refreshCurrent, pressSong, songsIn };
 })();

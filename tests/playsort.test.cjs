@@ -21,7 +21,8 @@ test('a later batch and a removed song', () => {
   assert.equal(ids('most', more.filter((r) => r.id !== 'a')), 'cedb');
 });
 
-test('the label says whose plays they are not', () => {
+test('the count in a row', () => {
   assert.equal(P.playsText(0), 'Not played');
-  assert.equal(P.playsText(12), 'Played 12×');
+  assert.equal(P.playsText(1), '1 play');
+  assert.equal(P.playsText(12), '12 plays');
 });

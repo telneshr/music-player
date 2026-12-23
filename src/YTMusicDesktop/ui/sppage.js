@@ -35,9 +35,9 @@ else window.SpPage = (() => {
   const reading = new Set(), whys = new Map();
   const showing = (id) => !!detailItem && detailItem.sp === id;
 
-  function open(p) {
+  function open(p, from) {
     if (isSpotifyDj(p.id)) { openSpotifyList(p.id); return; }
-    openDetail({ sp: p.id, title: p.name, art: p.art, count: p.count || 0 });
+    openDetail({ sp: p.id, title: p.name, art: p.art, count: p.count || 0 }, from);
   }
 
   async function read(id, again = true) {
@@ -110,9 +110,7 @@ else window.SpPage = (() => {
     const view = SpPageModel.view({ on: $('spotifyOn').checked, offline, kept, reading: busy, why: whys.get(id) });
     const songs = view === 'songs' ? kept.songs : [], whole = !!kept && kept.whole;
     const count = whole ? songs.length : item.count;
-    const sub = make('span', '', ['Spotify playlist', ...(count ? [songsText(count)] : [])].join(' · '));
-    sub.dataset.tr = ''; // (the app's words)
-    $('detailSub').replaceChildren(sub);
+    Playlists.says({ songs: count, secs: whole && songs.every((x) => x.dur) ? songs.reduce((sum, x) => sum + x.dur, 0) : 0, note: 'On Spotify.' });
     // (Link and Open in Spotify stay, whatever became of the songs.)
     $('detailBtns').hidden = false;
     $('detailPlay').hidden = $('detailShuffle').hidden = !songs.length && view !== 'loading';
@@ -123,10 +121,10 @@ else window.SpPage = (() => {
     $('detailSpotify').onclick = openThere(id);
     const linked = PlLink.linkedFrom(id), link = $('detailLink');
     link.hidden = false;
-    link.classList.toggle('on', !!linked);
     link.title = linked ? 'Linked with YouTube Music: check for changes' : 'Make this playlist on YouTube Music';
     link.setAttribute('aria-label', link.title);
     link.onclick = () => PlLink.openFrom({ id, name: item.title });
+    Playlists.markPage();
     $('detailFilterBox').hidden = songs.length < 12;
     // (Drawn again only when something differs, so the list keeps its place.)
     const sig = [id, view, whole, busy, whys.get(id) || '', songs.map((x) => x.id).join('')].join('|');

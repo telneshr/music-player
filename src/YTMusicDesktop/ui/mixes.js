@@ -111,50 +111,22 @@ const Mixes = (() => {
   }
   $('mixNameCancel').addEventListener('click', () => $('mixNameDialog').close());
   const newMix = () => askName('New mixed playlist', '', (name) => open(create(name)));
+  const secsOf = (m) => (m.songs.every((e) => e.dur) ? m.songs.reduce((sum, e) => sum + e.dur, 0) : 0);
 
-  // ---------- in the Library ----------
+  // Its cover is its first song's with one.
   function coverOf(m) {
     const e = m.songs.find((x) => x.art) || m.songs[0];
     return e ? { url: e.art || '', video: e.src === 'yt' ? e.id : '' } : null;
   }
-  function renderLibrary() {
-    const box = $('libMixes');
-    if (!box) return;
-    const list = shown();
-    const hint = list.some((m) => m.auto) ? [] : [make('p', 'note', OnRepeat.missing())];
-    if (!list.length) {
-      box.replaceChildren(emptyState('No mixed playlists yet', 'Put songs from YouTube Music and Spotify in one playlist, kept in telnes.', { label: 'New mixed playlist', run: newMix }), ...hint);
-      return;
-    }
-    const grid = make('div', list.length <= 2 ? 'grid few' : 'grid');
-    grid.append(...list.map((m) => {
-      const b = make('button', 'card');
-      b.type = 'button';
-      b.addEventListener('click', () => open(m));
-      const img = make('img', 'cardart');
-      img.alt = '';
-      img.loading = 'lazy';
-      const c = coverOf(m);
-      if (c && c.url) setCover(img, c.url, 480, c.video);
-      const txt = make('span', 'txt');
-      txt.append(make('span', 't1', m.name), (() => { const t = make('span', 't2', (m.auto ? 'Updates by itself · ' : 'Mixed · ') + songsText(m.songs.length)); t.dataset.tr = ''; return t; })());
-      b.append(img, txt);
-      return b;
-    }));
-    const more = make('button', 'textbtn', 'New mixed playlist');
-    more.type = 'button';
-    more.addEventListener('click', newMix);
-    box.replaceChildren(grid, more, ...hint);
-  }
-
   // ---------- its page ----------
-  const open = (m) => openDetail({ mix: m.id, title: m.name });
+  const open = (m, from) => openDetail({ mix: m.id, title: m.name }, from);
   function fill(item, scrollTo = 0) {
     const m = item.mix === OnRepeat.ID ? OnRepeat.open() : find(item.mix);
     detailItem = item;
     $('detailBody').dataset.req = ''; // (an answer from YouTube still on its way doesn't land here)
     $('detailCover').hidden = true;
     $('detailFilterBox').hidden = true;
+    $('detailFilter').value = '';
     $('detailNone').hidden = true;
     Downloads.showList('');
     MotionCovers.show($('detailArt'), null);
@@ -169,9 +141,7 @@ const Mixes = (() => {
     }
     item.title = m.name;
     $('detailTitle').textContent = m.name;
-    const sub = make('span', '', m.auto ? `Your most played songs of the last 30 days · ${songsText(m.songs.length)}` : `Mixed playlist · ${songsText(m.songs.length)} · kept in telnes`);
-    sub.dataset.tr = ''; // (the app's words)
-    $('detailSub').replaceChildren(sub);
+    Playlists.says({ songs: m.songs.length, secs: secsOf(m), note: m.auto ? 'Your most played songs of the last 30 days.' : 'Mixed, kept in telnes.' });
     const c = coverOf(m);
     $('detailArt').hidden = !(c && c.url);
     if (c && c.url) setCover($('detailArt'), c.url, 680, c.video);
@@ -185,8 +155,9 @@ const Mixes = (() => {
     $('detailDelete').setAttribute('aria-label', 'Delete playlist');
     $('detailDelete').onclick = () => askConfirm({
       title: 'Delete this mixed playlist?', text: `"${m.name}" is kept in telnes only, so it will be gone for good. The songs stay on YouTube Music and Spotify.`, yes: 'Delete playlist',
-      run: async () => ({ ok: true }), done: () => { if (run && run.id === m.id) stop(); save(all().filter((x) => x.id !== m.id)); goBack(); },
+      run: async () => ({ ok: true }), done: () => { if (run && run.id === m.id) stop(); save(all().filter((x) => x.id !== m.id)); Playlists.forget('m:' + m.id); goBack(); },
     });
+    Playlists.markPage();
     if (!m.songs.length) {
       $('detailBody').replaceChildren(emptyState('No songs yet', 'Press Add to playlist on any song, from YouTube Music or Spotify, and pick this one.'));
       return;
@@ -243,7 +214,8 @@ const Mixes = (() => {
 
   const listeners = [];
   function changed() {
-    renderLibrary();
+    Playlists.drawBar();
+    Playlists.render();
     listeners.forEach((f) => f());
     if (current === 'detail' && detailItem && detailItem.mix) fill(detailItem, $('view-detail').scrollTop);
   }
@@ -407,5 +379,5 @@ const Mixes = (() => {
     });
   }
 
-  return { fill, fillAdd, savedIn, setIn, list: all, shown, upcoming, jumpTo, handOver, carryOn, coverOf, play, open, onChange(fn) { listeners.push(fn); }, entryOfNow, entryOfVideo, renderLibrary, onState, onSpotifyPlayed, onKey, onPlayAsked, get playing() { return !!run; }, get playingName() { return run ? run.name : ''; }, get running() { return run ? { at: run.at, count: run.songs.length, songs: run.songs } : null; } };
+  return { fill, fillAdd, askName, newMix, savedIn, setIn, list: all, shown, upcoming, jumpTo, handOver, carryOn, coverOf, play, open, onChange(fn) { listeners.push(fn); }, entryOfNow, entryOfVideo, onState, onSpotifyPlayed, onKey, onPlayAsked, get playing() { return !!run; }, get playingName() { return run ? run.name : ''; }, get running() { return run ? { id: run.id, at: run.at, count: run.songs.length, songs: run.songs } : null; } };
 })();

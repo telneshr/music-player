@@ -36,13 +36,13 @@ const Motion = (() => {
     entrance = fade(target.closest('.view'), 220);
     const r = target.getBoundingClientRect(), start = from.rect;
     if (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) !== target) return;
-    const copy = new Image();
+    const copy = new Image(), look = getComputedStyle(target);
     copy.alt = '';
     copy.src = from.src;
     Object.assign(copy.style, {
-      position: 'fixed', pointerEvents: 'none', zIndex: '100', objectFit: 'cover',
+      position: 'fixed', pointerEvents: 'none', zIndex: '100', objectFit: look.objectFit, // (a Spotify cover stays whole)
       left: r.x + 'px', top: r.y + 'px', width: r.width + 'px', height: r.height + 'px',
-      borderRadius: '10px', transformOrigin: 'top left'
+      borderRadius: look.borderRadius, transformOrigin: 'top left'
     });
     document.body.append(copy);
     const duration = 320;

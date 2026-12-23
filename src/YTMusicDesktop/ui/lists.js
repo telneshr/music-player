@@ -139,7 +139,7 @@ const Lists = (() => {
     if (query.kind === 'add' || query.kind === 'remove') {
       const key = 'browse:VL' + query.playlistId;
       refresh(key, { kind: 'browse', browseId: 'VL' + query.playlistId }, { maxAge: 0 });
-    } else if (query.kind === 'create') {
+    } else if (query.kind === 'create' || query.kind === 'rename') {
       refresh('playlists', { kind: 'playlists' }, { maxAge: 0 });
     } else if (query.kind === 'deletePlaylist' || query.kind === 'removeFromLibrary') {
       forget('browse:VL' + query.playlistId);

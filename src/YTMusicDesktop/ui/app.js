@@ -155,8 +155,8 @@ const stored = (key, fallback) => {
 let testCopy = false; // (set by a test copy, which shares the real data folder)
 const store = (key, value) => { if (testCopy) return; try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-// Whether Spotify's covers may be blurred, cropped and covered like any other. Off unless the person
-// turned it on in Settings, past its warning.
+// Whether Spotify may be treated like any other: its covers blurred, cropped and covered, and its playlists
+// standing among the others (playlists.js). Off unless the person turned it on in Settings, past its warning.
 const SpotifyCovers = {
   free: stored('spotifyCovers', false) === true,
   set(on) {
@@ -166,6 +166,9 @@ const SpotifyCovers = {
     refreshAmbient();
     PlayingScreen.recolour();
     if (homeRequest) renderHome(homeShelves, homeRequest);
+    Playlists.drawBar();
+    Playlists.render();
+    Playlists.markPage();
   },
 };
 
@@ -1073,7 +1076,7 @@ function applyState(s) {
 
   if (!homeLocalReady) { homeLocalReady = true; if (typeof Mixes !== 'undefined') Mixes.onChange(renderHomeLocal); renderHomeLocal(); }
   if (s.signedIn && !homeLoaded) { homeLoaded = true; loadHome(); loadRailLists(); }
-  if (real) Stats.note(s);
+  if (real) { Stats.note(s); Playlists.onState(s); }
   updateControls(s, dj);
   if (typeof PlayingScreen !== 'undefined') PlayingScreen.onState(s, dj);
 }
@@ -1330,13 +1333,15 @@ function goBack() {
   // These screens still hold the last one opened, so only a different one is fetched again.
   if (last.view === 'detail' && last.item !== detailItem) { fillDetail(last.item, last.scroll); return; }
   if (last.view === 'artist' && last.item !== artistItem) { fillArtist(last.item, last.scroll); return; }
-  const returning = current === 'detail' && last.artId && last.artId === browseIdOf(detailItem);
+  const returning = current === 'detail' && last.artId && last.artId === itemKey(detailItem);
   const from = returning && Motion.snapshot($('detailArt'));
+  if (last.view === 'library') Playlists.comingBack();
   switchView(last.view);
   $('view-' + last.view).scrollTop = last.scroll;
   if (from) {
     const cards = all('#view-home :is(img.cardart, img.plart)');
-    const target = cards.find(img => img.coverItem && browseIdOf(img.coverItem) === last.artId && Motion.inSight(img)); // (a tile made again just now has no picture yet)
+    const target = last.view === 'library' ? Playlists.coverOf(last.artId)
+      : cards.find(img => img.coverItem && itemKey(img.coverItem) === last.artId && Motion.inSight(img)); // (a tile made again just now has no picture yet)
     Motion.connect(from, target);
   }
 }
@@ -1352,14 +1357,14 @@ function switchView(name) {
   all('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
   // The menu button lights up for the screens only the menu leads to.
   $('navButton').classList.toggle('on', name === 'stats' || name === 'settings' || name === 'downloads');
-  all('.raillist').forEach((b) => b.classList.toggle('on', name === 'detail' && !!detailItem && browseIdOf(detailItem) === b.dataset.id));
+  Playlists.markBar();
   // The box stays on screen everywhere, and coming back to the window shouldn't reopen Search.
   if (name !== 'search' && document.activeElement === $('q')) $('q').blur();
   $('bar').hidden = name === 'playing';
   refreshAmbient();
   if (name === 'library') {
-    if (!libraryLoaded) loadLibrary(); else Mixes.renderLibrary();
-    SpLists.render();
+    if (!libraryLoaded) loadLibrary();
+    Playlists.shown();
     refreshHomeSpotify();
   }
   if (name === 'home') {
@@ -1400,7 +1405,7 @@ function load(query, target, after, options = {}) {
     });
     return;
   }
-  target.replaceChildren(make('p', 'note', 'Loading…'));
+  if (!options.take) target.replaceChildren(make('p', 'note', 'Loading…'));
   pending.set(reqId, { target, after, options, path });
   send('fetch', 0, JSON.stringify({ ...query, reqId }));
   if (key) Lists.refresh(key, query);
@@ -1415,6 +1420,7 @@ function applyData(m) {
   if (req.onAnswer) { req.onAnswer(m); return; }
   // Going back quickly can leave an older answer arriving after the screen moved on.
   if (req.target.dataset.req !== String(m.reqId)) return;
+  if (req.options.take) { req.options.take(m); return; } // (the asker draws it: the Playlists page)
   if (!m.ok && req.options.home) { req.target.replaceChildren(); homeYtFailed(); return; } // (Home's rows just stay away)
   if (!m.ok) {
     req.target.replaceChildren(make('p', 'note', m.offline ? 'You\'re offline. Your downloads still play.' : 'Could not load this. Try again in a moment.'));
@@ -1462,6 +1468,9 @@ function addLoadMore(list, token, path, addItems, extra = {}) {
 }
 
 const isArtistItem = (item) => /^(UC|MPLA)/.test(browseIdOf(item));
+
+// What a playlist's or album's page is known by: the same keys Home's entries have.
+const itemKey = (item) => (!item ? '' : item.mix ? 'm:' + item.mix : item.sp ? 'sp:' + item.sp : browseIdOf(item) ? 'l:' + browseIdOf(item) : '');
 
 function openItem(item, origin) {
   const e = item.endpoint;
@@ -2781,35 +2790,16 @@ all('[data-add]').forEach((b) => {
 // How words are compared, and what a search's results are sorted by, is in searchrank.js.
 const { plainWords, songsFirst } = SearchRank;
 
-function hideButton(item, wrap) {
-  const b = make('button', 'hide', 'Hide');
-  b.type = 'button';
-  b.setAttribute('aria-label', 'Hide ' + item.title + ' from this library');
-  b.addEventListener('click', () => {
-    hiddenPlaylists = [...new Set([...hiddenPlaylists, item.endpoint.browseEndpoint.browseId])];
-    store('hiddenPlaylists', hiddenPlaylists);
-    wrap.remove();
-    showHiddenNote();
-    showRailLists();
-  });
-  return b;
-}
-
 const isHidden = (i) => hiddenPlaylists.includes(i.endpoint && i.endpoint.browseEndpoint && i.endpoint.browseEndpoint.browseId);
 
-function libraryCard(item) {
-  const wrap = make('div', 'cardwrap');
-  wrap.append(card(item), hideButton(item, wrap));
-  return wrap;
-}
-
-// Your playlists on the bar, as covers: the same list and the same hiding as the Library.
+// Your playlists on YouTube Music: for the left bar and the Playlists page (playlists.js), and for Home.
 const PRELOAD_AFTER_MS = 3000;
 let railItems = [];
 function loadRailLists() {
   const take = (entry) => {
     railItems = entry.shelves.flatMap((s) => s.items).filter((i) => browseIdOf(i));
-    showRailLists();
+    Playlists.drawBar();
+    Playlists.render();
     renderHomeLocal();
   };
   Lists.ready.then(() => {
@@ -2820,6 +2810,7 @@ function loadRailLists() {
       first: true,
       listener: (fresh, changed) => {
         if (changed) take(fresh);
+        Playlists.fresh(railItems);
         // Once Home has had its turn, the rest gets ready in the background.
         setTimeout(() => Lists.preload(railItems.filter((i) => !isHidden(i))), PRELOAD_AFTER_MS);
         // The Library's albums are kept ready by then: they can fill Quick picks too.
@@ -2827,24 +2818,6 @@ function loadRailLists() {
       },
     });
   });
-}
-
-function showRailLists() {
-  $('railLists').replaceChildren(...railItems.filter((i) => !isHidden(i)).map((item) => {
-    const b = make('button', 'raillist');
-    b.type = 'button';
-    b.dataset.id = browseIdOf(item);
-    b.title = item.title;
-    b.setAttribute('aria-label', item.title);
-    b.classList.toggle('on', current === 'detail' && !!detailItem && browseIdOf(detailItem) === b.dataset.id);
-    b.addEventListener('click', () => openItem(item));
-    attachMenu(b, item);
-    const img = make('img');
-    img.alt = '';
-    setItemCover(img, item, 120);
-    b.append(img);
-    return b;
-  }));
 }
 
 // What you asked YouTube to stop showing stays off Home here, even if YouTube offers it again.
@@ -3157,6 +3130,7 @@ function refreshHomeSpotify() {
       .map((p) => ({ id: p.id, name: p.name, art: safeArt(p.art) || '', count: Number(p.count) || 0 }));
     homeSpotify = { v: SP_HOME_V, at: Date.now(), lists };
     store('homeSpotify', homeSpotify);
+    Playlists.drawBar();
     renderHomeLocal();
   }).catch(() => {}).finally(() => { spHomeAsking = false; SpLists.render(); });
 }
@@ -3417,10 +3391,8 @@ function renderShelf(shelf, options, path) {
   const opens = shelf.items.filter((i) => i.endpoint && i.endpoint.browseEndpoint).length;
   let list, addItems;
   if (opens > shelf.items.length / 2) {
-    // Only a couple to show? They get wide cards rather than leaving a gap beside them.
-    const few = options.library && shelf.items.filter((i) => !isHidden(i)).length <= 2;
-    list = make('div', options.library ? (few ? 'grid few' : 'grid') : options.tracks ? 'grid' : 'cards');
-    addItems = (items) => list.append(...(options.library ? items.filter((i) => !isHidden(i)).map(libraryCard) : items.map(card)));
+    list = make('div', options.library || options.tracks ? 'grid' : 'cards');
+    addItems = (items) => list.append(...(options.library ? items.filter((i) => !isHidden(i)).map(Playlists.albumCard) : items.map(card)));
   } else if (options.tracks) {
     list = make('div', 'tracks');
     let number = 0;
@@ -3438,15 +3410,16 @@ function renderShelf(shelf, options, path) {
 }
 
 function openDetail(item, origin) {
-  const from = current === 'home' && !item.mix && Motion.snapshot(origin);
+  const from = (current === 'library' || (current === 'home' && browseIdOf(item))) && Motion.snapshot(origin);
   rememberScreen();
-  if (from) visited.at(-1).artId = browseIdOf(item);
+  if (from) visited.at(-1).artId = itemKey(item);
   fillDetail(item);
   if (from) Motion.connect(from, $('detailArt'));
 }
 
 function fillDetail(item, scrollTo = 0) {
-  $('detailRename').hidden = $('detailLink').hidden = $('detailSpotify').hidden = true;
+  $('detailRename').hidden = $('detailLink').hidden = $('detailSpotify').hidden = $('detailPair').hidden = $('detailMake').hidden = $('detailMore').hidden = true;
+  $('detailLast').textContent = '';
   $('detailPlay').hidden = $('detailShuffle').hidden = $('detailPlay').disabled = $('detailShuffle').disabled = false;
   if (item.mix) { Mixes.fill(item, scrollTo); return; }
   if (item.sp) { SpPage.fill(item, scrollTo); return; }
@@ -3471,8 +3444,10 @@ function fillDetail(item, scrollTo = 0) {
   const playlistKey = browseId.replace(/^VL/, '');
   $('detailDelete').hidden = true;
   Downloads.showList('');
+  Playlists.markPage();
   load({ kind: 'browse', browseId, params: item.endpoint.browseEndpoint.params }, $('detailBody'), (shelves, editable, header, listDownload) => {
-    Downloads.showList(listDownload || '', item.title, Math.max(shelves.reduce((sum, s) => sum + s.items.length, 0), Downloads.songsIn(item.subtitle)));
+    // (YouTube's page doesn't offer it for the person's own playlists; telnes can download any, as its menus do.)
+    Downloads.showList(listDownload || (isPlaylist && shelves.some((s) => s.items.length) ? playlistKey : ''), item.title, Math.max(shelves.reduce((sum, s) => sum + s.items.length, 0), Downloads.songsIn(item.subtitle)));
     // Opened from a link, the page itself says what it looks like.
     if (header) {
       if (!item.art && header.art && !Covers.has(id)) {
@@ -3489,6 +3464,8 @@ function fillDetail(item, scrollTo = 0) {
     $('detailFilterBox').hidden = shown < 12 && !shelves.some((s) => s.more);
     // A playlist of the person's own can be linked with a Spotify playlist (pllink.js).
     if (isPlaylist && !item.notYours) PlLink.showFor(item, editable);
+    $('detailRename').hidden = !isPlaylist || !editable || playlistKey === 'LM' || !!item.notYours;
+    $('detailRename').onclick = () => Playlists.rename(item);
     // Liked songs is a built-in list, so it can't be deleted.
     if (isPlaylist && playlistKey !== 'LM' && !item.notYours) {
       $('detailDelete').hidden = false;
@@ -3504,6 +3481,13 @@ function fillDetail(item, scrollTo = 0) {
       });
     }
     const songs = shelves.flatMap((s) => s.items).filter((i) => !(i.endpoint && i.endpoint.browseEndpoint));
+    // Your own: how many songs and how long. (Somebody else's keeps YouTube's line, which says whose it is.)
+    if (isPlaylist && (editable || playlistKey === 'LM')) {
+      const whole = !shelves.some((s) => s.more), secs = songs.map((i) => lengthIn(i.time) || lengthIn(i.subtitle));
+      const count = whole ? songs.filter((i) => i.id).length : Downloads.songsIn((header && header.subtitle) || item.subtitle);
+      if (count) Playlists.says({ songs: count, secs: whole && secs.every(Boolean) ? secs.reduce((a, b) => a + b, 0) : 0 });
+    }
+    Playlists.markPage();
     // An album (not a playlist, and without a cover made here) may have an animated cover.
     const albumArtist = ((item.artists || [])[0] || {}).name;
     if (browseId.startsWith('MPRE') && !Covers.has(id) && albumArtist && songs.length && detailItem === item) {
@@ -3585,6 +3569,7 @@ function afterPlaylistGone() {
   visited = visited.filter((v) => !v.item || browseIdOf(v.item) !== goneId);
   PlLink.forget(goneId.replace(/^VL/, ''));
   detailItem = null;
+  Playlists.forget('l:' + goneId);
   switchView('library');
   loadLibrary();
   loadHome();
@@ -3592,22 +3577,19 @@ function afterPlaylistGone() {
 }
 
 let libraryLoaded = false;
+// What the Playlists page shows (playlists.js draws the playlists; the other two tabs are lists as anywhere).
 function loadLibrary() {
   libraryLoaded = true;
-  Mixes.renderLibrary();
-  load({ kind: 'playlists' }, $('libPlaylists'), null, {
-    library: true,
-    empty: ['No playlists yet', 'Playlists you make or save on YouTube Music show up here.', { label: 'Search for music', run: () => Search.focus() }],
-  });
-  // Sections only appear when they have something in them.
-  load({ kind: 'albums' }, $('libAlbums'), (shelves) => { $('libAlbumsWrap').hidden = !shelves.length; }, { library: true });
+  load({ kind: 'playlists' }, $('libAll'), null, { take: Playlists.took });
+  loadAlbums();
   loadHistory();
-  load({ kind: 'liked' }, $('libLiked'), null, { tracks: true, empty: ['No liked songs yet', 'Press the heart on a song to keep it here.'] });
-  showHiddenNote();
+}
+function loadAlbums() {
+  load({ kind: 'albums' }, $('libAlbums'), null, { library: true, empty: ['No albums yet', 'Albums you save on YouTube Music show up here.', { label: 'Search for music', run: () => Search.focus() }] });
 }
 
 function loadHistory() {
-  load({ kind: 'history' }, $('libHistory'), (shelves) => { $('libHistoryWrap').hidden = !shelves.length; }, { limit: 12, history: true });
+  load({ kind: 'history' }, $('libHistory'), null, { limit: 60, history: true, empty: ['Nothing played yet', 'Songs you play on YouTube Music show up here.'] });
 }
 
 // ---------- taking a song off your YouTube history: only from its button or menu, after you confirm ----------
@@ -3635,18 +3617,11 @@ function historyRow(item) {
   return wrap;
 }
 
-function showHiddenNote() {
-  const n = hiddenPlaylists.length;
-  $('libHidden').hidden = n === 0;
-  $('libHidden').textContent = n === 1 ? '1 playlist hidden. Manage in Settings' : n + ' playlists hidden. Manage in Settings';
-}
-$('libHidden').addEventListener('click', () => showView('settings'));
-
 // ---------- settings screen ----------
 function showHiddenStatus() {
   const n = hiddenPlaylists.length;
   $('hiddenStatus').textContent = n === 0
-    ? 'Hover over a playlist in your Library and press Hide to remove it from this app. Nothing is deleted from your YouTube account.'
+    ? 'On the Playlists page, a playlist\'s "..." menu can hide it in telnes. Nothing is deleted from your YouTube account.'
     : n + (n === 1 ? ' playlist is' : ' playlists are') + ' hidden in this app. Nothing was deleted from your YouTube account.';
   $('showHidden').hidden = n === 0;
 }
@@ -3960,8 +3935,8 @@ $('spotifyCovers').addEventListener('change', () => {
   // Only the button in the window turns it on.
   box.checked = false;
   askConfirm({
-    title: 'Treat Spotify\'s covers like any other?',
-    text: 'Spotify asks apps to show its covers whole: not blurred, cropped or covered. telnes doesn\'t recommend turning this on. It\'s your own decision, and you are responsible for what comes of it, not telnes.',
+    title: 'Treat Spotify like any other?',
+    text: 'Spotify asks apps to show its covers whole, not blurred, cropped or covered, and to keep its playlists apart from those of other services. telnes doesn\'t recommend turning this on. It\'s your own decision, and you are responsible for what comes of it, not telnes.',
     yes: 'Turn it on', run: async () => ({ ok: true }), done: () => { box.checked = true; SpotifyCovers.set(true); },
   });
 });
@@ -4021,9 +3996,7 @@ $('discordGuide').addEventListener('click', () => send('openDiscordGuide'));
 $('showHidden').addEventListener('click', () => {
   hiddenPlaylists = [];
   store('hiddenPlaylists', hiddenPlaylists);
-  showHiddenStatus();
-  showRailLists();
-  if (libraryLoaded) loadLibrary();
+  Playlists.hiddenChanged();
 });
 
 // ---------- the window's buttons: this bar is the window's title bar (see TopBar.cs) ----------
@@ -4248,7 +4221,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'state') { applyState(m); Eq.check(m.eq); }
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
-  else if (m.type === 'spotifyPlayed') { if (!MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
+  else if (m.type === 'spotifyPlayed') { if (m.ok && !m.why && m.list) Playlists.noteHeard('sp:' + m.list); if (!MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
   else if (m.type === 'spotifyStuck') onSpotifyStuck(m);
   else if (m.type === 'spApi' || m.type === 'spPage') PlLink.answer(m);
   else if (m.type === 'spotifyFound') { if (!PlLink.onFound(m) && !onSpotifySaveFound(m) && !onSpotifyQueueFound(m)) onSpotifyFound(m); }

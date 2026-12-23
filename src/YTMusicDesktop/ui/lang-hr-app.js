@@ -175,12 +175,12 @@
       'Spotify stavi pjesmu u Omiljene pjesme kad je spremiš na playlistu. Isključeno: telnes je odmah opet makne, osim ako je već bila tamo.',
     'Colour of the words being sung': 'Boja riječi koje se pjevaju',
     'From the cover': 'S omota',
-    "Treat Spotify's covers like any other": 'Prikazuj Spotify omote kao i sve druge',
-    "Blurs, crops and covers them as telnes does with YouTube Music's. Spotify asks apps not to, so this isn't recommended.":
-      'Zamućuje ih, obrezuje i prekriva kao i one s YouTube Music. Spotify traži od aplikacija da to ne rade, pa se ne preporučuje.',
-    "Treat Spotify's covers like any other?": 'Prikazivati Spotify omote kao i sve druge?',
-    "Spotify asks apps to show its covers whole: not blurred, cropped or covered. telnes doesn't recommend turning this on. It's your own decision, and you are responsible for what comes of it, not telnes.":
-      'Spotify traži da aplikacije njegove omote prikazuju cijele: ne zamućene, obrezane ni prekrivene. telnes ne preporučuje da ovo uključiš. To je tvoja odluka i za posljedice odgovaraš ti, a ne telnes.',
+    'Treat Spotify like any other': 'Prikazuj Spotify kao i sve drugo',
+    "Its covers are blurred, cropped and covered as YouTube Music's are, and its playlists stand among the others. Spotify asks apps not to, so this isn't recommended.":
+      'Njegovi se omoti zamućuju, obrezuju i prekrivaju kao i oni s YouTube Music, a njegove playliste stoje među ostalima. Spotify traži od aplikacija da to ne rade, pa se ne preporučuje.',
+    'Treat Spotify like any other?': 'Prikazivati Spotify kao i sve drugo?',
+    "Spotify asks apps to show its covers whole, not blurred, cropped or covered, and to keep its playlists apart from those of other services. telnes doesn't recommend turning this on. It's your own decision, and you are responsible for what comes of it, not telnes.":
+      'Spotify traži da aplikacije njegove omote prikazuju cijele, ne zamućene, obrezane ni prekrivene, i da njegove playliste drže odvojeno od onih s drugih usluga. telnes ne preporučuje da ovo uključiš. To je tvoja odluka i za posljedice odgovaraš ti, a ne telnes.',
     'Turn it on': 'Uključi',
     'Blocks ads. Updates by itself. Turn it off if YouTube has problems.': 'Blokira oglase. Ažurira se sam. Isključi ga ako YouTube ima problema.',
 
@@ -297,8 +297,8 @@
     // ---------- Settings: Library and stats, App ----------
     'Hidden playlists': 'Skrivene playliste',
     'Show them again': 'Prikaži ih opet',
-    'Hover over a playlist in your Library and press Hide to remove it from this app. Nothing is deleted from your YouTube account.':
-      'Postavi pokazivač na playlistu u Biblioteci i pritisni Sakrij da je ukloniš iz ove aplikacije. Ništa se ne briše s tvog YouTube računa.',
+    'On the Playlists page, a playlist\'s "..." menu can hide it in telnes. Nothing is deleted from your YouTube account.':
+      'Na stranici Playliste izbornik „...“ uz playlistu može je sakriti u telnesu. Ništa se ne briše s tvog YouTube računa.',
     'Keep listening stats': 'Čuvaj statistiku slušanja',
     'Kept on this PC, never sent anywhere.': 'Čuva se na ovom računalu, nikamo se ne šalje.',
     'Remember when the music stopped': 'Zapamti kad je glazba stala',

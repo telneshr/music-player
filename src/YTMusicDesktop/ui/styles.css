@@ -186,10 +186,6 @@ body[data-playing=cards]:not(.biglyrics) .npl::-webkit-scrollbar-thumb { border-
 .explicit::before { content: 'E'; position: absolute; inset: 0; display: grid; place-items: center; color: var(--bg); font-size: 10px; font-weight: 800; line-height: 1; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 26px 20px; }
-.cardwrap { position: relative; min-width: 0; }
-.cardwrap .card { width: 100%; }
-.hide { position: absolute; top: 8px; right: 8px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; background: rgba(0, 0, 0, .78); opacity: 0; }
-.cardwrap:hover .hide, .hide:focus-visible { opacity: 1; }
 
 .tracks { display: flex; flex-direction: column; }
 .track.nonum { grid-template-columns: 56px minmax(0, 2fr) minmax(0, 1.2fr) 52px; padding-left: 8px; }
@@ -205,11 +201,6 @@ body[data-playing=cards]:not(.biglyrics) .npl::-webkit-scrollbar-thumb { border-
 .toptitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; font-size: 21px; font-weight: 800; letter-spacing: -.01em; }
 .topbtns { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 
-.detailgrid { display: grid; grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); gap: 32px; align-items: start; margin-top: 10px; }
-.detailgrid .head { position: sticky; top: 0; flex-direction: column; align-items: stretch; margin: 0; gap: 16px; }
-.detailgrid .headart { width: 100%; height: auto; aspect-ratio: 1; }
-.detailgrid .headtxt { flex: none; }
-.detailgrid .headtxt h1 { font-size: 30px; }
 .searchchips { margin: 16px 0 0; }
 .tabnote { align-self: center; margin-left: 6px; font-size: 13px; font-weight: 700; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -369,7 +360,6 @@ body[data-playing=cards]:not(.biglyrics) .npl::-webkit-scrollbar-thumb { border-
 .btn.primary:hover { background: var(--accent); filter: brightness(1.08); }
 .btn .fi { width: 22px; height: 22px; }
 
-#detailCover, #detailDelete { align-self: flex-start; }
 .btn.danger { color: #ff9a9a; }
 .btn.danger:hover { background: rgba(255, 92, 92, .18); }
 .editor.small { width: min(460px, calc(100vw - 48px)); }
@@ -631,36 +621,6 @@ input[data-volume]:active::-webkit-slider-thumb { width: 2px; }
 .track.nonum { grid-template-columns: 56px minmax(0, 2fr) minmax(0, 1.3fr) 84px 48px; }
 .plays { text-align: right; }
 
-/* ---------- library: everything at once ---------- */
-.libgrid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr); gap: 32px; align-items: start; }
-.libmain { min-width: 0; }
-.libmain .grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 22px 18px; }
-.libmain .grid.few { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; }
-.few .card { flex-direction: row; align-items: center; gap: 16px; padding: 12px; background: var(--panel); border-radius: 16px; }
-.few .card:hover { background: color-mix(in srgb, var(--panel), #fff 6%); }
-.few .card:hover .t1 { text-decoration: none; }
-.few .cardart { width: 96px; flex: none; }
-.few .t1 { font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
-.few .t2 { font-size: 14px; }
-/* Spotify's group: its covers as they are (its rules), so nothing on them, and no lift or shine. */
-.sechead { display: flex; align-items: center; gap: 10px; }
-.sechead .fi { flex: none; width: 22px; height: 22px; color: var(--text-2); }
-.secnote { margin: -8px 0 16px; }
-.spwrap { container-type: inline-size; }
-.spwrap .cardart { object-fit: contain; }
-.spwrap .card:hover .cardart { filter: none; translate: none; }
-.spwrap .txt { padding-right: 44px; }
-.spbring { position: absolute; top: calc(100cqw + 4px); right: 0; width: 40px; height: 40px; }
-.spbring.on { color: #1ed760; }
-.few .spwrap .txt { padding-right: 48px; }
-.few .spbring { top: calc(50% - 20px); right: 16px; }
-#libSpotify .skelcard .skelart { width: 100%; height: auto; aspect-ratio: 1; }
-.libside { position: sticky; top: 0; display: flex; flex-direction: column; min-width: 0; padding: 18px 10px 12px 18px; border-radius: 16px; background: var(--panel); }
-.libside .sec { margin-bottom: 10px; }
-.libscroll { max-height: calc(100vh - 300px); padding-right: 6px; }
-.libside .track { grid-template-columns: 26px 44px minmax(0, 1fr) 46px; }
-.libside .track .album { display: none; }
-.libside .rowacts { right: 54px; }
 .textbtn { display: block; margin-top: 12px; min-height: 32px; font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 .textbtn:hover { color: var(--text); }
 
@@ -788,10 +748,7 @@ img[src$="/sddefault.jpg"] { object-view-box: inset(12.5% 0); }
   body:not([data-cover=plain]) #view-playing.paused :is(img, video).npart { transform: scale(.975); }
 }
 
-/* ---------- playlist filter ---------- */
 .detailmain { min-width: 0; }
-.filterbox { margin-bottom: 12px; }
-.search.filter { height: 42px; border-radius: 999px; font-size: 14px; padding: 0 18px; }
 
 /* ---------- artist page: their picture, then their music ---------- */
 .artisthead { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 28px; margin: 10px 0 8px; }
@@ -1107,13 +1064,12 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
    small things, the default for larger ones); colours and fades never overshoot ("effects"). */
 :root { --spring-fast: cubic-bezier(.42, 1.67, .21, .9); --spring: cubic-bezier(.38, 1.21, .22, 1); --effects: cubic-bezier(.31, .94, .34, 1); }
 .app { animation: fadein .36s ease; }
-.nav, .row, .track, .addrow, .menuitem, .btn, .ib, .pb, .chip, .tab, .barnow, .topresult, .few .card, .stylepick, .themepick, .setnav button, .textbtn, .raillist, .homebtn, .back, .statslot, .wordlink, .rowacts, .hide {
+.nav, .row, .track, .addrow, .menuitem, .btn, .ib, .pb, .chip, .tab, .barnow, .topresult, .stylepick, .themepick, .setnav button, .textbtn, .raillist, .homebtn, .back, .statslot, .wordlink, .rowacts, .hide {
   transition: background-color .16s ease, color .16s ease, border-color .16s ease, filter .16s ease, opacity .16s ease, scale .14s var(--ease);
 }
 .cardart { transition: translate .24s var(--ease), filter .24s ease; }
 .card:hover .cardart { translate: 0 -4px; filter: brightness(1.08); }
 .cards { margin-top: -6px; padding-top: 6px; } /* room for that lift, as this row clips what sticks out */
-.few .card:hover .cardart { translate: none; }
 .pb:hover { scale: 1.05; }
 .raillist:hover { scale: 1.06; }
 .ib:active, .btn:active, .chip:active, .tab:active, .back:active, .homebtn:active { scale: .93; }
@@ -1161,7 +1117,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .choicelist:popover-open { animation: none; }
   .app, .nav.on .ic, [data-iplay], [data-ipause], .menu, .editor[open], .editor[open]::backdrop, .statbar, .addrow .t2 .ic { animation: none; }
   .ib, .btn, .chip, .tab, .pb, input[data-volume]::-webkit-slider-thumb { transition: none; }
-  .nav, .row, .track, .addrow, .menuitem, .btn, .ib, .pb, .chip, .tab, .barnow, .topresult, .few .card, .stylepick, .themepick, .setnav button, .textbtn, .raillist, .homebtn, .back, .statslot, .wordlink, .tsyncflag, .rowacts, .hide, .cardart { transition: none; }
+  .nav, .row, .track, .addrow, .menuitem, .btn, .ib, .pb, .chip, .tab, .barnow, .topresult, .stylepick, .themepick, .setnav button, .textbtn, .raillist, .homebtn, .back, .statslot, .wordlink, .tsyncflag, .rowacts, .hide, .cardart { transition: none; }
   .card:hover .cardart, .pb:hover, .raillist:hover, .ib:active, .btn:active, .chip:active, .tab:active, .back:active, .homebtn:active, .pb:active, .nav:active, .raillist:active { translate: none; scale: none; }
 }
 
@@ -1182,9 +1138,6 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 }
 
 @media (max-width: 1180px) {
-  .libgrid { grid-template-columns: minmax(0, 1fr); }
-  .libside { position: static; }
-  .libscroll { max-height: 460px; }
   .bartime { display: none; }
   .track.nonum { grid-template-columns: 56px minmax(0, 2fr) minmax(0, 1fr) 48px; }
   .track.nonum .plays { display: none; }
@@ -1219,11 +1172,9 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .track.nothumb { grid-template-columns: 26px minmax(0, 1fr) 46px; }
   .npl { --art: min(68vw, 40vh); }
   .npinfo, .seek, .flags, .npcontrols { width: 100%; }
-  .searchlay, .detailgrid { grid-template-columns: minmax(0, 1fr); }
-  .topresult, .detailgrid .head { position: static; }
+  .searchlay { grid-template-columns: minmax(0, 1fr); }
+  .topresult { position: static; }
   .topart { max-width: 160px; }
-  .detailgrid .headart { max-width: 240px; }
-  .hide { opacity: 1; }
 }
 .linkform { display: flex; gap: 8px; margin-top: 12px; }
 .linkform .text { flex: 1 1 auto; max-width: none; }
