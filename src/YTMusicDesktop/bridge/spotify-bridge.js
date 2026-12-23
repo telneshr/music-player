@@ -466,6 +466,9 @@
     if (!found) return;
     const hit = found.hit;
     if (!hit) return reply(false, 'notFound');
+    // (Playing already, as when it's clicked twice: its button says pause. It starts over. Without this it
+    // counted as a song that can't be played, and YouTube Music took over, 2026-12-23.)
+    if (playsHere() && pauseOn(hit)) { seekHere(0); return reply(true, '', hit.id); }
     const why = await startRow(hit, () => turn === playTurn);
     if (why !== null) reply(!why, why, hit.id);
   };
@@ -486,8 +489,11 @@
         if (again && hit.r.isConnected) again.click();
       }
     }
-    return still() ? 'notStarted' : null;
+    if (!still()) return null;
+    // (Heard, under a name that isn't the row's: the row itself says it's the one playing.)
+    return playsHere() && pauseOn(hit) ? '' : 'notStarted';
   };
+  const pauseOn = (hit) => [...hit.r.querySelectorAll('button')].some((b) => /^pause\b/i.test(b.getAttribute('aria-label') || ''));
 
   // ---------- a song of a playlist, played from that playlist (telnes' page of it: ui/sppage.js) ----------
   // Started from its row on the playlist's own page, as a click there does, so the rest of the playlist comes
@@ -542,7 +548,7 @@
       if (!still()) return;
       if (!hit) return reply(false, 'notFound');
       // (Playing already: its button says pause. It starts over, as clicking a song does.)
-      const on = [...hit.r.querySelectorAll('button')].some((b) => /^pause\b/i.test(b.getAttribute('aria-label') || ''));
+      const on = pauseOn(hit);
       if (on) seekHere(0);
       const why = on ? '' : await startRow(hit, still);
       if (why || !still()) return reply(false, why);

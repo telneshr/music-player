@@ -1517,9 +1517,12 @@ function dropSpotifyAsk() {
 }
 function spotifyFallBack(id) {
   if (!spotifyAsk || spotifyAsk.id !== id) return;
-  const e = spotifyAsk.e;
+  const { e, hit } = spotifyAsk;
   clearTimeout(spotifyAsk.timer);
   spotifyAsk = null;
+  // (Spotify plays it after all, only its answer was late or wrong: never the same song a second time from
+  // YouTube Music on top of it.)
+  if (hit && state.source === 'spotify' && state.playing && coreTitle(state.title || '') === coreTitle(hit.title)) return;
   send('play', 0, JSON.stringify(e));
 }
 // The same song on Spotify: name, an artist in common, length within 3 s. Spotify often lists a reissue
@@ -1599,8 +1602,11 @@ function onSpotifyFound(m) {
     return;
   }
   a.playing = true;
+  a.hit = hit;
   clearTimeout(a.timer);
-  a.timer = setTimeout(() => spotifyFallBack(a.id), 15000);
+  // (Spotify's page answers by itself, at the latest after about 23 s when it's slow: its album's page, then
+  // the start. Giving up sooner played the song from YouTube Music just as Spotify began.)
+  a.timer = setTimeout(() => spotifyFallBack(a.id), 25000);
   send('spotifyPlay', 0, JSON.stringify({ album: hit.album, track: hit.track, title: hit.title }));
 }
 // Spotify's answer to playing it: true when it was this one's.
