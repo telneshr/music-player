@@ -55,6 +55,20 @@ const CrateModel = (() => {
   // One song's name in the crate, however it was come by. (A Spotify row's id is only its place in the queue.)
   const keyOf = (x) => (x.spotify ? 'sp|' + fold(x.title) : String(x.id || x.key || x.title));
   const same = (a, b) => (a.spotify || b.spotify ? fold(a.title) === fold(b.title) : !!a.id && a.id === b.id);
+  // The same song on the two services, which write its name in their own ways: "Song [Radio Version]" and
+  // "Song - Radio Version", or with the guest named in one of them. Only for leaving out what already stands there.
+  const words = (s) => String(s || '').normalize('NFKD').toLowerCase().replace(/\p{M}|['’`]/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const plainName = (t) => words(String(t || '').replace(/[([]\s*(?:feat\.?|ft\.?|featuring|with)\s[^)\]]*[)\]]/gi, ' ').replace(/\s(?:feat\.|ft\.|featuring)\s[^()[\]]*/gi, ' '))
+    .filter((w) => !/^(?:official|music|video|audio|lyrics?|remaster(?:ed)?|version)$/.test(w)).join(' ');
+  function twin(a, b) {
+    if (same(a, b)) return true;
+    const name = plainName(a.title);
+    if (!name || name !== plainName(b.title)) return false;
+    const mine = words(a.artist), theirs = words(b.artist);
+    return !mine.length || !theirs.length || mine.some((w) => w.length > 1 && theirs.includes(w));
+  }
+  // The list without the song at the front, and with each song once.
+  const others = (list, song) => (list || []).reduce((kept, x) => ((song && twin(x, song)) || kept.some((k) => twin(x, k)) ? kept : [...kept, x]), []);
   const from = (list, what) => list.map((x) => ({ ...x, from: what }));
 
   // Where the song stands in the queue (the row marked as playing first: a queue can hold a song twice).
@@ -70,13 +84,16 @@ const CrateModel = (() => {
     const song = o.song && o.song.title ? o.song : null;
     if (!song) {
       for (const [what, list] of [['picks', o.picks], ['recent', o.recent], ['listen', o.listen], ['lists', o.lists]]) {
-        if (list && list.length) return { mode: 'pick', next: what, front: from(list.slice(0, 1), what)[0], back: from(list.slice(1, MOST + 1), what) };
+        if (list && list.length) {
+          const each = what === 'lists' ? list : others(list, null); // (two playlists may have one name)
+          return { mode: 'pick', next: what, front: from(each, what)[0], back: from(each.slice(1, MOST + 1), what) };
+        }
       }
       return { mode: o.waiting ? 'loading' : 'empty', next: '', front: null, back: [] };
     }
     const queue = o.queue || [];
     let back = [], next = '';
-    const picks = (o.picks || []).filter((x) => !same(x, song));
+    const picks = others(o.picks, song);
     if (picks.length) { // (chosen in Settings: songs to try, whatever comes next)
       back = from(picks, 'picks');
       next = 'picks';
@@ -100,21 +117,20 @@ const CrateModel = (() => {
     }
     if (!back.length) { // nothing coming: the songs played lately stand there, and are called that
       next = next === 'queue' || next === 'mix' ? 'last' : 'recent';
-      back = from((o.recent || []).filter((x) => !same(x, song)), 'recent');
+      back = from(others(o.recent, song), 'recent');
     }
     return { mode: 'song', next, front: song, back: back.slice(0, MOST) };
   }
 
   // The words beside the song: what's after it, or what the record pointed at is (`i` from 1; 0 for none).
-  // [the small line, the name, whether the name is telnes' own words]
+  // [the small line, the name]
   const FROM_WHERE = { recent: 'Played lately', last: 'Played lately', listen: 'Listen again', picks: 'Recommended', lists: 'Your playlists', kept: 'From the same playlist' };
   function after(crate, i) {
     const x = crate.back[(i || 1) - 1];
-    if (crate.next === 'queue' || crate.next === 'mix') return x ? [i > 1 ? `In ${i} songs` : 'Next', x.title, false] : ['', '', false];
-    if (i && x) return [x.why || FROM_WHERE[crate.next] || '', x.title, false];
-    if (crate.next === 'picks') return [x && x.why ? 'Made by telnes' : 'Recommended', 'Pick a record', true];
-    if (crate.next === 'last') return ['Last song in the queue', crate.back.length ? 'Or pick a record' : '', true];
-    return crate.back.length ? ['Or start anywhere', 'Pick a record', true] : ['', '', false];
+    if (crate.next === 'queue' || crate.next === 'mix') return x ? [i > 1 ? `In ${i} songs` : 'Next', x.title] : ['', ''];
+    if (i && x) return [FROM_WHERE[crate.next] || '', x.title];
+    if (crate.next === 'picks') return ['Recommended', ''];
+    return [crate.next === 'last' ? 'Last song in the queue' : '', ''];
   }
 
   // Your playlists in the tiles: the one playing first, then those opened lately, then the rest as they came.
@@ -202,20 +218,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     return picks;
   }
 
-  // "Made by telnes": worked out on this PC from the listening stats (ownpicks.js). One list for the day.
-  let ownFor = null, ownDay = '', own = [];
-  function madeHere() {
-    if (typeof Stats === 'undefined' || !Stats.on) return [];
-    const sp = $('spotifyOn').checked, day = new Date().toLocaleDateString('sv') + (sp ? '' : ' without Spotify');
-    if (own.length && ownFor === Stats.songs() && ownDay === day) return own;
-    own = OwnPicks.choose(Stats.taste().filter((x) => (sp || !isSpotifyId(x.id)) && !hiddenFromHome(x)), day, CrateModel.MOST + 2).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }));
-    ownFor = Stats.songs();
-    ownDay = day;
-    return own;
-  }
-  // (With new songs between them, when those are switched on: newsongs.js.)
-  const withNew = () => { const known = madeHere(), fresh = known.length ? NewSongs.now() : []; return fresh.length ? NewSongsModel.mix(known, fresh) : known; };
-  const PICKS = { picks: recommended, own: withNew };
+  const PICKS = { picks: recommended };
 
   function inputs() {
     const song = playingSong();
@@ -263,7 +266,6 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     else if (x.from === 'mix') Mixes.jumpTo(x.at);
     else if (x.entry) x.entry.open();
     else if (x.item) { const e = entryOfItem(x.item); (browseIdOf(x.item) ? e.open : e.play)(); }
-    else if (x.isNew) NewSongs.play(x);
     else songEntry(x).play();
   }
 
@@ -375,9 +377,11 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   function stand() {
     const at = standing.indexOf(out);
     const places = (at >= 0 && CrateModel.slide(rest, at, space.f, space.width)) || rest;
+    box.classList.toggle('pulled', places !== rest);
     standing.forEach((b, i) => {
       const p = places[i];
       b.classList.toggle('out', places !== rest && i === at);
+      b.style.setProperty('--size', p.size);
       b.style.setProperty('--under', (p.under * 100).toFixed(1) + '%');
       b.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.size})`;
     });
@@ -415,13 +419,12 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   }
 
   function words(i = 0) {
-    const [line, name, own] = CrateModel.after(shown, i);
+    const [line, name] = CrateModel.after(shown, i);
     const after = $('crateAfter'), what = $('crateNext');
     setText(after, line);
-    what.toggleAttribute('data-notr', !own);
-    const text = own ? name : latinName(name);
+    const text = latinName(name);
     setText(what, text);
-    what.title = own ? '' : text;
+    what.title = text;
   }
 
   function draw(width, f) {
@@ -484,7 +487,6 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   $('homeCovers').addEventListener('change', () => {
     settings.homeCovers = $('homeCovers').value;
     store('homeCovers', settings.homeCovers);
-    if (settings.homeCovers === 'own' && !madeHere().length) toast(Stats.on ? 'Made by telnes needs a few more songs. Until then the covers show what\'s up next.' : 'Made by telnes needs listening stats, which are turned off in Settings.');
   });
 
   const startPick = () => {

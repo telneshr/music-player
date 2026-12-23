@@ -83,11 +83,11 @@ test('waiting to carry on: the playlist it came from, when the queue is somethin
 
 test('the words beside the song', () => {
   const crate = stack({ song: song('a'), queue: queue(['a', 'b', 'c'], 0) });
-  assert.deepEqual(C.after(crate, 0), ['Next', 'Song b', false]);
-  assert.deepEqual(C.after(crate, 2), ['In 2 songs', 'Song c', false]);
+  assert.deepEqual(C.after(crate, 0), ['Next', 'Song b']);
+  assert.deepEqual(C.after(crate, 2), ['In 2 songs', 'Song c']);
   const pick = stack({ recent: [song('a'), song('b')] });
-  assert.deepEqual(C.after(pick, 0), ['Or start anywhere', 'Pick a record', true]);
-  assert.deepEqual(C.after(pick, 1), ['Played lately', 'Song b', false]);
+  assert.deepEqual(C.after(pick, 0), ['', '']);
+  assert.deepEqual(C.after(pick, 1), ['Played lately', 'Song b']);
 });
 
 test('records stand on one floor, inside the crate, each further right than the one in front', () => {
@@ -152,11 +152,22 @@ test('a record pointed at slides out whole, and the others stay in sight', () =>
   assert.equal(C.slide(C.layout(500, 278, [{}, {}], false), 0, 278, 500), null);
 });
 
+test('the song at the front does not stand behind itself under the other service\'s name for it', () => {
+  const front = { id: 'sp:x', title: '(All Those) Paper Boats - Radio Version', artist: 'Demo Band, Other', spotify: true };
+  const list = [{ id: 'a', title: '(All Those) Paper Boats [Radio Version]', artist: 'Demo Band & Other' }, { id: 'b', title: 'Paper Boats', artist: 'Demo Band' },
+    { id: 'c', title: 'Paper Boats (feat. Other)', artist: 'Demo Band' }, { id: 'd', title: 'Paper Boats', artist: 'Somebody Else' }, { id: 'e', title: 'Paper Boats (Remix)', artist: 'Demo Band' }];
+  const ids = (r) => r.back.map((x) => x.id);
+  assert.deepEqual(ids(stack({ song: front, picks: list })), ['b', 'd', 'e']);
+  assert.deepEqual(ids(stack({ song: front, recent: list })), ['b', 'd', 'e']);
+  const pick = stack({ song: null, picks: list });
+  assert.deepEqual([pick.front.id, ...ids(pick)], ['a', 'b', 'd', 'e']);
+});
+
 test('recommendations, when chosen, stand there instead of what comes next', () => {
   const song = { id: 'a', title: 'A' }, queue = [{ id: 'a', title: 'A', selected: true }, { id: 'b', title: 'B' }];
   const r = stack({ song, queue, picks: [{ id: 'a', title: 'A' }, { id: 'x', title: 'X' }, { id: 'y', title: 'Y' }] });
   assert.deepEqual(r.back.map((x) => [x.title, x.from]), [['X', 'picks'], ['Y', 'picks']]);
-  assert.deepEqual(C.after(r, 2), ['Recommended', 'Y', false]);
+  assert.deepEqual(C.after(r, 2), ['Recommended', 'Y']);
   assert.equal(stack({ song, queue, picks: [] }).next, 'queue'); // none known: what comes next
   assert.equal(stack({ song: null, picks: [{ id: 'x', title: 'X' }], recent: [{ id: 'r', title: 'R' }] }).front.title, 'X');
 });

@@ -27,6 +27,11 @@
 /* The one pointed at slides out whole (crate.js). Where there's no room for that, it only lifts. */
 .crate.browsing .sleeve { transition-duration: .34s; }
 .sleeve.out .shade { opacity: 0; }
+/* Pulled out like a record: to the right first, then down a little. The words under it make room. */
+.crate { --drop: 34px; }
+.sleeve.out .face { translate: 0 calc(var(--drop) / var(--size, 1)); transition: translate .32s var(--ease) .18s; }
+.cratethen { transition: translate .2s var(--ease); }
+.crate.pulled + .cratecap .cratethen { translate: 0 26px; transition: translate .32s var(--ease) .18s; }
 .crate:not(.slides) .sleeve:is(:hover, :focus-visible) .shade { opacity: 0; }
 .crate:not(.slides) .sleeve:is(:hover, :focus-visible) .face { translate: 0 -14px; }
 .sleeve:focus-visible { outline: none; }
@@ -106,5 +111,5 @@
 .pltiles.cards .plskel { height: auto; aspect-ratio: .8; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sleeve, .sleeve.leaving, .face, .sleeve .shade, .plopen, .plplay { transition: none; }
+  .sleeve, .sleeve.leaving, .face, .sleeve.out .face, .sleeve .shade, .cratethen, .crate.pulled + .cratecap .cratethen, .plopen, .plplay { transition: none; }
 }

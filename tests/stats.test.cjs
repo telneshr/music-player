@@ -46,9 +46,8 @@ function database() {
   return db;
 }
 
-function load(data, { db = database(), testCopy = false, quota = Infinity, homeCovers = 'next' } = {}) {
+function load(data, { db = database(), testCopy = false, quota = Infinity } = {}) {
   const saved = new Map(data ? [['telnes.stats', JSON.stringify(data)]] : []);
-  saved.set('telnes.homeCovers', JSON.stringify(homeCovers));
   const rows = [], clicks = {}, asked = [], played = [];
   const element = () => ({
     classList: { add() {}, toggle() {} }, style: {}, dataset: {}, children: [], checked: false,
@@ -271,24 +270,4 @@ test('counted since the first day kept, in the storage or the older days', async
   const db = database();
   db.rows.set(day(200), {});
   assert.equal(await load({ songs: {}, days: { [day(3)]: {} } }, { db }).stats.since(), day(200));
-});
-
-test('what "Made by telnes" goes by: plays, lately, days since, one song on both services', () => {
-  const sp = 'sp:' + 'a'.repeat(22) + ':Same Song';
-  const app = load({ songs: { y: song('Same Song', 'Demo Band', 100, 2), [sp]: song('Same Song', 'Demo Band', 60, 3, { k: 1 }), o: song('Old', 'Demo Band', 9, 1) },
-    days: { [day(40)]: { y: [100, 2] }, [day(2)]: { [sp]: [60, 3] } } });
-  const list = plain(app.stats.taste());
-  assert.deepEqual(list.map((x) => [x.id, x.plays, x.late, x.skips, x.last]), [['y', 5, 3, 1, 2], ['o', 1, 0, 0, 999]]);
-});
-
-test('a skip is noticed only while "Made by telnes" is chosen', async () => {
-  const skipIn = async (choice) => {
-    const app = load(null, { homeCovers: choice });
-    await app.hear('a', 'First', 'Demo Band', 8);
-    await app.hear('b', 'Second', 'Demo Band', 40); // (counted as played)
-    await app.hear('c', 'Third', 'Demo Band', 4);
-    return ['a', 'b', 'c'].map((id) => app.saved().songs[id].k || 0);
-  };
-  assert.deepEqual(await skipIn('own'), [1, 0, 0]);
-  assert.deepEqual(await skipIn('next'), [0, 0, 0]);
 });
