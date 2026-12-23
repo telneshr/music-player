@@ -669,6 +669,7 @@
 
     // ----- queue, Spotify queue -----
     [/^Playing next: (.+)$/, (m, n) => 'Sljedeće svira: ' + n],
+    [/^Playing from song radio$/, () => 'Svira s radija pjesme'],
     [/^Playing from (.+)$/, (m, n) => 'Svira s playliste: ' + n],
     [/^(\d+) songs ready on YouTube Music, (\d+) on Spotify$/, (m, n, s) => 'Spremno pjesama: ' + n + ' (YouTube Music), ' + s + ' (Spotify)'],
     [/^(\d+) songs? ready(?: on (Spotify|YouTube Music))?$/, (m, n, on) => 'Spremno pjesama: ' + n + (on ? ' (' + on + ')' : '')],

@@ -1514,7 +1514,7 @@ function spotifyFirst(item, e, always = false) {
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   const id = 'sf' + (++spotifyAskTurn);
   const [q, ...more] = spotifyWords(item.title, artist);
-  spotifyAsk = { id, item, e, artist, dur: lengthIn(item.time) || lengthIn(item.subtitle) || 0, playing: false, more, since: performance.now(), tries };
+  spotifyAsk = { id, item, e, artist, dur: lengthIn(item.time) || lengthIn(item.subtitle) || 0, playing: false, more, since: performance.now(), tries, radio: SongRadio.wanted(item) };
   spotifyAsk.timer = setTimeout(() => spotifyFallBack(id), 7000);
   send('spotifyFind', 0, JSON.stringify({ q, id }));
   return true;
@@ -1624,8 +1624,9 @@ function onSpotifyFound(m) {
   clearTimeout(a.timer);
   // (Spotify's page answers by itself, at the latest after about 23 s when it's slow: its album's page, then
   // the start. Giving up sooner played the song from YouTube Music just as Spotify began.)
-  a.timer = setTimeout(() => spotifyFallBack(a.id), 25000);
-  send('spotifyPlay', 0, JSON.stringify({ album: hit.album, track: hit.track, title: hit.title }));
+  // (With the song's radio tried before its album, at the latest after about 45 s; then only when both fail.)
+  a.timer = setTimeout(() => spotifyFallBack(a.id), a.radio ? 50000 : 25000);
+  send('spotifyPlay', 0, SongRadio.ask({ album: hit.album, track: hit.track, title: hit.title }, a.radio));
 }
 // Spotify's answer to playing it: true when it was this one's.
 function onSpotifyFirstPlayed(m) {
@@ -2943,7 +2944,7 @@ function playSpotifyId(x) {
   if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so this song can\'t play.'); return; }
   if (MainList.takesSpotify({ albumId: sp[1], title: sp[2], artist: x.artist }, () => playSpotifyId(x))) return;
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
-  send('spotifyPlay', 0, JSON.stringify({ album: sp[1], track: '', title: sp[2] }));
+  send('spotifyPlay', 0, SongRadio.ask({ album: sp[1], track: '', title: sp[2] }, SongRadio.wanted()));
 }
 
 // A whole playlist or album: its own play address, the playlist on YouTube, or the first song of its page.
@@ -3151,7 +3152,7 @@ function playSpotifyTrack(x) {
   if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so this song can\'t play.'); return; }
   if (MainList.takesSpotify(x, () => playSpotifyTrack(x))) return;
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
-  send('spotifyPlay', 0, JSON.stringify({ album: x.albumId, track: x.id, title: x.title }));
+  send('spotifyPlay', 0, SongRadio.ask({ album: x.albumId, track: x.id, title: x.title }, SongRadio.wanted(x)));
 }
 const spListEntry = (p) => ({
   key: 'sp:' + p.id, art: p.art, title: p.name, sub: 'Spotify' + (p.count ? ' · ' + songsText(p.count) : ''), tr: true, spotify: true, icon: 'spotify',
@@ -4221,7 +4222,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'state') { applyState(m); Eq.check(m.eq); }
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
-  else if (m.type === 'spotifyPlayed') { if (m.ok && !m.why && m.list) Playlists.noteHeard('sp:' + m.list); if (!MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
+  else if (m.type === 'spotifyPlayed') { if (m.ok && !m.why && m.list) Playlists.noteHeard('sp:' + m.list); SongRadio.onPlayed(m); if (!MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
   else if (m.type === 'spotifyStuck') onSpotifyStuck(m);
   else if (m.type === 'spApi' || m.type === 'spPage') PlLink.answer(m);
   else if (m.type === 'spotifyFound') { if (!PlLink.onFound(m) && !onSpotifySaveFound(m) && !onSpotifyQueueFound(m)) onSpotifyFound(m); }

@@ -224,21 +224,31 @@ else window.MainList = (() => {
   function fromSearch(run) { inSearch = true; try { run(); } finally { inSearch = false; } }
   /** What `run` plays isn't looked for (a whole album, played by its first song). */
   function asIs(run) { const was = bypass; bypass = true; try { run(); } finally { bypass = was; } }
-  const counts = () => !!choice && !bypass && !offline && (inSearch || SCREENS.includes(current));
+  const alone = () => !bypass && !offline && (inSearch || SCREENS.includes(current));
+  const counts = () => !!choice && alone();
+  /** A song clicked by itself, and not in a row of a playlist's songs (songradio.js asks, with a main playlist or without). */
+  const single = (x) => alone() && !(x && (x.list || ownRow(x)));
 
+  /** A song in a row with the songs of a playlist of theirs, which plays from that playlist by itself: { id, name }. Radios
+   *  and the like don't count, nor what Search finds. */
+  function ownRow(item) {
+    const from = (watchOf(item) || {}).playlistId;
+    if (!from || inSearch || current === 'search') return null;
+    const theirs = railItems.find((i) => bare(browseIdOf(i)) === from);
+    return theirs ? { id: from, name: theirs.title } : from === 'LM' ? { id: from, name: 'Liked songs' } : null;
+  }
   /** A song of YouTube Music's: true when it plays from a playlist. `again` plays it as before. */
   function takesItem(item, again) {
     if (!counts() || !item.id || !item.title || browseIdOf(item)) return false;
-    // (A row on Home with a playlist's songs: it plays from that playlist by itself. Radios and the like don't count.)
-    const from = (watchOf(item) || {}).playlistId, theirs = from && !inSearch && current !== 'search' && railItems.find((i) => bare(browseIdOf(i)) === from);
-    if (theirs || (from === 'LM' && !inSearch && current !== 'search')) {
+    const own = ownRow(item);
+    if (own) {
       if (current !== 'home' || !spotifyFirstOn()) return false;
       // (Else it would play from Spotify, with the rest of its album after it: from the same playlist there, or here.)
-      const own = ytList(from, theirs ? theirs.title : 'Liked songs'), there = partnerOf(own);
+      const there = partnerOf(ytList(own.id, own.name));
       if (there && start(songOfItem(item), again, [[there]])) return true;
       dropSpotifyAsk();
       send('play', 0, JSON.stringify({ watchEndpoint: watchOf(item) }));
-      says(theirs ? theirs.title : 'Liked songs');
+      says(own.name);
       return true;
     }
     return start(songOfItem(item), again);
@@ -437,5 +447,5 @@ else window.MainList = (() => {
   const warm = () => requestIdleCallback(idle, { timeout: 5000 });
   loaded.then(() => { showStatus(); setTimeout(warm, 5000); setTimeout(tidy, 5 * MIN); });
   setInterval(tick, TICK);
-  return { takesItem, takesSpotify, fromSearch, asIs, onPlayed, onSend, keep, showSetting, get choice() { return choice; } };
+  return { takesItem, takesSpotify, single, fromSearch, asIs, onPlayed, onSend, keep, showSetting, get choice() { return choice; } };
 })();

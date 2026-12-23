@@ -234,6 +234,8 @@
   // while the app showed "play"; other songs played). After 5 s it's pressed again once; after 12 s the page
   // is paused and the app is told, so it plays the song from YouTube Music instead. Once per song.
   let stuck = { key: '', bar: -1, since: 0, tried: false, told: false };
+  // (While a song is tried from its radio, nothing is said: its album comes next, and is given the same time from its start.)
+  let radioTried = false;
   const watchStuck = () => {
     const m = ms && ms.metadata, title = (m && m.title) || barTitle(), b = bar();
     const at = b ? Number(b.value) : -1, key = songId(title) || title, now = performance.now();
@@ -248,7 +250,7 @@
       // (Spotify's own button, off and on: the sound element kept may still be the song before's.)
       click('control-button-playpause');
       setTimeout(() => { if (!playsElsewhere() && !playsHere()) click('control-button-playpause'); }, 800);
-    } else if (hung > 12000 && !stuck.told && title) {
+    } else if (hung > 12000 && !stuck.told && title && !radioTried) {
       stuck.told = true;
       click('control-button-playpause');
       post({ type: 'stuck', source: 'spotify', id: songId(title), title, artist: m ? m.artist : '', album: m ? m.album : '', dur: songLength(), pos: Math.max(0, at / 1000) });
@@ -458,18 +460,34 @@
   };
 
   let playTurn = 0;
+  let playFinds = 0; // (songs clicked that are being looked for here: a newer click ends the one before)
   const playTrack = async (c) => {
-    const turn = ++playTurn;
-    const reply = (ok, why, track) => { if (turn === playTurn) post({ type: 'played', ok, why: why || '', track: track || '' }); };
+    const turn = ++playTurn, finds = playFinds, still = () => turn === playTurn && finds === playFinds;
+    let radioWhy = '';
+    const reply = (ok, why, track, radio) => { if (still()) post({ type: 'played', ok, why: why || '', track: track || '', ...(c.radio ? { radio: radio || '', radioWhy } : {}) }); };
     if (otherDevice()) return reply(false, 'elsewhere');
-    const found = await albumRow(c, () => turn === playTurn);
+    // A single song clicked: from its own radio, so songs like it come next. Whatever goes wrong there, its album has it.
+    if (c.radio) {
+      let r;
+      listBusy++;
+      radioTried = true;
+      try { r = await playRadio(c, still); } catch (err) { r = { why: 'failed' }; } finally { listBusy--; radioTried = false; stuck = { key: '', bar: -1, since: 0, tried: false, told: false }; }
+      if (document.querySelector('#context-menu')) escape();
+      if (!r || !still()) return;
+      if (r.ok) return reply(true, r.why, r.track, r.radio);
+      if (r.why === 'elsewhere') return reply(false, 'elsewhere');
+      radioWhy = r.why;
+    }
+    let found = await albumRow(c, still);
+    // (The radio's page came up late, over the album's.)
+    if (found && !found.hit && radioWhy && location.pathname !== '/album/' + c.album) found = await albumRow(c, still);
     if (!found) return;
     const hit = found.hit;
     if (!hit) return reply(false, 'notFound');
     // (Playing already, as when it's clicked twice: its button says pause. It starts over. Without this it
     // counted as a song that can't be played, and YouTube Music took over, 2026-12-23.)
     if (playsHere() && pauseOn(hit)) { seekHere(0); return reply(true, '', hit.id); }
-    const why = await startRow(hit, () => turn === playTurn);
+    const why = await startRow(hit, still);
     if (why !== null) reply(!why, why, hit.id);
   };
   // Presses a row's own Play and waits to hear the song: '' once it plays, else why not (null: another ask came).
@@ -558,6 +576,63 @@
       if (typeof c.shuffle === 'boolean') await setShuffle(c.shuffle, still);
       reply(true);
     } finally { listBusy--; }
+  };
+
+  // ---------- a song, played from its own radio (ui/songradio.js) ----------
+  // "Go to song radio" in the menu of the song's row opens a playlist of about 50 songs like it, the song itself
+  // first. (2026-12-24: about a second from the search's row, as long as the album's page takes, and 0.4 s once its
+  // address is known, which stays the same for a song.) Only looked at, never saved. The song has to be its first
+  // one, that very recording: Spotify sometimes puts another release of it there. `c.list`: the radio, when known.
+  const RADIO_OPENS_MS = 6000;
+  const playRadio = async (c, still) => {
+    const end = performance.now() + RADIO_OPENS_MS, soon = () => still() && performance.now() < end;
+    const no = (why) => (still() ? { ok: false, why } : null);
+    let radio = c.list || '', track = c.track || '';
+    if (!radio || !track) {
+      // Its row: still there from looking the song up, else on its album's page.
+      let row = track ? [...document.querySelectorAll('[data-testid="tracklist-row"]')].find((r) => idIn(r.querySelector('a[href*="/track/"]'), 'track') === track) : null;
+      if (!row) {
+        const found = await albumRow(c, soon);
+        if (!found) return no('slow');
+        if (!found.hit) return no('noRow');
+        row = found.hit.r;
+        track = found.hit.id;
+      }
+      const more = row.querySelector('[data-testid="more-button"]');
+      if (!more || !track) return no('noMenu');
+      if (document.querySelector('#context-menu')) { escape(); await wait(200); }
+      more.click();
+      const item = () => menuItem(/^go to song radio$/i);
+      await until(() => !soon() || !!item(), 3000);
+      if (!soon()) return no('slow');
+      if (!item()) return no('noMenu');
+      const before = location.pathname, opened = () => (location.pathname !== before && (location.pathname.match(/^\/playlist\/([A-Za-z0-9]{22})$/) || [])[1]) || '';
+      (item().querySelector('a, button') || item()).click();
+      await until(() => !soon() || !!opened(), RADIO_OPENS_MS);
+      radio = opened();
+      if (!radio) return no('slow');
+    }
+    if (radio.startsWith('37i9dQZF1EYkqdzj')) return no('notRadio');
+    // (Left further down, as when it was looked at before: back to its top.)
+    const first = () => {
+      const r = listRows(radio)[0];
+      if (r && rowPlace(r) > 2) { const box = scrollerOf(r); if (box) box.scrollTop = 0; return null; }
+      return r && r.querySelector('a[href*="/track/"]') ? r : null;
+    };
+    if (!await go('/playlist/' + radio, () => !!first(), soon)) return no('slow');
+    const r = first(), a = r && r.querySelector('a[href*="/track/"]');
+    if (!a || idIn(a, 'track') !== track) return no('otherSong');
+    const hit = { r, t: a.textContent, id: track };
+    // (Clicked again while it plays: it starts over.)
+    const on = playsHere() && pauseOn(hit);
+    if (on) seekHere(0);
+    const why = on ? '' : await startRow(hit, still);
+    if (why || !still()) return no(why);
+    // What plays now is named by shuffle's button, as for a playlist.
+    const list = listSection(radio), named = list && list.querySelector('[data-testid="playlist-tracklist"]'), name = (named && named.getAttribute('aria-label')) || '';
+    const from = () => (shuffleSays().match(/shuffle for (.+)$/i) || [])[1] || '';
+    await until(() => !still() || from() === name, 1500);
+    return { ok: true, why: name && from() && from() !== name ? 'otherList' : '', track, radio };
   };
 
   // ---------- "Play next" / "Add to queue" while Spotify plays ----------
@@ -866,6 +941,8 @@
   const libraryRows = () => {
     const found = [...document.querySelectorAll('[id^="listrow-title-spotify:playlist:"]')].map((t) => ({ el: t, id: t.id.slice(-22), name: t.textContent }));
     for (const a of document.querySelectorAll('a[href^="/playlist/"]')) {
+      // (Not the one named beside what's playing, in the queue's panel: a song's radio isn't a playlist of theirs.)
+      if (a.closest('aside[aria-label*="Queue" i], aside[aria-label*="playing" i], [data-testid="now-playing-bar"]')) continue;
       if (a.closest('nav, aside, [aria-label*="Library" i]')) found.push({ el: a, id: idIn(a, 'playlist'), name: a.getAttribute('aria-label') || a.innerText || '' });
     }
     return found.map((x) => ({ id: x.id, name: x.name.trim().split('\n')[0].slice(0, 150), row: x.el.closest('[role="row"], li, [role="listitem"]') || x.el.closest('[aria-labelledby]') || x.el }))
@@ -1026,6 +1103,7 @@
       return;
     }
     if (c && c.cmd === 'findTrack' && typeof c.q === 'string' && c.q.trim()) {
+      if (/^sf\d/.test(c.id || '')) playFinds++; // (a song clicked: app.js, spotifyFirst)
       findTrack({ q: c.q.trim().slice(0, 200), id: String(c.id || '').slice(0, 40) }).catch(() => post({ type: 'found', id: c.id || '', found: [] }));
       return;
     }
@@ -1035,7 +1113,7 @@
       return;
     }
     if (c && c.cmd === 'playTrack' && /^[A-Za-z0-9]{22}$/.test(c.album || '')) {
-      playTrack(c).catch((err) => post({ type: 'played', ok: false, why: 'notStarted', track: '', name: err.name }));
+      playTrack({ ...c, radio: c.radio === true, list: /^[A-Za-z0-9]{22}$/.test(c.list || '') ? c.list : '' }).catch((err) => post({ type: 'played', ok: false, why: 'notStarted', track: '', name: err.name }));
       return;
     }
     if (c && c.cmd === 'playList' && /^[A-Za-z0-9]{22}$/.test(c.playlist || '') && /^[A-Za-z0-9]{22}$/.test(c.track || '')) {

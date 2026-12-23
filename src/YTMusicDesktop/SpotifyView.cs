@@ -201,7 +201,8 @@ public partial class MainWindow
     static readonly System.Text.RegularExpressions.Regex SpotifyIdShape = new(@"\A[A-Za-z0-9]{22}\z");
     static readonly string[] PlayedWhy = ["", "elsewhere", "notFound", "unavailable", "notStarted", "off", "otherList"];
 
-    /// <summary>The interface asks for a song: by its album and title (and its own id, once known).</summary>
+    /// <summary>The interface asks for a song: by its album and title (and its own id, once known). radio: from the
+    /// song's own radio (list, once known), and only else from its album (ui/songradio.js).</summary>
     /// <summary>The song waiting to continue is the one Spotify's page holds (on) or not any more (off).</summary>
     void SpotifyWaits(bool on)
     {
@@ -214,11 +215,13 @@ public partial class MainWindow
 
     void PlayOnSpotify(string? ask)
     {
-        string album = "", track = "", title = "";
+        string album = "", track = "", title = "", list = ""; var radio = false;
         try
         {
             using var doc = JsonDocument.Parse(ask ?? "{}");
             var r = doc.RootElement;
+            radio = r.TryGetProperty("radio", out var ra) && ra.ValueKind == JsonValueKind.True;
+            list = Str(r, "list");
             album = r.TryGetProperty("album", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() ?? "" : "";
             track = r.TryGetProperty("track", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() ?? "" : "";
             title = r.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : "";
@@ -227,8 +230,9 @@ public partial class MainWindow
         if (!SpotifyIdShape.IsMatch(album) || title.Length is 0 or > 300) { TellPlayed(false, "notFound", ""); return; }
         if (!SpotifyIdShape.IsMatch(track)) track = "";
         if (!spotifyOn || Spotify.CoreWebView2 == null) { TellPlayed(false, "off", ""); return; }
-        Log("spotify play from a mixed playlist");
-        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "playTrack", album, track, title }));
+        if (!radio || !SpotifyIdShape.IsMatch(list) || list.StartsWith(SpDj, StringComparison.Ordinal)) list = "";
+        Log(radio ? "spotify play from the song's radio" + (list.Length > 0 ? ", known" : "") : "spotify play from its album");
+        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "playTrack", album, track, title, radio, list }));
     }
 
     /// <summary>A song of a Spotify playlist, played from that playlist (ui/sppage.js): {playlist, track, at, shuffle?}. Never the DJ.</summary>
@@ -419,13 +423,16 @@ public partial class MainWindow
         var list = Str(root, "list");
         if (!SpotifyIdShape.IsMatch(list)) list = "";
         if (list.Length > 0) SpRoom(false);
-        TellPlayed(ok, Array.IndexOf(PlayedWhy, why) >= 0 ? why : "notStarted", SpotifyIdShape.IsMatch(track) ? track : "", list);
+        var radio = Str(root, "radio"); var radioWhy = Str(root, "radioWhy");
+        if (!SpotifyIdShape.IsMatch(radio)) radio = "";
+        if (radioWhy.Length > 20 || !radioWhy.All(char.IsAsciiLetter)) radioWhy = "failed";
+        TellPlayed(ok, Array.IndexOf(PlayedWhy, why) >= 0 ? why : "notStarted", SpotifyIdShape.IsMatch(track) ? track : "", list, radio, radioWhy);
     }
 
-    void TellPlayed(bool ok, string why, string track, string list = "")
+    void TellPlayed(bool ok, string why, string track, string list = "", string radio = "", string radioWhy = "")
     {
-        Log($"spotify play {(ok ? "started" : "not started: " + why)}");
-        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyPlayed", ok, why, track, list }));
+        Log($"spotify play {(ok ? "started" : "not started: " + why)}{(radioWhy.Length > 0 ? ", no radio: " + radioWhy : "")}");
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyPlayed", ok, why, track, list, radio, radioWhy }));
     }
 
     // While a mixed playlist plays, the next and previous song are its own: the keys, Windows' controls,
