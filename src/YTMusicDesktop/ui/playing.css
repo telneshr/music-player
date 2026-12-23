@@ -82,7 +82,8 @@ body[data-playing=cards]:not(.biglyrics) #view-playing {
   & .npupnote .textbtn { padding: 0; font-size: 14px; }
 }
 
-/* ---------- Big cover: one surface, the cover filling the left and melting into its colour ---------- */
+/* ---------- Big cover: one surface, the whole cover above the name; or, when chosen in Settings
+   (data-fadecover), the cover filling the left and melting into its colour ---------- */
 body[data-playing=cover]:not(.biglyrics) #view-playing {
   grid-template-columns: max(400px, 44%) minmax(0, 1fr); overflow: hidden;
   & .npl { --art: 100%; position: static; align-items: stretch; justify-content: flex-end; gap: 8px; padding: 0 24px 16px 32px; overflow: visible; z-index: auto; }
@@ -102,15 +103,15 @@ body[data-playing=cover]:not(.biglyrics) #view-playing {
   & .npcontrols .vol input { flex: 0 1 140px; }
   & .pb { width: 72px; height: 72px; border-radius: 50%; }
 }
-/* The cover itself, when it may be drawn on (not a Spotify one). */
-body:not([data-cover=plain])[data-playing=cover]:not(.biglyrics) #view-playing {
+/* The fading cover (never a Spotify one: those stay whole). */
+body[data-fadecover]:not([data-cover=plain])[data-playing=cover]:not(.biglyrics) #view-playing {
   & .npl > .npart { position: absolute; top: 0; left: 0; z-index: -2; width: min(100vh - 64px, 62vw); height: min(100vh - 64px, 62vw); padding: 0; border-radius: 22px 0 0 0; box-shadow: none; background-image: none;
     -webkit-mask: linear-gradient(90deg, #000 40%, transparent 76%), linear-gradient(#000 22%, rgba(0, 0, 0, .3) 56%, transparent 74%); -webkit-mask-composite: source-in; mask: linear-gradient(90deg, #000 40%, transparent 76%), linear-gradient(#000 22%, rgba(0, 0, 0, .3) 56%, transparent 74%); mask-composite: intersect; } /* (its lower part fades out, so the name stands on the background) */
   & .npl > .npart.empty { background: var(--raise); }
   isolation: isolate;
 }
-/* A Spotify song gets the calmer version: its whole cover above the name, on its plain colour. */
-body[data-cover=plain][data-playing=cover]:not(.biglyrics) #view-playing {
+/* The whole cover above the name. */
+body:is([data-cover=plain], :not([data-fadecover]))[data-playing=cover]:not(.biglyrics) #view-playing {
   /* (Always room for a name on two lines: one used to push the cover up.) */
   & .npinfo > .txt { min-height: calc(2.3 * var(--name) + 28px); justify-content: flex-end; }
   & .npl > .npart { align-self: center; flex: none; width: min(100%, 100vh - 420px); height: auto; aspect-ratio: 1; min-width: 180px; margin-bottom: auto; margin-top: auto; }
@@ -168,10 +169,10 @@ body[data-playing=shelf]:not(.biglyrics) #view-playing {
     & .npl { min-height: calc(100vh - 140px); padding: 0 16px 12px; }
     & .npr { min-height: 420px; padding: 8px 16px 16px; }
   }
-  body:not([data-cover=plain])[data-playing=cover]:not(.biglyrics) #view-playing {
+  body[data-fadecover]:not([data-cover=plain])[data-playing=cover]:not(.biglyrics) #view-playing {
     & .npl > .npart { width: 100vw; height: min(100vw, 62vh); -webkit-mask: linear-gradient(#000 40%, transparent 96%); mask: linear-gradient(#000 40%, transparent 96%); }
   }
-  body[data-cover=plain][data-playing=cover]:not(.biglyrics) #view-playing {
+  body:is([data-cover=plain], :not([data-fadecover]))[data-playing=cover]:not(.biglyrics) #view-playing {
     & .npl > .npart { width: min(68vw, 40vh); margin-top: 8px; }
   }
   body[data-playing=shelf]:not(.biglyrics) #view-playing {
@@ -225,7 +226,8 @@ body[data-cover=plain][data-playing]:not([data-playing=simple]):not(.biglyrics):
 .pv-cards i:nth-child(4) { display: block; left: 9%; top: 74%; width: 32%; height: 12%; background: rgba(0, 0, 0, .4); }
 .pv-cards i:nth-child(5) { display: block; left: 56%; top: 46%; width: 32%; height: 8%; background: rgba(255, 255, 255, .6); }
 /* Big cover. */
-.pv-cover i:nth-child(1) { display: block; left: 0; top: 0; width: 66%; height: 100%; border-radius: 0; background: linear-gradient(90deg, var(--accent) 40%, transparent); opacity: .85; }
+.pv-cover i:nth-child(1) { display: block; left: 6%; top: 8%; width: 33%; height: 52%; background: var(--accent); }
+body[data-fadecover] .pv-cover i:nth-child(1) { left: 0; top: 0; width: 66%; height: 100%; border-radius: 0; background: linear-gradient(90deg, var(--accent) 40%, transparent); opacity: .85; }
 .pv-cover i:nth-child(2) { display: block; left: 6%; top: 68%; width: 30%; height: 9%; background: #f4f4f5; }
 .pv-cover i:nth-child(3) { display: block; left: 6%; top: 83%; width: 36%; height: 6%; }
 .pv-cover i:nth-child(4) { display: block; left: 58%; top: 34%; width: 34%; height: 8%; background: rgba(255, 255, 255, .6); }
@@ -239,5 +241,5 @@ body[data-cover=plain][data-playing]:not([data-playing=simple]):not(.biglyrics):
 /* (Big cover in a small window: the name gets the whole width, its buttons a row of their own.) */
 @media (max-width: 1100px) {
   body[data-playing=cover]:not(.biglyrics) #view-playing .npinfo { flex-wrap: wrap; & > .txt { flex: 1 0 100%; } }
-  body[data-cover=plain][data-playing=cover]:not(.biglyrics) #view-playing .npl > .npart { width: min(100%, 100vh - 490px); }
+  body:is([data-cover=plain], :not([data-fadecover]))[data-playing=cover]:not(.biglyrics) #view-playing .npl > .npart { width: min(100%, 100vh - 490px); }
 }

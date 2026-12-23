@@ -260,7 +260,10 @@ const PlayingScreen = (() => {
     artOf = null;
     mark();
     if (key === 'simple') paint(); else draw();
-    // The lyrics and the visualizer have new sizes.
+    resized();
+  }
+  // The lyrics and the visualizer have new sizes.
+  function resized() {
     setTimeout(() => {
       if (lyricsFrame.contentWindow) lyricsFrame.contentWindow.dispatchEvent(new Event('resize'));
       Vis.refresh();
@@ -287,7 +290,20 @@ const PlayingScreen = (() => {
     group.append(tile);
     return tile;
   });
+  // Big cover can also fill the left side and fade out, as it did at first.
+  const fadeRow = make('label', 'setrow'), fadeText = make('span', 'settext'), fade = make('input', 'switch');
+  fade.type = 'checkbox';
+  fade.id = 'fadeCover';
+  fade.checked = stored('fadeCover', false);
+  fadeText.append(make('span', 'setname', 'Fade the big cover'), make('span', 'setdesc', 'The cover fills the left side and fades into the background. Spotify\'s covers always stay whole.'));
+  fadeRow.append(fadeText, fade);
+  row.after(fadeRow);
+  const fading = () => document.body.toggleAttribute('data-fadecover', fade.checked);
+  fade.addEventListener('change', () => { store('fadeCover', fade.checked); fading(); resized(); });
+  fading();
+
   function mark() {
+    fadeRow.hidden = look !== 'cover';
     tiles.forEach((t) => {
       const on = t.dataset.playingPick === look;
       t.setAttribute('aria-checked', String(on));

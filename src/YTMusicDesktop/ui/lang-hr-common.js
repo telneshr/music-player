@@ -66,6 +66,8 @@
     'Two cards': 'Dvije kartice',
     'Big cover': 'Velika naslovnica',
     'Shelf': 'Polica',
+    'Fade the big cover': 'Naslovnica se stapa s pozadinom',
+    'The cover fills the left side and fades into the background. Spotify\'s covers always stay whole.': 'Naslovnica ispunjava lijevu stranu i stapa se s pozadinom. Naslovnice sa Spotifyja uvijek ostaju cijele.',
     'More': 'Više',
     'The DJ picks as it goes': 'DJ bira usput',
     'Nothing after this song': 'Nakon ove pjesme nema ničega',
