@@ -8,10 +8,11 @@ const read = (p) => fs.readFileSync(path.join(__dirname, '../src/YTMusicDesktop'
 const app = read('ui/app.js'), bridge = read('bridge/spotify-bridge.js');
 const cut = (src, from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return src.slice(a, b); };
 
+const notes = [];
 function fallBack(state, hit) {
   const sent = [];
-  const context = { state, sent, clearTimeout, send: (type) => sent.push(type), coreTitle: (t) => t.replace(/\s*\(.*$/, '').toLowerCase() };
-  vm.runInNewContext(`let spotifyAsk = ${JSON.stringify({ id: 'sf1', e: {}, hit })};\n${cut(app, 'function spotifyFallBack', '// The same song on Spotify')}\nspotifyFallBack('sf1');`, context);
+  const context = { state, sent, clearTimeout, performance, send: (type, n, text) => (type === 'uiProblem' ? notes.push(text) : sent.push(type)), coreTitle: (t) => t.replace(/\s*\(.*$/, '').toLowerCase() };
+  vm.runInNewContext(`let spotifyAsk = ${JSON.stringify({ id: 'sf1', e: {}, hit, since: 0, tries: 1 })};\n${cut(app, 'function spotifyFallBack', '// The same song on Spotify')}\nspotifyFallBack('sf1');`, context);
   return sent;
 }
 test('a song Spotify is playing already is never started from YouTube Music as well', () => {
@@ -21,6 +22,9 @@ test('a song Spotify is playing already is never started from YouTube Music as w
   assert.deepEqual(fallBack({ source: 'spotify', playing: false, title: 'Sledeca' }, hit), ['play']);
   assert.deepEqual(fallBack({ source: 'youtube', playing: true, title: 'Sledeca' }, hit), ['play']);
   assert.deepEqual(fallBack({ source: 'spotify', playing: true, title: 'Sledeca' }, undefined), ['play']);
+  // Each time it notes why, and never which song.
+  assert.equal(notes.length, 5);
+  notes.forEach((n) => { assert.match(n, /^spotify gave up: tooSlow step=(play|find) after=[\d.]+s clicks=1 /); assert.doesNotMatch(n, /Sledeca/); });
 });
 
 // Spotify's page with one row: `label` is its button, `starts` what's heard once it's pressed.

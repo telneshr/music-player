@@ -1496,11 +1496,13 @@ function spotifyFirst(item, e, always = false) {
   const video = e.watchEndpoint && e.watchEndpoint.videoId;
   const artist = artistOfItem(item);
   if (!video || !item.title || item.isVideo || !artist) return false;
+  // (The same song clicked again before the answer to the first click.)
+  const tries = spotifyAsk && spotifyAsk.item.title === item.title ? spotifyAsk.tries + 1 : 1;
   if (spotifyAsk) clearTimeout(spotifyAsk.timer);
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   const id = 'sf' + (++spotifyAskTurn);
   const [q, ...more] = spotifyWords(item.title, artist);
-  spotifyAsk = { id, item, e, artist, dur: lengthIn(item.time) || lengthIn(item.subtitle) || 0, playing: false, more };
+  spotifyAsk = { id, item, e, artist, dur: lengthIn(item.time) || lengthIn(item.subtitle) || 0, playing: false, more, since: performance.now(), tries };
   spotifyAsk.timer = setTimeout(() => spotifyFallBack(id), 7000);
   send('spotifyFind', 0, JSON.stringify({ q, id }));
   return true;
@@ -1515,14 +1517,18 @@ function dropSpotifyAsk() {
   if (spotifyAsk) clearTimeout(spotifyAsk.timer);
   spotifyAsk = null;
 }
-function spotifyFallBack(id) {
+// `why`: Spotify's own answer, or what telnes was still waiting for. Kept in the small problem file, without the
+// song's name: a song heard from Spotify for 2 s and then from YouTube Music couldn't be explained (2026-12-23).
+function spotifyFallBack(id, why = 'tooSlow') {
   if (!spotifyAsk || spotifyAsk.id !== id) return;
-  const { e, hit } = spotifyAsk;
+  const { e, hit, since, tries } = spotifyAsk;
   clearTimeout(spotifyAsk.timer);
   spotifyAsk = null;
   // (Spotify plays it after all, only its answer was late or wrong: never the same song a second time from
   // YouTube Music on top of it.)
-  if (hit && state.source === 'spotify' && state.playing && coreTitle(state.title || '') === coreTitle(hit.title)) return;
+  const heard = !!hit && state.source === 'spotify' && state.playing, same = heard && coreTitle(state.title || '') === coreTitle(hit.title);
+  send('uiProblem', 0, `spotify gave up: ${why} step=${hit ? 'play' : 'find'} after=${Math.round((performance.now() - since) / 100) / 10}s clicks=${tries} spotifyPlaying=${heard} sameSong=${same}`);
+  if (same) return;
   send('play', 0, JSON.stringify(e));
 }
 // The same song on Spotify: name, an artist in common, length within 3 s. Spotify often lists a reissue
@@ -1594,7 +1600,7 @@ function onSpotifyFound(m) {
   if (!a || a.id !== m.id || a.playing) return;
   const hit = spotifyHit(m.found, a.item, a.artist, a.dur);
   if (!hit) {
-    if (m.unavailable || !a.more.length) { spotifyFallBack(a.id); return; }
+    if (m.unavailable || !a.more.length) { spotifyFallBack(a.id, m.unavailable ? 'off' : 'noMatch'); return; }
     clearTimeout(a.timer);
     const id = a.id = 'sf' + (++spotifyAskTurn);
     a.timer = setTimeout(() => spotifyFallBack(id), 7000);
@@ -1613,7 +1619,7 @@ function onSpotifyFound(m) {
 function onSpotifyFirstPlayed(m) {
   const a = spotifyAsk;
   if (!a || !a.playing) return false;
-  if (m.ok) { clearTimeout(a.timer); spotifyAsk = null; } else spotifyFallBack(a.id);
+  if (m.ok) { clearTimeout(a.timer); spotifyAsk = null; } else spotifyFallBack(a.id, m.why || 'no');
   return true;
 }
 
