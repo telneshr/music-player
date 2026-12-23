@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { choose } = require('../src/YTMusicDesktop/ui/ownpicks.js');
+const NewSongs = require('../src/YTMusicDesktop/ui/newsongs.js');
 
 const song = (id, artist, more = {}) => ({ id, title: 'T' + id, artist, plays: 4, late: 0, skips: 0, last: 10, ...more });
 const many = Array.from({ length: 20 }, (_, i) => song('s' + i, 'Artist ' + i));
@@ -35,4 +36,80 @@ test('says why; too little to go by gives nothing', () => {
   assert.equal(why('c'), 'Because you play Demo One');
   assert.deepEqual(choose(many.slice(0, 4), 'd', 8), []);
   assert.deepEqual(choose([], 'd', 8), []);
+});
+
+// ---------- how many are played now, and how many weren't for a while ----------
+const AWAY = 'Not played for a while';
+const now = Array.from({ length: 40 }, (_, i) => song('n' + i, 'Now ' + i, { plays: 60 - i, late: 20, last: 1 + i % 9 }));
+const gone = Array.from({ length: 40 }, (_, i) => song('o' + i, 'Gone ' + i, { plays: 3 + i % 6, last: 21 + i * 3 }));
+const days = Array.from({ length: 30 }, (_, i) => 'day ' + i);
+const olds = (list, n) => list.slice(0, n).filter((x) => x.why === AWAY).length;
+const whole = (list, n) => {
+  assert.equal(list.length, n);
+  assert.equal(new Set(ids(list)).size, n, 'no song twice');
+};
+
+test('every start of the row has its share, on every day, for each choice', () => {
+  // How many of the first 4, 5 and 8 weren't played for a while.
+  const share = { now: [1, 1, 1], mix: [2, 2, 3], old: [3, 3, 5] };
+  for (const [mix, want] of Object.entries(share)) {
+    for (const d of days) {
+      const list = choose([...now, ...gone], d, 10, mix);
+      whole(list, 10);
+      assert.deepEqual([4, 5, 8].map((n) => olds(list, n)), want, `${mix}, ${d}`);
+      list.forEach((x) => assert.equal(x.why === AWAY, x.id[0] === 'o'));
+    }
+  }
+});
+
+test('the usual mix: chosen when nothing is, a song played now first, never two old ones together', () => {
+  for (const d of days) {
+    const list = choose([...now, ...gone], d, 10);
+    assert.deepEqual(ids(list), ids(choose([...now, ...gone], d, 10, 'mix')));
+    assert.deepEqual(ids(list), ids(choose([...now, ...gone], d, 10, 'something else')));
+    assert.notEqual(list[0].why, AWAY);
+    list.forEach((x, i) => assert.ok(!i || x.why !== AWAY || list[i - 1].why !== AWAY));
+  }
+});
+
+test('with new songs between them, the first eight still have old ones', () => {
+  const fresh = ['w', 'x', 'y', 'z'].map((id) => ({ id, why: 'Similar to Demo' }));
+  const want = { now: 1, mix: 2, old: 3 };
+  for (const mix of Object.keys(want)) for (const d of days) assert.equal(olds(NewSongs.mix(choose([...now, ...gone], d, 10, mix), fresh), 8), want[mix]);
+});
+
+test('too few of one kind: the other fills in, with no holes and no song twice', () => {
+  for (const mix of ['now', 'mix', 'old']) {
+    for (const d of days) {
+      whole(choose(now, d, 10, mix), 10);
+      whole(choose(gone, d, 10, mix), 10);
+      const one = choose([...now, gone[0]], d, 10, mix);
+      whole(one, 10);
+      assert.equal(olds(one, 10), 1);
+      whole(choose([now[0], ...gone], d, 10, mix), 10);
+      whole(choose([...now.slice(0, 3), ...gone.slice(0, 3)], d, 10, mix), 6); // (all there is)
+    }
+  }
+  assert.deepEqual(choose([...now.slice(0, 2), ...gone.slice(0, 2)], 'd', 10, 'mix'), []);
+});
+
+test('at most two songs by one artist, counted over both kinds', () => {
+  const both = Array.from({ length: 6 }, (_, i) => song('f' + i, 'Favourite', { plays: 90, last: i % 2 ? 2 : 50 }));
+  for (const mix of ['now', 'mix', 'old']) for (const d of days) assert.ok(choose([...now, ...gone, ...both], d, 10, mix).filter((x) => x.artist === 'Favourite').length <= 2);
+});
+
+test('the old ones change from day to day; those played only twice come in when there are few others', () => {
+  const seen = new Set(days.flatMap((d) => ids(choose([...now, ...gone], d, 10).filter((x) => x.why === AWAY))));
+  assert.ok(seen.size >= 15, `${seen.size} different ones in 30 days`);
+  const twice = Array.from({ length: 5 }, (_, i) => song('t' + i, 'Twice ' + i, { plays: 2, last: 60 }));
+  for (const d of days) {
+    assert.ok(!ids(choose([...now, ...gone, ...twice], d, 10)).some((id) => id[0] === 't'));
+    const thin = choose([...now, gone[0], ...twice], d, 10).filter((x) => x.why === AWAY);
+    assert.equal(thin.length, 4); // (places 2, 4, 7 and 10)
+    assert.equal(thin[0].id, 'o0');
+  }
+  // Heard three weeks ago today counts; a day less doesn't.
+  const why = (last) => choose([...now.slice(0, 5), song('edge', 'Edge', { last })], 'd', 10).find((x) => x.id === 'edge').why;
+  assert.equal(why(21), AWAY);
+  assert.notEqual(why(20), AWAY);
 });

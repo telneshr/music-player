@@ -51,6 +51,11 @@
     'What stands behind the song playing. Made by telnes learns from what you play and skip. That stays on this PC.':
       'Što stoji iza pjesme koja svira. telnesov izbor uči iz onoga što slušaš i preskačeš. To ostaje na ovom računalu.',
     'Made by telnes': 'telnesov izbor',
+    'Songs telnes picks': 'Pjesme koje telnes bira',
+    'How many are songs you play now, and how many you haven\'t heard in a while.': 'Koliko je pjesama koje sada slušaš, a koliko onih koje dugo nisu svirale.',
+    'More of what I play now': 'Više onoga što sada slušam',
+    'A mix of both': 'Od obojeg pomalo',
+    'More I haven\'t heard in a while': 'Više onoga što dugo nije sviralo',
     'Find new songs too': 'Traži i nove pjesme',
     'Once a day, telnes asks YouTube Music for artists similar to a few you play. It isn\'t told your account, but it sees those artists\' names.':
       'Jednom dnevno telnes pita YouTube Music za izvođače slične nekima koje slušaš. Ne zna tvoj račun, ali vidi imena tih izvođača.',

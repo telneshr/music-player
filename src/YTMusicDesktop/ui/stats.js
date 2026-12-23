@@ -297,7 +297,8 @@ const Stats = (() => {
   }
 
   // Every song with what "Made by telnes" goes by: its plays, those of the last 30 days, its skips, and how many
-  // days ago it was heard (999: before the days kept here).
+  // days ago it was heard (999: before the days kept here). Two uploads of a song are one here: heard yesterday
+  // as one of them, it isn't "Not played for a while" as the other.
   function taste() {
     const today = Date.parse(dayKey() + 'T12:00:00'), lately = new Map();
     Object.keys(data.days).forEach((d) => {
@@ -307,8 +308,16 @@ const Stats = (() => {
         lately.set(id, { last: Math.min(e.last, ago), late: e.late + (ago < 30 ? p : 0) });
       });
     });
+    const byName = new Map(); // title as compared → its songs, the most listened first
     return joined(Object.entries(data.songs).filter(([, song]) => song.t)
       .map(([id, song]) => ({ id, song, s: song.s, p: song.p, k: song.k || 0, last: 999, late: 0, ...lately.get(id) })))
+      .sort((a, b) => b.s - a.s || (a.id < b.id ? -1 : 1))
+      .filter((x) => {
+        const name = nameOf(x.song), list = byName.get(name.core) || [], twin = list.find((y) => sameSong(name, nameOf(y.song)));
+        if (!twin) { byName.set(name.core, [...list, x]); return true; }
+        twin.p += x.p; twin.late += x.late; twin.k += x.k; twin.last = Math.min(twin.last, x.last);
+        return false;
+      })
       .map((x) => ({
         id: x.id, title: x.song.t, artist: x.song.a || '', names: (x.song.ar || []).map((a) => a.name).filter(Boolean),
         art: x.song.art || '', artists: linksOf(x.song), plays: x.p, late: x.late, skips: x.k, last: x.last,

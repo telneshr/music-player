@@ -219,14 +219,17 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   }
 
   // "Made by telnes": worked out on this PC from the listening stats (ownpicks.js). One list for the day.
-  let ownFor = null, ownDay = '', own = [];
+  // How many of them are played now, and how many weren't for a while: "now", "mix" or "old" (Settings).
+  let ownMix = stored('ownMix', 'mix');
+  let ownFor = null, ownDay = '', ownAs = '', own = [];
   function madeHere() {
     if (typeof Stats === 'undefined' || !Stats.on) return [];
     const sp = $('spotifyOn').checked, day = new Date().toLocaleDateString('sv') + (sp ? '' : ' without Spotify');
-    if (own.length && ownFor === Stats.songs() && ownDay === day) return own;
-    own = OwnPicks.choose(Stats.taste().filter((x) => (sp || !isSpotifyId(x.id)) && !hiddenFromHome(x)), day, CrateModel.MOST + 2).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }));
+    if (own.length && ownFor === Stats.songs() && ownDay === day && ownAs === ownMix) return own;
+    own = OwnPicks.choose(Stats.taste().filter((x) => (sp || !isSpotifyId(x.id)) && !hiddenFromHome(x)), day, CrateModel.MOST + 2, ownMix).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }));
     ownFor = Stats.songs();
     ownDay = day;
+    ownAs = ownMix;
     return own;
   }
   // (With new songs between them, when those are switched on: newsongs.js.)
@@ -479,7 +482,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const width = box.clientWidth, height = $('view-home').clientHeight;
     if (!width) return;
     noteSignedIn();
-    const now = [homeYt.loaded, offline, lastStateSeen.signedIn, settings.latinLetters, settings.homeCovers, state.id, state.title, lastStateSeen.art, resuming, numberOf(queueNow), numberOf(autoNow), mixRunning(), numberOf(homeShelves), width, height, 'playing' in lastStateSeen].join('|');
+    const now = [homeYt.loaded, offline, lastStateSeen.signedIn, settings.latinLetters, settings.homeCovers, ownMix, state.id, state.title, lastStateSeen.art, resuming, numberOf(queueNow), numberOf(autoNow), mixRunning(), numberOf(homeShelves), width, height, 'playing' in lastStateSeen].join('|');
     if (!force && now === sig) return;
     sig = now;
     const f = CrateModel.frontSize(width, height);
@@ -515,8 +518,16 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   back.addEventListener('focusout', () => { if (!back.matches(':hover')) slideOut(null); });
 
   $('homeCovers').value = PICKS[settings.homeCovers] ? settings.homeCovers : 'next';
+  $('ownMixRow').hidden = settings.homeCovers !== 'own';
+  $('ownMix').value = ownMix;
+  if (!$('ownMix').value) $('ownMix').value = ownMix = 'mix';
+  $('ownMix').addEventListener('change', () => {
+    ownMix = $('ownMix').value;
+    store('ownMix', ownMix);
+  });
   $('homeCovers').addEventListener('change', () => {
     settings.homeCovers = $('homeCovers').value;
+    $('ownMixRow').hidden = settings.homeCovers !== 'own';
     store('homeCovers', settings.homeCovers);
     if (settings.homeCovers === 'own' && !madeHere().length) toast(Stats.on ? 'Made by telnes needs a few more songs. Until then the covers show what\'s up next.' : 'Made by telnes needs listening stats, which are turned off in Settings.');
   });

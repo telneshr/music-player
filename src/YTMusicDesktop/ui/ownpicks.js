@@ -3,12 +3,19 @@
 // "Made by telnes" (Home's covers, chosen in Settings > Appearance, off until then): songs to play next, worked out
 // on this PC from the listening stats. Nothing is sent anywhere (newsongs.js does ask, when switched on). This part only decides (tests/ownpicks.test.cjs).
 //
-// A song does well when it's played often, when it's by an artist played often, and when it has had a rest; it
-// does badly when it's skipped more than played. A little chance, the same all day, gives each day its own list.
+// Two kinds of songs take turns: those played now, and those played before but not for a while. How many of each
+// is chosen in Settings. A song does well when it's played often and when it's by an artist played often; it does
+// badly when it's skipped more than played, or was heard just now. Chance, the same all day, gives each day its own list.
 const OwnPicks = (() => {
   const LEAST = 5;        // fewer than this isn't a list yet
   const PER_ARTIST = 2;   // so one favourite doesn't fill it
   const AWAY_DAYS = 21, AWAY_PLAYS = 3; // as Home's "Not played lately"
+  const AWAY_FEW = 2;     // enough plays when there aren't many of those
+  const AWAY_BEST = 24;   // the best of them take turns from day to day
+  // Which kind stands where, over and over: O for one not played for a while. Home shows the first 5 to 8, and only
+  // the first 4 when new songs stand between them (newsongs.js), so each start has its share too. The first one is
+  // the big cover when nothing plays.
+  const MIXES = { now: 'NNNONNNN', mix: 'NONONNON', old: 'ONOONOON' };
   const fold = (s) => String(s || '').trim().toLowerCase();
 
   // The same number from 0 to 1 for the same words.
@@ -22,7 +29,8 @@ const OwnPicks = (() => {
   const first = (x) => (x.names && x.names[0]) || String(x.artist || '').split(/\s*,\s+/)[0];
   const often = (x) => Math.log2(1 + (x.plays || 0) + (x.late || 0)); // (this month's plays count twice)
   const disliked = (x) => (x.skips || 0) > (x.plays || 0);
-  const rested = (days) => (days < 2 ? -2 : days < 7 ? 0 : days < AWAY_DAYS ? .6 : 1.2);
+  const rested = (days) => (days < 2 ? -2 : days < 7 ? 0 : .6);
+  const away = (x) => x.last >= AWAY_DAYS && (x.plays || 0) >= AWAY_FEW;
 
   // How much each artist is liked: 1 for the favourite, down to 0.
   function artists(songs) {
@@ -33,25 +41,39 @@ const OwnPicks = (() => {
   }
 
   // songs: { id, title, artist, plays, late (plays in the last 30 days), skips, last (days since it was heard) }
-  function choose(songs, day, max) {
-    const liked = artists(songs);
+  // mix: "now", "mix" or "old", as in MIXES.
+  function choose(songs, day, max, mix) {
+    const liked = artists(songs), turns = MIXES[mix] || MIXES.mix;
     const ranked = songs.filter((x) => x.id && x.title && !disliked(x) && ((x.plays || 0) > 0 || liked(x) >= .4))
       .map((x) => ({ x, score: often(x) * .6 + liked(x) * 2 + rested(x.last) - 1.5 * (x.skips || 0) / (1 + (x.plays || 0)) + chance(day + '|' + x.id) * 1.6 }))
-      .sort((a, b) => b.score - a.score || (a.x.id < b.x.id ? -1 : 1));
+      .sort((a, b) => b.score - a.score || (a.x.id < b.x.id ? -1 : 1)).map((r) => r.x);
+    // (Nothing about an old song changes until it's played, so by score alone the same few would stand there daily.)
+    const gone = ranked.filter(away), often3 = gone.filter((x) => x.plays >= AWAY_PLAYS), roll = (x) => chance(day + '|away|' + x.id);
+    const old = [...often3.slice(0, AWAY_BEST).sort((a, b) => roll(a) - roll(b)), ...often3.slice(AWAY_BEST), ...gone.filter((x) => x.plays < AWAY_PLAYS)];
+    const now = ranked.filter((x) => !away(x));
     const count = new Map(), list = [];
-    for (const { x } of ranked) {
-      const a = fold(first(x)), n = count.get(a) || 0;
-      if (a && n >= PER_ARTIST) continue;
-      count.set(a, n + 1);
+    // The next one of a kind whose artist isn't there twice already.
+    const next = (kind) => {
+      while (kind.length) {
+        const x = kind.shift(), a = fold(first(x)), n = count.get(a) || 0;
+        if (a && n >= PER_ARTIST) continue;
+        count.set(a, n + 1);
+        return x;
+      }
+      return null;
+    };
+    while (list.length < max) {
+      const [kind, other] = turns[list.length % turns.length] === 'O' ? [old, now] : [now, old];
+      const x = next(kind) || next(other);
+      if (!x) break;
       list.push({ ...x, why: why(x) });
-      if (list.length >= max) break;
     }
     return list.length >= LEAST ? list : [];
   }
 
   // Why it's there, in a few words.
   function why(x) {
-    if (x.last >= AWAY_DAYS && x.plays >= AWAY_PLAYS) return 'Not played for a while';
+    if (away(x)) return 'Not played for a while';
     if (x.plays >= 5) return 'You play this a lot';
     return first(x) ? `Because you play ${first(x)}` : 'You played this before';
   }

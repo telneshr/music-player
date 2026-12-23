@@ -281,6 +281,13 @@ test('what "Made by telnes" goes by: plays, lately, days since, one song on both
   assert.deepEqual(list.map((x) => [x.id, x.plays, x.late, x.skips, x.last]), [['y', 5, 3, 1, 2], ['o', 1, 0, 0, 999]]);
 });
 
+test('"Made by telnes" sees two uploads of a song as one, heard when either was', () => {
+  const app = load({ songs: { a: song('Same Song', 'Demo Band', 300, 6), b: song('Same Song (Official Video)', 'Demo Band', 50, 1, { k: 1 }), c: song('Same Song (Live)', 'Demo Band', 90, 2) },
+    days: { [day(40)]: { a: [300, 6], c: [90, 2] }, [day(1)]: { b: [50, 1] } } });
+  assert.deepEqual(plain(app.stats.taste()).map((x) => [x.id, x.plays, x.late, x.skips, x.last]), [['a', 7, 1, 1, 1], ['c', 2, 0, 0, 40]]);
+  assert.equal(app.saved() ? app.saved().songs.a.p : 6, 6); // (what's saved stays as counted)
+});
+
 test('a skip is noticed only while "Made by telnes" is chosen', async () => {
   const skipIn = async (choice) => {
     const app = load(null, { homeCovers: choice });
