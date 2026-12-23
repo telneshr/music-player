@@ -9,7 +9,9 @@ const vm = require('node:vm');
 const ui = (f) => path.join(__dirname, '../src/YTMusicDesktop/ui', f);
 const read = (f) => fs.readFileSync(ui(f), 'utf8');
 const Model = require(ui('splists.js'));
-const PlSync = require(ui('plsync.js'));
+const PlSync = require(ui('plsync.js')), Copy = require(ui('plcopy.js'));
+// (Nothing known, nothing kept: plcopy.test.cjs has those.)
+const PlCopy = { ...Copy, Found: { ready: null, get: () => null, keep() {}, refused() {}, isRefused: () => false }, seen: async () => ({ add() {}, find: () => null }), heard: async () => [] };
 const DJ = '37i9dQZF1EYkqdzj48dyYq', LIST = { id: '3t3Mg06VIqMZ6pe2jKBhlM', name: 'telnes link test', art: '', count: 3 };
 
 test('what the group shows: kept lists first, then why there are none', () => {
@@ -46,7 +48,7 @@ function page({ testCopy = false, name = LIST.name, create = { ok: true, playlis
   const context = {
     $, make: element, testCopy, console, setTimeout: (fn, ms) => (ms > 5000 ? 0 : setTimeout(fn, 0)), clearTimeout,
     stored: (k, f) => (k in kept ? JSON.parse(kept[k]) : f), store: (k, v) => { kept[k] = JSON.stringify(v); },
-    browseIdOf: (i) => i.id, isSpotifyDj: (id) => id.startsWith('37i9dQZF1EYkqdzj'), lengthIn: Number, toast: (t) => toasts.push(t), askConfirm: (q) => confirm.push(q), Lists: { fetchWhole: async () => null, get: () => null }, PlSync,
+    browseIdOf: (i) => i.id, isSpotifyDj: (id) => id.startsWith('37i9dQZF1EYkqdzj'), lengthIn: Number, toast: (t) => toasts.push(t), askConfirm: (q) => confirm.push(q), Lists: { fetchWhole: async () => null, get: () => null, refresh() {} }, PlSync, PlCopy, performance,
     libraryLoaded: true, loadRailLists: () => asked.push('rail'), loadLibrary: () => asked.push('library'), current: 'library', openDetail: (i) => asked.push(['open', i.endpoint.browseEndpoint.browseId]),
     send: (cmd, n, body) => {
       const q = body ? JSON.parse(body) : {};
@@ -55,7 +57,7 @@ function page({ testCopy = false, name = LIST.name, create = { ok: true, playlis
       setTimeout(() => api.answer({ rid: q.rid, ...answer }), 0);
     },
     fetchData: async (q) => { const s = songs.find((x) => q.query.startsWith(x.title)); return { ok: true, shelves: [{ items: [{ id: 'v' + s.id, title: s.title, artists: [{ name: s.artist }], time: s.dur }] }] }; },
-    act: async (q) => { asked.push(['act', q.kind, q.videoId, q.playlistId || q.title]); return q.kind === 'create' ? create : { ok: !addFails.includes(q.videoId) }; },
+    act: async (q) => { asked.push(['act', q.kind, q.videoId || q.videoIds.join(), q.playlistId || q.title]); return q.kind === 'create' ? create : q.videoIds.some((id) => addFails.includes(id)) ? { ok: false, code: 400 } : { ok: true, added: q.videoIds.map((id) => ({ id, setVideoId: 'S' + id })) }; },
   };
   const api = vm.runInNewContext(`${read('pllink.js')}; PlLink`, context);
   const foot = (re) => every($('plLinkFoot'), (e) => e.tag === 'button' && re.test(e.textContent))[0];
@@ -72,7 +74,7 @@ test('a Spotify playlist on YouTube Music: the songs are shown first, and nothin
   assert.deepEqual([p.acts(), p.kept.plLinks], [[], undefined]);
   p.foot(/^Make playlist/).click();
   await p.until(() => p.foot(/^Open playlist/));
-  assert.deepEqual(p.acts(), [['act', 'create', 'vt0', LIST.name], ['act', 'add', 'vt1', 'PLnew'], ['act', 'add', 'vt2', 'PLnew']]);
+  assert.deepEqual(p.acts(), [['act', 'create', 'vt0', LIST.name], ['act', 'addMany', 'vt1,vt2', 'PLnew']]);
   assert.match(p.body(), /with 3 songs/);
   const [link] = JSON.parse(p.kept.plLinks);
   assert.deepEqual([link.yt.id, link.sp.id, link.mem.pairs.length, link.undo], ['PLnew', LIST.id, 3, null]);

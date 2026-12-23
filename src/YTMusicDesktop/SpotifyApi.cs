@@ -397,16 +397,16 @@ public partial class MainWindow
     }
 
     // ---------- the same without the Web API: through Spotify's hidden page (spotify-bridge.js) ----------
-    /// <summary>{op: 'lists'|'read'|'change', rid, playlist?, name?, track?, album?, title?, on?}; answered as {type:'spPage', op, rid, ...}.</summary>
+    /// <summary>{op: 'lists'|'read'|'change', rid, playlist?, name?, track?, album?, title?, q?, on?}; answered as {type:'spPage', op, rid, ...}.</summary>
     void SpPage(string? ask)
     {
-        string op = "", rid = "", playlist = "", name = "", track = "", album = "", title = ""; bool on = false;
+        string op = "", rid = "", playlist = "", name = "", track = "", album = "", title = "", q = ""; bool on = false;
         try
         {
             using var doc = JsonDocument.Parse(ask ?? "{}");
             var r = doc.RootElement;
             string S(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-            op = S("op"); rid = S("rid"); playlist = S("playlist"); name = S("name"); track = S("track"); album = S("album"); title = S("title");
+            op = S("op"); rid = S("rid"); playlist = S("playlist"); name = S("name"); track = S("track"); album = S("album"); title = S("title"); q = S("q");
             on = r.TryGetProperty("on", out var o) && o.ValueKind == JsonValueKind.True;
         }
         catch (JsonException) { }
@@ -433,7 +433,7 @@ public partial class MainWindow
                 if (test && !name.StartsWith(SpTestPrefix, StringComparison.OrdinalIgnoreCase)) { No("test"); return; }
                 if (on && !SpotifyIdShape.IsMatch(album)) { No("notFound"); return; }
                 Log("spotify page playlist " + (on ? "add" : "remove"));
-                Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "plChange", rid, playlist, track, album, title = title.Length <= 300 ? title : "", name, on }));
+                Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "plChange", rid, playlist, track, album, title = title.Length <= 300 ? title : "", q = q.Length <= 200 ? q : "", name, on }));
                 return;
             }
         }
@@ -466,6 +466,7 @@ public partial class MainWindow
         var rid = Str(root, "rid"); if (rid.Length > 40) rid = "";
         var ok = root.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
         var part = root.TryGetProperty("part", out var pt) && pt.ValueKind == JsonValueKind.True; // (a long playlist's first songs, ahead of the rest)
+        var sure = root.TryGetProperty("sure", out var su) && su.ValueKind == JsonValueKind.True; // (a change Spotify showed)
         var why = Str(root, "why"); if (why.Length > 20) why = "failed";
         if (op != "change" && !part && why != "replaced") SpRoom(false); // (a newer reading still needs the room)
         var lists = new List<object>(); var songs = new List<object>();
@@ -485,6 +486,6 @@ public partial class MainWindow
                 songs.Add(new { id, title, artist = artist.Length <= 600 ? artist : "", album = album.Length <= 300 ? album : "", albumId = SpotifyIdShape.IsMatch(albumId) ? albumId : "", dur, art = SpArt(Str(x, "art")) });
             }
         if (op == "change") Log("spotify page playlist change " + (ok ? "done" : why));
-        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spPage", op, rid, ok, part, why, lists, songs }));
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spPage", op, rid, ok, part, sure, why, lists, songs }));
     }
 }

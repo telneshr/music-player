@@ -1,0 +1,265 @@
+// Tests for copying long playlists quickly (ui/plcopy.js, and how ui/pllink.js uses it): songs added many at a time,
+// songs known on both services, going on after a stop. Made-up songs and services (copy-page.cjs); nothing is reached.
+// Run: node --test tests/
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { page, names } = require('./copy-page.cjs');
+const ui = path.join(__dirname, '../src/YTMusicDesktop/ui');
+const M = require(path.join(ui, 'plcopy.js')), PlSync = require(path.join(ui, 'plsync.js'));
+
+// ---------- groups ----------
+/** YouTube Music as it is: a group with a bad song is refused whole; a song sent twice is in twice. */
+function service(bad = [], { answer = () => null, had = [] } = {}) {
+  const list = had.slice(), sent = [], waits = [];
+  return {
+    list, sent, waits, wait: async (ms) => { waits.push(ms); }, read: async () => new Set(list),
+    send: async (songs) => {
+      const ids = songs.map((s) => s.id);
+      sent.push(ids.length);
+      const other = answer(ids, list, sent.length);
+      if (other) return other;
+      if (ids.some((id) => bad.includes(id))) return { state: 'refused' };
+      list.push(...ids);
+      return { state: 'done', in: ids };
+    },
+  };
+}
+const songs = (n) => Array.from({ length: n }, (x, i) => ({ id: 's' + i }));
+const all = (n) => songs(n).map((s) => s.id);
+
+test('groups: every song once, in order, in as few questions as there are groups', async () => {
+  const s = service(), told = [];
+  const out = await M.inGroups(songs(60), true, { ...s, settled: (went, n) => told.push([went.length, n]) });
+  assert.deepEqual([s.list, s.sent, out.every((x) => x === '')], [all(60), [25, 25, 10], true]);
+  assert.deepEqual(told, [[25, 25], [25, 50], [10, 60]]);
+});
+
+test('groups: one bad song in the middle doesn’t cost the others, and nothing gets in twice', async () => {
+  const s = service(['s12', 's30']);
+  const out = await M.inGroups(songs(60), true, s);
+  assert.deepEqual(s.list, all(60).filter((id) => id !== 's12' && id !== 's30'));
+  assert.deepEqual(out.map((x, i) => (x ? [i, x] : null)).filter(Boolean), [[12, 'failed'], [30, 'failed']]);
+  assert.ok(s.sent.length < 25, 'questions: ' + s.sent.length);
+});
+
+test('groups: a song the answer leaves out counts as not in', async () => {
+  const s = service([], { answer: (ids, list) => { const went = ids.filter((id) => id !== 's3'); list.push(...went); return { state: 'done', in: went }; } });
+  const out = await M.inGroups(songs(5), true, s);
+  assert.deepEqual(out, ['', '', '', 'failed', '']);
+});
+
+test('groups: when nothing is taken at all it stops soon, and no song is called a bad one', async () => {
+  const s = service(all(200));
+  const out = await M.inGroups(songs(200), true, s);
+  assert.deepEqual([s.list, new Set(out).size, out[0]], [[], 1, 'busy']);
+  assert.ok(s.sent.length < 30, 'questions: ' + s.sent.length);
+});
+
+test('groups: asked to slow down, it rests once, then leaves the rest for next time', async () => {
+  const once = service([], { answer: (ids, list, n) => (n === 2 ? { state: 'busy' } : null) });
+  assert.ok((await M.inGroups(songs(60), true, once)).every((x) => x === ''));
+  assert.deepEqual([once.list, once.waits.filter((ms) => ms > 10000).length], [all(60), 1]);
+  const on = service([], { answer: (ids, list, n) => (n > 1 ? { state: 'busy' } : null) });
+  const out = await M.inGroups(songs(60), true, on);
+  assert.deepEqual([on.list, on.sent.length, out.slice(24, 27)], [all(25), 3, ['', 'busy', 'busy']]);
+});
+
+test('groups: no answer. What the playlist holds counts; what isn’t seen is never sent again', async () => {
+  // (The second group did get in, only its answer was lost; the third got lost before.)
+  const s = service([], { answer: (ids, list, n) => { if (n === 2) { list.push(...ids); return { state: 'unknown' }; } return n === 3 ? { state: 'unknown' } : null; } });
+  const out = await M.inGroups(songs(100), true, s);
+  assert.deepEqual(s.list, [...all(50), ...all(100).slice(75)]);
+  assert.deepEqual([out.slice(0, 50).every((x) => x === ''), new Set(out.slice(50, 75)), s.sent], [true, new Set(['slow']), [25, 25, 25, 25]]);
+  const off = service([], { answer: () => ({ state: 'unknown' }) });
+  const none = await M.inGroups(songs(100), true, { ...off, read: async () => null });
+  assert.deepEqual([off.sent.length, new Set(none)], [2, new Set(['slow'])]);
+});
+
+test('groups: taking away works the same, and one that is gone already doesn’t stop the others', async () => {
+  const list = all(30).filter((id) => id !== 's7');
+  const out = await M.inGroups(songs(30), false, {
+    wait: async () => {}, read: async () => new Set(list),
+    send: async (g) => { if (!g.every((s) => list.includes(s.id))) return { state: 'refused' }; g.forEach((s) => list.splice(list.indexOf(s.id), 1)); return { state: 'done', in: null }; },
+  });
+  assert.deepEqual([list, out.filter(Boolean).length, out[7]], [[], 1, 'failed']);
+});
+
+// ---------- known on both services ----------
+const song = (id, title, artist, dur, album = '') => ({ id, title, artist, dur, album });
+const finds = (asked, ...there) => { const k = M.known(PlSync, names); k.add(there); const x = k.find(asked); return x && x.id; };
+
+test('known songs: the same recording under both services’ names', () => {
+  assert.equal(finds(song('t', 'Numb', 'Linkin Park', 187), song('v', 'Numb', 'Linkin Park', 186)), 'v');
+  assert.equal(finds(song('t', 'Titanium (feat. Sia)', 'David Guetta, Sia', 245), song('v', 'Titanium (feat. Sia)', 'David Guetta', 245)), 'v');
+  assert.equal(finds(song('t', 'Viva La Vida - 2011 Remaster', 'Coldplay', 242), song('v', 'Viva La Vida', 'Coldplay', 241)), 'v');
+});
+
+test('known songs: another version, another length, or a length nobody knows is not a match', () => {
+  const asked = song('t', 'Numb', 'Linkin Park', 187);
+  for (const other of [song('v', 'Numb (Live)', 'Linkin Park', 187), song('v', 'Numb', 'Linkin Park', 187, 'Live in Texas'), song('v', 'Numb - Remix', 'Linkin Park', 186), song('v', 'Numb (Acoustic)', 'Linkin Park', 187),
+    song('v', 'Numb', 'Linkin Park', 192), song('v', 'Numb', 'Linkin Park', 0), song('v', 'Numb', 'Somebody Else', 187), song('v', 'Numb (feat. JAY-Z)', 'Linkin Park, JAY-Z', 187)]) {
+    assert.equal(finds(asked, other), null, other.title + ' ' + other.dur + ' ' + other.album);
+  }
+  assert.equal(finds(asked, song('far', 'Numb', 'Linkin Park', 190), song('near', 'Numb', 'Linkin Park', 187)), 'near');
+});
+
+test('what was found is kept: a sure one for long, the rest for a day', () => {
+  const asked = song('t', 'Numb', 'Linkin Park', 187), sure = song('v', 'Numb', 'Linkin Park', 187), maybe = song('u', 'Numb', 'Linkin Park', 199), other = song('x', 'Faint', 'Linkin Park', 162);
+  const kept = M.worthKeeping(asked, [other, maybe, sure], PlSync), day = 86400000;
+  assert.deepEqual(kept.map((s) => s.id), ['v', 'u']);
+  const good = (found, age) => M.stillGood(asked, { at: 0, found }, PlSync, age);
+  assert.deepEqual([good(kept, 100 * day), good(kept, 200 * day), good([maybe], day / 2), good([maybe], 2 * day), good([], day / 2), good([], 2 * day), M.stillGood(asked, undefined, PlSync, 0)], [true, false, true, false, true, false, false]);
+});
+
+test('time left: said once three are done, in round words', () => {
+  assert.equal(M.left([300, 300], 100), 0);
+  assert.equal(M.left([300, 300, 300], 10, () => 1700), 20000);
+  assert.deepEqual([0, 5000, 20000, 61000, 440000].map(M.leftText), ['', '', 'About 20 seconds left', 'About a minute left', 'About 7 minutes left']);
+});
+
+// ---------- a whole copy ----------
+const pad = (i) => String.fromCharCode(97 + Math.floor(i / 676) % 26, 97 + Math.floor(i / 26) % 26, 97 + i % 26);
+function world(n) {
+  const make = (id, more) => Array.from({ length: n }, (x, i) => ({ id: id(i), title: 'Song ' + pad(i), artist: 'Band ' + pad(i), dur: 180 + (i % 60), ...more(i) }));
+  const sp = make((i) => 't' + String(i).padStart(21, '0'), (i) => ({ albumId: 'a' + String(i).padStart(21, '0') })), yt = make((i) => 'v' + String(i).padStart(10, '0'), () => ({}));
+  return { yt: { songs: yt, playlists: {} }, sp: { songs: sp, playlists: { L: sp.map((s) => s.id) } } };
+}
+const FROM = { id: 'L', name: 'telnes link test' };
+const ids = (list) => list.map((x) => x.id);
+async function look(p) { p.api.openFrom(FROM); assert.ok(await p.time.run(() => p.foot(/^Make playlist/)), p.body()); }
+async function make(p) { p.foot(/^Make playlist/).click(); assert.ok(await p.time.run(() => p.foot(/^Open playlist/)), p.body()); }
+
+test('Spotify to YouTube Music: every song in, in order, in a few questions', async () => {
+  const w = world(60), p = page({ world: w });
+  await look(p);
+  assert.equal(p.count('search'), 60);
+  await make(p);
+  assert.deepEqual(ids(w.yt.playlists.PLnew), ids(w.yt.songs));
+  assert.deepEqual([p.count('addMany'), p.count('add')], [3, 0]);
+  const [link] = JSON.parse(p.kept.plLinks);
+  assert.deepEqual([link.mem.pairs.length, link.mem.last.yt.length, link.mem.last.sp.length], [60, 60, 60]);
+});
+
+test('songs in kept playlists or listened to aren’t searched for; another version of one is', async () => {
+  const w = world(30), v = w.yt.songs;
+  const live = { ...v[5], id: 'vlive000005', title: v[5].title + ' (Live)' }; // (all that's known of the sixth)
+  const p = page({ world: w, lists: [[...v.slice(0, 5), live]], heard: Object.fromEntries(v.slice(6, 10).map((s) => [s.id, { t: s.title, a: s.artist, s: 60 }])) });
+  await look(p);
+  assert.deepEqual([p.count('search'), p.count('songs')], [21, 1]);
+  assert.ok(p.log.some((x) => x[0] === 'search' && x[1].startsWith(v[5].title)));
+  await make(p);
+  assert.deepEqual(ids(w.yt.playlists.PLnew), ids(v));
+});
+
+test('a video listened to is not taken for the song', async () => {
+  const w = world(1), clip = { ...w.yt.songs[0], id: 'vclip000000', video: true };
+  w.yt.songs.push(clip);
+  const p = page({ world: w, heard: { [clip.id]: { t: clip.title, a: clip.artist, s: 60 } } });
+  await look(p);
+  assert.equal(p.count('search'), 1);
+});
+
+test('stopped while looking: the next one goes on from there, after a restart too', async () => {
+  const w = world(40), p = page({ world: w });
+  p.api.openFrom(FROM);
+  await p.time.run(() => p.count('search') === 25);
+  p.$('plLinkDialog').close();
+  await p.time.run(() => false);
+  assert.equal(p.count('search'), 25);
+  const again = page({ world: w, kept: p.kept, disk: p.disk });
+  await look(again);
+  assert.equal(again.count('search'), 15);
+});
+
+test('telnes closed while adding: the next check adds the rest, and nothing twice', async () => {
+  const w = world(80), p = page({ world: w });
+  await look(p);
+  p.foot(/^Make playlist/).click();
+  await p.time.run(() => p.count('addMany') === 3); // (and telnes is gone)
+  const had = w.yt.playlists.PLnew.length;
+  assert.ok(had > 1 && had < 80, String(had));
+  const again = page({ world: w, kept: p.kept, disk: p.disk });
+  again.api.openFrom(FROM, true);
+  await again.time.run(() => again.foot(/^Sync/));
+  assert.equal(again.foot(/^Sync/).textContent, `Sync ${80 - had} changes`);
+  assert.equal(again.count('search'), 0);
+  again.foot(/^Sync/).click();
+  await again.time.run(() => again.foot(/^Done/));
+  assert.deepEqual(ids(w.yt.playlists.PLnew), ids(w.yt.songs));
+  assert.equal(w.sp.playlists.L.length, 80);
+});
+
+test('a song YouTube Music doesn’t take: the rest goes in, and another one is looked for next time', async () => {
+  const w = world(40);
+  w.yt.songs[20].bad = true;
+  const p = page({ world: w });
+  await look(p);
+  await make(p);
+  assert.equal(w.yt.playlists.PLnew.length, 39);
+  assert.match(p.body(), /1 change didn’t go through/);
+  w.yt.songs.push({ ...w.yt.songs[20], id: 'vother00020', bad: false });
+  const next = page({ world: w, kept: p.kept, disk: p.disk });
+  next.api.openFrom(FROM, true);
+  await next.time.run(() => next.foot(/^Sync/));
+  assert.equal(next.foot(/^Sync/).textContent, 'Sync 1 change');
+  next.foot(/^Sync/).click();
+  await next.time.run(() => next.foot(/^Done/));
+  assert.equal(w.yt.playlists.PLnew.at(-1).id, 'vother00020');
+  assert.equal(w.sp.playlists.L.length, 40);
+});
+
+test('YouTube refuses searches: what is known goes on, the rest isn’t asked again', async () => {
+  const w = world(50), p = page({ world: w, lists: [w.yt.songs.slice(30)], refuse: (q) => (q.kind === 'search' ? { ok: false, refused: true, shelves: [] } : null) });
+  await look(p);
+  assert.equal(p.count('search'), 1);
+  assert.equal(p.foot(/^Make playlist/).textContent, 'Make playlist with 20 songs');
+  assert.match(p.body(), /30 songs couldn’t be looked up/);
+});
+
+test('searches keep their pace: 30 quick ones in half an hour, then slowly, whatever is opened again', async () => {
+  const w = world(60), p = page({ world: w }), from = p.time.now();
+  p.api.openFrom(FROM);
+  await p.time.run(() => p.count('search') === 30);
+  const quick = p.time.now() - from;
+  p.$('plLinkDialog').close();
+  await p.time.run(() => false);
+  const back = p.time.now();
+  await look(p);
+  assert.ok(quick < 8000 + 18000, String(quick)); // (the Spotify playlist is read first: 8 s)
+  assert.ok(p.time.now() - back > 28 * 1800, String(p.time.now() - back));
+});
+
+const LINK = { yt: { id: 'PLa', name: FROM.name }, sp: FROM, mem: { pairs: [], last: null, lonely: { yt: [], sp: [] } } };
+async function toSpotify(w, more = {}) {
+  w.yt.playlists.PLa = w.yt.songs.map((s, i) => ({ id: s.id, set: 'x' + i }));
+  w.sp.playlists.L = [];
+  const p = page({ world: w, kept: { plLinks: JSON.stringify([LINK]) }, ...more });
+  p.api.open({ id: 'PLa', title: FROM.name }, true);
+  await p.time.run(() => p.foot(/^Sync/));
+  p.foot(/^Sync/).click();
+  await p.time.run(() => p.foot(/^Done/));
+  return p;
+}
+
+test('YouTube Music to Spotify: one Spotify didn’t show is looked for in the playlist, and tried again when it isn’t there', async () => {
+  const w = world(6), lost = w.sp.songs[2].id, quiet = w.sp.songs[4].id;
+  const p = await toSpotify(w, { refuse: (q) => (q.op === 'change' && q.track === lost ? { ok: true, sure: false, lost: true } : q.op === 'change' && q.track === quiet ? { ok: true, sure: false } : null) });
+  assert.deepEqual(w.sp.playlists.L, ids(w.sp.songs).filter((id) => id !== lost));
+  assert.equal(p.count('sp read'), 2);
+  const [link] = JSON.parse(p.kept.plLinks);
+  const next = PlSync.plan({ yt: w.yt.songs, sp: w.sp.songs.filter((s) => s.id !== lost) }, link.mem);
+  // (Nothing goes from YouTube Music for it.)
+  assert.deepEqual([next.steps, next.okay, next.needTwin.map((n) => [n.side, n.song.id])], [[], [], [['sp', w.yt.songs[2].id]]]);
+});
+
+test('YouTube Music to Spotify: nothing is read again when Spotify showed them all', async () => {
+  const p = await toSpotify(world(5));
+  assert.equal(p.count('sp read'), 1);
+});
+
+test('one song is never added for two', () => {
+  const v = song('v', 'Numb', 'Linkin Park', 187), a = song('ta', 'Numb', 'Linkin Park', 190), b = song('tb', 'Numb', 'Linkin Park', 187);
+  const plan = PlSync.withTwins(PlSync.plan({ yt: [], sp: [a, b] }, { pairs: [], last: null }), new Map([['ta', [v]], ['tb', [v]]]));
+  assert.deepEqual([plan.steps.map((s) => s.song.id), plan.okay.length, plan.lonely.length], [['v'], 0, 1]);
+});

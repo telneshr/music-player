@@ -146,12 +146,24 @@
   /**
    * Adds the twins looked up to a plan: answers is a Map from the song's id to the candidates found on the
    * other service ([] for none). Sure twins become add steps, unsure ones wait for an okay, none: lonely.
-   * A song already on that side is never added there again (the search finds it too).
+   * A song already on that side is never added there again (the search finds it too), nor one found for two
+   * songs: it goes to the one it's surely the same as.
    */
   function withTwins(p, answers) {
     const steps = p.steps.slice(), okay = p.okay.slice(), lonely = p.lonely.slice();
-    for (const { side, song } of p.needTwin) {
-      const j = judge(song, (answers.get(song.id) || []).filter((c) => !(p.have && p.have[side].has(c.id))));
+    const taken = { yt: new Set((p.have && p.have.yt) || []), sp: new Set((p.have && p.have.sp) || []) };
+    const look = ({ side, song }) => {
+      const j = judge(song, (answers.get(song.id) || []).filter((c) => !taken[side].has(c.id)));
+      if (j.song) taken[side].add(j.song.id);
+      return j;
+    };
+    const surely = new Map();
+    for (const n of p.needTwin) {
+      const free = (answers.get(n.song.id) || []).filter((c) => !taken[n.side].has(c.id));
+      if (judge(n.song, free).kind === 'sure') surely.set(n, look(n));
+    }
+    for (const n of p.needTwin) {
+      const { side, song } = n, j = surely.get(n) || look(n);
       const from = side === 'yt' ? 'sp' : 'yt';
       if (j.kind === 'sure') steps.push({ op: 'add', side, song: j.song, twinOf: song, because: 'addedOnOther' });
       else if (j.kind === 'unsure') okay.push({ op: 'add', side, song: j.song, twinOf: song, because: 'addedOnOther', why: 'unsure' });

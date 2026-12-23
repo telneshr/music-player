@@ -2,7 +2,8 @@
 // Linking a YouTube Music playlist with a Spotify playlist (2026-12-10): the window behind the playlist page's
 // "Link with Spotify" button, and the Spotify app setting. What to change is decided in plsync.js; this reads
 // both playlists, looks up the songs missing on the other side, shows the plan (Preview changes: nothing
-// happens before the person presses Sync), carries it out one step at a time with pauses, and keeps an Undo.
+// happens before the person presses Sync), carries it out, and keeps an Undo. What makes a long copy quick (songs
+// known on both services, songs added many at a time) is in plcopy.js.
 //
 // Spotify is reached two ways: through the person's own Spotify developer app (the Web API, SpotifyApi.cs:
 // fast and sure; Spotify asks its owner to have Premium), or else through Spotify's hidden page (slower,
@@ -74,7 +75,7 @@ const PlLink = (() => {
       return m.ok ? { ok: true, songs: m.songs.map(spSong) } : { ok: false, why: m.why };
     },
     async search(song) {
-      const q = `${song.title} ${String(song.artist).split(',')[0]}`.slice(0, 200);
+      const q = `${song.title} ${String(song.artist).split(',')[0]}`.trim().slice(0, 200);
       if (viaApi()) {
         const m = await ask('spApi', { op: 'search', q });
         if (m.ok) return m.data.map(spSong);
@@ -86,20 +87,32 @@ const PlLink = (() => {
         finds.set(id, (f) => { clearTimeout(timer); resolve(f); });
         send('spotifyFind', 0, JSON.stringify({ q, id }));
       });
-      return found && found.map((x) => ({ id: x.track, title: x.title, artist: (x.artists || []).join(', '), album: x.albumName || '', albumId: x.album, dur: x.dur || 0 })).filter((x) => x.id);
+      return found && found.map((x) => ({ id: x.track, title: x.title, artist: (x.artists || []).join(', '), album: x.albumName || '', albumId: x.album, dur: x.dur || 0, q })).filter((x) => x.id); // (`q`: where its row is, to add it from there)
     },
-    // Changes: a list of songs at once through the Web API, or one at a time on the page.
-    async change(link, songs, add) {
+    // Changes: a list of songs at once through the Web API, or one at a time on the page. `settled`: see plcopy.js.
+    async change(link, songs, add, settled) {
       if (viaApi() && !writesViaPage) {
         const m = await ask('spApi', { op: add ? 'add' : 'remove', playlist: link.sp.id, tracks: songs.map((s) => s.id) });
-        if (m.why !== 'denied') return songs.map(() => m.ok ? '' : m.why || 'failed');
+        if (m.why !== 'denied') { settled(m.ok ? songs : [], songs.length); return songs.map(() => m.ok ? '' : m.why || 'failed'); }
         writesViaPage = true;
       }
-      const out = [];
+      const out = [], unseen = [];
       for (const s of songs) {
-        const m = await ask('spPage', { op: 'change', playlist: link.sp.id, name: link.sp.name, track: s.id, album: s.albumId || '', title: s.title, on: add }, 60000);
+        const m = await ask('spPage', { op: 'change', playlist: link.sp.id, name: link.sp.name, track: s.id, album: s.albumId || '', title: s.title, q: s.q || '', on: add }, 60000);
+        const seen = m.ok && m.sure; // (Spotify showed that it's in: nothing left to wait for)
+        if (m.ok && add && !seen) unseen.push(out.length);
         out.push(m.ok ? '' : m.why || 'failed');
-        await pause(1200);
+        settled(seen || (m.ok && !add) ? [s] : [], out.length);
+        await pause(add && m.ok ? 100 : 1200); // (one it didn't show was waited for on the page already)
+      }
+      // The ones it didn't show are looked for in the playlist. One that isn't there is tried again at the next check:
+      // taken for added, it would look taken away there, and go from YouTube Music too.
+      if (unseen.length) {
+        await pause(1500);
+        const now = await Sp.read(link.sp.id);
+        const there = now.ok ? new Set(now.songs.map((s) => s.id)) : null;
+        for (const i of unseen) if (!there || !there.has(songs[i].id)) out[i] = there ? 'failed' : 'slow';
+        settled(unseen.filter((i) => !out[i]).map((i) => songs[i]), songs.length);
       }
       return out;
     },
@@ -108,36 +121,46 @@ const PlLink = (() => {
   // ---------- YouTube Music ----------
   const ytArtist = (it) => ((it.artists || []).length ? it.artists.map((a) => a.name).join(', ') : String(it.subtitle || '').split(/\s*[•·]\s*/)[0]);
   const ytSong = (it) => ({ id: it.id, setVideoId: it.setVideoId || '', title: it.title, artist: ytArtist(it), album: (it.album && it.album.name) || '', dur: lengthIn(it.time) || lengthIn(it.subtitle) });
-  const ytFound = new Map(), YT_REFUSED_MS = 10 * 60000; // Spotify song id -> the songs found for it
+  const YT_REFUSED_MS = 10 * 60000;
   let ytRefusedAt = 0;
+  // One question to YouTube Music that changes a playlist. No answer in 45 s: nobody knows.
+  const change = (q) => Promise.race([act(q), pause(45000).then(() => ({ ok: false, code: 0 }))]);
   const Yt = {
     async read(id) {
       const whole = await Lists.fetchWhole({ kind: 'browse', browseId: 'VL' + id });
       if (!whole) return { ok: false, why: 'failed' };
       return { ok: true, songs: whole.shelves.flatMap((s) => s.items).filter((i) => i.id && !(i.endpoint && i.endpoint.browseEndpoint)).map(ytSong) };
     },
-    // What was found is kept while telnes is open: closing this window and coming back asks nothing again.
+    // What was found is kept (plcopy.js: Found): closing this window and coming back asks nothing again.
     // Once YouTube refuses searches (too many came quickly), the rest aren't asked: they're left for next time.
     async search(song) {
-      const kept = ytFound.get(song.id);
-      if (kept) return kept;
       if (Date.now() - ytRefusedAt < YT_REFUSED_MS) return null;
       const m = await fetchData({ kind: 'search', query: `${song.title} ${String(song.artist).split(',')[0]}`, filter: 'songs' });
       if (m.refused) ytRefusedAt = Date.now();
       if (!m.ok) return null;
-      const found = m.shelves.flatMap((s) => s.items).filter((i) => i.id && !i.isVideo).map(ytSong);
-      ytFound.set(song.id, found);
-      return found;
+      return m.shelves.flatMap((s) => s.items).filter((i) => i.id && !i.isVideo).map(ytSong);
     },
-    async change(link, songs, add) {
-      const out = [];
-      for (const s of songs) {
-        const m = add ? await act({ kind: 'add', playlistId: link.yt.id, videoId: s.id })
-          : s.setVideoId ? await act({ kind: 'remove', playlistId: link.yt.id, videoId: s.id, setVideoId: s.setVideoId }) : { ok: false };
-        out.push(m.ok ? '' : 'failed');
-        await pause(400);
-      }
-      return out;
+    // Many at a time. A song added gets its place's own id (setVideoId), so an Undo finds it.
+    async change(link, songs, add, settled) {
+      const can = songs.filter((s) => add || s.setVideoId);
+      const out = await PlCopy.inGroups(can, add, {
+        send: async (list) => {
+          const videoIds = list.map((s) => s.id);
+          const m = await change({ kind: add ? 'addMany' : 'removeMany', playlistId: link.yt.id, videoIds, ...(add ? {} : { setVideoIds: list.map((s) => s.setVideoId) }) });
+          const added = m.added || [];
+          if (add && added.length) {
+            for (const s of list) { const at = added.findIndex((x) => x.id === s.id); if (at >= 0) s.setVideoId = added[at].setVideoId; }
+            return { state: 'done', in: added.map((x) => x.id) };
+          }
+          if (m.ok) return { state: add ? 'unknown' : 'done', in: null };
+          return { state: [401, 403, 429].includes(m.code) ? 'busy' : m.code >= 400 && m.code < 500 ? 'refused' : 'unknown' };
+        },
+        read: async () => { const r = await Yt.read(link.yt.id); return r.ok ? new Set(r.songs.map((s) => s.id)) : null; },
+        wait: pause, settled,
+      });
+      // (The list kept for its page is read again once, a little later: right after a change YouTube may still show the old one.)
+      setTimeout(() => Lists.refresh('browse:VL' + link.yt.id, { kind: 'browse', browseId: 'VL' + link.yt.id }, { maxAge: 0 }), 4000);
+      return songs.map((s) => { const at = can.indexOf(s); return at < 0 ? 'failed' : out[at] === 'busy' ? 'ytBusy' : out[at]; });
     },
   };
 
@@ -151,6 +174,13 @@ const PlLink = (() => {
   const foot = (...btns) => { const f = $('plLinkFoot'); f.replaceChildren(make('span', 'spacer'), ...btns); };
   const button = (text, cls, run) => { const b = make('button', cls && cls.startsWith('textbtn') ? cls : 'btn' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', run); return b; };
   const say = (text, cls = 'spnote') => body().replaceChildren(make('p', cls, text));
+  // How far a long job is, and about how long the rest takes once that's known. The same two lines are kept, so
+  // nothing on screen jumps.
+  function progress(text, leftMs = 0) {
+    const kids = body().children, own = kids && kids.length === 2 && kids[1].className === 'scmuted plnote';
+    if (!own) body().replaceChildren(make('p', 'spnote', text), make('p', 'scmuted plnote', PlCopy.leftText(leftMs)));
+    else { kids[0].textContent = text; kids[1].textContent = PlCopy.leftText(leftMs); }
+  }
   const close = button.bind(null, 'Close', '', () => dlg().close());
   const how = () => (viaApi() && !writesViaPage ? 'Through your Spotify app.' : 'Through the Spotify page, song by song. Slower; your Spotify app in Settings makes it faster.');
 
@@ -263,6 +293,7 @@ const PlLink = (() => {
     noClient: 'Your Spotify app’s Client ID is missing. Add it in Settings.',
     denied: 'Spotify refused this for your Spotify app. telnes will use the Spotify page instead: try again.',
     busy: 'Spotify asks to slow down. Try again in a minute.',
+    ytBusy: 'YouTube Music isn’t taking changes right now. Try again in a few minutes.',
     off: 'Turn on “Play from Spotify too” in Settings first.',
     test: 'This test copy only changes playlists named “telnes link test”.',
     notFound: 'That playlist wasn’t found. It may have been deleted.',
@@ -286,18 +317,7 @@ const PlLink = (() => {
     if (isNew && !sp.songs.length) { say('No songs were found in this Spotify playlist.'); foot(close()); return; }
     const now = { yt: yt.songs, sp: sp.songs };
     let plan = PlSync.plan(now, l.mem);
-    const answers = new Map();
-    for (let i = 0; i < plan.needTwin.length; i++) {
-      if (!live()) return;
-      const { side, song } = plan.needTwin[i];
-      say(`Looking for ${plan.needTwin.length === 1 ? 'a song' : 'songs'} on ${side === 'yt' ? 'YouTube Music' : 'Spotify'}… ${i + 1} of ${plan.needTwin.length}`);
-      const known = side === 'yt' && (ytFound.has(song.id) || Date.now() - ytRefusedAt < YT_REFUSED_MS);
-      const found = await (side === 'yt' ? Yt.search(song) : Sp.search(song));
-      if (found) answers.set(song.id, found);
-      else answers.set(song.id, null);
-      // (YouTube refuses searches for a while when very many come quickly, so a long list goes slower.)
-      if (!known) await pause(side === 'sp' ? (viaApi() ? 250 : 600) : i < 30 ? 250 : 1500);
-    }
+    const answers = await findTwins(plan, live);
     if (!live()) return;
     // (A search that failed isn't "no twin": the song is left out of this sync and looked for next time.)
     const failed = new Set([...answers].filter(([, v]) => v === null).map(([k]) => k));
@@ -305,6 +325,61 @@ const PlLink = (() => {
     ctx.now = now; ctx.plan = plan; ctx.failed = failed.size;
     if (!isNew) { l.checked = Date.now(); keepLinks(links().map((x) => (x.yt.id === l.yt.id ? { ...x, checked: l.checked } : x))); }
     showPlan();
+  }
+
+  /** The songs that could be each one's twin: song id -> [songs], or null when it couldn't be looked up now. */
+  async function findTwins(plan, live) {
+    const answers = new Map(), total = plan.needTwin.length;
+    for (const side of ['sp', 'yt']) {
+      const waiting = new Map(plan.needTwin.filter((n) => n.side === side).map((n) => [n.song.id, n.song]));
+      if (!waiting.size) continue;
+      const took = [];
+      const pauseOf = (more) => (side === 'sp' ? (viaApi() ? 250 : 600) : searchPause(more));
+      const show = () => progress(`Looking for ${total === 1 ? 'a song' : 'songs'} on ${sideName(side)}… ${answers.size} of ${total}`, PlCopy.left(took, waiting.size, pauseOf));
+      show();
+      // Looked up before, now or another day; then the songs telnes knows from playlists and from listening.
+      await PlCopy.Found.ready;
+      // (Never one song for two: the other one is looked for on its own. Nor one YouTube Music didn't take lately.)
+      const taken = new Set(plan.have[side]), not = (id) => taken.has(id) || PlCopy.Found.isRefused(id);
+      const settle = (song, found) => {
+        const best = found && PlSync.judge(song, found.filter((c) => !taken.has(c.id)));
+        if (best && best.kind === 'sure') taken.add(best.song.id);
+        answers.set(song.id, found);
+        waiting.delete(song.id);
+      };
+      for (const song of [...waiting.values()]) {
+        const had = PlCopy.Found.get(side, song), good = had && had.filter((c) => !not(c.id));
+        if (had && (good.length || !had.length)) settle(song, good);
+      }
+      const seen = await PlCopy.seen(side);
+      const fromSeen = () => { for (const song of [...waiting.values()]) { const twin = seen.find(song, not); if (twin) { PlCopy.Found.keep(side, song, [twin]); settle(song, [twin]); } } };
+      fromSeen();
+      if (side === 'yt' && waiting.size && live()) { seen.add(await PlCopy.heard([...waiting.values()], pause, live)); fromSeen(); }
+      // The rest is searched for, one after the other. What a search brings is looked through for the others too:
+      // songs of one artist often come together.
+      while (waiting.size && live()) {
+        show();
+        const song = waiting.values().next().value, from = performance.now();
+        const asks = side === 'sp' || Date.now() - ytRefusedAt >= YT_REFUSED_MS;
+        const all = await (side === 'yt' ? Yt.search(song) : Sp.search(song)), found = all && all.filter((c) => !PlCopy.Found.isRefused(c.id));
+        if (found) { PlCopy.Found.keep(side, song, found); seen.add(found); }
+        settle(song, found);
+        fromSeen();
+        if (!asks) continue;
+        if (side === 'yt') searched.push(Date.now());
+        took.push(performance.now() - from);
+        if (waiting.size) await pause(pauseOf(0));
+      }
+      if (!live()) break;
+    }
+    return answers;
+  }
+  // (YouTube refuses searches for a while when very many come quickly, so after the first 30 they go slower. Those of
+  // the last half hour count, whichever playlist they were for.)
+  const searched = [], QUICK = 30, QUICK_MS = 30 * 60000;
+  function searchPause(more) {
+    while (searched.length && Date.now() - searched[0] > QUICK_MS) searched.shift();
+    return searched.length + more < QUICK ? 250 : 1500;
   }
 
   const sideName = (s) => (s === 'yt' ? 'YouTube Music' : 'Spotify');
@@ -372,16 +447,30 @@ const PlLink = (() => {
   const fmt = (s) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
 
   // ---------- carrying it out ----------
-  async function runSteps(steps, link, note) {
+  // `kept`: hears of the songs that are in, as they go in.
+  async function runSteps(steps, link, note, kept = () => {}) {
     const done = [], failed = [];
     const groups = [['sp', true], ['sp', false], ['yt', true], ['yt', false]];
     let at = 0;
     for (const [side, add] of groups) {
       const list = steps.filter((s) => s.side === side && (s.op === 'add') === add);
       if (!list.length) continue;
-      note(`${add ? 'Adding to' : 'Taking away from'} ${sideName(side)}… ${at + 1}–${at + list.length} of ${steps.length}`);
-      const out = await (side === 'sp' ? Sp : Yt).change(link, list.map((s) => s.song), add);
-      list.forEach((s, i) => (out[i] ? failed : done).push(out[i] ? { ...s, why: out[i] } : s));
+      const took = [];
+      let from = performance.now(), had = 0;
+      const show = (n) => note(`${add ? 'Adding to' : 'Taking away from'} ${sideName(side)}… ${at + n} of ${steps.length}`,
+        side === 'sp' && took.length > 2 ? PlCopy.left(took, list.length - n) : 0);
+      show(0);
+      const out = await (side === 'sp' ? Sp : Yt).change(link, list.map((s) => s.song), add, (went, n) => {
+        for (let i = had; i < n; i++) took.push((performance.now() - from) / (n - had));
+        from = performance.now(); had = n;
+        show(n);
+        if (add && went.length) kept(went.map((song) => list.find((s) => s.song === song)));
+      });
+      list.forEach((s, i) => {
+        (out[i] ? failed : done).push(out[i] ? { ...s, why: out[i] } : s);
+        // (A song YouTube Music doesn't take: another one is looked for next time.)
+        if (out[i] === 'failed' && side === 'yt' && add) PlCopy.Found.refused(s.song, s.twinOf);
+      });
       at += list.length;
     }
     return { done, failed };
@@ -413,7 +502,16 @@ const PlLink = (() => {
       keepLinks([...links().filter((x) => x.sp.id !== l.sp.id), l]);
       chosen = chosen.slice(1);
     }
-    const { done, failed } = await runSteps(chosen, l, (t) => { if (showing()) say(t); });
+    // (Which songs belong together is kept as they go in: if telnes closes halfway, the next check has them. The rest
+    // of the link's memory waits for the end, so nothing looks taken away before.)
+    const pairs = new Map(l.mem.pairs);
+    if (first) pairs.set(first.song.id, first.twinOf.id);
+    const keepPairs = (steps) => {
+      for (const s of steps) if (s.twinOf) pairs.set(...(s.side === 'yt' ? [s.song.id, s.twinOf.id] : [s.twinOf.id, s.song.id]));
+      l.mem = { ...l.mem, pairs: [...pairs] };
+      store('plLinks', links().map((x) => (x.yt.id === l.yt.id ? { ...x, mem: { ...x.mem, pairs: [...pairs] } } : x)));
+    };
+    const { done, failed } = await runSteps(chosen, l, (t, ms) => { if (showing()) progress(t, ms); }, keepPairs);
     if (first) done.unshift(first);
     // The link's memory: what both hold now; unsure twins not ticked count as songs on one side only.
     const mem = PlSync.remember(mine.now, mine.plan, done);
@@ -473,7 +571,7 @@ const PlLink = (() => {
       const yt = await Yt.read(l.yt.id);
       if (yt.ok) steps = steps.map((s) => (s.side === 'yt' && s.op === 'remove' ? { ...s, song: yt.songs.find((x) => x.id === s.song.id) || s.song } : s));
     }
-    const { failed } = await runSteps(steps, l, (t) => say(t.replace(/^Adding to/, 'Putting back on').replace(/^Taking away from/, 'Taking away from')));
+    const { failed } = await runSteps(steps, l, (t, ms) => progress(t.replace(/^Adding to/, 'Putting back on'), ms));
     const back = { ...l, mem: l.undo.mem, undo: null };
     keepLinks([...links().filter((x) => x.yt.id !== l.yt.id), back]);
     ctx.link = back;

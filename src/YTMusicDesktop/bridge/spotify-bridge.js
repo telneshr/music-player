@@ -909,7 +909,7 @@
   // ---------- linking playlists without the Web API (2026-12-10; the Web API needs Premium) ----------
   // The person's playlists from the library beside the page; a playlist's songs from its page, scrolled to
   // the end (Spotify shows only the rows in view); a song added from its row's "More options" → "Add to
-  // playlist" (on its album page), taken away from its row on the playlist's page ("Remove from this
+  // playlist" (in the search that found it, else on its album page), taken away from its row on the playlist's page ("Remove from this
   // playlist"). One ask at a time; names, ids, lengths and covers go back, nothing else.
   const idIn = (a, kind) => (a ? ((a.getAttribute('href') || '').match(new RegExp(kind + '/([A-Za-z0-9]{22})')) || [])[1] || '' : '');
   const go = async (path, ready, still) => {
@@ -1019,13 +1019,37 @@
     if (!still()) return no('replaced');
     post({ type: 'plRead', rid: c.rid, ok: true, name: (document.querySelector('main h1') || {}).textContent || '', songs: [...songs.values()] });
   };
+  // The row of this very track on a page of Spotify's, as soon as it's there (and still the same a moment later: the
+  // page before stays a while, and its rows go).
+  const trackRow = async (path, track, ms, still) => {
+    if (location.pathname !== path) {
+      history.pushState({}, '', path);
+      dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+    }
+    const find = () => (location.pathname === path && [...document.querySelectorAll('[data-testid="tracklist-row"]')].find((r) => idIn(r.querySelector('a[href*="/track/"]'), 'track') === track)) || null;
+    for (let t = 0, had = null; t < ms && still(); t += 80) {
+      const row = find();
+      if (row && row === had) return row;
+      had = row;
+      await wait(80);
+    }
+    return null;
+  };
+  // `sure` in the answer: Spotify showed that the song got in (its tick came on, or "Added to ..." appeared).
   const plChange = async (c) => {
     const turn = ++plTurn, still = () => turn === plTurn;
-    const reply = (ok, why) => { if (still()) post({ type: 'plChange', rid: c.rid, ok, why: why || '' }); };
-    let row = null;
+    const reply = (ok, why, sure) => { if (still()) post({ type: 'plChange', rid: c.rid, ok, why: why || '', sure: !!sure }); };
+    let row = null, itself = true;
     if (c.on) {
-      const found = await albumRow({ album: c.album, track: c.track, title: c.title }, still);
-      row = found && found.hit && found.hit.r;
+      // (Tried 2026-12-24: the search it was found by has the row back in 0.15 s, an album's page takes 0.4 s, and
+      // some albums don't have it. Another version of the song on its album is no proof that this one is in.)
+      if (c.q) row = await trackRow('/search/' + encodeURIComponent(c.q) + '/tracks', c.track, 3000, still);
+      if (!row && still()) row = await trackRow('/album/' + c.album, c.track, 4000, still);
+      if (!row && still()) {
+        const found = await albumRow({ album: c.album, track: c.track, title: c.title }, still);
+        row = found && found.hit && found.hit.r;
+        itself = !!row && found.hit.id === c.track;
+      }
     } else {
       // On the playlist's own page (its name checked), the song's row, scrolled into view.
       const rows = () => [...document.querySelectorAll('[data-testid="tracklist-row"]')];
@@ -1070,8 +1094,13 @@
       if (!await until(() => !!pick(), 2500)) { escape(); escape(); return reply(false, 'notFound'); }
     }
     const p = pick();
+    const tick = () => isTicked([...row.querySelectorAll('button[aria-checked]')].find((x) => !x.getAttribute('role')));
+    const notes = () => [...document.querySelectorAll('[class*="notistack-SnackbarContainer"]')].filter((x) => x.textContent.includes(c.name)).length;
+    const ticked = tick(), noted = notes();
     (p.querySelector('button') || p).click();
-    reply(true);
+    // (Neither comes for a song that was in a list already while the last note is still showing: 1.2 s, then on.)
+    const sure = await until(() => (!ticked && tick()) || notes() > noted, 1200);
+    reply(true, '', sure && itself);
   };
 
   window.chrome.webview.addEventListener('message', (e) => {
@@ -1089,7 +1118,7 @@
     }
     if (c && c.cmd === 'plChange' && /^[A-Za-z0-9]{22}$/.test(c.playlist || '') && /^[A-Za-z0-9]{22}$/.test(c.track || '') && typeof c.name === 'string' && c.name) {
       if (c.on && !/^[A-Za-z0-9]{22}$/.test(c.album || '')) { post({ type: 'plChange', rid: c.rid, ok: false, why: 'notFound' }); return; }
-      plChange({ playlist: c.playlist, track: c.track, album: c.album || '', title: String(c.title || '').slice(0, 300), name: c.name.slice(0, 150), on: !!c.on, rid: String(c.rid || '').slice(0, 40) })
+      plChange({ playlist: c.playlist, track: c.track, album: c.album || '', title: String(c.title || '').slice(0, 300), q: typeof c.q === 'string' ? c.q.trim().slice(0, 200) : '', name: c.name.slice(0, 150), on: !!c.on, rid: String(c.rid || '').slice(0, 40) })
         .catch(() => { escape(); post({ type: 'plChange', rid: c.rid, ok: false, why: 'failed' }); });
       return;
     }

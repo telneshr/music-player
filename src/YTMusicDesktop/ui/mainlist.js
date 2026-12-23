@@ -447,5 +447,7 @@ else window.MainList = (() => {
   const warm = () => requestIdleCallback(idle, { timeout: 5000 });
   loaded.then(() => { showStatus(); setTimeout(warm, 5000); setTimeout(tidy, 5 * MIN); });
   setInterval(tick, TICK);
-  return { takesItem, takesSpotify, single, fromSearch, asIs, onPlayed, onSend, keep, showSetting, get choice() { return choice; } };
+  /** Spotify's playlists as they're kept here, for a copy to find its songs in (plcopy.js). */
+  const keptSpotify = async () => { await loaded; return [...spotify.values()]; };
+  return { takesItem, takesSpotify, single, fromSearch, asIs, onPlayed, onSend, keep, keptSpotify, showSetting, get choice() { return choice; } };
 })();

@@ -366,6 +366,18 @@
     return shelves;
   };
 
+  // A song as a queue has it.
+  const panelItem = (r) => {
+    const watch = r && r.navigationEndpoint && r.navigationEndpoint.watchEndpoint;
+    if (!watch || !r.videoId || !text(r.title)) return null;
+    const config = watch.watchEndpointMusicSupportedConfigs && watch.watchEndpointMusicSupportedConfigs.watchEndpointMusicConfig;
+    return {
+      id: r.videoId, title: text(r.title), subtitle: text(r.longBylineText), time: text(r.lengthText), art: lastThumb(r.thumbnail),
+      endpoint: safeEndpoint(r.navigationEndpoint), play: null, page: '', playlistId: '', ...linksOf(r.longBylineText && r.longBylineText.runs),
+      isVideo: !config || config.musicVideoType !== 'MUSIC_VIDEO_TYPE_ATV', explicit: isExplicit(r),
+    };
+  };
+
   // YouTube's own filters. (Playlists by YouTube Music itself, and those people made.)
   const SEARCH_FILTERS = {
     songs: 'EgWKAQIIAWoMEA4QChADEAQQCRAF', videos: 'EgWKAQIQAWoMEA4QChADEAQQCRAF',
@@ -387,6 +399,9 @@
       return ['/search', params ? { ...body, params } : body];
     }
     if (q.kind === 'suggest' && typeof q.input === 'string' && q.input.trim()) return ['/music/get_search_suggestions', { input: q.input.slice(0, 100) }];
+    // Songs by their ids, for their names and lengths (copying a playlist: ui/plcopy.js). It is what a queue is made
+    // from; without a queue named, nothing is changed.
+    if (q.kind === 'songs' && isIds(q.videoIds)) return ['/music/get_queue', { videoIds: q.videoIds }];
     if (q.kind === 'browse' && /^[A-Za-z0-9_-]+$/.test(q.browseId || '')) {
       return ['/browse', q.params ? { browseId: q.browseId, params: q.params } : { browseId: q.browseId }];
     }
@@ -458,7 +473,8 @@
       if (!req) throw new Error('bad request');
       const signedOut = isSearch(q) && q.withAccount !== true;
       const res = signedOut ? await askSignedOut(req[0], req[1], q.typed === true) : await (await waitForNetwork()).fetch(req[0], req[1]);
-      const shelves = toShelves(res, q.kind === 'home' || q.kind === 'history');
+      const shelves = q.kind === 'songs' ? [{ title: '', items: ((res && res.queueDatas) || []).map((d) => panelItem(renderer(d.content))).filter(Boolean), more: '', seeAll: null }]
+        : toShelves(res, q.kind === 'home' || q.kind === 'history');
       post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves, header: headerOf(res), listDownload: listDownloadOf(res),
         ...(q.kind === 'suggest' ? { suggestions: suggestionsOf(res) } : {}), ...(signedOut ? { signedIn: answeredSignedIn(res) } : {}) });
     } catch (err) {
@@ -654,6 +670,7 @@
   // ---------- changes to the account: only ever from a button the person pressed ----------
   const isId = (s) => typeof s === 'string' && /^[\w-]+$/.test(s);
   const isSetId = (s) => typeof s === 'string' && /^[\w+/=-]+$/.test(s);
+  const isIds = (list) => Array.isArray(list) && list.length > 0 && list.length <= 50 && list.every(isId);
 
   const addOptions = (res) => {
     const out = [], seen = new Set();
@@ -674,6 +691,12 @@
       && ['/browse/edit_playlist', { playlistId: q.playlistId, actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: q.videoId, dedupeOption: 'DEDUPE_OPTION_SKIP' }] }],
     remove: (q) => isId(q.playlistId) && isId(q.videoId) && isSetId(q.setVideoId)
       && ['/browse/edit_playlist', { playlistId: q.playlistId, actions: [{ action: 'ACTION_REMOVE_VIDEO', removedVideoId: q.videoId, setVideoId: q.setVideoId }] }],
+    // Many songs in one go, in this order (copying a playlist: ui/plcopy.js). One YouTube doesn't take, and none is.
+    // (Its "skip" lets a song in twice all the same.)
+    addMany: (q) => isId(q.playlistId) && isIds(q.videoIds)
+      && ['/browse/edit_playlist', { playlistId: q.playlistId, actions: q.videoIds.map((id) => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: id, dedupeOption: 'DEDUPE_OPTION_SKIP' })) }],
+    removeMany: (q) => isId(q.playlistId) && isIds(q.videoIds) && Array.isArray(q.setVideoIds) && q.setVideoIds.length === q.videoIds.length && q.setVideoIds.every(isSetId)
+      && ['/browse/edit_playlist', { playlistId: q.playlistId, actions: q.videoIds.map((id, i) => ({ action: 'ACTION_REMOVE_VIDEO', removedVideoId: id, setVideoId: q.setVideoIds[i] })) }],
     // (With its first song, or empty when no song is named.)
     create: (q) => typeof q.title === 'string' && q.title.trim() && (q.videoId === undefined || isId(q.videoId))
       && ['/playlist/create', { title: q.title.trim().slice(0, 150), privacyStatus: 'PRIVATE', ...(q.videoId ? { videoIds: [q.videoId] } : {}) }],
@@ -683,6 +706,9 @@
     removeFromLibrary: (q) => isId(q.playlistId) && ['/like/removelike', { target: { playlistId: q.playlistId } }],
     feedback: (q) => typeof q.token === 'string' && /^[\w%=-]+$/.test(q.token) && ['/feedback', { feedbackTokens: [q.token] }],
   };
+
+  const addedIn = (res) => ((res && res.playlistEditResults) || []).map((r) => r && r.playlistEditVideoAddedResultData)
+    .filter((d) => d && isId(d.videoId) && isSetId(d.setVideoId)).map((d) => ({ id: d.videoId, setVideoId: d.setVideoId }));
 
   const runAction = async (q) => {
     const reply = { type: 'actResult', reqId: q.reqId };
@@ -700,9 +726,11 @@
         ? !(res && res.feedbackResponses && res.feedbackResponses.every((r) => r.isProcessed))
         : res && res.status && res.status !== 'STATUS_SUCCEEDED';
       post({ ...reply, ok: !failed, playlists: q.kind === 'options' ? addOptions(res) : undefined,
-        playlistId: q.kind === 'create' && res && isId(res.playlistId) ? res.playlistId : undefined });
+        playlistId: q.kind === 'create' && res && isId(res.playlistId) ? res.playlistId : undefined,
+        // (Each song that got in, and its place's own id. `code`: YouTube's word on why not; without one, nobody knows.)
+        ...(q.kind === 'addMany' ? { added: addedIn(res) } : {}), ...(failed ? { code: 400 } : {}) });
     } catch (err) {
-      post({ ...reply, ok: false });
+      post({ ...reply, ok: false, code: Number(err && ((err.error && err.error.code) || err.status)) || 0 });
     }
   };
 
