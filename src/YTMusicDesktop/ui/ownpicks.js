@@ -1,7 +1,7 @@
 'use strict';
 
 // "Made by telnes" (Home's covers, chosen in Settings > Appearance, off until then): songs to play next, worked out
-// on this PC from the listening stats. Nothing is sent anywhere. This part only decides (tests/ownpicks.test.cjs).
+// on this PC from the listening stats. Nothing is sent anywhere (newsongs.js does ask, when switched on). This part only decides (tests/ownpicks.test.cjs).
 //
 // A song does well when it's played often, when it's by an artist played often, and when it has had a rest; it
 // does badly when it's skipped more than played. A little chance, the same all day, gives each day its own list.
@@ -56,6 +56,6 @@ const OwnPicks = (() => {
     return first(x) ? `Because you play ${first(x)}` : 'You played this before';
   }
 
-  return { LEAST, choose };
+  return { LEAST, choose, chance };
 })();
 if (typeof module !== 'undefined') module.exports = OwnPicks;

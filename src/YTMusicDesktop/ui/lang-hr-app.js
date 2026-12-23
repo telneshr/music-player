@@ -51,6 +51,10 @@
     'What stands behind the song playing. Made by telnes learns from what you play and skip. That stays on this PC.':
       'Što stoji iza pjesme koja svira. telnesov izbor uči iz onoga što slušaš i preskačeš. To ostaje na ovom računalu.',
     'Made by telnes': 'telnesov izbor',
+    'Find new songs too': 'Traži i nove pjesme',
+    'Once a day, telnes asks YouTube Music for artists similar to a few you play. It isn\'t told your account, but it sees those artists\' names.':
+      'Jednom dnevno telnes pita YouTube Music za izvođače slične nekima koje slušaš. Ne zna tvoj račun, ali vidi imena tih izvođača.',
+    'Looking for new songs. They stand on Home in a moment.': 'Tražim nove pjesme. Uskoro će biti na početnoj.',
     'Recommendations from YouTube Music': 'Preporuke s YouTube Musica',
     'Not played for a while': 'Dugo nije svirano',
     'You play this a lot': 'Često ovo slušaš',
@@ -595,6 +599,7 @@
     [/^Hide (.+) from this library$/, (m, n) => 'Sakrij ' + n + ' iz ove biblioteke'],
     [/^See all: (.+)$/, (m, n) => 'Prikaži sve: ' + n],
     [/^Play: (.+)$/, (m, n) => 'Pusti: ' + n],
+    [/^Similar to (.+)$/, 'Slično kao: $1'],
     [/^Because you play (.+)$/, 'Jer slušaš: $1'],
     [/^Stopped today at (.+)$/, 'Stalo danas u $1'],
     [/^Stopped yesterday at (.+)$/, 'Stalo jučer u $1'],

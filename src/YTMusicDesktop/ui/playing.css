@@ -30,9 +30,8 @@ body[data-cover=plain][data-playing]:not([data-playing=simple]):not(.biglyrics) 
   & #view-playing .npupart, & #view-playing .nplist img { object-fit: contain; border-radius: 8px; }
 }
 
-/* (Two cards lie on that colour. The other two have no surface of their own: the whole window takes it.) */
-body[data-cover=plain][data-playing=cards]:not(.biglyrics) #view-playing { background: var(--tone, var(--panel)); }
-body[data-cover=plain]:is([data-playing=cover], [data-playing=shelf]):not(.biglyrics).onplaying .ambient.on + .ambientveil { visibility: visible; background: var(--plain, var(--bg)); transition: opacity .6s ease, background-color .6s ease; }
+/* (The whole window takes that colour: on this screen alone it would end in a square corner.) */
+body[data-cover=plain]:is([data-playing=cards], [data-playing=cover], [data-playing=shelf]):not(.biglyrics).onplaying .ambient.on + .ambientveil { visibility: visible; background: var(--plain, var(--bg)); transition: opacity .6s ease, background-color .6s ease; }
 
 /* ---------- nothing playing ---------- */
 body.nosong[data-playing]:not([data-playing=simple]):not(.biglyrics) #view-playing {

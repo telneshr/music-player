@@ -208,12 +208,14 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     if (typeof Stats === 'undefined' || !Stats.on) return [];
     const sp = $('spotifyOn').checked, day = new Date().toLocaleDateString('sv') + (sp ? '' : ' without Spotify');
     if (own.length && ownFor === Stats.songs() && ownDay === day) return own;
-    own = OwnPicks.choose(Stats.taste().filter((x) => sp || !isSpotifyId(x.id)), day, CrateModel.MOST + 2).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }));
+    own = OwnPicks.choose(Stats.taste().filter((x) => (sp || !isSpotifyId(x.id)) && !hiddenFromHome(x)), day, CrateModel.MOST + 2).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }));
     ownFor = Stats.songs();
     ownDay = day;
     return own;
   }
-  const PICKS = { picks: recommended, own: madeHere };
+  // (With new songs between them, when those are switched on: newsongs.js.)
+  const withNew = () => { const known = madeHere(), fresh = known.length ? NewSongs.now() : []; return fresh.length ? NewSongsModel.mix(known, fresh) : known; };
+  const PICKS = { picks: recommended, own: withNew };
 
   function inputs() {
     const song = playingSong();
@@ -261,6 +263,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     else if (x.from === 'mix') Mixes.jumpTo(x.at);
     else if (x.entry) x.entry.open();
     else if (x.item) { const e = entryOfItem(x.item); (browseIdOf(x.item) ? e.open : e.play)(); }
+    else if (x.isNew) NewSongs.play(x);
     else songEntry(x).play();
   }
 

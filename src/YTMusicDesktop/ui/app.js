@@ -1437,7 +1437,8 @@ function openItem(item) {
   else playItem(item);
 }
 
-function playItem(item) {
+// (`fromSpotify`: Spotify is asked first whatever the setting says.)
+function playItem(item, fromSpotify = false) {
   const e = item.play || item.endpoint;
   if (!e || e.browseEndpoint) return;
   // Without internet, a song only plays if it's downloaded, and only when asked for from its list.
@@ -1447,7 +1448,7 @@ function playItem(item) {
     else toast('You\'re offline, and this song isn\'t downloaded.');
     return;
   }
-  if (spotifyFirst(item, e)) return;
+  if (spotifyFirst(item, e, fromSpotify)) return;
   send('play', 0, JSON.stringify(e));
 }
 
@@ -1459,8 +1460,8 @@ let spotifyAsk = null, spotifyAskTurn = 0;
 const KINDS = /^(song|single|video|ep|album|playlist|episode)$/i;
 const artistOfItem = (item) => ((item.artists || []).length ? item.artists.map((a) => a.name).join(', ')
   : String(item.subtitle || '').split(/\s*[•·]\s*/).find((p) => p && !KINDS.test(p) && !/\d/.test(p)) || '');
-function spotifyFirst(item, e) {
-  if (!stored('spotifyFirst', false) || !$('spotifyOn').checked || offline) return false;
+function spotifyFirst(item, e, always = false) {
+  if (!(always || stored('spotifyFirst', false)) || !$('spotifyOn').checked || offline) return false;
   const video = e.watchEndpoint && e.watchEndpoint.videoId;
   const artist = artistOfItem(item);
   if (!video || !item.title || item.isVideo || !artist) return false;
