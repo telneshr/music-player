@@ -25,6 +25,14 @@ Compress-Archive -Path (Join-Path $app '*') -DestinationPath $zip -CompressionLe
 dotnet build $setupProject -c Release -o (Join-Path $work 'setup') -v quiet -nologo
 if ($LASTEXITCODE -ne 0) { throw 'The setup program failed to build, so no download was made.' }
 
+# telnes' own programs mustn't hold this Windows account's folder (and so its name).
+foreach ($file in "$app\telnes.dll", "$app\telnes.exe", "$work\setup\telnes-setup.exe") {
+    $bytes = [IO.File]::ReadAllBytes($file)
+    foreach ($text in [Text.Encoding]::UTF8.GetString($bytes), [Text.Encoding]::Unicode.GetString($bytes)) {
+        if ($text.IndexOf($env:USERPROFILE, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "$file holds the path $env:USERPROFILE, so no download was made." }
+    }
+}
+
 # [setup program][telnes zip][the zip's length, 8 bytes]["TLNSPAY1"] (read by TelnesSetup\Payload.cs)
 $f = [IO.File]::Create($out)
 try {
