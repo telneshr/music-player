@@ -320,8 +320,19 @@ test('a song that is only a video on YouTube Music: Spotify\'s stands for it, wh
   }
 });
 
-test('two songs with their own covers, one with a guest, stay two; so does a video of another song', () => {
-  const songs = { a: known('Foe (feat. One)', 'Demo', COVER, 90, 3), b: known('Foe', 'Demo', COVER + '2', 80, 3), v: known('Bright (Live)', 'Demo', STILL, 70, 3), w: known('Bright', 'Demo', COVER, 60, 3), x: known('Bright (Live)', 'Nobody', COVER, 50, 3) };
+test('Titanium and Fireball: heard on Spotify, the plays and days of both services count', () => {
+  const ti = 'sp:' + 'a'.repeat(22) + ':Titanium (feat. Sia)', fire = 'sp:' + 'b'.repeat(22) + ':Fireball (feat. John Ryan)';
+  const songs = { ti: known('Titanium', 'David Guetta', COVER, 485, 2), [ti]: known('Titanium (feat. Sia)', 'David Guetta, Sia', 'https://i.scdn.co/image/a', 775, 4),
+    [fire]: known('Fireball (feat. John Ryan)', 'Pitbull, John Ryan', 'https://i.scdn.co/image/b', 696, 4) };
+  const { stats } = load({ songs, days: { [day(32)]: { ti: [240, 1] }, [day(19)]: { ti: [9, 0] }, [day(6)]: { [ti]: [400, 2] }, [day(0)]: { [fire]: [200, 1] } } });
+  assert.deepEqual(plain(stats.taste(true)).map((x) => [x.id, x.plays, x.late, x.played]), [[ti, 6, 2, 6], [fire, 4, 1, 0]]);
+  assert.deepEqual(plain(stats.taste()).map((x) => [x.id, x.plays, x.played]), [['ti', 6, 6], [fire, 4, 0]]);
+  const today = stats.playedToday();
+  assert.deepEqual([today({ id: 'x', title: 'Fireball', artist: 'Pitbull' }), today({ id: 'ti', title: 'Titanium', artist: 'David Guetta' })], [true, false]);
+});
+
+test('two songs that name different guests stay two; so does a video of another song', () => {
+  const songs = { a: known('Foe (feat. One)', 'Demo', COVER, 90, 3), b: known('Foe (feat. Two)', 'Demo', COVER + '2', 80, 3), v: known('Bright (Live)', 'Demo', STILL, 70, 3), w: known('Bright', 'Demo', COVER, 60, 3), x: known('Bright (Live)', 'Nobody', COVER, 50, 3) };
   assert.equal(load({ songs, days: {} }).stats.taste().length, 5);
 });
 

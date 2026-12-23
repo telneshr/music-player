@@ -205,6 +205,14 @@ const Stats = (() => {
     return !!a.core && a.core === b.core && (b.all.has(a.first) || a.all.has(b.first));
   };
 
+  // For Home, which says when a song was last played: also the one whose name leaves out the guest, as YouTube Music's
+  // "Titanium" by David Guetta and Spotify's "Titanium (feat. Sia)". Two that name different guests stay two.
+  const sameAtHome = (x, y) => {
+    const a = nameOf(x), b = nameOf(y);
+    return sameSong(a, b) || sameVideo(x, y)
+      || (!!a.core && a.core === b.core && (a.all.size < 2 || b.all.size < 2) && b.all.has(a.first) && a.all.has(b.first));
+  };
+
   // Spotify's entries are added to the YouTube Music one of the same song (the most listened, where there
   // are several), which keeps its id, cover and links: its row has the whole menu.
   function add(twin, x) {
@@ -303,8 +311,8 @@ const Stats = (() => {
   // Whether a song was played today, on either service.
   function playedToday() {
     const today = Object.entries(data.days[dayKey()] || {}).filter(([id, [, p]]) => p > 0 && data.songs[id]);
-    const ids = new Set(today.map(([id]) => id)), names = today.map(([id]) => nameOf(data.songs[id]));
-    return (x) => ids.has(x.id) || names.some((n) => sameSong(n, nameOf({ t: x.title, a: x.artist })));
+    const ids = new Set(today.map(([id]) => id)), songs = today.map(([id]) => data.songs[id]);
+    return (x) => ids.has(x.id) || songs.some((song) => sameAtHome(song, { t: x.title, a: x.artist, art: x.art }));
   }
 
   // Every song with what "Made by telnes" goes by: its plays, those of the last 30 days, its skips, the seconds
@@ -327,7 +335,7 @@ const Stats = (() => {
       .map(([id, song]) => ({ id, song, s: song.s, p: song.p, k: song.k || 0, last: 999, played: 999, late: 0, ...lately.get(id) })))
       .sort((a, b) => b.s - a.s || (a.id < b.id ? -1 : 1))
       .filter((x) => {
-        const name = nameOf(x.song), list = byName.get(name.core) || [], twin = list.find((y) => sameSong(name, nameOf(y.song)) || sameVideo(x.song, y.song));
+        const name = nameOf(x.song), list = byName.get(name.core) || [], twin = list.find((y) => sameAtHome(x.song, y.song));
         if (!twin) { byName.set(name.core, [...list, x]); return true; }
         if (away(x) !== away(twin) ? away(twin) : isStill(twin.song) && !isStill(x.song) && x.song.art) { twin.id = x.id; twin.song = x.song; }
         add(twin, x);

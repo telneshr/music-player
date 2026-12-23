@@ -34,7 +34,7 @@ test('says why, and only what is true today', () => {
     song('d', 'D', { plays: 12, late: 9, last: 0, played: 12 }), song('e', 'E', { plays: 4, late: 2, last: 0, played: 1 }), song('f', 'F', { late: 1, last: 0, played: 0 }),
     song('g', 'G', { last: 5, played: 999 })], 'd', 60);
   const why = (id) => list.find((x) => x.id === id).why;
-  assert.equal(why('a'), 'Not played for a while');
+  assert.equal(why('a'), 'Not played for 5 weeks');
   assert.equal(why('b'), 'You play this a lot');
   assert.equal(why('c'), 'You used to play this a lot');
   assert.equal(why('d'), 'Last played 12 days ago'); // (often this month, but not this week; only begun today)
@@ -42,6 +42,19 @@ test('says why, and only what is true today', () => {
   assert.equal(why('f'), 'Played today');
   assert.equal(why('g'), 'You played this before');
   assert.equal(why('m1'), 'Last played 5 days ago');
+});
+
+test('a song listened to never says it is there because of its artist, and says how long ago it was played', () => {
+  // As they were in the stats: played four times, by artists played more; "Because you play Pitbull" stood on them.
+  const heard = [song('fire', 'Pitbull, John Ryan', { title: 'Fireball (feat. John Ryan)', late: 4, last: 10, played: 11, secs: 700 }),
+    song('ti', 'David Guetta', { title: 'Titanium (feat. Sia)', late: 4, last: 6, played: 6, secs: 800 })];
+  const said = (more) => choose([...many, ...heard.map((x) => ({ ...x, ...more }))], 'd', 40).filter((x) => ['fire', 'ti'].includes(x.id)).map((x) => x.why).sort();
+  assert.deepEqual(said({}), ['Last played 11 days ago', 'Last played 6 days ago']);
+  assert.deepEqual(said({ late: 0, last: 24, played: 41 }), ['Not played for 5 weeks', 'Not played for 5 weeks']);
+  assert.deepEqual(said({ late: 0, last: 5, played: 41 }), ['Not played for 5 weeks', 'Not played for 5 weeks']); // (begun since, not played)
+  assert.deepEqual(said({ late: 0, last: 95, played: 95 }), ['Not played for 3 months', 'Not played for 3 months']);
+  // Played before the days the stats still have: when isn't known, but it was listened to. Twice is enough then.
+  assert.deepEqual(said({ late: 0, last: 999, played: 999, plays: 2, secs: 400 }), ['Not played for a while', 'Not played for a while']);
 });
 
 test('"a lot" goes by how much the person listens', () => {
@@ -59,16 +72,18 @@ test('songs hardly played, only begun or left early each time stay out; a shorte
   const list = choose([...many, ...weak], 'd', 40);
   assert.deepEqual(ids(list).sort(), ids(many).sort());
   assert.ok(ids(choose([...many, song('heard', 'X', { plays: 5, secs: 700 })], 'd', 40)).includes('heard'));
+  assert.ok(ids(choose([...many, song('through', 'Y', { plays: 2, secs: 480 })], 'd', 40)).includes('through')); // (twice, to the end)
+  assert.ok(!ids(choose([...many, song('through', 'Y', { plays: 1, secs: 480 })], 'd', 40)).includes('through'));
   assert.deepEqual(choose(many.slice(0, 4), 'd', 8), []);
   assert.deepEqual(choose([], 'd', 8), []);
 });
 
 // ---------- how many are played now, and how many weren't for a while ----------
-const AWAY = 'Not played for a while';
+const isAway = (x) => /^Not played for /.test(x.why);
 const now = Array.from({ length: 40 }, (_, i) => song('n' + i, 'Now ' + i, { plays: 60 - i, late: 20, last: 1 + i % 9 }));
 const gone = Array.from({ length: 40 }, (_, i) => song('o' + i, 'Gone ' + i, { plays: 3 + i % 6, last: 21 + i * 3 }));
 const days = Array.from({ length: 30 }, (_, i) => 'day ' + i);
-const olds = (list, n) => list.slice(0, n).filter((x) => x.why === AWAY).length;
+const olds = (list, n) => list.slice(0, n).filter(isAway).length;
 const whole = (list, n) => {
   assert.equal(list.length, n);
   assert.equal(new Set(ids(list)).size, n, 'no song twice');
@@ -82,7 +97,7 @@ test('every start of the row has its share, on every day, for each choice', () =
       const list = choose([...now, ...gone], d, 10, mix);
       whole(list, 10);
       assert.deepEqual([4, 5, 8].map((n) => olds(list, n)), want, `${mix}, ${d}`);
-      list.forEach((x) => assert.equal(x.why === AWAY, x.id[0] === 'o'));
+      list.forEach((x) => assert.equal(isAway(x), x.id[0] === 'o'));
     }
   }
 });
@@ -92,8 +107,8 @@ test('the usual mix: chosen when nothing is, a song played now first, never two 
     const list = choose([...now, ...gone], d, 10);
     assert.deepEqual(ids(list), ids(choose([...now, ...gone], d, 10, 'mix')));
     assert.deepEqual(ids(list), ids(choose([...now, ...gone], d, 10, 'something else')));
-    assert.notEqual(list[0].why, AWAY);
-    list.forEach((x, i) => assert.ok(!i || x.why !== AWAY || list[i - 1].why !== AWAY));
+    assert.ok(!isAway(list[0]));
+    list.forEach((x, i) => assert.ok(!i || !isAway(x) || !isAway(list[i - 1])));
   }
 });
 
@@ -124,19 +139,19 @@ test('at most two songs by one artist, counted over both kinds', () => {
 });
 
 test('the old ones change from day to day; those played only twice come in when there are few others', () => {
-  const seen = new Set(days.flatMap((d) => ids(choose([...now, ...gone], d, 10).filter((x) => x.why === AWAY))));
+  const seen = new Set(days.flatMap((d) => ids(choose([...now, ...gone], d, 10).filter(isAway))));
   assert.ok(seen.size >= 15, `${seen.size} different ones in 30 days`);
   const twice = Array.from({ length: 5 }, (_, i) => song('t' + i, 'Twice ' + i, { plays: 2, last: 60 }));
   for (const d of days) {
     assert.ok(!ids(choose([...now, ...gone, ...twice], d, 10)).some((id) => id[0] === 't'));
-    const thin = choose([...now, gone[0], ...twice], d, 10).filter((x) => x.why === AWAY);
+    const thin = choose([...now, gone[0], ...twice], d, 10).filter(isAway);
     assert.equal(thin.length, 4); // (places 2, 4, 7 and 10)
     assert.equal(thin[0].id, 'o0');
   }
   // Heard three weeks ago today counts; a day less doesn't.
   const why = (last) => choose([...now.slice(0, 5), song('edge', 'Edge', { last })], 'd', 10).find((x) => x.id === 'edge').why;
-  assert.equal(why(21), AWAY);
-  assert.notEqual(why(20), AWAY);
+  assert.equal(why(21), 'Not played for 3 weeks');
+  assert.equal(why(20), 'Last played 20 days ago');
 });
 
 // ---------- the row "Listen again" ----------

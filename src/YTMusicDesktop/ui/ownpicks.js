@@ -10,10 +10,11 @@ const OwnPicks = (() => {
   const LEAST = 5;        // fewer than this isn't a list yet
   const PER_ARTIST = 2;   // so one favourite doesn't fill it
   const ROW = 20, ROW_LEAST = 12, ROW_PER_ARTIST = 3; // for the row "Listen again": fewer than 12 wouldn't fill a wide window
-  // Only songs really played are in: three times, for longer than it takes to find it isn't the one wanted.
-  const ENOUGH = 3, HEARD_SECS = 45; // (seconds for each play: one left early each time isn't liked)
+  // Only songs really played are in: three times, for longer than it takes to find it isn't the one wanted, or twice
+  // and most of the way through.
+  const ENOUGH = 3, THROUGH_SECS = 120, HEARD_SECS = 45; // (seconds for each play: one left early each time isn't liked)
   const AWAY_DAYS = 21, AWAY_PLAYS = 3; // as Home's "Not played lately"
-  const AWAY_FEW = 2;     // enough plays when there aren't many of those
+  const AWAY_FEW = 2;     // enough plays when there aren't many of those, or when it was heard through
   const AWAY_BEST = 24;   // the best of them take turns from day to day
   // Which kind stands where, over and over: O for one not played for a while. Home shows the first 5 to 8, and only
   // the first 4 when new songs stand between them (newsongs.js), so each start has its share too. The first one is
@@ -44,6 +45,7 @@ const OwnPicks = (() => {
     return (x) => Math.max(0, (sum.get(fold(first(x))) || 0) / top);
   }
 
+  const enough = (x) => (x.plays || 0) >= (away(x) || (x.secs || 0) >= THROUGH_SECS * 2 ? AWAY_FEW : ENOUGH);
   const begun = (x) => x.secs !== undefined && x.secs < HEARD_SECS * (x.plays || 0);
 
   // songs: { id, title, artist, plays, late (plays in the last 30 days), skips, last (days since it was heard, if only
@@ -52,7 +54,7 @@ const OwnPicks = (() => {
   const choose = (songs, day, max, mix) => said(fill(songs, day, max, mix, PER_ARTIST), songs);
   function fill(songs, day, max, mix, perArtist) {
     const liked = artists(songs), turns = MIXES[mix] || MIXES.mix;
-    const ranked = songs.filter((x) => x.id && x.title && !disliked(x) && !begun(x) && (x.plays || 0) >= (away(x) ? AWAY_FEW : ENOUGH))
+    const ranked = songs.filter((x) => x.id && x.title && !disliked(x) && !begun(x) && enough(x))
       .map((x) => ({ x, score: often(x) * .6 + liked(x) * 2 + rested(x.last) - 1.5 * (x.skips || 0) / (1 + (x.plays || 0)) + chance(day + '|' + x.id) * 1.6 }))
       .sort((a, b) => b.score - a.score || (a.x.id < b.x.id ? -1 : 1)).map((r) => r.x);
     // (Nothing about an old song changes until it's played, so by score alone the same few would stand there daily.)
@@ -124,10 +126,15 @@ const OwnPicks = (() => {
   }
   function why(x, lots) {
     const lately = x.late || 0, days = x.played === undefined ? x.last : x.played;
-    if (away(x)) return 'Not played for a while';
+    if (away(x)) return notFor(days);
     if (lately >= lots && days <= 7) return 'You play this a lot';
     if (x.plays - lately >= Math.max(lots, 8) && lately * 2 < lots) return 'You used to play this a lot';
-    return days < 1 ? TODAY : days < 2 ? 'Played yesterday' : days < 999 ? `Last played ${days} days ago` : 'You played this before';
+    return days < 1 ? TODAY : days < 2 ? 'Played yesterday' : days < AWAY_DAYS ? `Last played ${days} days ago` : days < 999 ? notFor(days) : 'You played this before';
+  }
+  // (999: played before the days the stats still have, so how long ago isn't known.)
+  function notFor(days) {
+    if (days >= 999) return 'Not played for a while';
+    return days < 60 ? `Not played for ${Math.floor(days / 7)} weeks` : `Not played for ${Math.floor(days / 30)} months`;
   }
 
   return { LEAST, TODAY, choose, again, further, chance };

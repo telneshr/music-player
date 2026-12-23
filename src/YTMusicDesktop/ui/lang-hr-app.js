@@ -620,6 +620,8 @@
     [/^See all: (.+)$/, (m, n) => 'Prikaži sve: ' + n],
     [/^Play: (.+)$/, (m, n) => 'Pusti: ' + n],
     [/^Similar to (.+)$/, 'Slično kao: $1'],
+    [/^Not played for (\d+) weeks$/, (m, n) => 'Nije svirano ' + n + ' ' + hrPlural(n, 'tjedan', 'tjedna', 'tjedana')],
+    [/^Not played for (\d+) months$/, (m, n) => 'Nije svirano ' + n + ' ' + hrPlural(n, 'mjesec', 'mjeseca', 'mjeseci')],
     [/^Last played (\d+) days ago$/, (m, n) => 'Zadnji put prije ' + n + ' ' + hrPlural(n, 'dan', 'dana', 'dana')],
     [/^Stopped today at (.+)$/, 'Stalo danas u $1'],
     [/^Stopped yesterday at (.+)$/, 'Stalo jučer u $1'],
