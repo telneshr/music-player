@@ -81,5 +81,5 @@
   hr.patterns.unshift([/^(.+) \(other lyrics, search again\)$/, '$1 (drugi tekstovi, ponovno traženje)']);
   // "Lyrics from <source>" says it the way the lyrics view does (lang-hr-lyrics.js).
   const i = hr.patterns.findIndex(([re]) => String(re) === String(/^Lyrics from (.+)$/));
-  if (i >= 0) hr.patterns[i] = [/^Lyrics from (.+)$/, 'Tekst iz $1'];
+  if (i >= 0) hr.patterns[i] = [/^Lyrics from ([^·]+)$/, 'Tekst iz $1']; // (a whole credit line, "… · submitted by …", is lang-hr-lyrics.js's)
 })();

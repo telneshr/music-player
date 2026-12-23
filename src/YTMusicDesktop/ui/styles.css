@@ -209,12 +209,10 @@ h1, h2, p { margin: 0; }
 .flags { display: flex; align-items: center; gap: 10px; width: min(50vh, 100%); min-height: 22px; margin: -6px 0 -4px; }
 .flag { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--accent); }
 .flag .ic { width: 16px; height: 16px; }
-.wordflag { padding: 2px 9px; border-radius: 6px; font-size: 12px; font-weight: 800; color: var(--ink); background: linear-gradient(90deg, #fcd34d, #f472b6, #a78bfa); }
-.wordlink { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-left: -6px; border-radius: 6px; color: var(--muted); }
-.wordlink .ic { width: 16px; height: 16px; }
-.wordlink:hover, .wordlink:focus-visible { color: #fff; background: var(--hover-2); }
-.wordlink[hidden] { display: none; }
-.wordflag[hidden] + .wordlink { margin-left: -4px; }
+.wordflag { position: relative; flex: none; padding: 2px 9px; border-radius: 6px; font-size: 12px; font-weight: 800; color: var(--ink); background: linear-gradient(90deg, #fcd34d, #f472b6, #a78bfa); }
+.wordflag::after { content: ''; position: absolute; inset: -9px -4px; } /* (easier to click than it looks) */
+.wordflag:hover, .wordflag[aria-expanded=true] { filter: brightness(1.1); }
+.wordflag[hidden] { display: none; }
 /* Lyrics timed on this PC (by hand or by the AI): a gold label, and a gold edge on the cover. */
 /* Metallic gold: dark and light bands like polished metal; on hover the shine slides across. */
 :root { --gold-metal: linear-gradient(115deg, #8a6510 0%, #d9ad2f 16%, #fff1b0 30%, #e3b53a 42%, #a8790e 56%, #f3d36a 74%, #fff6cc 82%, #b8860f 100%); }
@@ -313,6 +311,11 @@ h1, h2, p { margin: 0; }
 .scwhat { margin: 0 0 12px; font-size: 13px; line-height: 1.45; } /* what a check means (2026-12-10) */
 .scchip[aria-checked=true] .explicit::before { color: var(--text); }
 .scchip:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.scsource.whole .scsrctext .scmuted { white-space: normal; overflow-wrap: anywhere; }
+.scfacts { margin: 0 0 8px; }
+.scfacts div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.scfacts dt { flex: none; font-weight: 600; color: var(--muted); }
+.scfacts dd { margin: 0; font-weight: 700; text-align: right; }
 .scfoot { display: flex; align-items: center; gap: 8px; padding: 12px 0 6px; border-top: 1px solid var(--line); }
 .scfoot .spacer { flex: 1; }
 .scfoot .btn { height: 40px; padding: 0 20px; }

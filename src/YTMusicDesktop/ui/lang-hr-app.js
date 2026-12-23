@@ -353,8 +353,15 @@
     'Repeating': 'Ponavlja se',
     'Word Synced': 'Usklađeno po riječima',
     'Syllable Synced': 'Usklađeno po slogovima',
-    'Open these lyrics on LRCLIB, in your browser': 'Otvori ove tekstove na LRCLIB, u pregledniku',
-    'Open these lyrics on LRCLIB': 'Otvori ove tekstove na LRCLIB',
+    'Each word lights up as it’s sung.': 'Svaka riječ zasvijetli kad se otpjeva.',
+    'Each syllable lights up as it’s sung.': 'Svaki slog zasvijetli kad se otpjeva.',
+    'Not yet': 'Još ne',
+    'Yes': 'Da',
+    'Timed': 'Usklađeno',
+    'On this PC': 'Na ovom računalu',
+    'Fitted': 'Prilagođeno',
+    'From another version of the song': 'Iz druge verzije pjesme',
+    'Moved': 'Pomaknuto',
     'Seek': 'Premotaj',
     'Shuffle queue': 'Izmiješaj red',
     'Previous': 'Prethodna',
@@ -592,9 +599,8 @@
   const KEY_TAIL = { '. Open the check': '. Otvori provjeru', '. Open your check': '. Otvori svoju provjeru', '. Check these lyrics': '. Provjeri ove tekstove' };
 
   hr.patterns.push(
+    [/^([\d.]+) s (later|earlier)$/, (m, n, way) => n.replace('.', ',') + ' s ' + (way === 'later' ? 'kasnije' : 'ranije')],
     // ----- title/aria of links and buttons built from a name -----
-    [/^Open these lyrics on (.+), in your browser$/, 'Otvori ove tekstove na $1, u pregledniku'],
-    [/^Open these lyrics on (.+)$/, 'Otvori ove tekstove na $1'],
     [/^Open (.+) on LRCLIB, in your browser$/, (m, n) => 'Otvori ' + n + ' na LRCLIB, u pregledniku'],
     [/^Hide (.+) from this library$/, (m, n) => 'Sakrij ' + n + ' iz ove biblioteke'],
     [/^See all: (.+)$/, (m, n) => 'Prikaži sve: ' + n],

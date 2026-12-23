@@ -167,9 +167,6 @@ const lyricsFrame = $('lyrics');
 const lyricsApi = () => { try { return lyricsFrame.contentWindow.lyrics || null; } catch { return null; } };
 let lyricsTrack = null;
 let audioWanted = false;
-let wordTrack = ''; // the LRCLIB upload shown, when it is timed word by word (see the Word Synced label)
-let wordUnison = ''; // or its page on Unison
-let wordLrcRed = ''; // or the song's page on lrc.red (its ISRC)
 const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
 // The song's name has gone unseen under the cover three times (Rhinestone Eyes, then two Balkan songs on
 // Spotify, 2026-12-12), with its place kept and the text there: nothing found in the code hides it. Once
@@ -987,18 +984,8 @@ function applyState(s) {
   const lyrics = api && api.engine.model;
   const wordSynced = !!(lyrics && lyrics.kind === 'synced' && lyrics.items.some((i) => i.words));
   $('wordFlag').hidden = !wordSynced;
-  // The upload's page on LRCLIB (only its number goes to the host, and only when the icon is pressed).
-  // Whichever source the song's lyrics came from gets a link and a credit, timed or not.
-  const found = !!lyrics && ['synced', 'plain', 'instrumental'].includes(lyrics.kind);
-  const credit = found ? lyrics.credit : null;
-  setText($('wordFlag'), credit && credit.timing === 'syllable' ? 'Syllable Synced' : 'Word Synced');
-  wordUnison = credit && !credit.api ? `song/${credit.video}?variantId=${credit.id}` : '';
-  wordLrcRed = credit && /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(String(credit.lrcred || '')) ? String(credit.lrcred) : '';
-  wordTrack = found && /^[1-9]\d{0,11}$/.test(String(lyrics.trackId)) ? String(lyrics.trackId) : '';
-  const source = wordUnison ? 'Unison' : wordLrcRed ? 'lrc.red' : wordTrack ? 'LRCLIB' : '';
-  $('wordLink').hidden = !source;
-  $('wordLink').title = `Open these lyrics on ${source}`;
-  $('wordLink').setAttribute('aria-label', $('wordLink').title + ', in your browser');
+  // (Clicked, it says where the lyrics come from, with the link to their page: fillWordInfo.)
+  setText($('wordFlag'), bySyllable(lyrics) ? 'Syllable Synced' : 'Word Synced');
   showLocalSync(api, wordSynced);
 
   // Audio levels are only read while the lyrics have several timings to choose between.
@@ -1490,13 +1477,21 @@ const albumOfItem = (item) => (item.album && item.album.name)
 function spotifyHit(found, item, artist, dur) {
   return spotifyHits(found, item, artist, dur)[0];
 }
+// A recording from a concert, by its title or album ("Song (Live)", "Song - Live at ...", "Live from ...").
+const isLiveOne = (title, album) => /[([][^)\]]*\blive\b|\s[-–—]\s+(?:.*\s)?live\b/i.test(title || '')
+  || /^live$|\blive (?:at|from)\b|^live (?:in|on)\b|[([:–—-]\s*live\b|\bunplugged\b|\bin concert\b/i.test(album || '');
 // Every release of the song Spotify showed, the song's own album first.
+// Never a concert recording for a song that isn't one. And a guest only Spotify names is let through when
+// a single artist is all that's said of the song and Spotify has it no other way: "Got 2 Luv U" by "Sean
+// Paul" is "Got 2 Luv U (feat. Alexis Jordan)" there, and "Live at The Palm Room" played (2026-12-23).
 function spotifyHits(found, item, artist, dur) {
-  const core = coreTitle(item.title), mine = artistsOf(artist);
-  const same = (found || []).filter((x) => coreTitle(x.title) === core
+  const core = coreTitle(item.title), mine = artistsOf(artist), live = isLiveOne(item.title, albumOfItem(item));
+  const named = (found || []).filter((x) => coreTitle(x.title) === core
     && artistsOf(x.artists.join(', ')).some((n) => mine.includes(n))
-    && !hasOtherGuest({ artist, title: item.title }, x.artists.join(', '), x.title)
+    && (live || !isLiveOne(x.title, x.albumName))
     && (!dur || !x.dur || Math.abs(x.dur - dur) <= 3));
+  const alone = named.filter((x) => !hasOtherGuest({ artist, title: item.title }, x.artists.join(', '), x.title));
+  const same = alone.length || mine.length > 1 ? alone : named;
   const album = albumWords(albumOfItem(item)), bare = albumWords(coreTitle(albumOfItem(item)));
   const first = (album && (same.find((x) => albumWords(x.albumName) === album)
     || same.find((x) => albumWords(coreTitle(x.albumName || '')) === bare))) || same[0];
@@ -1778,12 +1773,14 @@ function showLocalSync(api = lyricsApi(), wordSynced = false) {
   all('[data-art]').forEach((x) => { x.classList.toggle('tsync', !!local); x.classList.toggle('checked', scored && !local); x.classList.toggle('wordsync', wordSynced && !local && !scored); });
   // The open card is drawn again only when what it shows changed (the source, the timing made here, the
   // saved score): this runs on every lyrics update, and drawing it again would lose a note being typed.
+  if (syncPop && syncPop.about && !wordSynced) closeSyncPop(false); // (the next song's words aren't timed)
   if (syncPop) {
     const sig = syncSig(e);
     if (syncPop.sig !== sig) { syncPop.sig = sig; fillSyncPop(); }
   }
 }
-const syncSig = (e) => JSON.stringify(e ? [settings.devMode, e.shownSource && e.shownSource(), e.localSync && e.localSync(), e.review && e.review(), e.siteReview && e.siteReview()] : null);
+const bySyllable = (lyrics) => !!(lyrics && lyrics.credit && lyrics.credit.timing === 'syllable');
+const syncSig = (e) => JSON.stringify(e ? [state.id, bySyllable(e.model), e.model && e.model.fit, e.handShift && e.handShift(), settings.devMode, e.shownSource && e.shownSource(), e.localSync && e.localSync(), e.review && e.review(), e.siteReview && e.siteReview()] : null);
 
 // ---- the score card: over the label (or the lyrics), where the person scores the lyrics shown ----
 // One score out of 10 (a big number and a slider), notes as plain bullet points, the lyrics' source with
@@ -1797,7 +1794,7 @@ function fillSyncPop(focus) {
   const review = e.review ? e.review() : null;
   const body = $('syncPopBody');
   body.replaceChildren();
-  $('syncPopHead').textContent = local ? (local.checked ? 'telnes sync' : 'telnes sync test')
+  $('syncPopHead').textContent = ctx.about ? (bySyllable(e.model) ? 'Syllable Synced' : 'Word Synced') : local ? (local.checked ? 'telnes sync' : 'telnes sync test')
     : !settings.devMode || (review && review.current) ? 'Checked' : 'Check these lyrics';
   if (!source) { body.append(make('p', 'spnote', 'No timed lyrics show for this song, so there’s nothing to check.')); return; }
 
@@ -1821,6 +1818,7 @@ function fillSyncPop(focus) {
     from.append(go);
   }
   body.append(from);
+  if (ctx.about) { from.classList.add('whole'); fillWordInfo(e, body, local); return; }
   if (!settings.devMode) { fillSiteCard(e, body, local); return; }
   if (review && !review.current) body.append(make('p', 'scnote', 'You checked the lyrics from ' + review.source + ' before. Saving checks the ones from ' + source + ' instead.'));
   if (!review || !review.current) body.append(make('p', 'scmuted scwhat', 'Checking means you looked at these lyrics and chose the best source for now. A score and notes are optional.'));
@@ -1960,6 +1958,23 @@ function fillSyncPop(focus) {
   body.append(foot);
   requestAnimationFrame(placeSyncPop);
 }
+// The card the "Word Synced" label opens: under the source and its link, what the label means and what is
+// known about this timing. Only to read (scoring is on the t✓'s card).
+function fillWordInfo(e, body, local) {
+  const m = e.model, syllable = bySyllable(m);
+  body.append(make('p', 'scmuted scwhat', syllable ? 'Each syllable lights up as it’s sung.' : 'Each word lights up as it’s sung.'));
+  const review = settings.devMode ? (e.review ? e.review() : null) : (e.siteReview ? e.siteReview() : null);
+  const checked = local ? local.checked : !!(review && review.current);
+  const facts = [['Checked', checked ? 'Yes' : 'Not yet']];
+  if (local) facts.unshift(['Timed', 'On this PC']);
+  if (m && m.fit) facts.push(['Fitted', 'From another version of the song']);
+  const moved = e.handShift ? e.handShift().ms : 0;
+  if (moved) facts.push(['Moved', Math.abs(moved) / 1000 + (moved > 0 ? ' s later' : ' s earlier')]);
+  const list = make('dl', 'scfacts');
+  for (const [name, value] of facts) { const row = make('div'); row.append(make('dt', '', name), make('dd', '', value)); list.append(row); }
+  body.append(list);
+  requestAnimationFrame(placeSyncPop);
+}
 // The card without developer mode: telnes.de's check of the lyrics showing (and its score, if it has one), to read.
 function fillSiteCard(e, body, local) {
   const r = e.siteReview ? e.siteReview() : null;
@@ -2013,14 +2028,14 @@ function placeSyncPop() {
   pop.style.top = Math.round(Math.max(M, Math.min(below ? bottom + GAP : top - GAP - h, H - h - M))) + 'px';
 }
 window.addEventListener('resize', placeSyncPop);
-function openSyncPop(anchor) {
+function openSyncPop(anchor, about = false) {
   const api = lyricsApi(), e = api && api.engine;
   if (!e || !e.review) return;
   if (syncPop) { closeSyncPop(true); return; }
   closeSavePop(false);
   const review = e.review();
   const a = anchor && anchor.getClientRects().length ? anchor.getBoundingClientRect() : null;
-  syncPop = { id: state.id, sig: syncSig(e), anchor: a ? anchor : null, opener: document.activeElement, side: a && a.top < 360 && innerHeight - a.bottom > a.top ? 'below' : 'above',
+  syncPop = { id: state.id, about, sig: syncSig(e), anchor: a ? anchor : null, opener: document.activeElement, side: a && a.top < 360 && innerHeight - a.bottom > a.top ? 'below' : 'above',
     addText: '',
     draft: { score: review ? review.score : 0, notes: review ? review.notes.slice() : [], explicit: review ? review.explicit : currentItem().explicit ? true : null } };
   const title = state.title || document.querySelector('[data-title]').textContent;
@@ -2051,6 +2066,7 @@ document.addEventListener('pointerdown', (e) => {
   closeSyncPop(false);
 }, true);
 $('tsyncFlag').addEventListener('click', () => openSyncPop($('tsyncFlag')));
+$('wordFlag').addEventListener('click', () => openSyncPop($('wordFlag'), true));
 
 
 // ---- tying the AI's timing of the person's own words to an LRCLIB upload ----
@@ -3925,12 +3941,6 @@ $('discordForm').addEventListener('submit', (e) => {
 });
 $('discordPortal').addEventListener('click', () => send('openDiscordPortal'));
 $('discordGuide').addEventListener('click', () => send('openDiscordGuide'));
-function openLyricsPage() {
-  if (wordUnison) openUnisonPage(wordUnison);
-  else if (wordLrcRed) send('openLrcRed', 0, wordLrcRed);
-  else if (wordTrack) send('openLrclib', 0, wordTrack);
-}
-$('wordLink').addEventListener('click', openLyricsPage);
 $('showHidden').addEventListener('click', () => {
   hiddenPlaylists = [];
   store('hiddenPlaylists', hiddenPlaylists);

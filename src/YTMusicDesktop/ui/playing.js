@@ -33,11 +33,12 @@ const PlayingScreen = (() => {
   like.before(acts);
   acts.append(like, more, download, ...(sleep ? [sleep] : []), mini);
 
-  // A Spotify song says so with Spotify's mark, after its name.
+  // A Spotify song says so with Spotify's mark, first in the row of labels under its name. (After the name
+  // it wasn't level with it, and beside one on two lines it stood far off to the right.)
   const serviceMark = make('span', 'npmark npx');
   serviceMark.title = 'Spotify';
   serviceMark.append(svgIcon('spotify'));
-  npinfo.querySelector('.titlerow').append(serviceMark);
+  npl.querySelector('.flags').prepend(serviceMark);
 
   // The next song (Two cards), with the mini player beside the volume.
   const up = added('div');

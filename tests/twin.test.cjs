@@ -79,6 +79,22 @@ test('looking a YouTube Music song up on Spotify leaves out a version with a gue
   assert.deepEqual(tracks(jid), ['with', 'solo']);
 });
 
+test('a concert recording is not played for the studio song, whose guest only Spotify names', () => {
+  const { spotifyHits } = page();
+  const hit = (track, title, artists, dur, albumName) => ({ track, title, artists, dur, albumName });
+  const live = hit('live', 'Paper Boats', ['Demo Band'], 219, 'Live at The Demo Room');
+  const studio = hit('studio', 'Paper Boats (feat. Other)', ['Demo Band', 'Other'], 204, 'Demo Album');
+  const single = hit('single', 'Paper Boats (feat. Other)', ['Demo Band', 'Other'], 204, 'Paper Boats (feat. Other)');
+  const tracks = (found, title, dur = 0, artist = 'Demo Band', album = '') => Array.from(spotifyHits(found, { title, album: album ? { name: album } : null }, artist, dur), (h) => h.track);
+  assert.deepEqual(tracks([studio, live, single], 'Paper Boats'), ['studio', 'single']);
+  assert.deepEqual(tracks([live, studio], 'Paper Boats', 204), ['studio']);
+  assert.deepEqual(tracks([live], 'Paper Boats'), []); // (then it plays from YouTube Music)
+  assert.deepEqual(tracks([hit('with', 'Paper Boats (feat. Other)', ['Demo Band', 'Third', 'Other'], 204, 'A')], 'Paper Boats', 0, 'Demo Band, Third'), []); // (all its artists named: another song)
+  assert.deepEqual(tracks([studio, live], 'Paper Boats (Live)'), ['live']); // (the live one asked for)
+  assert.deepEqual(tracks([studio, live], 'Paper Boats', 0, 'Demo Band', 'Live at The Demo Room'), ['live']);
+  for (const a of ['Live Your Life', 'Long Live', 'Alive', 'We Live Here']) assert.deepEqual(tracks([hit('x', 'Paper Boats', ['Demo Band'], 204, a)], 'Paper Boats'), ['x'], a);
+});
+
 test('app.js and plsync.js decide the same about guests', () => {
   const { hasOtherGuest } = page();
   const songs = [solo, jid, song('Demo Band', 'Paper Boats'), song('Demo Band', 'Paper Boats (feat. Other)'),

@@ -14,7 +14,7 @@ body[data-playing]:not([data-playing=simple]):not(.biglyrics) #view-playing {
   & .npinfo { margin: 0; gap: 8px; }
   & .flags { margin: 0; }
   & .npmark { display: none; flex: none; color: var(--text-2); }
-  & .npmark .ic { display: block; width: 20px; height: 20px; }
+  & .npmark .ic { display: block; width: 22px; height: 22px; } /* (as high as the labels beside it) */
   & .noart { visibility: hidden; }
   & .pb { color: #111; }
   & #npNoLyrics { display: flex; position: absolute; left: 0; right: 0; bottom: 16px; z-index: 1; flex-direction: column; align-items: center; gap: 12px; text-align: center; font-weight: 700; color: var(--text-2); }
@@ -194,7 +194,12 @@ body[data-playing=shelf]:not(.biglyrics) #view-playing {
   body[data-playing=shelf] #view-playing .npdisc { transition: none; }
 }
 
-/* Spotify's mark after the name (the DJ has its own). */
+/* (Little room for the labels: the lit repeat button says it already.) */
+@media (max-width: 1100px) {
+  body[data-playing]:not([data-playing=simple]):not(.biglyrics) #view-playing #repeatFlag { display: none; }
+}
+
+/* Spotify's mark beside the labels (the DJ has its own). */
 body[data-cover=plain][data-playing]:not([data-playing=simple]):not(.biglyrics):not(.djon):not(.nosong) #view-playing .npmark { display: block; }
 @media (max-width: 1000px) {
   body[data-playing=shelf]:not(.biglyrics) #view-playing .npdisc.sp:is([data-at="2"], [data-at="-2"]) { visibility: hidden; } /* (no room for the whole of it) */
