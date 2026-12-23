@@ -91,7 +91,8 @@ body[data-playing=cover]:not(.biglyrics) #view-playing {
   & .tabs, & .lyrictools { justify-content: flex-end; }
   & .tabs .tabend { margin-left: 6px; }
   & .npinfo { align-items: flex-end; }
-  & .npinfo .t1 { font-size: clamp(28px, 3.2vw, 46px); letter-spacing: -.025em; line-height: 1.15; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; padding-bottom: 2px; }
+  --name: clamp(28px, 3.2vw, 46px);
+  & .npinfo .t1 { font-size: var(--name); letter-spacing: -.025em; line-height: 1.15; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; padding-bottom: 2px; }
   & .npinfo .t2 { font-size: 17px; }
   & .npcontrols { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; }
   & .npcontrols .ctrl { justify-content: center; gap: 16px; }
@@ -110,6 +111,8 @@ body:not([data-cover=plain])[data-playing=cover]:not(.biglyrics) #view-playing {
 }
 /* A Spotify song gets the calmer version: its whole cover above the name, on its plain colour. */
 body[data-cover=plain][data-playing=cover]:not(.biglyrics) #view-playing {
+  /* (Always room for a name on two lines: one used to push the cover up.) */
+  & .npinfo > .txt { min-height: calc(2.3 * var(--name) + 28px); justify-content: flex-end; }
   & .npl > .npart { align-self: center; flex: none; width: min(100%, 100vh - 420px); height: auto; aspect-ratio: 1; min-width: 180px; margin-bottom: auto; margin-top: auto; }
 }
 
