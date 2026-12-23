@@ -583,6 +583,7 @@ function latinName(text) {
   return api ? api.engine.shown(text) : String(text || '');
 }
 const artistName = (text) => latinName(ArtistNames.once(text)); // (each artist named once: names.js)
+const songName = (title, artist) => latinName(ArtistNames.song(title, artist)); // (without "feat." for someone in the line of artists)
 const latinLinks = (links) => ({
   artists: (links.artists || []).map((a) => ({ ...a, name: latinName(a.name) })),
   album: links.album ? { ...links.album, name: latinName(links.album.name) } : null,
@@ -1001,10 +1002,11 @@ function applyState(s) {
   // Only when it changes: this runs many times a second, and rewriting the name clears a highlight on it.
   // (With no song, the words there are the app's own: marked data-tr so they're translated.)
   all('[data-title], [data-artist]').forEach((e) => e.toggleAttribute('data-tr', !s.title));
-  all('[data-title]').forEach((e) => setText(e, latinName(s.title) || 'Nothing playing'));
-  if (s.title) checkTitleShown(latinName(s.title));
-  const artistLine = s.title ? latinName([ArtistNames.once(s.artist), s.album].filter(Boolean).join(' · ')) : 'Pick a song to start';
+  all('[data-title]').forEach((e) => setText(e, songName(s.title, s.artist) || 'Nothing playing'));
+  if (s.title) checkTitleShown(songName(s.title, s.artist));
+  const artistLine = s.title ? latinName([ArtistNames.once(s.artist), ArtistNames.album(s.album, s.artist)].filter(Boolean).join(' · ')) : 'Pick a song to start';
   const nowItem = s.title ? currentItem() : null, lineItem = nowItem ? { ...latinLinks(nowItem), explicit: nowItem.explicit } : null;
+  if (lineItem && lineItem.album) lineItem.album.name = ArtistNames.album(lineItem.album.name, latinName(s.artist)); // (as in the line: that makes it a link)
   const lineKey = JSON.stringify([artistLine, lineItem && lineItem.artists, lineItem && lineItem.album, lineItem && lineItem.explicit]);
   if (lineKey !== artistLineKey) {
     artistLineKey = lineKey;
@@ -1178,7 +1180,7 @@ async function queueAct(query, failure, success) {
 
 function queueRow(t, at) {
   // (A Spotify row's id is only its place in Spotify's queue, so the song menus, which act on YouTube, don't get it.)
-  const item = { id: t.spotify ? '' : t.id, title: latinName(t.title), subtitle: artistName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
+  const item = { id: t.spotify ? '' : t.id, title: songName(t.title, t.artist), subtitle: artistName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
   const wrap = make('div', 'queuerow');
   // Spotify's queue (read from its page) can only be played from: moving and removing are YouTube's.
   if (t.spotify) {
@@ -1228,7 +1230,7 @@ function queueRow(t, at) {
 
 // A song Autoplay would add. Pressing it plays it, and YouTube moves it into the queue.
 function autoRow(t) {
-  const item = { id: t.id, title: latinName(t.title), subtitle: latinName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
+  const item = { id: t.id, title: songName(t.title, t.artist), subtitle: latinName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
   const wrap = make('div', 'queuerow');
   wrap.append(songRow(item, () => send('jumpAuto', t.index, t.id), {}));
   return wrap;

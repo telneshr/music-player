@@ -17,6 +17,28 @@ const ArtistNames = (() => {
     });
     return kept.filter((p) => !inside.has(fold(p))).join(', ');
   }
-  return { once };
+
+  // Guests named in a song's or an album's name: "Symphony (feat. Zara Larsson)", "Symphony ft. Zara Larsson",
+  // "Symphony (with Zara Larsson)".
+  const GUEST = /\s*[([]\s*(feat\.?|ft\.?|featuring|with)\s+([^()[\]]+)[)\]]|\s+(feat\.|ft\.|featuring)\s+([^()[\]|]+?)(?=\s+[-–—|]\s|\s*[([|]|\s*$)/gi;
+  const JOINING = /^(?:and|und|et|i|y|x|the|feat|ft|featuring|with)$/;
+  const VERSION = /\b(?:(?:re)?mix|remixed|version|edit|live|acoustic)\b/i;
+  const words = (s) => fold(s).normalize('NFKD').replace(/\p{M}/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  function without(name, goes) {
+    const all = String(name || '');
+    return all.replace(GUEST, (whole, a, inside, b, bare) => (goes((a || b).toLowerCase(), inside || bare) ? '' : whole)).trim() || all;
+  }
+  const allNamed = (artist) => {
+    const known = new Set(words(artist));
+    return (who) => { const w = words(who).filter((x) => !JOINING.test(x)); return !!w.length && w.every((x) => known.has(x)); };
+  };
+  // A song's name without the guests the line of artists names already. One named nowhere else stays.
+  const song = (title, artist) => { const named = allNamed(artist); return without(title, (word, who) => named(who)); };
+  // An album's name without its guests ("with" can also be part of a name: only for someone among the artists).
+  const album = (name, artist) => {
+    const named = allNamed(artist);
+    return without(name, (word, who) => named(who) || (word !== 'with' && !VERSION.test(who)));
+  };
+  return { once, song, album };
 })();
 if (typeof module !== 'undefined') module.exports = ArtistNames;

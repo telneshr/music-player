@@ -24,7 +24,7 @@ function applyState(s) {
   state.pos = s.pos + age; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
   const shown = names && names.from === s.title ? names : s;
   $('title').toggleAttribute('data-tr', !shown.title); // (no song: the app's words, translated)
-  $('title').textContent = shown.title || 'Nothing playing';
+  $('title').textContent = ArtistNames.song(shown.title, shown.artist) || 'Nothing playing';
   $('artist').textContent = s.title ? ArtistNames.once(shown.artist) : '';
   const art = safeArt(s.art);
   if (art !== state.art) {

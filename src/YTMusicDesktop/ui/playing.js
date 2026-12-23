@@ -99,7 +99,7 @@ const PlayingScreen = (() => {
     if (t) {
       cover(upArt, t.art);
       upArt.classList.toggle('spotifyart', fromSpotify(t));
-      upTitle.textContent = [t.title, ArtistNames.once(t.artist)].filter(Boolean).map(latinName).join(' · ');
+      upTitle.textContent = [ArtistNames.song(t.title, t.artist), ArtistNames.once(t.artist)].filter(Boolean).map(latinName).join(' · ');
       upSong.title = upTitle.textContent;
       return;
     }
@@ -147,7 +147,7 @@ const PlayingScreen = (() => {
       disc.classList.toggle('sp', fromSpotify(t));
       disc.run = d === 1 ? () => view.querySelector('.npcontrols [data-cmd="next"]').click() : jumpTo(t, d, mix);
       disc.tabIndex = disc.run ? 0 : -1;
-      disc.title = latinName(t.title || '');
+      disc.title = songName(t.title, t.artist);
       disc.setAttribute('aria-label', disc.title);
     });
     [...shelf.children].forEach((e) => { if (!kept.has(e)) e.remove(); });

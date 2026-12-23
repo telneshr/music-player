@@ -263,8 +263,10 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   }
 
   // ---------- drawing ----------
+  // The name CrateModel.after gives for a place in the crate, as it's shown.
+  const nameBehind = (crate, i, name) => (name ? songName(name, (crate.back[(i || 1) - 1] || {}).artist) : '');
   function named(x) {
-    const p = make('span', 'ph', latinName(x.title));
+    const p = make('span', 'ph', songName(x.title, x.artist));
     p.dataset.notr = '';
     return p;
   }
@@ -371,7 +373,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
         b.replaceChildren(face, b.tag);
       }
       const [line, name] = CrateModel.after(shown, i + 1);
-      setText(b.tag.firstChild, latinName(name));
+      setText(b.tag.firstChild, nameBehind(shown, i + 1, name));
       setText(b.tag.lastChild, line);
       b.tag.classList.toggle('roomy', p.y > 44); // (room above for a name on two lines)
       b.style.setProperty('--size', p.size);
@@ -379,7 +381,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       b.classList.toggle('flat', !!(records[i + 1] && records[i + 1].spotify));
       b.classList.toggle('raise', p.raise);
       const playable = !x.entry;
-      b.setAttribute('aria-label', playable ? 'Play: ' + latinName(x.title) : latinName(x.title));
+      b.setAttribute('aria-label', playable ? 'Play: ' + songName(x.title, x.artist) : songName(x.title, x.artist));
       b.style.zIndex = String(19 - i);
       b.style.setProperty('--dim', ((i + 1) * .07).toFixed(2));
       if (fresh) {
@@ -435,9 +437,9 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       $('cratePick').replaceChildren(...(picked ? [coverNode(picked, 544)] : []));
     }
     if (!picked) return;
-    $('cratePlay').setAttribute('aria-label', 'Play: ' + latinName(picked.title));
+    $('cratePlay').setAttribute('aria-label', 'Play: ' + songName(picked.title, picked.artist));
     $('cratePlay').hidden = !!picked.entry && !picked.entry.play;
-    setText($('pickTitle'), latinName(picked.title));
+    setText($('pickTitle'), songName(picked.title, picked.artist));
     setText($('pickSub'), artistName(picked.artist));
   }
 
@@ -457,7 +459,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const [line, name] = CrateModel.after(shown, 0);
     const after = $('crateAfter'), what = $('crateNext');
     setText(after, line);
-    const text = latinName(name);
+    const text = nameBehind(shown, 0, name);
     setText(what, text);
     what.title = text;
   }
@@ -475,7 +477,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       el.classList.toggle('pick', picked);
     }
     box.classList.toggle('spfront', spFront);
-    front.setAttribute('aria-label', picked ? latinName(shown.front.title) : 'Open now playing');
+    front.setAttribute('aria-label', picked ? songName(shown.front.title, shown.front.artist) : 'Open now playing');
     $('crateSong').hidden = picked;
     $('cratePicked').hidden = !picked;
     drawPick();
@@ -688,11 +690,11 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     at('cratePlay').hidden = !pick || (!!x.entry && !x.entry.play);
     at('crateSong').hidden = true;
     at('cratePicked').hidden = !x;
-    at('pickTitle').textContent = x ? latinName(x.title) : '';
+    at('pickTitle').textContent = x ? songName(x.title, x.artist) : '';
     at('pickSub').textContent = x ? artistName(x.artist) : '';
     const [line, name] = CrateModel.after(now, 0);
     at('crateAfter').textContent = line;
-    at('crateNext').textContent = latinName(name);
+    at('crateNext').textContent = nameBehind(now, 0, name);
     at('crateEmpty').hidden = now.mode !== 'empty';
     at('crateEmpty').replaceChildren(...(now.mode === 'empty' ? [nothingYet()] : []));
     behind.replaceChildren(...CrateModel.layout(width, f, records, spFront).map((p, i) => {
