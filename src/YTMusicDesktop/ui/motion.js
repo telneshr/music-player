@@ -17,12 +17,16 @@ const Motion = (() => {
     entrance = play(el, RISE, { duration: 280 });
   }
 
+  // In sight, with nothing over its middle.
+  function inSight(img) {
+    const r = img && img.getBoundingClientRect();
+    return !!r && r.width > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === img;
+  }
+
   // Capture before the old screen disappears. Skip clipped cards and unloaded art.
   function snapshot(img) {
-    if (calm.matches || !img?.naturalWidth) return;
-    const r = img.getBoundingClientRect();
-    if (!r.width || document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) !== img) return;
-    return { rect: r, src: img.currentSrc };
+    if (calm.matches || !img?.naturalWidth || !inSight(img)) return;
+    return { rect: img.getBoundingClientRect(), src: img.currentSrc };
   }
 
   function connect(from, target) {
@@ -129,5 +133,5 @@ const Motion = (() => {
     fade(img, 280);
   }, true);
 
-  return { screen, snapshot, connect, reorder, fade, reveal, cover, song, pop, room };
+  return { screen, inSight, snapshot, connect, reorder, fade, reveal, cover, song, pop, room };
 })();

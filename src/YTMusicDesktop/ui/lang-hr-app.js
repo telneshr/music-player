@@ -161,6 +161,8 @@
     "Also add to Spotify's Liked Songs": 'Dodaj i u Omiljene pjesme na Spotifyju',
     'Spotify puts a song in Liked Songs when you save it to a playlist. Off: telnes takes it out again right away, unless it was already there.':
       'Spotify stavi pjesmu u Omiljene pjesme kad je spremiš na playlistu. Isključeno: telnes je odmah opet makne, osim ako je već bila tamo.',
+    'Colour of the words being sung': 'Boja riječi koje se pjevaju',
+    'From the cover': 'S omota',
     "Treat Spotify's covers like any other": 'Prikazuj Spotify omote kao i sve druge',
     "Blurs, crops and covers them as telnes does with YouTube Music's. Spotify asks apps not to, so this isn't recommended.":
       'Zamućuje ih, obrezuje i prekriva kao i one s YouTube Music. Spotify traži od aplikacija da to ne rade, pa se ne preporučuje.',

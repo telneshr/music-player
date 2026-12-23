@@ -1115,7 +1115,8 @@ function refreshAmbient() {
 // back, it's blurred the old way.) Its look is the style sheet's for .ambient: blur 90px on a layer
 // 128% of the window, saturate 1.9, brightness 0.42.
 const ROOM = { blur: 90, saturate: 1.9, bright: 0.42, layer: 1.28, size: 256 };
-// `few`: a Spotify cover isn't to be blurred, so only nine of its colours are taken, which run into each other.
+// `few`: a Spotify cover isn't to be blurred, so only a few of its colours are taken (Theme.coverCells), which
+// run into each other.
 function roomPicture(src, few = false) {
   return new Promise((resolve) => {
     const img = new Image();
@@ -1133,11 +1134,13 @@ function roomPicture(src, few = false) {
         let from = img, x = (img.naturalWidth - sq) / 2, y = (img.naturalHeight - sq) / 2, side = sq;
         if (few) {
           from = document.createElement('canvas');
-          from.width = from.height = 3;
-          const t = from.getContext('2d');
-          t.imageSmoothingQuality = 'high';
-          t.drawImage(img, x, y, sq, sq, 0, 0, 3, 3);
-          x = y = 0; side = 3;
+          from.width = from.height = 50;
+          const t = from.getContext('2d', { willReadFrequently: true });
+          t.drawImage(img, x, y, sq, sq, 0, 0, 50, 50);
+          const cells = Theme.coverCells(t.getImageData(0, 0, 50, 50).data, 50, 5);
+          from.width = from.height = 5;
+          cells.forEach((c, i) => { t.fillStyle = `rgb(${c.join(' ')})`; t.fillRect(i % 5, Math.floor(i / 5), 1, 1); });
+          x = y = 0; side = 5;
         }
         // Drawn a little larger than the canvas, so its edges don't fade to nothing.
         g.drawImage(from, x, y, side, side, -pad, -pad, N + 2 * pad, N + 2 * pad);
@@ -1331,8 +1334,8 @@ function goBack() {
   switchView(last.view);
   $('view-' + last.view).scrollTop = last.scroll;
   if (from) {
-    const cards = all('#view-home img.cardart');
-    const target = cards.find(img => img.coverItem && browseIdOf(img.coverItem) === last.artId && Motion.snapshot(img));
+    const cards = all('#view-home :is(img.cardart, img.plart)');
+    const target = cards.find(img => img.coverItem && browseIdOf(img.coverItem) === last.artId && Motion.inSight(img)); // (a tile made again just now has no picture yet)
     Motion.connect(from, target);
   }
 }
@@ -2971,7 +2974,7 @@ function playList(item) {
   });
 }
 
-const listEntry = (item) => ({ key: 'l:' + browseIdOf(item), item, title: item.title, cover: (img, size) => setItemCover(img, item, size), open: () => openItem(item), play: isArtistItem(item) ? null : () => playList(item) });
+const listEntry = (item) => ({ key: 'l:' + browseIdOf(item), item, title: item.title, cover: (img, size) => setItemCover(img, item, size), open: (from) => openItem(item, from), play: isArtistItem(item) ? null : () => playList(item) });
 const mixEntry = (m) => {
   const item = { mix: m.id, title: m.name, subtitle: '', art: '' };
   const cover = (img, size) => { const c = Mixes.coverOf(m); if (c && c.url) setCover(img, c.url, size, c.video); };

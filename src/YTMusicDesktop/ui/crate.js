@@ -798,7 +798,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const wrap = make('div', 'pltile' + (on ? ' on' : ''));
     const b = make('button', 'plopen');
     b.type = 'button';
-    b.addEventListener('click', e.open);
+    b.addEventListener('click', () => e.open(art)); // (its cover flies to the page: motion.js)
     if (e.item && !e.mix) attachMenu(b, e.item);
     let art;
     if (hasCover(e)) {

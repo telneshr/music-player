@@ -13,9 +13,10 @@ const THEMES = {
 const Theme = (() => {
   let chosen = THEMES[stored('theme', 'telnes')] ? stored('theme', 'telnes') : 'telnes';
   let follow = stored('followCover', false);
-  let coverAccent = '', sampled = '', sent = '';
-  // The words being sung: white while the app's colour is the cover's, as the background has that colour too.
-  const wordColour = () => (follow ? '#ffffff' : THEMES[chosen].accent);
+  let coverAccent = '', coverWords = '', sampled = '', sent = '';
+  let words = stored('wordColour', 'cover'); // while the app's colour follows the cover: "cover" or "white"
+  // The words being sung. (The cover's own colour is behind them too, so it isn't simply the accent: wordsFrom.)
+  const wordColour = () => (!follow ? THEMES[chosen].accent : (words === 'cover' && coverWords) || '#ffffff');
 
   function apply() {
     const t = THEMES[chosen], root = document.documentElement.style;
@@ -60,6 +61,33 @@ const Theme = (() => {
     return top ? `hsl(${top.hue} ${Math.round(Math.max(68, Math.min(92, top.sat)))}% 70%)` : '';
   }
 
+  // For the words being sung: a light tint of another colour the cover has, so it stands out from the
+  // background; of its only colour when there's no other to speak of.
+  function wordsFrom(hues) {
+    const [top] = hues;
+    if (!top) return '';
+    const far = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+    const pick = hues.find((c) => far(c.hue, top.hue) >= 45 && c.weight >= top.weight * .12) || top;
+    return `hsl(${pick.hue} ${Math.round(Math.max(65, Math.min(95, pick.sat)))}% ${pick === top ? 82 : 76}%)`;
+  }
+
+  // The cover as `n` by `n` colours. In each, strong colours count for more than white, grey and black, so a
+  // red on a white cover stays red.
+  function coverCells(pixels, size, n) {
+    const sums = Array.from({ length: n * n }, () => [0, 0, 0, 0]);
+    for (let i = 0; i < pixels.length; i += 4) {
+      const at = i / 4, s = sums[Math.floor(Math.floor(at / size) * n / size) * n + Math.floor((at % size) * n / size)];
+      const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2], chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+      const w = .04 + chroma * chroma;
+      s[0] += r * w; s[1] += g * w; s[2] += b * w; s[3] += w;
+    }
+    const cells = sums.map((s) => [0, 1, 2].map((k) => s[k] / s[3]));
+    // (A dark cover's colours are made stronger, or they'd hardly show. Its greys stay as they are.)
+    const chromaOf = (c) => Math.max(...c) - Math.min(...c), bright = Math.max(1, ...cells.map((c) => Math.max(...c)));
+    const lift = Math.max(0, Math.min(1.4, 200 / bright - 1));
+    return cells.map((c) => { const by = 1 + lift * Math.min(1, chromaOf(c) / 40); return c.map((v) => Math.min(255, Math.round(v * by))); });
+  }
+
   // The cover's colour as a whole, dark: a dull cover gives a dull one.
   function coverTone(pixels) {
     let r = 0, g = 0, b = 0;
@@ -102,10 +130,11 @@ const Theme = (() => {
     const src = safeArt(url);
     if (src === sampled) return;
     sampled = src;
-    if (!follow || !src) { coverAccent = ''; apply(); return; }
+    if (!follow || !src) { coverAccent = coverWords = ''; apply(); return; }
     const pixels = await coverPixels(src);
     if (sampled !== src) return;
     coverAccent = pixels ? accentFrom(pixels) : '';
+    coverWords = pixels ? wordsFrom(coverHues(pixels)) : '';
     apply();
   }
 
@@ -132,9 +161,13 @@ const Theme = (() => {
     $('followCover').addEventListener('change', () => {
       follow = $('followCover').checked;
       store('followCover', follow);
+      $('wordColourRow').hidden = !follow;
       sampled = null;
       sample(state.art);
     });
+    $('wordColourRow').hidden = !follow;
+    $('wordColour').value = words;
+    $('wordColour').addEventListener('change', () => { words = $('wordColour').value; store('wordColour', words); apply(); });
     $('roomMode').value = settings.room;
     $('roomMode').addEventListener('change', () => {
       settings.room = $('roomMode').value;
@@ -153,5 +186,5 @@ const Theme = (() => {
   apply();
   sampled = null;
   sample(state.art);
-  return { apply, sample, coverHues, coverTone, coverPixels, wordColour };
+  return { apply, sample, coverHues, coverTone, coverCells, coverPixels, wordColour };
 })();
