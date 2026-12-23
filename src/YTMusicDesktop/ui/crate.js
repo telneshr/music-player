@@ -484,15 +484,23 @@ const Crate = typeof document === 'undefined' ? null : (() => {
 
   // The record pointed at, or reached by Tab, slides out and says what it is. (Records moving under a
   // pointer that stands still don't count: only a real movement picks another.)
-  let lastX = -1, lastY = -1;
+  // One the pointer only passes over stays where it is.
+  let lastX = -1, lastY = -1, asked = null, rests = 0;
+  function pointAt(b) {
+    if (b === asked) return;
+    clearTimeout(rests);
+    asked = b && b !== out ? b : null;
+    if (asked) rests = setTimeout(() => { asked = null; if (standing.includes(b)) slideOut(b); }, 90);
+  }
+  const putBack = () => { pointAt(null); slideOut(null); };
   back.addEventListener('pointermove', (e) => {
     if (e.pointerType === 'touch' || (e.clientX === lastX && e.clientY === lastY)) return;
     lastX = e.clientX; lastY = e.clientY;
     const b = e.target.closest('.sleeve');
-    if (standing.includes(b)) slideOut(b);
+    if (standing.includes(b)) pointAt(b);
   });
-  box.addEventListener('pointerleave', () => slideOut(null));
-  around.addEventListener('pointerenter', () => slideOut(null));
+  box.addEventListener('pointerleave', putBack);
+  around.addEventListener('pointerenter', putBack);
   back.addEventListener('focusin', (e) => { const b = e.target.closest('.sleeve'); if (standing.includes(b) && b.matches(':focus-visible')) slideOut(b); });
   back.addEventListener('focusout', () => { if (!back.matches(':hover')) slideOut(null); });
 

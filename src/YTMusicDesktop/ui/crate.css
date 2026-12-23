@@ -21,17 +21,18 @@
 .nosong .crate.pick #cratePlay { background: var(--accent); color: var(--ink); pointer-events: auto; }
 
 .sleeve { position: absolute; left: 0; top: 0; width: var(--f); height: var(--f); padding: 0; transform-origin: 0 0; background: none; transition: transform .7s var(--ease), opacity .45s ease; }
-.face { position: absolute; inset: 0; display: block; overflow: hidden; border-radius: 22px; background: var(--panel); transform-origin: 0 100%; transition: translate .2s var(--ease), rotate .2s var(--ease); }
+.face { position: absolute; inset: 0; display: block; overflow: hidden; border-radius: 22px; background: var(--panel); transform-origin: 0 0; transition: translate .2s var(--ease), rotate .5s var(--calm); }
 /* Each record behind is darker than the one before, and shaded where it slips under it. */
 .sleeve .shade { position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(0, 0, 0, .7) var(--under, 0%), transparent calc(var(--under, 0%) + 26%)), rgba(0, 0, 0, var(--dim, 0)); transition: opacity .2s ease; pointer-events: none; }
 /* The one pointed at slides out whole (crate.js). Where there's no room for that, it only lifts. */
-.crate.browsing .sleeve { transition-duration: .34s; }
+.hometop { --calm: cubic-bezier(.4, 0, .2, 1); } /* (a soft start as well: the usual curve jumps off) */
+.crate.browsing .sleeve { transition: transform .6s var(--calm), opacity .45s ease; }
 .sleeve.out .shade { opacity: 0; }
-/* Pulled out like a record from a shelf: to the right first, then its right side tips down, as the lower left
-   corner still rests there. The words under it make room. */
-.sleeve.out .face { rotate: 5deg; transition: rotate .34s var(--ease) .14s; }
-.cratethen { transition: translate .2s var(--ease); }
-.crate.pulled + .cratecap .cratethen { translate: 0 26px; transition: translate .34s var(--ease) .14s; }
+/* Pulled out like a record from a shelf: its right side tips down on the way out, while its top left corner
+   stays at the edge of the record in front, with the rest of that side behind it. The words under it make room. */
+.sleeve.out .face { rotate: 4deg; transition: rotate .6s var(--calm) .12s; }
+.cratethen { transition: translate .5s var(--calm); }
+.crate.pulled + .cratecap .cratethen { translate: 0 26px; transition: translate .6s var(--calm) .06s; }
 .crate:not(.slides) .sleeve:is(:hover, :focus-visible) .shade { opacity: 0; }
 .crate:not(.slides) .sleeve:is(:hover, :focus-visible) .face { translate: 0 -14px; }
 .sleeve:focus-visible { outline: none; }
@@ -111,5 +112,5 @@
 .pltiles.cards .plskel { height: auto; aspect-ratio: .8; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sleeve, .sleeve.leaving, .face, .sleeve.out .face, .sleeve .shade, .cratethen, .crate.pulled + .cratecap .cratethen, .plopen, .plplay { transition: none; }
+  .sleeve, .crate.browsing .sleeve, .sleeve.leaving, .face, .sleeve.out .face, .sleeve .shade, .cratethen, .crate.pulled + .cratecap .cratethen, .plopen, .plplay { transition: none; }
 }
