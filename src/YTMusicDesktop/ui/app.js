@@ -4574,6 +4574,8 @@ function partInView() {
 // Finding a setting: the rows whose name or description has the words typed stay (all of a part whose
 // name has them); the other rows go, and parts with none left.
 const foldFind = (t) => String(t).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ');
+// (Customize Home stands for what's in its window: its options, but no names of playlists.)
+const wordsOf = (row) => foldFind(row.textContent + (row.dataset.finds ? ' ' + all(row.dataset.finds).map((e) => e.textContent).join(' ') : ''));
 function findSetting() {
   const typed = $('setFind').value.trim(), q = foldFind(typed);
   let any = false;
@@ -4583,7 +4585,7 @@ function findSetting() {
     sec.querySelectorAll('.setpanel').forEach((panel) => {
       let inPanel = 0;
       panel.querySelectorAll(':scope > .setrow, :scope > .setfoot, :scope > dl').forEach((row) => {
-        const hit = whole || foldFind(row.textContent).includes(q);
+        const hit = whole || wordsOf(row).includes(q);
         row.classList.toggle('setmiss', !hit);
         if (hit && !row.hidden) inPanel++;
       });
