@@ -79,7 +79,11 @@ const EXPLAIN_LIMIT_MS = 90000;
 // Reading notes on the AI's timing: Gemini may try a few models.
 const NOTES_LIMIT_MS = 60000;
 
-type TextItem = { text?: string; tr?: string; aiTr?: string };
+// aiOver: the AI was asked again for this song, so its translation goes before the one in the lyrics.
+type TextItem = { text?: string; tr?: string; aiTr?: string; aiOver?: boolean };
+type SavedTr = { t: Record<string, string>; v?: number; same?: boolean; over?: boolean };
+/** An entry of the Translate button's menu. */
+export type TrChoice = { id: 'show' | 'hide' | 'again' | 'own'; label: string };
 // A translation worth showing: one that only repeats the line (or spells it the British or American way) isn't.
 const useful = (text: string | undefined, tr: string | undefined): string => (text && tr && !sameLine(text, tr) ? tr : '');
 const textItemsOf = (m: LyricsModel): TextItem[] => (m.kind === 'plain' ? m.plain : m.items.filter((it) => !it.gap));
@@ -346,7 +350,8 @@ export class LyricsEngine implements LyricsHost {
   model: LyricsModel = emptyModel(null);
   private showing: LrcRecord | null = null; // the record behind the model
   options: Required<LyricsOptions> = { translateTo: 'English', showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false, speakerColours: true, letterEffect: 'off' };
-  private tr = { key: '', on: null as boolean | null, busy: false };
+  private tr = { key: '', on: null as boolean | null };
+  private readonly asking = new Set<string>(); // songs whose translation the person is waiting for
   private trFill: unknown = null;
   private searchedAgainAt = -Infinity;
   private ctl: AbortController | null = null;
@@ -430,7 +435,7 @@ export class LyricsEngine implements LyricsHost {
     Object.assign(this.media, { title, artist, album, duration, videoId });
     this.showing = null;
     this.clock.reset(0, this.perfNow());
-    this.tr = { key: '', on: null, busy: false };
+    this.tr = { key: '', on: null };
     this.asked = { title, artist };
     this.recheckKey = '';
     this.model = emptyModel('loading');
@@ -2223,7 +2228,7 @@ export class LyricsEngine implements LyricsHost {
   unsync(): void {
     const m = this.model;
     if (m.kind !== 'synced') return;
-    const plain = m.items.filter((it) => !it.gap && it.text).map((it) => ({ text: it.text as string, tr: it.tr, aiTr: it.aiTr }));
+    const plain = m.items.filter((it) => !it.gap && it.text).map((it: TextItem) => ({ text: it.text as string, tr: it.tr, aiTr: it.aiTr, aiOver: it.aiOver }));
     if (!plain.length) return;
     this.picker.stop();
     this.model = { ...emptyModel('plain'), plain, source: m.source, trackId: m.trackId, matchDuration: m.matchDuration };
@@ -2395,25 +2400,26 @@ export class LyricsEngine implements LyricsHost {
   hasBuiltinTr(): boolean { return this.textItems().some((it) => useful(it.text, it.tr)); }
   hasAiTr(): boolean { return this.textItems().some((it) => useful(it.text, it.aiTr)); }
   /** The translation to show under a line, if it has one worth showing. */
-  trOf(it: TextItem): string { return useful(it.text, it.tr) || useful(it.text, it.aiTr); }
+  trOf(it: TextItem): string { return it.aiOver ? useful(it.text, it.aiTr) : useful(it.text, it.tr) || useful(it.text, it.aiTr); }
   /** Are translations shown (when there are any)? */
   trShown(): boolean {
     if (this.tr.key === this.key && this.tr.on !== null) return this.tr.on;
     return this.trFollow || this.options.showTranslations;
   }
-  get translating(): boolean { return this.tr.busy; }
-  /** Is there something to translate with (a translation in the lyrics, or a Gemini key)? */
+  get translating(): boolean { return this.asking.has(this.key); }
+  /** Is there something to translate with (a translation in the lyrics or saved, or an AI key)? */
   canTranslate(): boolean {
     const k = this.model.kind;
-    return (k === 'synced' || k === 'plain') && (this.hasBuiltinTr() || this.gemini.enabled);
+    return (k === 'synced' || k === 'plain') && (this.hasBuiltinTr() || this.hasAiTr() || this.gemini.enabled || this.hasSavedTr());
   }
+  private hasSavedTr(): boolean { const map = this.savedTr(); return !!map && Object.keys(map.t).length > 0; }
   /** Is a translation on screen now? */
   translationVisible(): boolean { return this.trShown() && (this.hasBuiltinTr() || this.hasAiTr()); }
 
   private trCacheKey(key = this.key) { return 'tr:' + norm(this.options.translateTo || 'English') + ':' + key; }
   // Translations saved by an earlier version (see TR_VERSION) are asked for again.
   private savedTr(key = this.key) {
-    const map = this.store.get<{ t: Record<string, string>; v?: number; same?: boolean }>(this.trCacheKey(key));
+    const map = this.store.get<SavedTr>(this.trCacheKey(key));
     return map && ((map.v || 0) >= OLDEST_TR || map.same) && map.t ? map : null; // (a song that needed none has nothing wrong saved)
   }
 
@@ -2422,34 +2428,46 @@ export class LyricsEngine implements LyricsHost {
     if (!this.key || this.hasAiTr() || !this.trShown()) return;
     const map = this.savedTr();
     if (!map) return;
-    let missing = 0, olderMissed = false;
-    const lang = this.options.translateTo || 'English', names = `${this.media.title} ${this.media.artist}`;
-    for (const it of this.textItems()) {
-      if (!it.text || useful(it.text, it.tr)) continue;
-      const x = trFor(it.text, map, lineLike);
-      if (x) it.aiTr = x;
-      else { missing++; if ((map.v || 0) < 7 && !map.same && plainlyNotIn(lang, it.text, names)) olderMissed = true; }
-    }
+    const { missing, olderMissed } = this.putSaved(map);
     // The lyrics changed to another upload with different lines while translations are on:
     // translate the new lines too (once), instead of quietly dropping the translation.
     // So is a song translated before version 7 that missed a line plainly in another language.
-    if (((this.tr.key === this.key && this.tr.on) || olderMissed) && missing > 0 && this.trFill !== this.model) {
+    if (((this.tr.key === this.key && this.tr.on) || olderMissed) && missing > 0 && this.trFill !== this.model && this.gemini.enabled && !this.translating) {
       this.trFill = this.model;
       const song = this.key;
       void this.aiTranslate(true).then((ok) => { if (ok && this.key === song) this.onChange('translation'); }, () => {});
     }
   }
 
+  // Puts a saved translation on the lines shown: the ones with none in the lyrics, or every line once
+  // the AI was asked again. Says how many of those it has nothing for.
+  private putSaved(map: SavedTr): { missing: number; olderMissed: boolean } {
+    let found = 0, missing = 0, olderMissed = false;
+    const lang = this.options.translateTo || 'English', names = `${this.media.title} ${this.media.artist}`;
+    const items = this.textItems();
+    for (const it of items) {
+      if (!it.text || (!map.over && useful(it.text, it.tr))) continue;
+      const x = trFor(it.text, map, lineLike);
+      if (x) { it.aiTr = x; found++; }
+      else { missing++; if ((map.v || 0) < 7 && !map.same && plainlyNotIn(lang, it.text, names)) olderMissed = true; }
+    }
+    // (Lines it doesn't know at all, another upload's: the lyrics' own translation stays.)
+    for (const it of items) it.aiOver = !!map.over && found > 0;
+    return { missing, olderMissed };
+  }
+
   // Asks Gemini for the lines with no translation yet and saves the answer. `ahead`: for a song that
-  // isn't playing yet, so nothing is said about it.
-  private async askTr(key: string, items: TextItem[], song: { title: string; artist: string }, quiet: boolean, ahead = true): Promise<{ t: Record<string, string> } | null> {
+  // isn't playing yet, so nothing is said about it. `again`: every line anew, whatever is saved, and
+  // the answer takes the saved one's place (nothing is touched when there's none).
+  private async askTr(key: string, items: TextItem[], song: { title: string; artist: string }, quiet: boolean, ahead = true, again = false): Promise<SavedTr | null> {
     const lang = this.options.translateTo || 'English';
     const ck = this.trCacheKey(key), saved = this.savedTr(key);
-    const all = [...new Set(items.filter((it) => it.text && !useful(it.text, it.tr)).map((it) => it.text as string))];
+    const over = again || !!(saved && saved.over);
+    const all = [...new Set(items.filter((it) => it.text && (over || !useful(it.text, it.tr))).map((it) => it.text as string))];
     if (!all.length) return null;
-    // Gemini already said this song needs none, so it isn't asked again.
-    if (saved && saved.same) { if (!quiet) this.onNotice(`Already in ${lang}`); return null; }
-    const lines = saved ? all.filter((l) => !trFor(l, saved, lineLike)) : all;
+    // Gemini already said this song needs none, so it isn't asked again (unless the person does).
+    if (!again && saved && saved.same) { if (!quiet) this.onNotice(`Already in ${lang}`); return null; }
+    const lines = !again && saved ? all.filter((l) => !trFor(l, saved, lineLike)) : all;
     if (!lines.length) return saved;
     const out = await this.gemini.translate(lines, lang, song, all, items.filter((it) => it.text).map((it) => it.text as string));
     if ('problem' in out) { if (!ahead) this.onNotice(out.problem); return null; }
@@ -2458,59 +2476,116 @@ export class LyricsEngine implements LyricsHost {
       const same = norm(out.language).split(' ').includes(norm(lang).split(' ')[0]);
       if (same && !saved) this.store.set(ck, { t: {}, at: this.now(), language: out.language, v: TR_VERSION, same: true });
       // Asked again and nothing new: the older translation counts as asked, so it isn't asked every play.
-      if (saved && (saved.v || 0) < TR_VERSION) this.store.set(ck, { ...saved, v: TR_VERSION });
+      const older = again ? null : this.savedTr(key); // (read again, as below)
+      if (older && (older.v || 0) < TR_VERSION) this.store.set(ck, { ...older, v: TR_VERSION });
       if (!quiet) this.onNotice(same ? `Already in ${lang}` : `Gemini couldn’t translate this ${out.language ? out.language + ' ' : ''}song`);
       return null;
     }
-    const merged = { t: { ...(saved ? saved.t : {}), ...out.t }, at: this.now(), language: out.language, v: TR_VERSION };
+    // (Read again: the song may have been translated anew while this was being asked.)
+    const now = again ? null : this.savedTr(key);
+    const merged = { t: { ...out.t, ...(now ? now.t : {}) }, at: this.now(), language: out.language, v: TR_VERSION, over: again || !!(now && now.over) };
     this.store.set(ck, merged); // only real translations are kept (never the key)
     return merged;
   }
 
+  // The song's name as it is now: the answer may come after another song has started.
+  private songNames(): { title: string; artist: string } { return { title: this.media.title, artist: this.media.artist }; }
+
   private async aiTranslate(quiet: boolean): Promise<boolean> {
     const song = this.key;
-    const map = await this.askTr(song, this.textItems(), this.media, quiet, false);
+    const map = await this.askTr(song, this.textItems(), this.songNames(), quiet, false);
     if (!map || this.key !== song) return false;
-    let n = 0;
-    for (const it of this.textItems()) { if (!it.text) continue; const x = trFor(it.text, map, lineLike); if (x) { it.aiTr = x; n++; } }
-    return n > 0;
+    this.putSaved(map);
+    return this.hasAiTr();
   }
 
   // Translate stays on: a song with no translation yet gets one when its lyrics arrive. If it was
   // already being fetched ahead of time, that's waited for rather than asked twice.
   private followTranslation() {
-    if (!this.trFollow || !this.gemini.enabled || this.tr.busy || !this.key) return;
+    if (!this.trFollow || !this.gemini.enabled || this.translating || !this.key) return;
     if (this.hasBuiltinTr() || this.hasAiTr() || !this.textItems().length) return;
     const song = this.key;
-    this.tr = { key: song, on: true, busy: true };
+    this.tr = { key: song, on: true };
+    this.asking.add(song);
     this.onChange('status');
     const ahead = this.trAhead && this.trAhead.key === song ? this.trAhead.done : Promise.resolve();
-    void ahead.then(() => this.aiTranslate(true)).catch(() => false).then((ok) => {
+    void ahead.then(() => (this.key === song ? this.aiTranslate(true) : false)).catch(() => false).then((ok) => {
+      this.asking.delete(song);
       if (this.key !== song) return;
-      this.tr.busy = false;
       this.onChange(ok ? 'translation' : 'status');
     });
   }
 
-  /** The Translate button: show the translation (asking Gemini when the lyrics include none), or hide it. */
+  /** Show the translation (asking Gemini when there's none yet), or hide it. */
   async toggleTranslation(): Promise<void> {
-    if (this.tr.busy || !this.key) return;
+    if (this.translating || !this.key) return;
     const song = this.key;
     const showing = this.translationVisible();
     this.tr.key = song;
     if (showing) { this.tr.on = false; this.trFollow = false; this.onChange('translation'); return; }
+    // A saved one is shown as it is: it isn't in the lines yet if translations were off.
+    const was = this.tr.on;
+    this.tr.on = true;
+    this.applyCachedTr();
     if (!this.hasBuiltinTr() && !this.hasAiTr()) {
+      this.tr.on = was;
       if (!this.gemini.enabled) return;
       this.trFollow = true;
-      this.tr.busy = true; this.onChange('status');
+      this.asking.add(song); this.onChange('status');
       let ok = false;
-      try { ok = await this.aiTranslate(false); } catch (e) { console.warn('Translation failed', e); }
-      this.tr.busy = false;
+      try { ok = await this.aiTranslate(false); } catch (e) { console.warn('Translation failed', e); this.onNotice('Translation failed'); }
+      this.asking.delete(song);
       if (this.key !== song || !ok) { this.onChange('status'); return; }
     }
-    this.tr.on = true;
+    this.tr = { key: song, on: true };
     this.trFollow = true;
     this.onChange('translation');
+  }
+
+  /** "Translate again": asks the AI anew, and its answer takes the saved translation's place. Until it
+   *  comes, and if none does, what's on screen stays. */
+  async retranslate(): Promise<void> {
+    if (this.translating || !this.key) return;
+    if (!this.gemini.enabled) { this.onNotice('Add an AI key in Settings to translate lyrics.'); return; }
+    const song = this.key;
+    this.asking.add(song); this.onChange('status');
+    let map: SavedTr | null = null;
+    try { map = await this.askTr(song, this.textItems(), this.songNames(), false, false, true); }
+    catch (e) { console.warn('Translation failed', e); this.onNotice('Translation failed'); }
+    this.asking.delete(song);
+    if (this.key !== song || !map) { this.onChange('status'); return; }
+    for (const it of this.textItems()) delete it.aiTr; // (no line keeps the old one's)
+    this.putSaved(map);
+    this.tr = { key: song, on: true };
+    this.onChange('translation');
+    this.onNotice('Translated again');
+  }
+
+  /** Back to the translation that came with the lyrics, after the AI was asked again. */
+  useOwnTranslation(): void {
+    if (!this.key || !this.hasBuiltinTr()) return;
+    // (None saved: the language to translate into was changed since.)
+    const map = this.savedTr();
+    if (map) this.store.set(this.trCacheKey(), { ...map, over: false });
+    for (const it of this.textItems()) it.aiOver = false;
+    this.tr = { key: this.key, on: true };
+    this.onChange('translation');
+  }
+
+  /** What the Translate button's menu offers now. Nothing while a translation is on its way. */
+  trChoices(): TrChoice[] {
+    if (!this.key || this.translating || !this.canTranslate()) return [];
+    const list: TrChoice[] = [this.translationVisible() ? { id: 'hide', label: 'Show the original' } : { id: 'show', label: 'Show translation' }];
+    // (Also when the AI said it needs none: it can be wrong.)
+    if (this.hasBuiltinTr() || this.hasAiTr() || this.savedTr()) list.push({ id: 'again', label: 'Translate again' });
+    if (this.hasBuiltinTr() && this.textItems().some((it) => it.aiOver)) list.push({ id: 'own', label: 'Use the translation from the lyrics' });
+    return list;
+  }
+
+  chooseTr(id: TrChoice['id']): void {
+    if (id === 'again') void this.retranslate();
+    else if (id === 'own') this.useOwnTranslation();
+    else if ((id === 'hide') === this.translationVisible()) void this.toggleTranslation();
   }
 
   /* ---------- notes on the AI's timing, read by Gemini ---------- */

@@ -7011,7 +7011,9 @@ ${JSON.stringify(lines)}` }] }],
     showing = null;
     // the record behind the model
     options = { translateTo: "English", showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false, speakerColours: true, letterEffect: "off" };
-    tr = { key: "", on: null, busy: false };
+    tr = { key: "", on: null };
+    asking = /* @__PURE__ */ new Set();
+    // songs whose translation the person is waiting for
     trFill = null;
     searchedAgainAt = -Infinity;
     ctl = null;
@@ -7108,7 +7110,7 @@ ${JSON.stringify(lines)}` }] }],
       Object.assign(this.media, { title, artist, album, duration, videoId });
       this.showing = null;
       this.clock.reset(0, this.perfNow());
-      this.tr = { key: "", on: null, busy: false };
+      this.tr = { key: "", on: null };
       this.asked = { title, artist };
       this.recheckKey = "";
       this.model = emptyModel2("loading");
@@ -9028,7 +9030,7 @@ ${JSON.stringify(lines)}` }] }],
     unsync() {
       const m = this.model;
       if (m.kind !== "synced") return;
-      const plain = m.items.filter((it) => !it.gap && it.text).map((it) => ({ text: it.text, tr: it.tr, aiTr: it.aiTr }));
+      const plain = m.items.filter((it) => !it.gap && it.text).map((it) => ({ text: it.text, tr: it.tr, aiTr: it.aiTr, aiOver: it.aiOver }));
       if (!plain.length) return;
       this.picker.stop();
       this.model = { ...emptyModel2("plain"), plain, source: m.source, trackId: m.trackId, matchDuration: m.matchDuration };
@@ -9209,7 +9211,7 @@ ${JSON.stringify(lines)}` }] }],
     }
     /** The translation to show under a line, if it has one worth showing. */
     trOf(it) {
-      return useful(it.text, it.tr) || useful(it.text, it.aiTr);
+      return it.aiOver ? useful(it.text, it.aiTr) : useful(it.text, it.tr) || useful(it.text, it.aiTr);
     }
     /** Are translations shown (when there are any)? */
     trShown() {
@@ -9217,12 +9219,16 @@ ${JSON.stringify(lines)}` }] }],
       return this.trFollow || this.options.showTranslations;
     }
     get translating() {
-      return this.tr.busy;
+      return this.asking.has(this.key);
     }
-    /** Is there something to translate with (a translation in the lyrics, or a Gemini key)? */
+    /** Is there something to translate with (a translation in the lyrics or saved, or an AI key)? */
     canTranslate() {
       const k = this.model.kind;
-      return (k === "synced" || k === "plain") && (this.hasBuiltinTr() || this.gemini.enabled);
+      return (k === "synced" || k === "plain") && (this.hasBuiltinTr() || this.hasAiTr() || this.gemini.enabled || this.hasSavedTr());
+    }
+    hasSavedTr() {
+      const map = this.savedTr();
+      return !!map && Object.keys(map.t).length > 0;
     }
     /** Is a translation on screen now? */
     translationVisible() {
@@ -9241,18 +9247,8 @@ ${JSON.stringify(lines)}` }] }],
       if (!this.key || this.hasAiTr() || !this.trShown()) return;
       const map = this.savedTr();
       if (!map) return;
-      let missing = 0, olderMissed = false;
-      const lang = this.options.translateTo || "English", names = `${this.media.title} ${this.media.artist}`;
-      for (const it of this.textItems()) {
-        if (!it.text || useful(it.text, it.tr)) continue;
-        const x = trFor(it.text, map, lineLike);
-        if (x) it.aiTr = x;
-        else {
-          missing++;
-          if ((map.v || 0) < 7 && !map.same && plainlyNotIn(lang, it.text, names)) olderMissed = true;
-        }
-      }
-      if ((this.tr.key === this.key && this.tr.on || olderMissed) && missing > 0 && this.trFill !== this.model) {
+      const { missing, olderMissed } = this.putSaved(map);
+      if ((this.tr.key === this.key && this.tr.on || olderMissed) && missing > 0 && this.trFill !== this.model && this.gemini.enabled && !this.translating) {
         this.trFill = this.model;
         const song = this.key;
         void this.aiTranslate(true).then((ok) => {
@@ -9261,18 +9257,40 @@ ${JSON.stringify(lines)}` }] }],
         });
       }
     }
+    // Puts a saved translation on the lines shown: the ones with none in the lyrics, or every line once
+    // the AI was asked again. Says how many of those it has nothing for.
+    putSaved(map) {
+      let found = 0, missing = 0, olderMissed = false;
+      const lang = this.options.translateTo || "English", names = `${this.media.title} ${this.media.artist}`;
+      const items = this.textItems();
+      for (const it of items) {
+        if (!it.text || !map.over && useful(it.text, it.tr)) continue;
+        const x = trFor(it.text, map, lineLike);
+        if (x) {
+          it.aiTr = x;
+          found++;
+        } else {
+          missing++;
+          if ((map.v || 0) < 7 && !map.same && plainlyNotIn(lang, it.text, names)) olderMissed = true;
+        }
+      }
+      for (const it of items) it.aiOver = !!map.over && found > 0;
+      return { missing, olderMissed };
+    }
     // Asks Gemini for the lines with no translation yet and saves the answer. `ahead`: for a song that
-    // isn't playing yet, so nothing is said about it.
-    async askTr(key, items, song, quiet, ahead = true) {
+    // isn't playing yet, so nothing is said about it. `again`: every line anew, whatever is saved, and
+    // the answer takes the saved one's place (nothing is touched when there's none).
+    async askTr(key, items, song, quiet, ahead = true, again = false) {
       const lang = this.options.translateTo || "English";
       const ck = this.trCacheKey(key), saved = this.savedTr(key);
-      const all = [...new Set(items.filter((it) => it.text && !useful(it.text, it.tr)).map((it) => it.text))];
+      const over = again || !!(saved && saved.over);
+      const all = [...new Set(items.filter((it) => it.text && (over || !useful(it.text, it.tr))).map((it) => it.text))];
       if (!all.length) return null;
-      if (saved && saved.same) {
+      if (!again && saved && saved.same) {
         if (!quiet) this.onNotice(`Already in ${lang}`);
         return null;
       }
-      const lines = saved ? all.filter((l) => !trFor(l, saved, lineLike)) : all;
+      const lines = !again && saved ? all.filter((l) => !trFor(l, saved, lineLike)) : all;
       if (!lines.length) return saved;
       const out = await this.gemini.translate(lines, lang, song, all, items.filter((it) => it.text).map((it) => it.text));
       if ("problem" in out) {
@@ -9282,47 +9300,46 @@ ${JSON.stringify(lines)}` }] }],
       if (!Object.keys(out.t).length) {
         const same = norm(out.language).split(" ").includes(norm(lang).split(" ")[0]);
         if (same && !saved) this.store.set(ck, { t: {}, at: this.now(), language: out.language, v: TR_VERSION, same: true });
-        if (saved && (saved.v || 0) < TR_VERSION) this.store.set(ck, { ...saved, v: TR_VERSION });
+        const older = again ? null : this.savedTr(key);
+        if (older && (older.v || 0) < TR_VERSION) this.store.set(ck, { ...older, v: TR_VERSION });
         if (!quiet) this.onNotice(same ? `Already in ${lang}` : `Gemini couldn’t translate this ${out.language ? out.language + " " : ""}song`);
         return null;
       }
-      const merged = { t: { ...saved ? saved.t : {}, ...out.t }, at: this.now(), language: out.language, v: TR_VERSION };
+      const now = again ? null : this.savedTr(key);
+      const merged = { t: { ...out.t, ...now ? now.t : {} }, at: this.now(), language: out.language, v: TR_VERSION, over: again || !!(now && now.over) };
       this.store.set(ck, merged);
       return merged;
     }
+    // The song's name as it is now: the answer may come after another song has started.
+    songNames() {
+      return { title: this.media.title, artist: this.media.artist };
+    }
     async aiTranslate(quiet) {
       const song = this.key;
-      const map = await this.askTr(song, this.textItems(), this.media, quiet, false);
+      const map = await this.askTr(song, this.textItems(), this.songNames(), quiet, false);
       if (!map || this.key !== song) return false;
-      let n = 0;
-      for (const it of this.textItems()) {
-        if (!it.text) continue;
-        const x = trFor(it.text, map, lineLike);
-        if (x) {
-          it.aiTr = x;
-          n++;
-        }
-      }
-      return n > 0;
+      this.putSaved(map);
+      return this.hasAiTr();
     }
     // Translate stays on: a song with no translation yet gets one when its lyrics arrive. If it was
     // already being fetched ahead of time, that's waited for rather than asked twice.
     followTranslation() {
-      if (!this.trFollow || !this.gemini.enabled || this.tr.busy || !this.key) return;
+      if (!this.trFollow || !this.gemini.enabled || this.translating || !this.key) return;
       if (this.hasBuiltinTr() || this.hasAiTr() || !this.textItems().length) return;
       const song = this.key;
-      this.tr = { key: song, on: true, busy: true };
+      this.tr = { key: song, on: true };
+      this.asking.add(song);
       this.onChange("status");
       const ahead = this.trAhead && this.trAhead.key === song ? this.trAhead.done : Promise.resolve();
-      void ahead.then(() => this.aiTranslate(true)).catch(() => false).then((ok) => {
+      void ahead.then(() => this.key === song ? this.aiTranslate(true) : false).catch(() => false).then((ok) => {
+        this.asking.delete(song);
         if (this.key !== song) return;
-        this.tr.busy = false;
         this.onChange(ok ? "translation" : "status");
       });
     }
-    /** The Translate button: show the translation (asking Gemini when the lyrics include none), or hide it. */
+    /** Show the translation (asking Gemini when there's none yet), or hide it. */
     async toggleTranslation() {
-      if (this.tr.busy || !this.key) return;
+      if (this.translating || !this.key) return;
       const song = this.key;
       const showing = this.translationVisible();
       this.tr.key = song;
@@ -9332,26 +9349,82 @@ ${JSON.stringify(lines)}` }] }],
         this.onChange("translation");
         return;
       }
+      const was = this.tr.on;
+      this.tr.on = true;
+      this.applyCachedTr();
       if (!this.hasBuiltinTr() && !this.hasAiTr()) {
+        this.tr.on = was;
         if (!this.gemini.enabled) return;
         this.trFollow = true;
-        this.tr.busy = true;
+        this.asking.add(song);
         this.onChange("status");
         let ok = false;
         try {
           ok = await this.aiTranslate(false);
         } catch (e) {
           console.warn("Translation failed", e);
+          this.onNotice("Translation failed");
         }
-        this.tr.busy = false;
+        this.asking.delete(song);
         if (this.key !== song || !ok) {
           this.onChange("status");
           return;
         }
       }
-      this.tr.on = true;
+      this.tr = { key: song, on: true };
       this.trFollow = true;
       this.onChange("translation");
+    }
+    /** "Translate again": asks the AI anew, and its answer takes the saved translation's place. Until it
+     *  comes, and if none does, what's on screen stays. */
+    async retranslate() {
+      if (this.translating || !this.key) return;
+      if (!this.gemini.enabled) {
+        this.onNotice("Add an AI key in Settings to translate lyrics.");
+        return;
+      }
+      const song = this.key;
+      this.asking.add(song);
+      this.onChange("status");
+      let map = null;
+      try {
+        map = await this.askTr(song, this.textItems(), this.songNames(), false, false, true);
+      } catch (e) {
+        console.warn("Translation failed", e);
+        this.onNotice("Translation failed");
+      }
+      this.asking.delete(song);
+      if (this.key !== song || !map) {
+        this.onChange("status");
+        return;
+      }
+      for (const it of this.textItems()) delete it.aiTr;
+      this.putSaved(map);
+      this.tr = { key: song, on: true };
+      this.onChange("translation");
+      this.onNotice("Translated again");
+    }
+    /** Back to the translation that came with the lyrics, after the AI was asked again. */
+    useOwnTranslation() {
+      if (!this.key || !this.hasBuiltinTr()) return;
+      const map = this.savedTr();
+      if (map) this.store.set(this.trCacheKey(), { ...map, over: false });
+      for (const it of this.textItems()) it.aiOver = false;
+      this.tr = { key: this.key, on: true };
+      this.onChange("translation");
+    }
+    /** What the Translate button's menu offers now. Nothing while a translation is on its way. */
+    trChoices() {
+      if (!this.key || this.translating || !this.canTranslate()) return [];
+      const list = [this.translationVisible() ? { id: "hide", label: "Show the original" } : { id: "show", label: "Show translation" }];
+      if (this.hasBuiltinTr() || this.hasAiTr() || this.savedTr()) list.push({ id: "again", label: "Translate again" });
+      if (this.hasBuiltinTr() && this.textItems().some((it) => it.aiOver)) list.push({ id: "own", label: "Use the translation from the lyrics" });
+      return list;
+    }
+    chooseTr(id) {
+      if (id === "again") void this.retranslate();
+      else if (id === "own") this.useOwnTranslation();
+      else if (id === "hide" === this.translationVisible()) void this.toggleTranslation();
     }
     /* ---------- notes on the AI's timing, read by Gemini ---------- */
     /** Gemini reads the person's notes on the AI's timing (each about some lines shown, by model.items, or
@@ -9612,6 +9685,10 @@ ${JSON.stringify(lines)}` }] }],
   var ADJUST_STEP = 0.1;
   var MIN_ADJUSTED = 0.05;
   var MENU_ICONS = [
+    // (The Translate button's menu. Ahead of the others: "…from the lyrics" isn't about editing them.)
+    [/^Show translation|^Use the translation/, '<path d="M3 6h10M8 4v2M11 6c-1 4-4 7-7.5 8M5.5 9c1.2 2.5 3 4 5.5 5M12.5 20l4-9 4 9M14 17h5"/>'],
+    [/^Show the original/, '<path d="M4 6h16M4 12h16M4 18h10"/>'],
+    [/^Translate again/, '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>'],
     [/^Shift the whole/, '<path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/>'],
     [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
     [/music part/, '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'],
@@ -9695,6 +9772,8 @@ ${JSON.stringify(lines)}` }] }],
     // The small menu on a line, choosing more lines, and the explanation.
     menu;
     menuLine = -1;
+    menuBack = null;
+    // gives the focus back to the button that opened it
     picker;
     pickerCount;
     pickerGo;
@@ -9830,9 +9909,10 @@ ${JSON.stringify(lines)}` }] }],
       this.stage.appendChild(this.track);
       this.trbtn = el("button", "trbtn", "Translate");
       this.trbtn.type = "button";
+      this.trbtn.setAttribute("aria-haspopup", "menu");
       this.trbtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        this.translate();
+        this.translate(void 0, () => this.trbtn.focus());
       });
       this.latbtn = el("button", "trbtn", "Latin letters");
       this.latbtn.type = "button";
@@ -10137,8 +10217,24 @@ ${JSON.stringify(lines)}` }] }],
         genius: { can: has && !!this.onGenius }
       };
     }
-    translate() {
-      void this.engine.toggleTranslation();
+    /** The Translate button: a small menu beside `near` (see report), or away with it when it's up.
+     *  `back` puts the focus on the button again, after a choice or Esc. */
+    translate(near, back) {
+      const open = this.translateMenuOpen(), list = this.engine.trChoices();
+      this.closeMenu();
+      if (open || !list.length) return;
+      this.menu.replaceChildren(...list.map((c) => this.menuEntry(c.label, () => {
+        this.engine.chooseTr(c.id);
+        if (back) back();
+      })));
+      this.menu.classList.add("trmenu");
+      this.menuBack = back || null;
+      this.menu.hidden = false;
+      this.placeMenu(near || this.trbtn.getBoundingClientRect());
+      this.menu.querySelector("button").focus({ preventScroll: true });
+    }
+    translateMenuOpen() {
+      return !this.menu.hidden && this.menu.classList.contains("trmenu");
     }
     latin() {
       this.engine.toggleLatin();
@@ -10169,7 +10265,7 @@ ${JSON.stringify(lines)}` }] }],
       const showing = e.translationVisible();
       this.trbtn.classList.toggle("active", showing && !e.translating);
       this.trbtn.classList.toggle("busy", e.translating);
-      const label = e.translating ? "Translating…" : showing ? "Original" : "Translate";
+      const label = e.translating ? "Translating…" : "Translate";
       if (this.trbtn.textContent !== label) this.trbtn.textContent = label;
       this.rpbtn.classList.toggle("on", has && showLyrics && e.canReport());
       this.gnbtn.classList.toggle("on", has && !!this.onGenius);
@@ -11645,11 +11741,15 @@ ${JSON.stringify(lines)}` }] }],
         })
       );
       this.menu.hidden = false;
-      const r = this.menu.getBoundingClientRect(), b = near || this.rpbtn.getBoundingClientRect();
+      this.placeMenu(near || this.rpbtn.getBoundingClientRect());
+      this.menu.querySelector("button").focus({ preventScroll: true });
+    }
+    // Beside a button: above it, or below it when there's no room above (a host's button over the lyrics).
+    placeMenu(b) {
+      const r = this.menu.getBoundingClientRect();
       this.menu.style.left = Math.max(8, Math.min(b.right - r.width, innerWidth - r.width - 8)) + "px";
       const above = b.top - r.height - 8;
       this.menu.style.top = (above >= 8 ? above : Math.max(8, Math.min(b.bottom + 8, innerHeight - r.height - 8))) + "px";
-      this.menu.querySelector("button").focus({ preventScroll: true });
     }
     /** "Add a music part after this line" (or, on the last line, at the end of the song), or "Remove" it. */
     musicEntry(i) {
@@ -11689,7 +11789,8 @@ ${JSON.stringify(lines)}` }] }],
       return s;
     }
     closeMenu() {
-      this.menu.classList.remove("lmenu-panel", "again", "srcmenu", "from-left");
+      this.menu.classList.remove("lmenu-panel", "again", "srcmenu", "from-left", "trmenu");
+      this.menuBack = null;
       this.menu.style.right = this.menu.style.bottom = "";
       const logo = this.credit.querySelector(".srclogo");
       if (logo) {
@@ -11808,7 +11909,9 @@ ${JSON.stringify(lines)}` }] }],
         if (!(ev.target instanceof Node && this.menu.contains(ev.target))) ev.stopImmediatePropagation();
         if (ev.key === "Escape") {
           stop();
+          const back = this.menuBack;
           this.closeMenu();
+          if (back) back();
           return;
         }
         if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && !(ev.target instanceof HTMLTextAreaElement) && !(ev.target instanceof HTMLInputElement)) {

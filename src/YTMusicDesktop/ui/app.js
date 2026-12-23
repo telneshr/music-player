@@ -3965,6 +3965,7 @@ const LYRIC_TOOLS = [
   ['translate', 'Translate', 'translate'],
   ['latin', 'Latin letters', 'abc'],
 ];
+let translateMenuWasOpen = false;
 const lyricTools = ['lyricTools', 'bigTools'].map((id) => Object.fromEntries(LYRIC_TOOLS.map(([key, label, icon]) => {
   const b = make('button', 'ib tool');
   b.type = 'button';
@@ -3974,6 +3975,11 @@ const lyricTools = ['lyricTools', 'bigTools'].map((id) => Object.fromEntries(LYR
   b.append(svgIcon(icon));
   b.hidden = true;
   b.addEventListener('click', () => runLyricTool(key, b));
+  if (key === 'translate') {
+    b.setAttribute('aria-haspopup', 'menu');
+    // (The press takes the focus from the menu, which closes it: seen before that, so it isn't opened again.)
+    b.addEventListener('pointerdown', () => { const api = lyricsApi(); translateMenuWasOpen = !!api && api.view.translateMenuOpen(); });
+  }
   $(id).append(b);
   return [key, b];
 })));
@@ -4022,13 +4028,16 @@ function runLyricTool(key, button) {
   const api = lyricsApi();
   if (!api) return;
   const view = api.view;
-  if (key === 'translate') view.translate();
-  else if (key === 'latin') view.latin();
+  if (key === 'latin') view.latin();
   else if (key === 'genius') view.genius();
   else {
-    // The question opens in the lyrics, beside this button.
+    // The menu or the question opens in the lyrics, beside this button.
     const b = button.getBoundingClientRect(), f = lyricsFrame.getBoundingClientRect();
-    view.report({ left: b.left - f.left, top: b.top - f.top, right: b.right - f.left, bottom: b.bottom - f.top });
+    const near = { left: b.left - f.left, top: b.top - f.top, right: b.right - f.left, bottom: b.bottom - f.top };
+    if (key === 'report') { view.report(near); return; }
+    const wasOpen = translateMenuWasOpen;
+    translateMenuWasOpen = false;
+    if (!wasOpen) view.translate(near, () => button.focus());
   }
 }
 
@@ -4038,10 +4047,9 @@ function showLyricTools() {
   lyricTools.forEach((set) => {
     Object.entries(set).forEach(([key, b]) => { b.hidden = !(s && s[key].can); });
     if (!s) return;
-    const tr = s.translate, label = tr.busy ? 'Translating…' : tr.showing ? 'Show the original' : 'Translate';
+    const tr = s.translate, label = tr.busy ? 'Translating…' : 'Translate';
     set.translate.title = label;
     set.translate.setAttribute('aria-label', label);
-    set.translate.setAttribute('aria-pressed', String(tr.showing && !tr.busy));
     set.translate.classList.toggle('active', tr.showing && !tr.busy);
     set.translate.classList.toggle('busy', tr.busy);
     set.latin.setAttribute('aria-pressed', String(s.latin.on));
@@ -4493,6 +4501,9 @@ function wakeBigBar() {
   clearTimeout(bigBarTimer);
   bigBarTimer = setTimeout(() => {
     if (!bigLyrics || $('bigBar').matches(':hover')) return;
+    // (The bar stays while the Translate menu is open over the lyrics.)
+    const api = lyricsApi();
+    if (api && api.view.translateMenuOpen()) { wakeBigBar(); return; }
     document.body.classList.add('bigidle');
     setLyricsCursor(true);
   }, BIG_BAR_HIDES_AFTER);

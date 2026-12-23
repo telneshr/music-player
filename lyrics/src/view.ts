@@ -103,6 +103,10 @@ const CANT_MARK = 'That line can’t be matched to the lyrics the AI timed.';
 const ADJUST_STEP = 0.1, MIN_ADJUSTED = 0.05;
 
 const MENU_ICONS: [RegExp, string][] = [
+  // (The Translate button's menu. Ahead of the others: "…from the lyrics" isn't about editing them.)
+  [/^Show translation|^Use the translation/, '<path d="M3 6h10M8 4v2M11 6c-1 4-4 7-7.5 8M5.5 9c1.2 2.5 3 4 5.5 5M12.5 20l4-9 4 9M14 17h5"/>'],
+  [/^Show the original/, '<path d="M4 6h16M4 12h16M4 18h10"/>'],
+  [/^Translate again/, '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>'],
   [/^Shift the whole/, '<path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/>'],
   [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
   [/music part/, '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'],
@@ -144,6 +148,9 @@ export interface ButtonState {
   report: { can: boolean };
   genius: { can: boolean };
 }
+
+/** A box in this page's coordinates, which may lie outside it (a host's button). */
+type Box = { left: number; top: number; right: number; bottom: number };
 
 export class LyricsView {
   readonly root: HTMLElement;
@@ -190,6 +197,7 @@ export class LyricsView {
   // The small menu on a line, choosing more lines, and the explanation.
   private readonly menu: HTMLElement;
   private menuLine = -1;
+  private menuBack: (() => void) | null = null; // gives the focus back to the button that opened it
   private readonly picker: HTMLElement;
   private readonly pickerCount: HTMLElement;
   private readonly pickerGo: HTMLButtonElement;
@@ -326,7 +334,8 @@ export class LyricsView {
     this.stage.appendChild(this.track);
     this.trbtn = el('button', 'trbtn', 'Translate');
     this.trbtn.type = 'button';
-    this.trbtn.addEventListener('click', (ev) => { ev.stopPropagation(); this.translate(); });
+    this.trbtn.setAttribute('aria-haspopup', 'menu');
+    this.trbtn.addEventListener('click', (ev) => { ev.stopPropagation(); this.translate(undefined, () => this.trbtn.focus()); });
     this.latbtn = el('button', 'trbtn', 'Latin letters');
     this.latbtn.type = 'button';
     this.latbtn.addEventListener('click', (ev) => { ev.stopPropagation(); this.latin(); });
@@ -596,7 +605,21 @@ export class LyricsView {
     };
   }
 
-  translate(): void { void this.engine.toggleTranslation(); }
+  /** The Translate button: a small menu beside `near` (see report), or away with it when it's up.
+   *  `back` puts the focus on the button again, after a choice or Esc. */
+  translate(near?: Box, back?: () => void): void {
+    const open = this.translateMenuOpen(), list = this.engine.trChoices();
+    this.closeMenu();
+    if (open || !list.length) return;
+    this.menu.replaceChildren(...list.map((c) => this.menuEntry(c.label, () => { this.engine.chooseTr(c.id); if (back) back(); })));
+    this.menu.classList.add('trmenu');
+    this.menuBack = back || null;
+    this.menu.hidden = false;
+    this.placeMenu(near || this.trbtn.getBoundingClientRect());
+    (this.menu.querySelector('button') as HTMLElement).focus({ preventScroll: true });
+  }
+
+  translateMenuOpen(): boolean { return !this.menu.hidden && this.menu.classList.contains('trmenu'); }
 
   latin(): void {
     this.engine.toggleLatin();
@@ -609,7 +632,7 @@ export class LyricsView {
   }
 
   /** Asks about reporting the lyrics, beside `near`: a box in this page's coordinates, which may lie outside it. */
-  report(near?: { left: number; top: number; right: number; bottom: number }): void { this.openReport(near); }
+  report(near?: Box): void { this.openReport(near); }
 
   private updateChrome() {
     const e = this.engine, m = e.model;
@@ -628,7 +651,7 @@ export class LyricsView {
     const showing = e.translationVisible();
     this.trbtn.classList.toggle('active', showing && !e.translating);
     this.trbtn.classList.toggle('busy', e.translating);
-    const label = e.translating ? 'Translating…' : showing ? 'Original' : 'Translate';
+    const label = e.translating ? 'Translating…' : 'Translate';
     if (this.trbtn.textContent !== label) this.trbtn.textContent = label;
     this.rpbtn.classList.toggle('on', has && showLyrics && e.canReport());
     this.gnbtn.classList.toggle('on', has && !!this.onGenius);
@@ -1947,7 +1970,7 @@ export class LyricsView {
 
   // Asks first, in the same small menu, above the flag. A timing fitted here from another version
   // isn't LRCLIB's mistake, so that's offered without its timing instead of reported.
-  private openReport(near?: { left: number; top: number; right: number; bottom: number }) {
+  private openReport(near?: Box) {
     const e = this.engine, m = e.model;
     this.closeMenu();
     const fitted = m.kind === 'synced' && m.fit, credit = m.credit;
@@ -1962,12 +1985,16 @@ export class LyricsView {
       this.menuEntry('Cancel', () => {}),
     );
     this.menu.hidden = false;
-    const r = this.menu.getBoundingClientRect(), b = near || this.rpbtn.getBoundingClientRect();
+    this.placeMenu(near || this.rpbtn.getBoundingClientRect());
+    (this.menu.querySelector('button') as HTMLElement).focus({ preventScroll: true });
+  }
+
+  // Beside a button: above it, or below it when there's no room above (a host's button over the lyrics).
+  private placeMenu(b: Box) {
+    const r = this.menu.getBoundingClientRect();
     this.menu.style.left = Math.max(8, Math.min(b.right - r.width, innerWidth - r.width - 8)) + 'px';
-    // Above the button, or below it when there's no room above (a host's button over the lyrics).
     const above = b.top - r.height - 8;
     this.menu.style.top = (above >= 8 ? above : Math.max(8, Math.min(b.bottom + 8, innerHeight - r.height - 8))) + 'px';
-    (this.menu.querySelector('button') as HTMLElement).focus({ preventScroll: true });
   }
 
   /** "Add a music part after this line" (or, on the last line, at the end of the song), or "Remove" it. */
@@ -2004,7 +2031,8 @@ export class LyricsView {
 
   private closeMenu() {
     // (The lyrics' choice is a panel in a fixed place; the other menus open where they're asked for.)
-    this.menu.classList.remove('lmenu-panel', 'again', 'srcmenu', 'from-left');
+    this.menu.classList.remove('lmenu-panel', 'again', 'srcmenu', 'from-left', 'trmenu');
+    this.menuBack = null;
     this.menu.style.right = this.menu.style.bottom = '';
     const logo = this.credit.querySelector('.srclogo');
     if (logo) { logo.classList.remove('open'); logo.setAttribute('aria-expanded', 'false'); }
@@ -2111,7 +2139,7 @@ export class LyricsView {
     if (!this.menu.hidden) {
       // (Keys for the menu's own boxes reach them; it keeps them to itself.)
       if (!(ev.target instanceof Node && this.menu.contains(ev.target))) ev.stopImmediatePropagation();
-      if (ev.key === 'Escape') { stop(); this.closeMenu(); return; }
+      if (ev.key === 'Escape') { stop(); const back = this.menuBack; this.closeMenu(); if (back) back(); return; }
       if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !(ev.target instanceof HTMLTextAreaElement) && !(ev.target instanceof HTMLInputElement)) {
         stop();
         const items = Array.from(this.menu.querySelectorAll('button'));

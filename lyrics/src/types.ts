@@ -58,6 +58,7 @@ export interface Item {
   text?: string;
   tr?: string;
   aiTr?: string;
+  aiOver?: boolean;
   who?: string;
   sc?: number | null;
   fill?: boolean;
@@ -81,6 +82,8 @@ export interface PlainItem {
   text: string;
   tr?: string;
   aiTr?: string;
+  /** aiTr goes before tr (the AI was asked again for this song). */
+  aiOver?: boolean;
 }
 
 export interface Fit {
