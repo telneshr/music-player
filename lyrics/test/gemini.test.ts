@@ -113,11 +113,11 @@ test('a song already in the language asks once and translates nothing', async ()
 });
 
 test('a model at its limit hands over to the next, and only all of them at their limit is a problem', async () => {
-  const one = gemini((_p, model) => (model === 'gemini-flash-lite-latest' ? refused(429) : answer({ language: 'French', lines: [{ n: 1, translation: 'first' }] })));
+  const one = gemini((_p, model) => (model === 'gemini-3.1-flash-lite' ? refused(429) : answer({ language: 'French', lines: [{ n: 1, translation: 'first' }] })));
   const out = await one.g.translate(['un'], 'English', SONG);
   assert.ok('t' in out);
   assert.deepEqual(out.t, { un: 'first' });
-  assert.deepEqual(one.models, ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite'], 'translations ask the quick Lite models first');
+  assert.deepEqual(one.models, ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'], 'translations ask the quick Lite models first');
 
   const all = gemini(() => refused(429));
   const none = await all.g.translate(['un'], 'English', SONG);
@@ -233,4 +233,14 @@ test("the artist's own name doesn't make a line foreign", async () => {
   assert.ok('t' in out);
   assert.deepEqual(out.t, { kissa: 'the cat' });
   assert.equal(prompts.length, 1);
+});
+
+test('lines handed back unchanged go to the other Lite model next, not the slow fuller ones', async () => {
+  const { g, models } = gemini((_p, model) => answer(model === 'gemini-3.1-flash-lite'
+    ? { language: 'French', lines: [{ n: 1, translation: 'un' }, { n: 2, translation: 'deux' }] }
+    : { language: 'French', lines: [{ n: 1, translation: 'first' }, { n: 2, translation: 'second' }] }));
+  const out = await g.translate(['un', 'deux'], 'English', SONG);
+  assert.ok('t' in out);
+  assert.deepEqual(out.t, { un: 'first', deux: 'second' });
+  assert.deepEqual(models, ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite']);
 });

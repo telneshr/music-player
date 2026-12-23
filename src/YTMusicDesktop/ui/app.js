@@ -152,10 +152,11 @@ const stored = (key, fallback) => {
 let testCopy = false; // (set by a test copy, which shares the real data folder)
 const store = (key, value) => { if (testCopy) return; try { localStorage.setItem('telnes.' + key, JSON.stringify(value)); } catch { /* not saved */ } };
 
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), homeCovers: stored('homeCovers', 'next'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), mistralFirst: stored('mistralFirst', false), checkStyle: stored('checkStyle', 'tile'), devMode: false };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), homeCovers: stored('homeCovers', 'next'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), aiFirst: stored('aiFirst', 'gemini'), checkStyle: stored('checkStyle', 'tile'), devMode: false };
 let telnesDeKeySet = false; // (whether telnes.de's write key is saved: it stays with the app too)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
-let geminiKey = '', mistralKey = '';
+let geminiKey = '';
+const chatKeys = { mistral: '', deepseek: '' };
 
 function applyLyricsOptions() {
   const api = lyricsApi();
@@ -262,7 +263,7 @@ function setUpLyricsView() {
   const api = lyricsApi();
   if (api) {
     api.setGeminiKey(geminiKey);
-    if (api.setMistralKey) api.setMistralKey(mistralKey, settings.mistralFirst);
+    giveChatKeys(api);
     applyLyricsOptions();
     api.view.onSeek = (seconds) => {
       state.pos = seconds; state.at = performance.now();
@@ -3632,6 +3633,7 @@ function showKeyStatus(message) {
   $('keyRemove').hidden = !geminiKey;
   $('geminiKey').placeholder = geminiKey ? 'Saved. Type a new key to replace it.' : 'Paste your Gemini API key';
   $('keyStatus').textContent = message || (geminiKey ? 'Key saved and encrypted on this PC.' : 'No key saved.');
+  showAiFirst();
 }
 
 $('keyForm').addEventListener('submit', (e) => {
@@ -3643,27 +3645,41 @@ $('keyForm').addEventListener('submit', (e) => {
 });
 $('keyRemove').addEventListener('click', () => send('setKey', 0, ''));
 
-function showMistralStatus() {
-  $('mistralRemove').hidden = !mistralKey;
-  $('mistralFirstRow').hidden = !mistralKey;
-  $('mistralKey').placeholder = mistralKey ? 'Saved. Type a new key to replace it.' : 'Paste your Mistral API key';
-  $('mistralStatus').textContent = mistralKey ? 'Key saved and encrypted on this PC.' : 'No key saved.';
+// The other AIs' keys (Mistral, DeepSeek), and who is asked first when there are several.
+const CHAT_AIS = { mistral: ['Mistral', 'setMistralKey'], deepseek: ['DeepSeek', 'setDeepseekKey'] };
+function giveChatKeys(api) {
+  if (!api || !api.setAiFirst) return;
+  for (const [id, [, set]] of Object.entries(CHAT_AIS)) api[set](chatKeys[id]);
+  api.setAiFirst(settings.aiFirst);
 }
-$('mistralForm').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const key = $('mistralKey').value.trim();
-  if (!key) return;
-  $('mistralKey').value = '';
-  send('setMistralKey', 0, key);
+function showAiFirst() {
+  const has = [['gemini', 'Gemini', geminiKey], ...Object.entries(CHAT_AIS).map(([id, [name]]) => [id, name, chatKeys[id]])].filter((x) => x[2]);
+  $('aiFirstPanel').hidden = has.length < 2;
+  $('aiFirst').replaceChildren(...has.map(([id, name]) => new Option(name, id)));
+  $('aiFirst').value = has.some((x) => x[0] === settings.aiFirst) ? settings.aiFirst : has.length ? has[0][0] : '';
+}
+$('aiFirst').addEventListener('change', () => {
+  settings.aiFirst = $('aiFirst').value;
+  store('aiFirst', settings.aiFirst);
+  giveChatKeys(lyricsApi());
 });
-$('mistralRemove').addEventListener('click', () => send('setMistralKey', 0, ''));
-$('mistralFirst').checked = settings.mistralFirst;
-$('mistralFirst').addEventListener('change', () => {
-  settings.mistralFirst = $('mistralFirst').checked;
-  store('mistralFirst', settings.mistralFirst);
-  const api = lyricsApi();
-  if (api && api.setMistralKey) api.setMistralKey(mistralKey, settings.mistralFirst);
-});
+function showChatStatus(id) {
+  const key = chatKeys[id];
+  $(id + 'Remove').hidden = !key;
+  $(id + 'Key').placeholder = key ? 'Saved. Type a new key to replace it.' : `Paste your ${CHAT_AIS[id][0]} API key`;
+  $(id + 'Status').textContent = key ? 'Key saved and encrypted on this PC.' : 'No key saved.';
+  showAiFirst();
+}
+for (const [id, [, set]] of Object.entries(CHAT_AIS)) {
+  $(id + 'Form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const key = $(id + 'Key').value.trim();
+    if (!key) return;
+    $(id + 'Key').value = '';
+    send(set, 0, key);
+  });
+  $(id + 'Remove').addEventListener('click', () => send(set, 0, ''));
+}
 
 $('adblock').addEventListener('change', () => send('setAdblock', $('adblock').checked ? 1 : 0, ''));
 
@@ -4284,11 +4300,11 @@ window.chrome.webview.addEventListener('message', (e) => {
     const api = lyricsApi();
     if (api && api.view.telnesDeSent) api.view.telnesDeSent(!!m.ok);
   }
-  else if (m.type === 'mistralKey') {
-    mistralKey = m.key || '';
-    const api = lyricsApi();
-    if (api && api.setMistralKey) api.setMistralKey(mistralKey, settings.mistralFirst);
-    showMistralStatus();
+  else if (m.type === 'mistralKey' || m.type === 'deepseekKey') {
+    const id = m.type.slice(0, -3);
+    chatKeys[id] = m.key || '';
+    giveChatKeys(lyricsApi());
+    showChatStatus(id);
   }
   else if (m.type === 'geminiKey') {
     geminiKey = m.key || '';

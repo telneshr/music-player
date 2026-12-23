@@ -559,7 +559,7 @@ public partial class MainWindow : Window
                 if (switching) AfterSwitch();
                 UpdateOwnBar();
                 SendGeminiKey();
-                SendMistralKey();
+                foreach (var ai in ChatAis) SendChatKey(ai);
                 Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "telnesDeKey", has = TelnesDe.ReadKey(dataDir, Log) != null }));
                 Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "lang", code = Lang.Code }));
                 SendAdblock();
@@ -704,8 +704,10 @@ public partial class MainWindow : Window
                 _ = Dispatcher.BeginInvoke(async () => { await ApplyAdblock(); SendAdblock(); await UpdateAdblock(); });
                 return;
             case "setMistralKey":
-                SaveMistralKey(id);
-                SendMistralKey();
+            case "setDeepseekKey":
+                var chatAi = cmd == "setMistralKey" ? "mistral" : "deepseek";
+                SaveChatKey(chatAi, id);
+                SendChatKey(chatAi);
                 return;
             case "showPage":
                 ShowPage(true);
@@ -1647,30 +1649,31 @@ public partial class MainWindow : Window
     void SendAdblock() =>
         Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "adblock", on = !File.Exists(AdblockOffFile), version = adblockVersion?.ToString(), fetching = adblockFetching }));
 
-    // Mistral's key (the same help as Gemini's, in the lyrics view): kept encrypted the same way, never logged.
-    string MistralKeyFile => Path.Combine(dataDir, "mistral.key");
+    // Mistral's and DeepSeek's keys (the same help as Gemini's, in the lyrics view): kept encrypted the same way, never logged.
+    static readonly string[] ChatAis = ["mistral", "deepseek"];
+    string ChatKeyFile(string ai) => Path.Combine(dataDir, ai + ".key");
 
-    void SaveMistralKey(string? key)
+    void SaveChatKey(string ai, string? key)
     {
         try
         {
             key = key?.Trim();
-            if (string.IsNullOrEmpty(key)) { File.Delete(MistralKeyFile); return; }
+            if (string.IsNullOrEmpty(key)) { File.Delete(ChatKeyFile(ai)); return; }
             if (key.Length > 200) return;
-            File.WriteAllBytes(MistralKeyFile, ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));
+            File.WriteAllBytes(ChatKeyFile(ai), ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { Log("key save failed " + e.GetType().Name); }
     }
 
-    void SendMistralKey()
+    void SendChatKey(string ai)
     {
         var key = "";
         try
         {
-            if (File.Exists(MistralKeyFile)) key = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(MistralKeyFile), null, DataProtectionScope.CurrentUser));
+            if (File.Exists(ChatKeyFile(ai))) key = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(ChatKeyFile(ai)), null, DataProtectionScope.CurrentUser));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException) { Log("key read failed " + e.GetType().Name); }
-        Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "mistralKey", key }));
+        Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = ai + "Key", key }));
     }
 
     void SendGeminiKey()

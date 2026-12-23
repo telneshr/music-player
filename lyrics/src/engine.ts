@@ -533,10 +533,9 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('translation');
   }
 
-  /** Mistral's key (the same help as Gemini's), and whether it's asked first. */
-  setMistralKey(key: string | null, first = false): void {
-    this.gemini.setMistralKey(key);
-    this.gemini.mistralFirst = !!first;
+  /** Mistral's or DeepSeek's key (the same help as Gemini's). */
+  setChatKey(who: 'mistral' | 'deepseek', key: string | null): void {
+    this.gemini.setChatKey(who, key);
     this.onChange('translation');
   }
 
@@ -2523,7 +2522,7 @@ export class LyricsEngine implements LyricsHost {
     { fixes: { item: number; fix: string[]; word?: number; start?: number }[]; speakers: { items: number[]; name: string }[]; summary: string; unread: number[] } | { problem: string }> {
     const key = this.key, items = this.model.items;
     if (!key || this.model.kind !== 'synced') return { problem: 'No lyrics shown' };
-    if (!this.gemini.enabled) return { problem: 'No Gemini or Mistral key' };
+    if (!this.gemini.enabled) return { problem: 'No AI key' };
     const of = this.aiLinesOfItems(), markOf = new Map(marks.map((m) => [m.item, m.fix.filter((f) => FIXES.includes(f))]));
     // The lines as shown, numbered from 1, a music break between parts.
     const nums: number[] = [], numOf = new Map<number, number>(), rows: string[] = [];

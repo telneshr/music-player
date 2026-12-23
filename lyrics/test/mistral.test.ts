@@ -1,4 +1,4 @@
-/* Mistral as a second key: what it's sent, how its answers are read, and when Gemini answers instead.
+/* Mistral and DeepSeek as further keys: what they're sent, how their answers are read, and who answers instead.
    All songs and lines are made up; no key is real. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,8 +20,8 @@ function both(reply: (to: 'mistral' | 'gemini', body: any) => unknown, keys: { g
   }) as unknown as FetchLike;
   const g = new Gemini(new Store(new MemoryStorage()), { fetch });
   if (keys.gemini) g.setKey('test-gemini');
-  g.setMistralKey('test-mistral');
-  g.mistralFirst = !!keys.first;
+  g.setChatKey('mistral', 'test-mistral');
+  if (keys.first) g.first = 'mistral';
   return { g, calls };
 }
 
@@ -80,4 +80,11 @@ test('only Mistral, and it refuses the key: that is the problem said', async () 
   const { g } = both(() => refused(401));
   const out = await g.explain(['x'], ['x'], 'English', SONG);
   assert.deepEqual(out, { problem: 'Mistral key rejected' });
+});
+
+test('a translation asks Medium, which did better at it than Small', async () => {
+  const { g, calls } = both(() => mistralSays({ language: 'French', lines: [{ n: 1, translation: 'first' }] }));
+  const out = await g.translate(['un'], 'English', SONG);
+  assert.ok('t' in out && out.t.un === 'first');
+  assert.equal(calls[0].body.model, 'mistral-medium-latest');
 });

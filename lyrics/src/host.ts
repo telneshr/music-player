@@ -42,6 +42,7 @@ export interface LyricsOptions {
       'trail' lets each sung letter glow and fade, a soft trail behind the fill. */
   letterEffect?: LetterEffect;
 }
+import type { AiName } from './gemini.ts';
 export type LetterEffect = 'off' | 'pop' | 'trail';
 
 /** Everything the host can call. */
@@ -50,8 +51,11 @@ export interface LyricsHost {
   setPlayback(playback: PlaybackInfo): void;
   /** The Gemini API key (for translations and messy titles), kept in memory only. '' or null: none. */
   setGeminiKey(key: string | null): void;
-  /** Mistral's API key, the same way (asked first when `first`, else when Gemini can't answer). */
-  setMistralKey?(key: string | null, first?: boolean): void;
+  /** Mistral's and DeepSeek's API keys, the same way. */
+  setMistralKey?(key: string | null): void;
+  setDeepseekKey?(key: string | null): void;
+  /** Who is asked first (Gemini unless said); the others with a key answer when it can't. */
+  setAiFirst?(who: AiName): void;
   setOptions(options: LyricsOptions): void;
   /** Same as the Translate button: show or hide the translation. */
   toggleTranslation(): Promise<void>;
@@ -63,6 +67,8 @@ export type HostMessage =
   | { type: 'setTrack'; track: TrackInfo | null }
   | { type: 'setPlayback'; playback: PlaybackInfo }
   | { type: 'setGeminiKey'; key: string | null }
-  | { type: 'setMistralKey'; key: string | null; first?: boolean }
+  | { type: 'setMistralKey'; key: string | null }
+  | { type: 'setDeepseekKey'; key: string | null }
+  | { type: 'setAiFirst'; first: AiName }
   | { type: 'setOptions'; options: LyricsOptions }
   | { type: 'toggleTranslation' };

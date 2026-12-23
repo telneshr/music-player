@@ -1,6 +1,7 @@
 /* Puts the engine and the view together on a page, and connects them to the host. */
 import { LyricsEngine, type EngineOptions } from './engine.ts';
 import { LyricsView } from './view.ts';
+import { AI_NAMES } from './gemini.ts';
 import type { HostMessage, LyricsHost } from './host.ts';
 
 export interface LyricsApp extends LyricsHost {
@@ -23,7 +24,9 @@ export function createLyricsApp(root: HTMLElement, opts: Omit<EngineOptions, 'on
     setTrack: (t) => engine.setTrack(t),
     setPlayback: (p) => engine.setPlayback(p),
     setGeminiKey: (k) => engine.setGeminiKey(k),
-    setMistralKey: (k, first) => engine.setMistralKey(k, first),
+    setMistralKey: (k) => engine.setChatKey('mistral', k),
+    setDeepseekKey: (k) => engine.setChatKey('deepseek', k),
+    setAiFirst: (who) => { engine.gemini.first = AI_NAMES.includes(who) ? who : 'gemini'; },
     setOptions: (o) => engine.setOptions(o),
     toggleTranslation: () => engine.toggleTranslation(),
   };
@@ -38,7 +41,9 @@ export function handleHostMessage(host: LyricsHost, data: unknown): void {
     case 'setTrack': host.setTrack(m.track); break;
     case 'setPlayback': host.setPlayback(m.playback); break;
     case 'setGeminiKey': host.setGeminiKey(m.key); break;
-    case 'setMistralKey': host.setMistralKey?.(m.key, m.first); break;
+    case 'setMistralKey': host.setMistralKey?.(m.key); break;
+    case 'setDeepseekKey': host.setDeepseekKey?.(m.key); break;
+    case 'setAiFirst': host.setAiFirst?.(m.first); break;
     case 'setOptions': host.setOptions(m.options); break;
     case 'toggleTranslation': void host.toggleTranslation(); break;
   }

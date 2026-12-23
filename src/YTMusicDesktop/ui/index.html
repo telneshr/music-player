@@ -527,6 +527,12 @@
                 </select>
               </div>
             </div>
+            <div class="setpanel" id="aiFirstPanel" hidden>
+              <div class="setrow">
+                <label class="settext" for="aiFirst"><span class="setname">Ask first</span><span class="setdesc">Who translates and explains. The others answer only when this one is busy or unavailable. In a test on six songs, Gemini translated better and faster than Mistral.</span></label>
+                <select id="aiFirst" class="text"></select>
+              </div>
+            </div>
             <h3 class="setsubh" id="set-gemini">Gemini</h3>
             <div class="setpanel">
               <form id="keyForm" class="setrow block">
@@ -542,7 +548,7 @@
             <h3 class="setsubh" id="set-mistral">Mistral</h3>
             <div class="setpanel">
               <form id="mistralForm" class="setrow block">
-                <label class="settext" for="mistralKey"><span class="setname">API key</span><span class="setdesc">Optional. Translates, explains lines, reads your timing notes and works out messy titles. With both keys, each is the other's backup. Free-plan Mistral keys stop working for this on 1 January 2027.</span></label>
+                <label class="settext" for="mistralKey"><span class="setname">API key</span><span class="setdesc">Optional. Translates, explains lines, reads your timing notes and works out messy titles. With more than one key, each is a backup for the others. Free-plan Mistral keys stop working for this on 1 January 2027.</span></label>
                 <div class="setform">
                   <span class="field"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><input id="mistralKey" class="text" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"></span>
                   <button class="btn" type="submit">Save</button>
@@ -550,10 +556,18 @@
                 </div>
                 <p class="setstatus" id="mistralStatus" role="status"></p>
               </form>
-              <label class="setrow" id="mistralFirstRow" hidden>
-                <span class="settext"><span class="setname">Ask Mistral first</span><span class="setdesc">Off: Gemini answers first, and Mistral only when Gemini is busy or unavailable. On: Mistral answers first, using its credit.</span></span>
-                <input class="switch" id="mistralFirst" type="checkbox">
-              </label>
+            </div>
+            <h3 class="setsubh" id="set-deepseek">DeepSeek</h3>
+            <div class="setpanel">
+              <form id="deepseekForm" class="setrow block">
+                <label class="settext" for="deepseekKey"><span class="setname">API key</span><span class="setdesc">Optional. Does the same as Mistral's, using your DeepSeek credit.</span></label>
+                <div class="setform">
+                  <span class="field"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><input id="deepseekKey" class="text" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"></span>
+                  <button class="btn" type="submit">Save</button>
+                  <button class="btn" id="deepseekRemove" type="button" hidden>Remove</button>
+                </div>
+                <p class="setstatus" id="deepseekStatus" role="status"></p>
+              </form>
             </div>
           </section>
 

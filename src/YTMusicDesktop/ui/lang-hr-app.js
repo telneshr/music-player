@@ -252,13 +252,15 @@
     'Paste your key': 'Zalijepi svoj ključ',
     'Paste your Gemini API key': 'Zalijepi svoj Gemini API ključ',
     'Paste your Mistral API key': 'Zalijepi svoj Mistral API ključ',
+    'Paste your DeepSeek API key': 'Zalijepi svoj DeepSeek API ključ',
+    "Optional. Does the same as Mistral's, using your DeepSeek credit.": 'Neobavezno. Radi isto što i Mistralov, uz potrošnju tvog DeepSeek kredita.',
     'Save': 'Spremi',
     'Remove': 'Ukloni',
-    "Optional. Translates, explains lines, reads your timing notes and works out messy titles. With both keys, each is the other's backup. Free-plan Mistral keys stop working for this on 1 January 2027.":
-      'Neobavezno. Prevodi, objašnjava retke, čita tvoje bilješke o usklađivanju i razrješava neuredne naslove. S oba ključa svaki je rezerva onom drugom. Besplatni Mistral ključevi za ovo prestaju raditi 1. siječnja 2027.',
-    'Ask Mistral first': 'Prvo pitaj Mistral',
-    'Off: Gemini answers first, and Mistral only when Gemini is busy or unavailable. On: Mistral answers first, using its credit.':
-      'Isključeno: prvi odgovara Gemini, a Mistral samo kad je Gemini zauzet ili nedostupan. Uključeno: prvi odgovara Mistral, uz potrošnju njegova kredita.',
+    "Optional. Translates, explains lines, reads your timing notes and works out messy titles. With more than one key, each is a backup for the others. Free-plan Mistral keys stop working for this on 1 January 2027.":
+      'Neobavezno. Prevodi, objašnjava retke, čita tvoje bilješke o usklađivanju i razrješava neuredne naslove. Uz više ključeva svaki je rezerva ostalima. Besplatni Mistral ključevi za ovo prestaju raditi 1. siječnja 2027.',
+    'Ask first': 'Koga pitati prvog',
+    'Who translates and explains. The others answer only when this one is busy or unavailable. In a test on six songs, Gemini translated better and faster than Mistral.':
+      'Tko prevodi i objašnjava. Ostali odgovaraju samo kad je ovaj zauzet ili nedostupan. U testu na šest pjesama Gemini je prevodio bolje i brže od Mistrala.',
     'Saved. Type a new key to replace it.': 'Spremljeno. Upiši novi ključ da ga zamijeniš.',
     'Key saved and encrypted on this PC.': 'Ključ je spremljen i šifriran na ovom računalu.',
     'No key saved.': 'Nema spremljenog ključa.',

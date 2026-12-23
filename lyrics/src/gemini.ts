@@ -6,12 +6,19 @@ import type { Store } from './cache.ts';
 import { cleanText, norm, plainlyNotIn, sameLine } from './text.ts';
 
 export const AI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
-export const AI_BIG_MODELS = ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-pro-latest'];
+// (3.6 before the latest: that one, 3.8 on 2026-12-23, took 48 s to say it was overloaded. 3.5 is 3.6 by now.)
+export const AI_BIG_MODELS = ['gemini-3.6-flash', 'gemini-flash-latest', 'gemini-pro-latest'];
 // Translations go to the Lite models first: with the same careful instructions they translated a whole
 // song in 2 to 4 s on 2026-11-07, where the fuller models think first and took 11 to 12 s, and their
 // free allowance runs out after a few songs a day. A Lite model that doesn't know the language hands
-// the lines back, and the fuller ones are asked then (see translate).
-export const TR_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash'];
+// the lines back, and another one is asked then (see translate).
+// 3.1 Lite goes first: on 2026-12-23, six of the user's songs (five Balkan, one French) were scored blind by two
+// reviewers, out of 10: 3.1 Lite 8.4, 3.5 Lite 8.1, Mistral Medium 6.3, Mistral Small 5.5; the Lites took 4 to 8 s,
+// Mistral 5 to 14 s. Each Lite has 500 free requests a day, the fuller ones 20. Gemini Helium scored like 3.1 Lite
+// on the one song scored, but took 55 to 82 s, and Gemini 4 Hydrogen was overloaded every time.
+export const TR_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.6-flash', 'gemini-flash-latest'];
+// For a song handed back unchanged: the other Lite is quick and often knows better, then the fuller ones.
+export const TR_AGAIN_MODELS = ['gemini-3.5-flash-lite', ...AI_BIG_MODELS];
 // Explaining a line is asked for by hand, one at a time, and needs the meaning understood, so the
 // fuller models go first. "latest" is the newest model, which is often the busiest, so the one
 // before it comes next.
@@ -23,9 +30,14 @@ const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const MISTRAL_ENDPOINT = 'https://api.mistral.ai/v1/chat/completions';
 export const MISTRAL_SMALL_FIRST = ['mistral-small-latest', 'mistral-medium-latest'];
 export const MISTRAL_BIG_FIRST = ['mistral-medium-latest', 'mistral-small-latest'];
-// A key Mistral rejects, or one with no credit left (402: also every free plan's key from 2027-01-01),
+// DeepSeek (a third key, optional). Flash first for everything: on 2026-12-23 it was the newer of the two
+// (V4.1 of December, where Pro was V4 of August), and the cheaper one. It thinks before answering unless
+// told not to, so it's told not to where Gemini's Lite models would go first.
+const DEEPSEEK_ENDPOINT = 'https://api.deepseek.com/chat/completions';
+export const DEEPSEEK_MODELS = ['deepseek-flash', 'deepseek-v4-pro'];
+// A key they reject, or one with no credit left (402: also every free Mistral plan's key from 2027-01-01),
 // rests this long before it's tried again.
-const MISTRAL_KEY_REST_MS = 10 * 60 * 1000, MISTRAL_PAY_REST_MS = 60 * 60 * 1000;
+const CHAT_KEY_REST_MS = 10 * 60 * 1000, CHAT_PAY_REST_MS = 60 * 60 * 1000;
 // How long one model may take. A whole song's translation is long; the others are short answers.
 const NAME_LIMIT_MS = 15000, TRANSLATE_LIMIT_MS = 45000, EXPLAIN_LIMIT_MS = 20000;
 // An overloaded model usually stays that way for a good while.
@@ -33,6 +45,12 @@ const BUSY_REST_MS = 30 * 60 * 1000;
 // A model past its allowance for the day says so again until Google's daily reset, after taking up to
 // several seconds to say it; one past its allowance for the minute is fine again soon.
 const DAY_LIMIT_REST_MS = 60 * 60 * 1000, MINUTE_LIMIT_REST_MS = 60 * 1000;
+
+/** Who can answer: Google's Gemini, Mistral, DeepSeek. */
+export type AiName = 'gemini' | 'mistral' | 'deepseek';
+export const AI_NAMES: AiName[] = ['gemini', 'mistral', 'deepseek'];
+type ChatName = 'mistral' | 'deepseek';
+const CHAT_TITLES = { mistral: 'Mistral', deepseek: 'DeepSeek' };
 
 export interface Candidate { t: string; a: string; ai?: boolean }
 
@@ -54,11 +72,9 @@ export function toJsonSchema(s: any): any {
 
 export class Gemini {
   private key = '';
-  private mistralKey = '';
-  /** Mistral is asked first (with both keys); else it's asked only when Gemini can't answer. */
-  mistralFirst = false;
-  private mistralRestUntil = 0;
-  private mistralProblem = '';
+  private readonly chat = { mistral: { key: '', restUntil: 0, problem: '' }, deepseek: { key: '', restUntil: 0, problem: '' } };
+  /** Who is asked first, if there's a key for it; the others answer when it can't. */
+  first: AiName = 'gemini';
   private model: string | null = null;
   private cooldownUntil = 0;
   problem = '';
@@ -82,38 +98,42 @@ export class Gemini {
     if (k === this.key) return;
     this.key = k; this.cooldownUntil = 0; this.model = null; this.problem = '';
   }
-  /** Mistral's key, the same way. */
-  setMistralKey(key: string | null | undefined): void {
+  /** Mistral's or DeepSeek's key, the same way. */
+  setChatKey(who: ChatName, key: string | null | undefined): void {
     const k = String(key || '').trim();
-    if (k === this.mistralKey) return;
-    this.mistralKey = k; this.mistralRestUntil = 0; this.mistralProblem = '';
+    if (k !== this.chat[who].key) this.chat[who] = { key: k, restUntil: 0, problem: '' };
   }
-  get enabled(): boolean { return !!this.key || !!this.mistralKey; }
-  get hasMistral(): boolean { return !!this.mistralKey; }
+  get enabled(): boolean { return AI_NAMES.some((n) => this.has(n)); }
+  has(who: AiName): boolean { return !!(who === 'gemini' ? this.key : this.chat[who].key); }
 
   // Whichever key comes first answers; when it can't (no key, rejected, busy, out of credit), the other.
-  private async call(body: any, models: string[], limitMs: number, signal?: AbortSignal): Promise<{ data?: any; model?: string; problem?: string }> {
+  // `fuller`: Mistral and DeepSeek answer with their fuller ways (unless said, when Gemini's Lite models don't go first).
+  private async call(body: any, models: string[], limitMs: number, signal?: AbortSignal, fuller = !/lite/.test(models[0] || '')): Promise<{ data?: any; model?: string; problem?: string }> {
     if (!this.enabled) return { problem: 'No Gemini key' };
-    const order = this.mistralKey && (this.mistralFirst || !this.key) ? ['mistral', 'gemini'] : ['gemini', 'mistral'];
+    const order = [this.first, ...AI_NAMES.filter((n) => n !== this.first)];
     let first: { problem?: string } | null = null;
     for (const p of order) {
-      if (p === 'gemini' ? !this.key : !this.mistralKey) continue;
-      const r = p === 'gemini' ? await this.callGemini(body, models, limitMs, signal) : await this.callMistral(body, models, limitMs, signal);
+      if (!this.has(p)) continue;
+      const r = p === 'gemini' ? await this.callGemini(body, models, limitMs, signal) : await this.callChat(p, body, fuller, limitMs, signal);
       if (!r.problem) { this.problem = ''; return r; }
       first ??= r;
     }
     return { problem: (this.problem = (first && first.problem) || 'No answer') };
   }
 
-  private async callMistral(body: any, models: string[], limitMs: number, signal?: AbortSignal): Promise<{ data?: any; problem?: string }> {
-    if (this.now() < this.mistralRestUntil) return { problem: this.mistralProblem || 'Mistral is resting' };
+  // Mistral and DeepSeek are asked the same way, a chat with one message. (A key changed meanwhile has a new `me`.)
+  private async callChat(who: ChatName, body: any, fuller: boolean, limitMs: number, signal?: AbortSignal): Promise<{ data?: any; problem?: string }> {
+    const me = this.chat[who], name = CHAT_TITLES[who], deep = who === 'deepseek';
+    if (this.now() < me.restUntil) return { problem: me.problem || `${name} is resting` };
     const g = (body && body.generationConfig) || {};
-    const text = ((body && body.contents) || []).flatMap((c: any) => c.parts || []).map((p: any) => p.text || '').join('\n');
+    let text = ((body && body.contents) || []).flatMap((c: any) => c.parts || []).map((p: any) => p.text || '').join('\n');
     // (An answer that isn't an object goes in one: {"items": …}.)
     let schema = g.responseSchema ? toJsonSchema(g.responseSchema) : null;
     const wrapped = !!schema && schema.type !== 'object';
     if (wrapped) schema = { type: 'object', properties: { items: schema }, required: ['items'] };
-    const list = /lite/.test(models[0] || '') ? MISTRAL_SMALL_FIRST : MISTRAL_BIG_FIRST;
+    const list = deep ? DEEPSEEK_MODELS : fuller ? MISTRAL_BIG_FIRST : MISTRAL_SMALL_FIRST;
+    // (DeepSeek takes no schema of its own: it's told the shape, and has to be told it's JSON.)
+    if (deep) text += '\n\nAnswer with one JSON object only' + (schema ? ', in the shape this JSON Schema gives:\n' + JSON.stringify(schema) : '.');
     let limited = false, busy = false;
     for (const m of list) {
       const ctl = new AbortController();
@@ -122,43 +142,44 @@ export class Gemini {
       const passOn = () => ctl.abort();
       signal?.addEventListener('abort', passOn);
       try {
-        const res = await this.fetchFn(MISTRAL_ENDPOINT, {
+        const res = await this.fetchFn(deep ? DEEPSEEK_ENDPOINT : MISTRAL_ENDPOINT, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + this.mistralKey },
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + me.key },
           body: JSON.stringify({
             model: m, messages: [{ role: 'user', content: text }],
             temperature: typeof g.temperature === 'number' ? g.temperature : 0.2,
             max_tokens: Math.min(Number(g.maxOutputTokens) || 4096, 32768),
-            response_format: schema ? { type: 'json_schema', json_schema: { name: 'answer', schema, strict: false } } : { type: 'json_object' },
+            ...(deep ? { thinking: { type: fuller ? 'enabled' : 'disabled' }, ...(fuller ? { reasoning_effort: 'low' } : {}) } : {}),
+            response_format: schema && !deep ? { type: 'json_schema', json_schema: { name: 'answer', schema, strict: false } } : { type: 'json_object' },
           }),
           signal: ctl.signal,
         });
-        if (res.status === 401 || res.status === 403) { this.mistralRestUntil = this.now() + MISTRAL_KEY_REST_MS; return { problem: (this.mistralProblem = 'Mistral key rejected') }; }
-        if (res.status === 402) { this.mistralRestUntil = this.now() + MISTRAL_PAY_REST_MS; return { problem: (this.mistralProblem = 'Mistral needs credit (its free plan has no API use from 2027)') }; }
+        if (res.status === 401 || res.status === 403) { me.restUntil = this.now() + CHAT_KEY_REST_MS; return { problem: (me.problem = `${name} key rejected`) }; }
+        if (res.status === 402) { me.restUntil = this.now() + CHAT_PAY_REST_MS; return { problem: (me.problem = deep ? 'DeepSeek needs credit' : 'Mistral needs credit (its free plan has no API use from 2027)') }; }
         if (res.status === 429) { limited = true; continue; }
         if (res.status >= 500) { busy = true; continue; }
         if (!res.ok) continue; // (a model this key can't use: the next one)
         let j;
-        try { j = await res.json(); } catch (e) { if (tooSlow || (signal && signal.aborted)) throw e; return { problem: 'Mistral answer unreadable' }; }
+        try { j = await res.json(); } catch (e) { if (tooSlow || (signal && signal.aborted)) throw e; return { problem: `${name} answer unreadable` }; }
         try {
           const c = j.choices?.[0]?.message?.content;
           // (Its answer: text, or pieces of it, a model that thinks first putting its thoughts apart.)
           const said = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x: any) => x && x.type === 'text').map((x: any) => x.text || '').join('') : '';
           const data = JSON.parse(said);
-          this.mistralProblem = '';
+          me.problem = '';
           return { data: wrapped ? data.items : data };
-        } catch { return { problem: 'Mistral answer unreadable' }; }
+        } catch { return { problem: `${name} answer unreadable` }; }
       } catch (e) {
         if (signal && signal.aborted) throw e;
-        if (!tooSlow) return { problem: (this.mistralProblem = 'Mistral unreachable') };
+        if (!tooSlow) return { problem: (me.problem = `${name} unreachable`) };
         busy = true;
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener('abort', passOn);
       }
     }
-    if (limited) { this.mistralRestUntil = this.now() + 60000; return { problem: (this.mistralProblem = 'Mistral rate limit, try again in a minute') }; }
-    return { problem: (this.mistralProblem = busy ? 'Mistral is overloaded, try again in a moment' : 'No Mistral model available') };
+    if (limited) { me.restUntil = this.now() + 60000; return { problem: (me.problem = `${name} rate limit, try again in a minute`) }; }
+    return { problem: (me.problem = busy ? `${name} is overloaded, try again in a moment` : `No ${name} model available`) };
   }
 
   // An overloaded model can take over a minute just to say so, so each gets a time limit, and one
@@ -284,7 +305,7 @@ export class Gemini {
         JSON.stringify(list.map((text, i) => ({ n: i + 1, text }))) }] }],
       generationConfig: { temperature: 0.2, maxOutputTokens: 32768, responseMimeType: 'application/json',
         responseSchema: { type: 'OBJECT', properties: { language: { type: 'STRING' }, about: { type: 'STRING' }, meanings: { type: 'ARRAY', items: { type: 'STRING' } }, lines: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, language: { type: 'STRING' }, otherWords: { type: 'ARRAY', items: { type: 'STRING' } }, translation: { type: 'STRING' } }, required: ['n', 'language', 'otherWords', 'translation'], propertyOrdering: ['n', 'language', 'otherWords', 'translation'] } } }, required: ['language', 'about', 'meanings', 'lines'], propertyOrdering: ['language', 'about', 'meanings', 'lines'] } },
-    }, models, TRANSLATE_LIMIT_MS);
+    }, models, TRANSLATE_LIMIT_MS, undefined, true);
     // A line Gemini says is in `lang` gets no translation, whatever it answered: a model can still
     // reword it ("wanna" as "want to"), which only repeats the line.
     const want = norm(lang).split(' ')[0];
@@ -317,9 +338,9 @@ export class Gemini {
     const out = await ask(lines, TR_MODELS);
     if (!out.data) return { problem: out.problem || 'Translation failed' };
     let map = build(lines, out.data);
-    // A model may not know the language and hand the lines back unchanged: try a bigger one once.
+    // A model may not know the language and hand the lines back unchanged: try another one once.
     if (!sameLang(map) && Object.keys(map.t).length < lines.length * 0.3) {
-      const out2 = await ask(lines, AI_BIG_MODELS);
+      const out2 = await ask(lines, TR_AGAIN_MODELS.filter((m) => m !== out.model));
       if (out2.data) { const m2 = build(lines, out2.data); if (Object.keys(m2.t).length > Object.keys(map.t).length) map = m2; }
     }
     // Lines left out of an otherwise translated song get one more try, unless Gemini said they're in

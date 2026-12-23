@@ -145,7 +145,7 @@
     'Explanation': 'Objašnjenje',
     'From Gemini, which can be wrong.': 'Piše Gemini, a može pogriješiti.',
     'Asking Gemini…': 'Pitam Gemini…',
-    'Add a Gemini or Mistral key in Settings to explain lyrics.': 'Za objašnjavanje teksta dodaj Gemini ili Mistral ključ u Postavkama.',
+    'Add an AI key in Settings to explain lyrics.': 'Za objašnjavanje teksta dodaj AI ključ u Postavkama.',
 
     // ---- timing the words by hand
     'Start': 'Početak',
@@ -325,14 +325,14 @@
 
     // ---- notes read by the AI
     'The AI couldn’t be asked to time these lines again. To fix them yourself, right-click a line and choose “Adjust the timing…”.': 'AI se nije mogao zamoliti da ponovno sinkronizira ove retke. Za ručni ispravak desno klikni redak i odaberi “Prilagodi sinkronizaciju…”.',
-    'Timing again with your marks. Your notes weren’t read: that needs a Gemini or Mistral key (in Settings).': 'Ponovno sinkroniziram prema tvojim oznakama. Bilješke nisu pročitane: za to treba Gemini ili Mistral ključ (u Postavkama).',
-    'Your notes need a Gemini or Mistral key to be read (in Settings).': 'Za čitanje tvojih bilješki treba Gemini ili Mistral ključ (u Postavkama).',
+    'Timing again with your marks. Your notes weren’t read: that needs an AI key (in Settings).': 'Ponovno sinkroniziram prema tvojim oznakama. Bilješke nisu pročitane: za to treba AI ključ (u Postavkama).',
+    'Your notes need an AI key to be read (in Settings).': 'Za čitanje tvojih bilješki treba AI ključ (u Postavkama).',
     'Reading your notes…': 'Čitam tvoje bilješke…',
     'Understood.': 'Razumijem.',
 
     // ---- problems (Gemini, Mistral, notes)
     'No Gemini key': 'Nema Gemini ključa',
-    'No Gemini or Mistral key': 'Nema Gemini ili Mistral ključa',
+    'No AI key': 'Nema AI ključa',
     'No answer': 'Nema odgovora',
     'Mistral is resting': 'Mistral se odmara',
     'Mistral key rejected': 'Mistral je odbio ključ',
@@ -342,6 +342,14 @@
     'Mistral rate limit, try again in a minute': 'Mistral je dosegnuo ograničenje, pokušaj ponovo za minutu',
     'Mistral is overloaded, try again in a moment': 'Mistral je preopterećen, pokušaj ponovo za trenutak',
     'No Mistral model available': 'Nema dostupnog Mistralovog modela',
+    'DeepSeek is resting': 'DeepSeek se odmara',
+    'DeepSeek key rejected': 'DeepSeek je odbio ključ',
+    'DeepSeek needs credit': 'DeepSeeku treba kredit',
+    'DeepSeek answer unreadable': 'DeepSeekov odgovor je nečitljiv',
+    'DeepSeek unreachable': 'DeepSeek nije dostupan',
+    'DeepSeek rate limit, try again in a minute': 'DeepSeek je dosegnuo ograničenje, pokušaj ponovo za minutu',
+    'DeepSeek is overloaded, try again in a moment': 'DeepSeek je preopterećen, pokušaj ponovo za trenutak',
+    'No DeepSeek model available': 'Nema dostupnog DeepSeekovog modela',
     'Gemini is resting': 'Gemini se odmara',
     'Gemini key rejected': 'Gemini je odbio ključ',
     'Gemini answer unreadable': 'Geminijev odgovor je nečitljiv',

@@ -5015,21 +5015,26 @@ ${exception.mark.snippet}`;
 
   // src/gemini.ts
   var AI_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"];
-  var AI_BIG_MODELS = ["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-pro-latest"];
-  var TR_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash"];
+  var AI_BIG_MODELS = ["gemini-3.6-flash", "gemini-flash-latest", "gemini-pro-latest"];
+  var TR_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.6-flash", "gemini-flash-latest"];
+  var TR_AGAIN_MODELS = ["gemini-3.5-flash-lite", ...AI_BIG_MODELS];
   var EXPLAIN_MODELS = ["gemini-flash-latest", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
   var ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/";
   var MISTRAL_ENDPOINT = "https://api.mistral.ai/v1/chat/completions";
   var MISTRAL_SMALL_FIRST = ["mistral-small-latest", "mistral-medium-latest"];
   var MISTRAL_BIG_FIRST = ["mistral-medium-latest", "mistral-small-latest"];
-  var MISTRAL_KEY_REST_MS = 10 * 60 * 1e3;
-  var MISTRAL_PAY_REST_MS = 60 * 60 * 1e3;
+  var DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
+  var DEEPSEEK_MODELS = ["deepseek-flash", "deepseek-v4-pro"];
+  var CHAT_KEY_REST_MS = 10 * 60 * 1e3;
+  var CHAT_PAY_REST_MS = 60 * 60 * 1e3;
   var NAME_LIMIT_MS = 15e3;
   var TRANSLATE_LIMIT_MS = 45e3;
   var EXPLAIN_LIMIT_MS = 2e4;
   var BUSY_REST_MS = 30 * 60 * 1e3;
   var DAY_LIMIT_REST_MS = 60 * 60 * 1e3;
   var MINUTE_LIMIT_REST_MS = 60 * 1e3;
+  var AI_NAMES = ["gemini", "mistral", "deepseek"];
+  var CHAT_TITLES = { mistral: "Mistral", deepseek: "DeepSeek" };
   function toJsonSchema(s) {
     if (!s || typeof s !== "object") return s;
     if (Array.isArray(s)) return s.map(toJsonSchema);
@@ -5046,11 +5051,9 @@ ${exception.mark.snippet}`;
   }
   var Gemini = class {
     key = "";
-    mistralKey = "";
-    /** Mistral is asked first (with both keys); else it's asked only when Gemini can't answer. */
-    mistralFirst = false;
-    mistralRestUntil = 0;
-    mistralProblem = "";
+    chat = { mistral: { key: "", restUntil: 0, problem: "" }, deepseek: { key: "", restUntil: 0, problem: "" } };
+    /** Who is asked first, if there's a key for it; the others answer when it can't. */
+    first = "gemini";
     model = null;
     cooldownUntil = 0;
     problem = "";
@@ -5074,28 +5077,26 @@ ${exception.mark.snippet}`;
       this.model = null;
       this.problem = "";
     }
-    /** Mistral's key, the same way. */
-    setMistralKey(key) {
+    /** Mistral's or DeepSeek's key, the same way. */
+    setChatKey(who, key) {
       const k = String(key || "").trim();
-      if (k === this.mistralKey) return;
-      this.mistralKey = k;
-      this.mistralRestUntil = 0;
-      this.mistralProblem = "";
+      if (k !== this.chat[who].key) this.chat[who] = { key: k, restUntil: 0, problem: "" };
     }
     get enabled() {
-      return !!this.key || !!this.mistralKey;
+      return AI_NAMES.some((n) => this.has(n));
     }
-    get hasMistral() {
-      return !!this.mistralKey;
+    has(who) {
+      return !!(who === "gemini" ? this.key : this.chat[who].key);
     }
     // Whichever key comes first answers; when it can't (no key, rejected, busy, out of credit), the other.
-    async call(body, models, limitMs, signal) {
+    // `fuller`: Mistral and DeepSeek answer with their fuller ways (unless said, when Gemini's Lite models don't go first).
+    async call(body, models, limitMs, signal, fuller = !/lite/.test(models[0] || "")) {
       if (!this.enabled) return { problem: "No Gemini key" };
-      const order = this.mistralKey && (this.mistralFirst || !this.key) ? ["mistral", "gemini"] : ["gemini", "mistral"];
+      const order = [this.first, ...AI_NAMES.filter((n) => n !== this.first)];
       let first = null;
       for (const p of order) {
-        if (p === "gemini" ? !this.key : !this.mistralKey) continue;
-        const r = p === "gemini" ? await this.callGemini(body, models, limitMs, signal) : await this.callMistral(body, models, limitMs, signal);
+        if (!this.has(p)) continue;
+        const r = p === "gemini" ? await this.callGemini(body, models, limitMs, signal) : await this.callChat(p, body, fuller, limitMs, signal);
         if (!r.problem) {
           this.problem = "";
           return r;
@@ -5104,14 +5105,17 @@ ${exception.mark.snippet}`;
       }
       return { problem: this.problem = first && first.problem || "No answer" };
     }
-    async callMistral(body, models, limitMs, signal) {
-      if (this.now() < this.mistralRestUntil) return { problem: this.mistralProblem || "Mistral is resting" };
+    // Mistral and DeepSeek are asked the same way, a chat with one message. (A key changed meanwhile has a new `me`.)
+    async callChat(who, body, fuller, limitMs, signal) {
+      const me = this.chat[who], name = CHAT_TITLES[who], deep = who === "deepseek";
+      if (this.now() < me.restUntil) return { problem: me.problem || `${name} is resting` };
       const g = body && body.generationConfig || {};
-      const text = (body && body.contents || []).flatMap((c) => c.parts || []).map((p) => p.text || "").join("\n");
+      let text = (body && body.contents || []).flatMap((c) => c.parts || []).map((p) => p.text || "").join("\n");
       let schema = g.responseSchema ? toJsonSchema(g.responseSchema) : null;
       const wrapped = !!schema && schema.type !== "object";
       if (wrapped) schema = { type: "object", properties: { items: schema }, required: ["items"] };
-      const list = /lite/.test(models[0] || "") ? MISTRAL_SMALL_FIRST : MISTRAL_BIG_FIRST;
+      const list = deep ? DEEPSEEK_MODELS : fuller ? MISTRAL_BIG_FIRST : MISTRAL_SMALL_FIRST;
+      if (deep) text += "\n\nAnswer with one JSON object only" + (schema ? ", in the shape this JSON Schema gives:\n" + JSON.stringify(schema) : ".");
       let limited = false, busy = false;
       for (const m of list) {
         const ctl = new AbortController();
@@ -5123,25 +5127,26 @@ ${exception.mark.snippet}`;
         const passOn = () => ctl.abort();
         signal?.addEventListener("abort", passOn);
         try {
-          const res = await this.fetchFn(MISTRAL_ENDPOINT, {
+          const res = await this.fetchFn(deep ? DEEPSEEK_ENDPOINT : MISTRAL_ENDPOINT, {
             method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: "Bearer " + this.mistralKey },
+            headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: "Bearer " + me.key },
             body: JSON.stringify({
               model: m,
               messages: [{ role: "user", content: text }],
               temperature: typeof g.temperature === "number" ? g.temperature : 0.2,
               max_tokens: Math.min(Number(g.maxOutputTokens) || 4096, 32768),
-              response_format: schema ? { type: "json_schema", json_schema: { name: "answer", schema, strict: false } } : { type: "json_object" }
+              ...deep ? { thinking: { type: fuller ? "enabled" : "disabled" }, ...fuller ? { reasoning_effort: "low" } : {} } : {},
+              response_format: schema && !deep ? { type: "json_schema", json_schema: { name: "answer", schema, strict: false } } : { type: "json_object" }
             }),
             signal: ctl.signal
           });
           if (res.status === 401 || res.status === 403) {
-            this.mistralRestUntil = this.now() + MISTRAL_KEY_REST_MS;
-            return { problem: this.mistralProblem = "Mistral key rejected" };
+            me.restUntil = this.now() + CHAT_KEY_REST_MS;
+            return { problem: me.problem = `${name} key rejected` };
           }
           if (res.status === 402) {
-            this.mistralRestUntil = this.now() + MISTRAL_PAY_REST_MS;
-            return { problem: this.mistralProblem = "Mistral needs credit (its free plan has no API use from 2027)" };
+            me.restUntil = this.now() + CHAT_PAY_REST_MS;
+            return { problem: me.problem = deep ? "DeepSeek needs credit" : "Mistral needs credit (its free plan has no API use from 2027)" };
           }
           if (res.status === 429) {
             limited = true;
@@ -5157,20 +5162,20 @@ ${exception.mark.snippet}`;
             j = await res.json();
           } catch (e) {
             if (tooSlow || signal && signal.aborted) throw e;
-            return { problem: "Mistral answer unreadable" };
+            return { problem: `${name} answer unreadable` };
           }
           try {
             const c = j.choices?.[0]?.message?.content;
             const said = typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x && x.type === "text").map((x) => x.text || "").join("") : "";
             const data = JSON.parse(said);
-            this.mistralProblem = "";
+            me.problem = "";
             return { data: wrapped ? data.items : data };
           } catch {
-            return { problem: "Mistral answer unreadable" };
+            return { problem: `${name} answer unreadable` };
           }
         } catch (e) {
           if (signal && signal.aborted) throw e;
-          if (!tooSlow) return { problem: this.mistralProblem = "Mistral unreachable" };
+          if (!tooSlow) return { problem: me.problem = `${name} unreachable` };
           busy = true;
         } finally {
           clearTimeout(timer);
@@ -5178,10 +5183,10 @@ ${exception.mark.snippet}`;
         }
       }
       if (limited) {
-        this.mistralRestUntil = this.now() + 6e4;
-        return { problem: this.mistralProblem = "Mistral rate limit, try again in a minute" };
+        me.restUntil = this.now() + 6e4;
+        return { problem: me.problem = `${name} rate limit, try again in a minute` };
       }
-      return { problem: this.mistralProblem = busy ? "Mistral is overloaded, try again in a moment" : "No Mistral model available" };
+      return { problem: me.problem = busy ? `${name} is overloaded, try again in a moment` : `No ${name} model available` };
     }
     // An overloaded model can take over a minute just to say so, so each gets a time limit, and one
     // that was just overloaded goes to the back of the line for a while.
@@ -5317,7 +5322,7 @@ The lines to translate:
           responseMimeType: "application/json",
           responseSchema: { type: "OBJECT", properties: { language: { type: "STRING" }, about: { type: "STRING" }, meanings: { type: "ARRAY", items: { type: "STRING" } }, lines: { type: "ARRAY", items: { type: "OBJECT", properties: { n: { type: "INTEGER" }, language: { type: "STRING" }, otherWords: { type: "ARRAY", items: { type: "STRING" } }, translation: { type: "STRING" } }, required: ["n", "language", "otherWords", "translation"], propertyOrdering: ["n", "language", "otherWords", "translation"] } } }, required: ["language", "about", "meanings", "lines"], propertyOrdering: ["language", "about", "meanings", "lines"] }
         }
-      }, models, TRANSLATE_LIMIT_MS);
+      }, models, TRANSLATE_LIMIT_MS, void 0, true);
       const want = norm(lang).split(" ")[0];
       const inLang = (name) => {
         const parts = String(name || "").split(/,|\/|&|\band\b|\bor\b/i).map((p) => norm(p).split(" ")[0]).filter(Boolean);
@@ -5345,7 +5350,7 @@ The lines to translate:
       if (!out.data) return { problem: out.problem || "Translation failed" };
       let map = build(lines, out.data);
       if (!sameLang(map) && Object.keys(map.t).length < lines.length * 0.3) {
-        const out2 = await ask(lines, AI_BIG_MODELS);
+        const out2 = await ask(lines, TR_AGAIN_MODELS.filter((m) => m !== out.model));
         if (out2.data) {
           const m2 = build(lines, out2.data);
           if (Object.keys(m2.t).length > Object.keys(map.t).length) map = m2;
@@ -7196,10 +7201,9 @@ ${JSON.stringify(lines)}` }] }],
       this.gemini.setKey(key);
       this.onChange("translation");
     }
-    /** Mistral's key (the same help as Gemini's), and whether it's asked first. */
-    setMistralKey(key, first = false) {
-      this.gemini.setMistralKey(key);
-      this.gemini.mistralFirst = !!first;
+    /** Mistral's or DeepSeek's key (the same help as Gemini's). */
+    setChatKey(who, key) {
+      this.gemini.setChatKey(who, key);
       this.onChange("translation");
     }
     setOptions(o) {
@@ -9356,7 +9360,7 @@ ${JSON.stringify(lines)}` }] }],
     async readTimingNotes(marks, notes) {
       const key = this.key, items = this.model.items;
       if (!key || this.model.kind !== "synced") return { problem: "No lyrics shown" };
-      if (!this.gemini.enabled) return { problem: "No Gemini or Mistral key" };
+      if (!this.gemini.enabled) return { problem: "No AI key" };
       const of = this.aiLinesOfItems(), markOf = new Map(marks.map((m) => [m.item, m.fix.filter((f) => FIXES.includes(f))]));
       const nums = [], numOf = /* @__PURE__ */ new Map(), rows = [];
       const clock = (t) => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
@@ -11045,8 +11049,8 @@ ${JSON.stringify(lines)}` }] }],
       if (!e.gemini.enabled) {
         if (marks.length) {
           time(marks);
-          this.toast("Timing again with your marks. Your notes weren’t read: that needs a Gemini or Mistral key (in Settings).", 6e3);
-        } else this.toast("Your notes need a Gemini or Mistral key to be read (in Settings).", 5e3);
+          this.toast("Timing again with your marks. Your notes weren’t read: that needs an AI key (in Settings).", 6e3);
+        } else this.toast("Your notes need an AI key to be read (in Settings).", 5e3);
         return;
       }
       const key = e.key;
@@ -11761,7 +11765,7 @@ ${JSON.stringify(lines)}` }] }],
       const lines = indexes.map((i) => this.lineText(i)).filter((l) => l.trim());
       if (!lines.length) return;
       if (!this.engine.gemini.enabled) {
-        this.toast("Add a Gemini or Mistral key in Settings to explain lyrics.");
+        this.toast("Add an AI key in Settings to explain lyrics.");
         return;
       }
       const turn = ++this.explTurn, song = this.explSong = this.engine.key;
@@ -12183,7 +12187,11 @@ ${JSON.stringify(lines)}` }] }],
       setTrack: (t) => engine.setTrack(t),
       setPlayback: (p) => engine.setPlayback(p),
       setGeminiKey: (k) => engine.setGeminiKey(k),
-      setMistralKey: (k, first) => engine.setMistralKey(k, first),
+      setMistralKey: (k) => engine.setChatKey("mistral", k),
+      setDeepseekKey: (k) => engine.setChatKey("deepseek", k),
+      setAiFirst: (who) => {
+        engine.gemini.first = AI_NAMES.includes(who) ? who : "gemini";
+      },
       setOptions: (o) => engine.setOptions(o),
       toggleTranslation: () => engine.toggleTranslation()
     };
