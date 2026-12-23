@@ -822,6 +822,8 @@
     post({ type: 'plLists', rid, ok: true, lists: [...seen.values()].slice(0, 500) });
   };
   const plRead = async (c) => {
+    // (The DJ: no songs, and opening its page starts it. Only a click opens it: openPlaylist.)
+    if (c.playlist.startsWith('37i9dQZF1EYkqdzj')) { post({ type: 'plRead', rid: c.rid, ok: false, why: 'notFound', songs: [] }); return; }
     const turn = ++plTurn, still = () => turn === plTurn;
     const rows = () => [...document.querySelectorAll('[data-testid="tracklist-row"]')];
     const onIt = () => rows().length > 0 || /\b0 songs\b/i.test(document.body.innerText.slice(0, 4000));

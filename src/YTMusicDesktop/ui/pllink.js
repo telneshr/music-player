@@ -175,7 +175,7 @@ const PlLink = (() => {
     if (run !== ctx.run || !dlg().open) return;
     if (!got.ok) { say(whyText(got.why)); return; }
     const taken = new Set(links().map((l) => l.sp.id));
-    const free = got.lists.filter((p) => !taken.has(p.id));
+    const free = got.lists.filter((p) => !taken.has(p.id) && !isSpotifyDj(p.id));
     if (!free.length) { say('No Spotify playlist of yours is free to link. Make one in Spotify first.'); return; }
     const list = make('div', 'pllists');
     list.setAttribute('role', 'radiogroup');

@@ -3129,17 +3129,17 @@ function coverBox(e, cls, size) {
 const HOME_ROW_ITEMS = 20, HOME_STALE = 30 * 60000;
 const songsOfShelves = (shelves) => shelves.flatMap((s) => s.items).filter((i) => !(i.endpoint && i.endpoint.browseEndpoint));
 // Rows that are fetched: the skeleton shows in their place until they are here (all of them fetched at once);
-// nothing in it, nothing shown. A failed one is tried again after half a minute.
+// nothing in it, nothing shown. A failed one is tried again after half a minute (or `again` ms).
 const lazyRows = new Map(); // key -> the row (a skeleton while it comes, null when empty)
 let lazyAt = Date.now();
 function lazyRow(key, title, notr, load) {
   if (lazyRows.has(key)) return lazyRows.get(key);
   const wait = skeletonRow(title, notr);
   lazyRows.set(key, wait);
-  const done = ({ row, failed }) => {
+  const done = ({ row, failed, again = 30000 }) => {
     if (lazyRows.get(key) !== wait) return;
     lazyRows.set(key, row);
-    if (failed) setTimeout(() => { if (lazyRows.get(key) === row) lazyRows.delete(key); }, 30000);
+    if (failed) setTimeout(() => { if (lazyRows.get(key) === row) lazyRows.delete(key); }, again);
     if (row) wait.replaceWith(row); else wait.remove();
   };
   load().then(done, () => done({ row: null, failed: true }));
@@ -3167,7 +3167,12 @@ function likedRow() {
     return { row: m.ok ? make20(songsOfShelves(m.shelves).filter((i) => i.id).slice(0, HOME_ROW_ITEMS)) : null, failed: !m.ok };
   });
 }
+// Spotify's DJ is listed among the playlists, but has no songs to show, and its page is never opened unasked:
+// as a row on Home it was opened there again every half minute, which kept starting the DJ (2026-12-23). So
+// its row is the DJ alone, to click.
+const isSpotifyDj = (id) => /^37i9dQZF1EYkqdzj/.test(String(id));
 function spotifyListRow(p) {
+  if (isSpotifyDj(p.id)) return cachedRow('sp:' + p.id, p.name + p.art, () => homeRow(p.name, [spListEntry(p)], { notr: true }));
   return lazyRow('sp:' + p.id, p.name, true, async () => {
     const kept = (stored('homeSpotifyRows', {}) || {})[p.id];
     let songs = kept && kept.v === SP_HOME_V && Date.now() - kept.at < SP_ROWS_STALE ? kept.songs : null, failed = false;
@@ -3181,7 +3186,8 @@ function spotifyListRow(p) {
         store('homeSpotifyRows', all);
       } else { songs = []; failed = true; }
     }
-    return { row: homeRow(p.name, songs.map(spSongEntry), { notr: true, seeAll: () => openSpotifyList(p.id) }), failed };
+    // (Reading it opens it on Spotify's page, so one that can't be read isn't tried again at once.)
+    return { row: homeRow(p.name, songs.map(spSongEntry), { notr: true, seeAll: () => openSpotifyList(p.id) }), failed, again: SP_HOME_RETRY };
   });
 }
 

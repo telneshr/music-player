@@ -140,6 +140,7 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
     if (key.startsWith('pl:')) { const p = railItems.find((i) => browseIdOf(i) === id && !isHidden(i)); return p && { title: p.title, notr: true, all: true, cards: kept('browse:' + id) }; }
     if (key.startsWith('sp:')) {
       const p = spotifyHomeLists().find((x) => x.id === id), had = (stored('homeSpotifyRows', {}) || {})[id];
+      if (p && isSpotifyDj(id)) return { title: p.name, notr: true, cards: [spListEntry(p)] };
       return p && { title: p.name, notr: true, all: true, cards: had && Array.isArray(had.songs) ? had.songs.map(spSongEntry) : WAIT };
     }
     const s = homeShelves.slice(1).find((x) => x.title === id);
