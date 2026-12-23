@@ -113,5 +113,5 @@ const SavedCovers = (() => {
 
   const sameCover = (a, b) => !!a && !!b && keyOf(a) === keyOf(b);
 
-  return { keep, find, clear, sameCover };
+  return { keep, find, clear, sameCover, keyOf };
 })();

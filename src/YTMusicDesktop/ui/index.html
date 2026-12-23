@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="playing.css">
 <link rel="stylesheet" href="playsort.css">
 <link rel="stylesheet" href="sleeptimer.css">
+<link rel="stylesheet" href="homecustom.css">
 </head>
 <body>
 <!-- Google's Material Symbols (Apache License 2.0), drawn wherever <use href="#i-…"> points. -->
@@ -48,6 +49,7 @@
   <symbol id="i-fullscreen-exit" viewBox="0 -960 960 960"><path d="M240-240h-80q-17 0-28.5-11.5T120-280q0-17 11.5-28.5T160-320h120q17 0 28.5 11.5T320-280v120q0 17-11.5 28.5T280-120q-17 0-28.5-11.5T240-160v-80Zm480 0v80q0 17-11.5 28.5T680-120q-17 0-28.5-11.5T640-160v-120q0-17 11.5-28.5T680-320h120q17 0 28.5 11.5T840-280q0 17-11.5 28.5T800-240h-80ZM240-720v-80q0-17 11.5-28.5T280-840q17 0 28.5 11.5T320-800v120q0 17-11.5 28.5T280-640H160q-17 0-28.5-11.5T120-680q0-17 11.5-28.5T160-720h80Zm480 0h80q17 0 28.5 11.5T840-680q0 17-11.5 28.5T800-640H680q-17 0-28.5-11.5T640-680v-120q0-17 11.5-28.5T680-840q17 0 28.5 11.5T720-800v80Z"/></symbol>
   <symbol id="i-more" viewBox="0 -960 960 960"><path d="M240-400q-33 0-56.5-23.5T160-480q0-33 23.5-56.5T240-560q33 0 56.5 23.5T320-480q0 33-23.5 56.5T240-400Zm240 0q-33 0-56.5-23.5T400-480q0-33 23.5-56.5T480-560q33 0 56.5 23.5T560-480q0 33-23.5 56.5T480-400Zm240 0q-33 0-56.5-23.5T640-480q0-33 23.5-56.5T720-560q33 0 56.5 23.5T800-480q0 33-23.5 56.5T720-400Z"/></symbol>
   <symbol id="i-check" viewBox="0 -960 960 960"><path d="M382-240 154-468l57-57 171 171 367-367 57 57-424 424Z"/></symbol>
+  <symbol id="i-drag" viewBox="0 -960 960 960"><path d="M360-160q-33 0-56.500-23.500T280-240q0-33 23.500-56.500T360-320q33 0 56.500 23.500T440-240q0 33-23.500 56.500T360-160Zm240 0q-33 0-56.500-23.500T520-240q0-33 23.500-56.500T600-320q33 0 56.500 23.500T680-240q0 33-23.500 56.500T600-160ZM360-400q-33 0-56.500-23.500T280-480q0-33 23.500-56.500T360-560q33 0 56.500 23.500T440-480q0 33-23.500 56.500T360-400Zm240 0q-33 0-56.500-23.500T520-480q0-33 23.500-56.500T600-560q33 0 56.500 23.500T680-480q0 33-23.500 56.500T600-400ZM360-640q-33 0-56.500-23.500T280-720q0-33 23.500-56.500T360-800q33 0 56.500 23.500T440-720q0 33-23.500 56.500T360-640Zm240 0q-33 0-56.500-23.500T520-720q0-33 23.500-56.500T600-800q33 0 56.500 23.500T680-720q0 33-23.500 56.500T600-640Z"/></symbol>
   <symbol id="i-expand" viewBox="0 -960 960 960"><path d="M480-344 240-584l56-56 184 184 184-184 56 56-240 240Z"/></symbol>
   <symbol id="i-close" viewBox="0 -960 960 960"><path d="M480-424 284-228q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l196 196 196-196q11-11 28-11t28 11q11 11 11 28t-11 28L536-480l196 196q11 11 11 28t-11 28q-11 11-28 11t-28-11L480-424Z"/></symbol>
   <symbol id="i-palette" viewBox="0 -960 960 960"><path d="M480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-83 32.5-156t88-127Q256-817 330-848.5T488-880q80 0 151 27.5t124.5 76q53.5 48.5 85 115T880-518q0 115-70 176.5T640-280h-74q-9 0-12.5 5t-3.5 11q0 12 15 34.5t15 51.5q0 50-27.5 74T480-80Zm0-400Zm-177 23q17-17 17-43t-17-43q-17-17-43-17t-43 17q-17 17-17 43t17 43q17 17 43 17t43-17Zm120-160q17-17 17-43t-17-43q-17-17-43-17t-43 17q-17 17-17 43t17 43q17 17 43 17t43-17Zm200 0q17-17 17-43t-17-43q-17-17-43-17t-43 17q-17 17-17 43t17 43q17 17 43 17t43-17Zm120 160q17-17 17-43t-17-43q-17-17-43-17t-43 17q-17 17-17 43t17 43q17 17 43 17t43-17ZM480-160q9 0 14.5-5t5.5-13q0-14-15-33t-15-57q0-42 29-67t71-25h70q66 0 113-38.5T800-518q0-121-92.5-201.5T488-800q-136 0-232 93t-96 227q0 133 93.5 226.5T480-160Z"/></symbol>
@@ -366,29 +368,9 @@
                 <div class="themegrid" id="themeGrid"></div>
               </div>
               <div class="setrow">
-                <span class="settext"><span class="setname">Customize Home</span><span class="setdesc">Which rows Home shows, and in what order.</span></span>
-                <button class="btn" id="homeCustomize" type="button">Choose rows</button>
+                <span class="settext"><span class="setname">Customize Home</span><span class="setdesc">The covers at the top, which rows Home shows, and in what order. With a preview.</span></span>
+                <button class="btn" id="homeCustomize" type="button">Customize</button>
               </div>
-              <div class="setrow">
-                <label class="settext" for="homeCovers"><span class="setname">Covers at the top of Home</span><span class="setdesc">What stands behind the song playing. Made by telnes learns from what you play and skip. That stays on this PC.</span></label>
-                <select id="homeCovers" class="text">
-                  <option value="next">Up next</option>
-                  <option value="picks">Recommendations from YouTube Music</option>
-                  <option value="own">Made by telnes</option>
-                </select>
-              </div>
-              <div class="setrow" id="ownMixRow" hidden>
-                <label class="settext" for="ownMix"><span class="setname">Songs telnes picks</span><span class="setdesc">How many are songs you play now, and how many you haven't heard in a while.</span></label>
-                <select id="ownMix" class="text">
-                  <option value="now">More of what I play now</option>
-                  <option value="mix">A mix of both</option>
-                  <option value="old">More I haven't heard in a while</option>
-                </select>
-              </div>
-              <label class="setrow" id="newSongsRow" hidden>
-                <span class="settext"><span class="setname">Find new songs too</span><span class="setdesc">Once a day, telnes asks YouTube Music for artists similar to a few you play. It isn't told your account, but it sees those artists' names.</span></span>
-                <input class="switch" id="newSongs" type="checkbox">
-              </label>
               <label class="setrow">
                 <span class="settext"><span class="setname">Accent colour follows the song's cover</span></span>
                 <input class="switch" id="followCover" type="checkbox">
@@ -921,11 +903,52 @@
   </form>
 </dialog>
 
-<dialog id="homeDialog" class="editor small homepick" aria-labelledby="homeDialogH">
+<dialog id="homeDialog" class="editor homecust" aria-labelledby="homeDialogH">
   <h2 class="sec first" id="homeDialogH">Customize Home</h2>
-  <p class="t2 wrap">Choose which rows Home shows under the covers, and in what order.</p>
-  <div id="homeDialogBody"></div>
-  <div class="editbtns"><span class="spacer"></span><button class="btn primary" id="homeDialogDone" type="button">Done</button></div>
+  <div class="hcbody">
+    <div class="hcopts" id="hcOpts">
+      <h3 class="hch">Covers at the top</h3>
+      <div class="setpanel">
+        <div class="setrow">
+          <label class="settext" for="homeCovers"><span class="setname">Behind the song playing</span></label>
+          <select id="homeCovers" class="text">
+            <option value="next">Up next</option>
+            <option value="picks">Recommendations from YouTube Music</option>
+            <option value="own">Made by telnes</option>
+          </select>
+          <p class="setdesc" id="homeCoversNote"></p>
+        </div>
+        <div class="setrow" id="ownMixRow" hidden>
+          <label class="settext" for="ownMix"><span class="setname">Songs telnes picks</span><span class="setdesc">How many are songs you play now, and how many you haven't heard in a while.</span></label>
+          <select id="ownMix" class="text">
+            <option value="now">More of what I play now</option>
+            <option value="mix">A mix of both</option>
+            <option value="old">More I haven't heard in a while</option>
+          </select>
+        </div>
+        <label class="setrow hcswitch" id="newSongsRow" hidden>
+          <span class="settext"><span class="setname">Find new songs too</span><span class="setdesc">Once a day, telnes asks YouTube Music for artists similar to a few you play. It isn't told your account, but it sees those artists' names.</span></span>
+          <input class="switch" id="newSongs" type="checkbox">
+        </label>
+      </div>
+      <h3 class="hch" id="hcRowsH">Rows under them</h3>
+      <p class="setdesc hclead" id="hcHow">Drag a row by its dots, or use the arrows.</p>
+      <div class="setpanel hclist" id="hcRows" role="list" aria-labelledby="hcRowsH"></div>
+      <div class="setpanel hcall">
+        <label class="setrow hcswitch">
+          <span class="settext"><span class="setname">Top songs and artists of all time</span><span class="setdesc">Off: only the last 30 days count.</span></span>
+          <input class="switch" id="hcAll" type="checkbox">
+        </label>
+      </div>
+      <div id="hcMore"></div>
+    </div>
+    <section class="hcprev" aria-label="Preview">
+      <p class="sphead" aria-hidden="true">Preview</p>
+      <div class="hcview" id="hcView" tabindex="0" role="group" aria-label="Your Home, smaller"><div class="hcsize"><div class="homewrap hchome" id="hcHome" inert></div></div></div>
+    </section>
+  </div>
+  <p class="sr" id="hcSaid" role="status" aria-live="polite"></p>
+  <div class="editbtns"><button class="textbtn" id="hcReset" type="button">Back to defaults</button><span class="spacer"></span><button class="btn primary" id="homeDialogDone" type="button">Done</button></div>
 </dialog>
 <dialog id="confirmDialog" class="editor small" aria-labelledby="confirmHead">
   <h2 class="sec first" id="confirmHead"></h2>
@@ -1003,6 +1026,7 @@
 <script src="ownpicks.js"></script>
 <script src="newsongs.js"></script>
 <script src="crate.js"></script>
+<script src="homecustom.js"></script>
 <script src="blob.js"></script>
 <script src="sphere.js"></script>
 <script src="shapes.js"></script>

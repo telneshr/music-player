@@ -233,10 +233,10 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     return own;
   }
   // (With new songs between them, when those are switched on: newsongs.js.)
-  const withNew = () => { const known = madeHere(), fresh = known.length ? NewSongs.now() : []; return fresh.length ? NewSongsModel.mix(known, fresh) : known; };
+  const withNew = (quiet) => { const known = madeHere(), fresh = known.length ? NewSongs.now(quiet) : []; return fresh.length ? NewSongsModel.mix(known, fresh) : known; };
   const PICKS = { picks: recommended, own: withNew };
 
-  function inputs() {
+  function inputs(quiet = false) {
     const song = playingSong();
     const kept = resuming && lastSong && lastSong.playlistId && typeof Lists !== 'undefined' ? Lists.get('browse:VL' + bare(lastSong.playlistId)) : null;
     let recent = null, listen = null, lists = null;
@@ -248,7 +248,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       queue: queueNow.map(row),
       auto: autoNow.shown && autoNow.on ? autoNow.items.map(row) : [],
       mix: mixRunning() ? Mixes.upcoming() : null,
-      picks: PICKS[settings.homeCovers] ? PICKS[settings.homeCovers]() : null,
+      picks: PICKS[settings.homeCovers] ? PICKS[settings.homeCovers](quiet) : null,
       kept: kept ? songsOfShelves(kept.shelves).filter((i) => i.id).map(itemRecord) : null,
       get recent() { return recent || (recent = typeof Stats === 'undefined' ? [] : Stats.recent(CrateModel.MOST + 2).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }))); },
       get listen() { return listen || (listen = homeShelves.length ? homeShelves[0].items.slice(0, CrateModel.MOST + 1).map(itemRecord) : []); },
@@ -436,12 +436,16 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     setText($('pickSub'), artistName(picked.artist));
   }
 
+  function nothingYet() {
+    const note = emptyState('Nothing played yet', 'Songs you play stand here like records.', { label: 'Find a song', run: () => Search.focus() });
+    note.querySelector('button').classList.add('primary');
+    return note;
+  }
   function drawEmpty() {
     const slot = $('crateEmpty');
     slot.hidden = shown.mode !== 'empty';
     if (slot.hidden || slot.firstChild) return;
-    slot.append(emptyState('Nothing played yet', 'Songs you play stand here like records.', { label: 'Find a song', run: () => Search.focus() }));
-    slot.querySelector('button').classList.add('primary');
+    slot.append(nothingYet());
   }
 
   function words() {
@@ -613,11 +617,9 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       list.map((e) => e.key + e.title + (e.sub || '') + artOf(e) + drawn(e)).join(',')].join('|');
     if (now === tilesSig && tiles) return tiles;
     tilesSig = now;
-    const sec = make('section', 'homerow cratepls');
-    const head = make('div', 'rowhead');
-    head.append(make('h2', 'sec', 'Your playlists'));
+    let more = null;
     if (list.length > most) {
-      const more = make('button', 'textbtn', tilesAll ? 'Show fewer' : 'Show all');
+      more = make('button', 'textbtn', tilesAll ? 'Show fewer' : 'Show all');
       more.type = 'button';
       more.setAttribute('aria-expanded', String(tilesAll));
       more.addEventListener('click', () => {
@@ -626,8 +628,15 @@ const Crate = typeof document === 'undefined' ? null : (() => {
         const again = tiles.querySelector('.rowhead .textbtn');
         if (again) again.focus();
       });
-      head.append(more);
     }
+    tiles = tileSection(tilesAll ? list : list.slice(0, most), across, how, playingKey, more);
+    return tiles;
+  }
+
+  function tileSection(list, across, how, onKey, more) {
+    const sec = make('section', 'homerow cratepls');
+    const head = make('div', 'rowhead');
+    head.append(make('h2', 'sec', 'Your playlists'), ...(more ? [more] : []));
     sec.append(head);
     if (how === 'loading') {
       sec.setAttribute('aria-busy', 'true');
@@ -637,11 +646,10 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     } else if (how) sec.append(tilesEmpty(how === 'failed' ? 'failed' : ''));
     else {
       const grid = make('div', 'pltiles' + (across.cards ? ' cards' : ''));
-      grid.append(...list.slice(0, tilesAll ? list.length : most).map((e) => tile(e, e.key === playingKey)));
+      grid.append(...list.map((e) => tile(e, e.key === onKey)));
       sec.append(grid);
     }
     sec.style.setProperty('--pc', String(across.n));
-    tiles = sec;
     return sec;
   }
 
@@ -650,6 +658,58 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     if (!tiles || !tiles.isConnected) return;
     const on = playlistEntries().find(isPlayingFrom);
     if ((on ? on.key : '') !== playingKey) renderHomeRows();
+  }
+
+  // ---------- the small Home in "Customize Home" (homecustom.js) ----------
+  // The same crate and tiles for a Home this wide, standing still. The real ones aren't touched and nothing is
+  // asked for. `copy` gives a copy of a part of the page, its ids moved to data-was.
+  function previewTop(copy, width, height) {
+    const top = copy($('homeTop')), at = (id) => top.querySelector(`[data-was="${id}"]`);
+    const f = CrateModel.frontSize(width, height), now = CrateModel.stack(inputs(true)), x = now.front;
+    const crate = at('crate'), words = at('crateCap'), behind = at('crateBack'), pick = now.mode === 'pick';
+    const records = now.back.map((r) => ({ ...r, spotify: CrateModel.spotifyArt(r.art) }));
+    const spFront = !!x && CrateModel.spotifyArt(x.art);
+    top.style.setProperty('--f', f + 'px');
+    for (const el of [crate, words]) {
+      const live = !pick && !resuming && !!state.playing;
+      Object.entries({ loading: now.mode === 'loading', bare: now.mode === 'empty', pick, playing: live }).forEach(([c, on]) => el.classList.toggle(c, on));
+    }
+    crate.classList.remove('browsing', 'pulled', 'slides');
+    crate.classList.add('still');
+    crate.classList.toggle('spfront', spFront);
+    top.querySelectorAll('.heroart').forEach((e) => e.remove());
+    at('cratePick').hidden = !x;
+    at('cratePick').replaceChildren(...(x ? [coverNode(x, 544)] : []));
+    at('cratePlay').hidden = !pick || (!!x.entry && !x.entry.play);
+    at('crateSong').hidden = true;
+    at('cratePicked').hidden = !x;
+    at('pickTitle').textContent = x ? latinName(x.title) : '';
+    at('pickSub').textContent = x ? artistName(x.artist) : '';
+    const [line, name] = CrateModel.after(now, 0);
+    at('crateAfter').textContent = line;
+    at('crateNext').textContent = latinName(name);
+    at('crateEmpty').hidden = now.mode !== 'empty';
+    at('crateEmpty').replaceChildren(...(now.mode === 'empty' ? [nothingYet()] : []));
+    behind.replaceChildren(...CrateModel.layout(width, f, records, spFront).map((p, i) => {
+      const b = make('div', 'sleeve'), face = make('span', 'face'), sp = records[i].spotify;
+      face.append(coverNode(now.back[i], 480), ...(sp ? [] : [make('span', 'shade')]));
+      b.append(face);
+      b.classList.toggle('sp', sp);
+      b.classList.toggle('flat', !!(records[i + 1] && records[i + 1].spotify));
+      b.style.zIndex = String(19 - i);
+      b.style.setProperty('--dim', ((i + 1) * .07).toFixed(2));
+      b.style.setProperty('--under', (p.under * 100).toFixed(1) + '%');
+      b.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.size})`;
+      return b;
+    }));
+    top.querySelector('.herowrap').classList.toggle('flat', !!(records[0] && records[0].spotify));
+    return top;
+  }
+  function previewTiles(width) {
+    const list = playlistEntries(), across = CrateModel.columns(width), most = across.cards ? across.n : across.n * 2;
+    const how = list.length ? '' : lastStateSeen.signedIn && !offline && !Lists.get('playlists') ? 'loading' : 'none';
+    const on = list.find(isPlayingFrom);
+    return tileSection(list.slice(0, most), across, how, on ? on.key : '', list.length > most ? make('span', 'textbtn', 'Show all') : null);
   }
 
   // ---------- the window changing ----------
@@ -667,6 +727,8 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   return {
     render,
     playlists,
+    previewTop,
+    previewTiles,
     // The front sleeve pressed: true when it was a pick (nothing was playing), so there's no screen to open.
     front() {
       if (shown.mode !== 'pick') return false;

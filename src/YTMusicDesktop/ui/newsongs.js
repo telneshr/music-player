@@ -1,6 +1,6 @@
 'use strict';
 
-// "Find new songs too" (Settings > Appearance, under "Made by telnes"; off until switched on). A few artists
+// "Find new songs too" (Customize Home, under "Made by telnes"; off until switched on). A few artists
 // played often are looked up on YouTube Music, signed out (askSignedOut in player-bridge.js), for artists similar
 // to them, and a well-known song of some that were never played here is added. Once a day, about a dozen
 // requests, one after the other. YouTube sees those artists' names and nothing else of the listening stats.
@@ -59,12 +59,12 @@ const NewSongs = typeof document === 'undefined' ? null : (() => {
   const today = () => new Date().toLocaleDateString('sv');
   let busy = false, triedAt = -AGAIN_MS;
 
-  // Today's, once they're here; asks for them when they aren't.
-  function now() {
+  // Today's, once they're here; asks for them when they aren't. (`quiet`: only what's here, nothing is asked.)
+  function now(quiet) {
     if (!on()) return [];
     const kept = stored('newSongsFound', null);
     if (kept && kept.day === today()) return kept.songs;
-    if (!busy && !offline && !testCopy && performance.now() - triedAt > AGAIN_MS) find();
+    if (!quiet && !busy && !offline && !testCopy && performance.now() - triedAt > AGAIN_MS) find();
     return [];
   }
 
@@ -108,7 +108,7 @@ const NewSongs = typeof document === 'undefined' ? null : (() => {
       // (Switched off meanwhile, or YouTube didn't answer: what was found still counts, the rest waits an hour.)
       if (songs.length && on()) store('newSongsFound', { day, songs });
     } finally { busy = false; }
-    if (songs.length) Crate.render(true);
+    if (songs.length) { Crate.render(true); HomeCustom.refresh(); }
   }
 
   // From Spotify when it has the song, else from YouTube Music.

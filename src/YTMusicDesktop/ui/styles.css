@@ -583,17 +583,6 @@ input[data-volume]:active::-webkit-slider-thumb { width: 2px; }
 .skelcard .skelart { width: var(--sq); height: var(--sq); border-radius: 10px; }
 .skelcard .skelln { height: 12px; margin-top: 10px; border-radius: 6px; }
 .skelcard .skelln.short { width: 60%; margin-top: 8px; }
-.homepick .setpanel { margin-top: 8px; }
-.homepick .setrow { min-height: 52px; padding: 8px 0; }
-.homepick .addfrom { margin: 20px 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
-.homepick .movebtns { display: flex; align-items: center; gap: 4px; flex: none; }
-.homepick .ib.mv { width: 40px; height: 40px; }
-.homepick .mv .ic { width: 20px; height: 20px; }
-.homepick .mv.up .ic { rotate: 180deg; }
-.homepick .mv:disabled { opacity: .5; cursor: default; }
-.homepick .mv:disabled:hover { background: none; color: var(--text-2); }
-.homepick .setrow { flex-wrap: nowrap; gap: 12px; }
-.homepick .setname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tilegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 4px 16px; }
 .tilegrid .thumb { width: 60px; height: 60px; }
 
