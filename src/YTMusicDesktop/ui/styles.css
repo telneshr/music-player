@@ -18,9 +18,9 @@ h1, h2, p { margin: 0; }
    before the radius, and the thumb's own clear border adds them back) and the thumb sits 2 px further in
    from the edge. The bar is as wide as everywhere else, so nothing moves and it's as easy to drag.
    A new rounded box that scrolls belongs in these lists. */
-:is(.editor, .sdrop, .choicelist, .sleeppop)::-webkit-scrollbar-track { margin: 12px 0; }
+:is(.editor, .sdrop, .choicelist, .sleeppop, .hcview)::-webkit-scrollbar-track { margin: 12px 0; }
 body[data-playing=cards]:not(.biglyrics) .npl::-webkit-scrollbar-track { margin: 18px 0; }
-:is(.editor, .sdrop, .choicelist, .sleeppop)::-webkit-scrollbar-thumb,
+:is(.editor, .sdrop, .choicelist, .sleeppop, .hcview)::-webkit-scrollbar-thumb,
 body[data-playing=cards]:not(.biglyrics) .npl::-webkit-scrollbar-thumb { border-width: 4px 6px 4px 2px; border-radius: 4px 8px 8px 4px / 6px; }
 
 .app { display: grid; grid-template-columns: 92px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; overflow: hidden; }
