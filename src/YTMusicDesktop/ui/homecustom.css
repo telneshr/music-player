@@ -1,6 +1,8 @@
 /* "Customize Home" (homecustom.js): the options on the left, a small Home on the right. The small one is the real
    Home's own parts and styles, made smaller; only what's around it is styled here. */
 .homecust { width: min(1480px, calc(100vw - 48px)); height: min(960px, calc(100vh - 48px)); max-height: none; padding: 0; overflow: hidden; }
+/* (The window itself has the focus at first, else the whole left side would, with a ring around it.) */
+.homecust:focus-visible { outline: none; }
 .homecust[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .homecust > h2 { padding: 24px 28px 16px; }
 .homecust .editbtns { margin: 0; padding: 16px 28px 20px; border-top: 1px solid var(--line); }
@@ -25,7 +27,7 @@
 
 .hclist { position: relative; }
 .hcopts .setpanel.hclist { padding: 4px; }
-.hcrow { position: relative; display: flex; align-items: center; min-height: 48px; padding: 4px 12px 4px 4px; border-radius: 12px; }
+.hcrow { position: relative; display: flex; align-items: center; min-height: 48px; padding: 6px 12px 6px 4px; border-radius: 12px; }
 .hcrow.add { min-height: 48px; padding: 6px 8px 6px 12px; gap: 12px; }
 .hcrow .settext { flex: 1 1 0; gap: 2px; padding: 0 4px; }
 .hcrow.add .settext { padding: 0; }

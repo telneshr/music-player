@@ -49,3 +49,34 @@ test('the small Home is as wide as the real one, until that would be too small t
   assert.equal(M.fit(660, 760, 130).scale, .42); // (a low window)
   assert.equal(M.fit(400, 800, 400).scale, .5);
 });
+
+// Every choice there is, with everything that changes what's true about it.
+const each = (o) => Object.entries(o).reduce((all, [k, values]) => all.flatMap((x) => values.map((v) => ({ ...x, [k]: v }))), [{}]);
+const yes = [true, false];
+const EVERY = each({ covers: ['next', 'picks', 'own'], any: yes, mix: ['now', 'mix', 'old'], newSongs: yes, stats: yes, topAll: yes, spotify: yes });
+
+test('what stands under each part says what is chosen', () => {
+  for (const o of EVERY) {
+    const n = M.notes(o), all = JSON.stringify(o);
+    assert.equal(/YouTube Music/.test(n.covers), o.covers === 'picks' || (o.covers === 'own' && o.any && o.stats && o.newSongs), all);
+    assert.equal(/stays on this PC/.test(n.covers), o.covers === 'own' && o.any && o.stats && !o.newSongs, all);
+    assert.equal(/play next/.test(n.covers), o.covers === 'next' || !o.any || (o.covers === 'own' && !o.stats), all);
+    assert.equal(/not by telnes/.test(n.rows.listenAgain), o.covers === 'own', all);
+    assert.match(n.rows.listenAgain, /chosen by YouTube Music/, all);
+    assert.match(n.newSongs, o.newSongs ? /^Once a day/ : /^Off/, all);
+    assert.match(n.topAll, o.topAll ? /^On/ : /^Off/, all);
+    for (const k of ['topSongs', 'topArtists']) assert.match(n.rows[k], !o.stats ? /stats are off/ : o.topAll ? /most of all/ : /last 30 days/, all);
+    assert.equal(/Spotify/.test(n.rows.myLists), o.spotify, all);
+  }
+  const mixes = ['now', 'mix', 'old'].map((mix) => M.notes({ ...EVERY[0], mix }).mix);
+  assert.equal(new Set(mixes).size, 3);
+});
+
+test('each of those lines has its Croatian one', () => {
+  global.window = {};
+  for (const f of ['app', 'more', 'lyrics', 'common', 'home']) require(`../src/YTMusicDesktop/ui/lang-hr-${f}.js`);
+  const { exact } = global.window.TELNES_LANG.hr;
+  delete global.window;
+  const lines = new Set(EVERY.flatMap((o) => { const { rows, ...rest } = M.notes(o); return [...Object.values(rows), ...Object.values(rest)]; }));
+  for (const line of lines) assert.ok(exact[line], 'no Croatian for: ' + line);
+});

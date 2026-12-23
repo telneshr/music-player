@@ -728,6 +728,8 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     render,
     playlists,
     previewTop,
+    // Whether the covers chosen have songs to show (else the ones that play next stand there).
+    hasPicks: () => !!PICKS[settings.homeCovers] && PICKS[settings.homeCovers](true).length > 0,
     previewTiles,
     // The front sleeve pressed: true when it was a pick (nothing was playing), so there's no screen to open.
     front() {

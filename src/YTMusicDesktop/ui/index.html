@@ -903,7 +903,7 @@
   </form>
 </dialog>
 
-<dialog id="homeDialog" class="editor homecust" aria-labelledby="homeDialogH">
+<dialog id="homeDialog" class="editor homecust" aria-labelledby="homeDialogH" tabindex="-1">
   <h2 class="sec first" id="homeDialogH">Customize Home</h2>
   <div class="hcbody">
     <div class="hcopts" id="hcOpts">
@@ -919,7 +919,7 @@
           <p class="setdesc" id="homeCoversNote"></p>
         </div>
         <div class="setrow" id="ownMixRow" hidden>
-          <label class="settext" for="ownMix"><span class="setname">Songs telnes picks</span><span class="setdesc">How many are songs you play now, and how many you haven't heard in a while.</span></label>
+          <label class="settext" for="ownMix"><span class="setname">Songs telnes picks</span><span class="setdesc" id="ownMixNote">Songs you play now, and songs you haven't heard in a while.</span></label>
           <select id="ownMix" class="text">
             <option value="now">More of what I play now</option>
             <option value="mix">A mix of both</option>
@@ -927,7 +927,7 @@
           </select>
         </div>
         <label class="setrow hcswitch" id="newSongsRow" hidden>
-          <span class="settext"><span class="setname">Find new songs too</span><span class="setdesc">Once a day, telnes asks YouTube Music for artists similar to a few you play. It isn't told your account, but it sees those artists' names.</span></span>
+          <span class="settext"><span class="setname">Find new songs too</span><span class="setdesc" id="newSongsNote">Once a day, telnes asks YouTube Music for artists similar to a few you play. It isn't told your account, but it sees those artists' names.</span></span>
           <input class="switch" id="newSongs" type="checkbox">
         </label>
       </div>
@@ -936,7 +936,7 @@
       <div class="setpanel hclist" id="hcRows" role="list" aria-labelledby="hcRowsH"></div>
       <div class="setpanel hcall">
         <label class="setrow hcswitch">
-          <span class="settext"><span class="setname">Top songs and artists of all time</span><span class="setdesc">Off: only the last 30 days count.</span></span>
+          <span class="settext"><span class="setname">Top songs and artists of all time</span><span class="setdesc" id="hcAllNote">Off: only the last 30 days count.</span></span>
           <input class="switch" id="hcAll" type="checkbox">
         </label>
       </div>

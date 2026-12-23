@@ -36,7 +36,38 @@ const HomeCustomModel = (() => {
     return { width, scale: Math.min(1, room / width, Math.max(LEAST_SCALE, tall / GOOD_HEIGHT)) };
   }
 
-  return { mergeOrder, move, asItComes, fit };
+  // What stands under each part: where its songs come from, as things are chosen now. (homecustom.test.cjs goes
+  // through every choice, and checks that each line has its Croatian one.)
+  // o: { covers, any (that choice has songs to show), mix, newSongs, stats (being kept), topAll, spotify }
+  function notes(o) {
+    const still = 'Listening stats are off, so new plays don\'t change it.', own = o.covers === 'own';
+    const covers = {
+      next: () => 'The songs that play next. When none do, songs you played lately.',
+      picks: () => (o.any ? 'Songs from your Home on YouTube Music, and favourites you haven\'t heard in a while.' : 'YouTube Music has nothing here yet. Until then, the songs that play next.'),
+      own: () => (!o.stats ? 'Needs listening stats, which are off in Settings. Until then, the songs that play next.'
+        : !o.any ? 'Needs a few more songs you\'ve played. Until then, the songs that play next.'
+          : o.newSongs ? 'Learns from what you play and skip, and adds new songs from YouTube Music.'
+            : 'Learns from what you play and skip. That stays on this PC.'),
+    };
+    return {
+      covers: (covers[o.covers] || covers.next)(),
+      mix: { now: 'Mostly songs you play now, with some you haven\'t heard in a while.', old: 'Mostly songs you haven\'t heard in a while, with some you play now.' }[o.mix] || 'Songs you play now, and songs you haven\'t heard in a while.',
+      newSongs: (o.newSongs ? 'Once a day, telnes asks YouTube Music for artists similar to a few you play.' : 'Off: only songs you know. When on, telnes asks YouTube Music once a day for artists similar to a few you play.') + ' It isn\'t told your account, but it sees those artists\' names.',
+      topAll: o.topAll ? 'On: everything you\'ve played in telnes counts.' : 'Off: only the last 30 days count.',
+      rows: {
+        // (YouTube Music's own row whatever stands at the top, which isn't clear once telnes picks the covers.)
+        listenAgain: own ? 'Always chosen by YouTube Music, not by telnes.' : 'Songs you know, chosen by YouTube Music.',
+        recent: o.stats ? 'What you played last in telnes.' : still,
+        topSongs: !o.stats ? still : o.topAll ? 'The songs you\'ve played most of all.' : 'The songs you played most in the last 30 days.',
+        topArtists: !o.stats ? still : o.topAll ? 'The artists you\'ve played most of all.' : 'The artists you played most in the last 30 days.',
+        forgotten: o.stats ? 'Played often, but not in the last three weeks.' : still,
+        myLists: o.spotify ? 'Yours, mixed ones and those from Spotify.' : 'Yours and mixed ones.',
+        liked: 'The songs you liked on YouTube Music.',
+      },
+    };
+  }
+
+  return { mergeOrder, move, asItComes, fit, notes };
 })();
 if (typeof module !== 'undefined') module.exports = HomeCustomModel;
 
@@ -44,18 +75,13 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
   const M = HomeCustomModel;
   const dlg = $('homeDialog'), rows = $('hcRows'), more = $('hcMore'), view = $('hcView'), home = $('hcHome'), reset = $('hcReset');
   const NAMES = {
-    listenAgain: ['Listen again', 'Songs YouTube thinks you want to hear again.'],
-    recent: ['Recently played', 'Songs you played lately in telnes, newest first.'],
-    topSongs: ['Your top songs', 'The songs you played most, this month or of all time.'],
-    myLists: ['Your playlists', 'Your playlists, mixed playlists and Spotify playlists, as tiles.'],
-    forgotten: ['Not played lately', 'Songs you played often, but not in the last three weeks.'],
-    topArtists: ['Your top artists', 'The artists you played most, as round pictures.'],
-    liked: ['Liked songs', 'The songs you liked on YouTube Music.'],
-  };
-  const COVER_NOTES = {
-    next: 'The songs that play next.',
-    picks: 'Songs from your Home on YouTube Music.',
-    own: 'Learns from what you play and skip. That stays on this PC.',
+    listenAgain: 'Listen again',
+    recent: 'Recently played',
+    topSongs: 'Your top songs',
+    myLists: 'Your playlists',
+    forgotten: 'Not played lately',
+    topArtists: 'Your top artists',
+    liked: 'Liked songs',
   };
   const FEW = 6; // playlists to add shown at first
   let choice = null, changed = false, before = null, opened = new Set();
@@ -201,11 +227,15 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
   // ---------- the list of rows ----------
   const say = (text) => { $('hcSaid').textContent = text; };
   const nameOf = (k) => {
-    if (k in NAMES) return { name: NAMES[k][0] };
+    if (k in NAMES) return { name: NAMES[k], note: notesNow().rows[k] };
     const id = k.slice(3), item = k.startsWith('pl:') ? railItems.find((i) => browseIdOf(i) === id && !isHidden(i)) : null;
     const sp = k.startsWith('sp:') ? spotifyHomeLists().find((x) => x.id === id) : null;
     return item ? { name: item.title, own: true } : sp ? { name: sp.name, own: true, note: 'Spotify' } : k.startsWith('yt:') ? { name: id, own: true } : null;
   };
+  const notesNow = () => M.notes({
+    covers: $('homeCovers').value, any: Crate.hasPicks(), mix: $('ownMix').value, newSongs: $('newSongs').checked,
+    stats: Stats.on, topAll: choice.topAll, spotify: $('spotifyOn').checked,
+  });
   // Every row there is a place for, those not shown now included, in today's order.
   const everything = () => orderedKeys([...new Set([...choice.order, ...HOME_BUILTIN, ...homeKeys(choice)])], choice.order);
 
@@ -234,8 +264,7 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
     const id = 'hcSw' + [...key].map((c) => c.codePointAt(0).toString(36)).join('');
     const text = make('label', 'settext'), n = make('span', 'setname', name), d = make('span', 'setdesc', note || '');
     text.htmlFor = id;
-    (own ? n : text).title = own ? name : NAMES[key][1];
-    if (own) n.dataset.notr = '';
+    if (own) { n.title = name; n.dataset.notr = ''; }
     text.append(n, d);
     const up = button('ib hcmv up', 'expand', 'Move up', name), down = button('ib hcmv down', 'expand', 'Move down', name);
     const sw = make('input', 'switch');
@@ -255,9 +284,11 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
     el.append(grip, text, up, down, sw);
     return el;
   }
-  // The arrows that can't go further, and what to know about a row that's on but not to be seen.
+  // The arrows that can't go further, and what stands under each part as things are now.
   function mark() {
-    const all = [...rows.children];
+    const all = [...rows.children], notes = notesNow();
+    [['homeCoversNote', notes.covers], ['ownMixNote', notes.mix], ['newSongsNote', notes.newSongs], ['hcAllNote', notes.topAll]].forEach(([id, text]) => setText($(id), text));
+    more.querySelectorAll('[data-note]').forEach((d) => setText(d, notes.rows[d.dataset.note]));
     all.forEach((el, i) => {
       const on = isOn(el.dataset.key), note = (nameOf(el.dataset.key) || {}).note || '';
       el.classList.toggle('off', !on);
@@ -403,7 +434,9 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
       panel.append(...keys.slice(0, most).map((k) => {
         const { name, own } = nameOf(k), el = make('div', 'hcrow add'), text = make('span', 'settext'), n = make('span', 'setname', name);
         if (own) { n.dataset.notr = ''; n.title = name; }
-        text.append(n, make('span', 'setdesc', own ? '' : NAMES[k][1]));
+        const d = make('span', 'setdesc', own ? '' : nameOf(k).note);
+        if (!own) d.dataset.note = k;
+        text.append(n, d);
         const b = make('button', 'btn small', 'Add');
         b.type = 'button';
         b.setAttribute('aria-label', 'Add: ' + name);
@@ -472,10 +505,10 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
 
   // ---------- the covers at the top ----------
   function coversChanged() {
-    setText($('homeCoversNote'), COVER_NOTES[$('homeCovers').value] || '');
     if (!dlg.open) return;
     before = null;
     showReset();
+    mark();
     drawTop();
     view.scrollTo({ top: 0, behavior: calmMotion.matches ? 'auto' : 'smooth' });
   }
@@ -495,12 +528,12 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
     changed = false;
     before = null;
     opened = new Set();
-    coversChanged();
     drawList();
     [...document.images].forEach(learn);
     // (A message would else be hidden behind the dialog.)
     dlg.append($('toast'));
     dlg.showModal();
+    dlg.focus({ preventScroll: true });
     $('hcOpts').scrollTop = view.scrollTop = 0;
     drawAll();
     mark();
@@ -517,6 +550,18 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
   });
   $('homeCustomize').addEventListener('click', open);
   $('homeDialogDone').addEventListener('click', () => dlg.close());
+  // A click beside the window closes it too: only one that starts and ends there, so not the end of a drag, and not
+  // the one that puts away an open list of choices.
+  let besideFrom = false;
+  function beside(e) {
+    const r = dlg.getBoundingClientRect();
+    return e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+  }
+  dlg.addEventListener('pointerdown', (e) => { besideFrom = !e.button && beside(e) && !dlg.querySelector(':popover-open'); }, true);
+  dlg.addEventListener('click', (e) => {
+    if (besideFrom && beside(e)) dlg.close();
+    besideFrom = false;
+  });
 
-  return { refresh() { if (dlg.open) drawTop(); } };
+  return { refresh() { if (dlg.open) { mark(); drawTop(); } } };
 })();
