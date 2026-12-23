@@ -1456,12 +1456,17 @@ function spotifyFirst(item, e, always = false) {
   if (spotifyAsk) clearTimeout(spotifyAsk.timer);
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   const id = 'sf' + (++spotifyAskTurn);
-  spotifyAsk = { id, item, e, artist, dur: lengthIn(item.time) || lengthIn(item.subtitle) || 0, playing: false };
+  const [q, ...more] = spotifyWords(item.title, artist);
+  spotifyAsk = { id, item, e, artist, dur: lengthIn(item.time) || lengthIn(item.subtitle) || 0, playing: false, more };
   spotifyAsk.timer = setTimeout(() => spotifyFallBack(id), 7000);
-  send('spotifyFind', 0, JSON.stringify({ q: `${coreTitleWords(item.title)} ${artist.split(/\s*,\s*/)[0]}`.slice(0, 200), id }));
+  send('spotifyFind', 0, JSON.stringify({ q, id }));
   return true;
 }
 const coreTitleWords = (t) => String(t).replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, '').trim() || String(t);
+// What to look for on Spotify, one after the other until the song is found: its name, then a second name in
+// brackets ("Hello Neighbor Song (Get Out)" is "Get Out" there).
+const spotifyWords = (title, artist) => [coreTitleWords(title), ...secondNames(title)]
+  .map((name) => `${name} ${String(artist || '').split(/\s*,\s*/)[0]}`.slice(0, 200).trim());
 function spotifyFallBack(id) {
   if (!spotifyAsk || spotifyAsk.id !== id) return;
   const e = spotifyAsk.e;
@@ -1486,6 +1491,13 @@ const isLiveOne = (title, album) => /[([][^)\]]*\blive\b|\s[-–—]\s+(?:.*\s)?
 const besideName = (t) => [...String(t || '').matchAll(/[([]([^)\]]*)[)\]]|\s[-–—]\s+(.*)$/g)].map((m) => m[1] || m[2] || '').join(' ');
 const RECORDING = /\b(remix(?:es|ed)?|acoustic|instrumental|karaoke|slowed|sped|speed|nightcore|reverb|unplugged|demo|cover|extended|(?:anime|tv) size)\b/gi;
 const recordingWords = (t) => (besideName(t).match(RECORDING) || []).map((w) => w.toLowerCase().replace(/^remix.*/, 'remix').replace('speed', 'sped'));
+// Another name the song has, in brackets: not a guest, what it's from, or which recording it is.
+const NOT_A_NAME = /^(?:feat|ft|featuring|with|w|from|by|prod|produced|inspired|theme)\b|\b(?:live|version|edit|mix|video|audio|visuali[sz]er|lyrics?|remaster(?:ed)?|soundtrack|ost|part|pt|vol|bonus|explicit|clean|mono|stereo)\b/i;
+const secondNames = (t) => [...String(t || '').matchAll(/[([]([^)\]]*)[)\]]/g)].map((m) => m[1].trim())
+  .filter((n) => foldName(n).length > 2 && titleWords(n).length && !NOT_A_NAME.test(n) && !n.match(RECORDING)).slice(0, 2);
+// (Uploads named that way often have something spoken or shown before or after the song: Hello Neighbor Song
+// is 4:22, Get Out on Spotify 4:03.)
+const SECOND_NAME_LONGER = 30;
 // The whole title's words, without the guests and what says nothing about which recording it is.
 const PLAIN_WORD = /^(?:official|video|audio|lyrics?|lyric|music|remaster(?:ed)?|version|single|album|hd|hq|\d{4})$/;
 const titleWords = (t) => String(t || '').replace(TITLE_GUEST, ' ').normalize('NFKD').toLowerCase().replace(/[’'`]/g, '').replace(/\p{M}/gu, '')
@@ -1509,16 +1521,17 @@ function singerMissing(artist, title, x) {
 function spotifyHits(found, item, artist, dur) {
   const core = coreTitle(item.title), mine = artistsOf(artist), live = isLiveOne(item.title, albumOfItem(item));
   const asked = recordingWords(item.title);
-  const named = (found || []).filter((x) => coreTitle(x.title) === core
+  const second = secondNames(item.title).map(coreTitle), bySecond = (x) => coreTitle(x.title) !== core;
+  const named = (found || []).filter((x) => (!bySecond(x) || second.includes(coreTitle(x.title)))
     && artistsOf(x.artists.join(', ')).some((n) => mine.includes(n))
     && (live || !isLiveOne(x.title, x.albumName)) && ((dur && x.dur) || !live || isLiveOne(x.title, x.albumName))
     && recordingWords(x.title).every((w) => asked.includes(w)) && ((dur && x.dur) || asked.every((w) => recordingWords(x.title).includes(w)))
-    && (!dur || !x.dur || Math.abs(x.dur - dur) <= 3));
+    && (!dur || !x.dur || Math.abs(x.dur - dur) <= 3 || (bySecond(x) && dur > x.dur && dur - x.dur <= SECOND_NAME_LONGER)));
   const alone = named.filter((x) => !hasOtherGuest({ artist, title: item.title }, x.artists.join(', '), x.title));
   const near = (alone.length || mine.length > 1 ? alone : named)
     .map((x, i) => ({ x, i, missing: singerMissing(artist, item.title, x), apart: titleApart(item.title, x.title) }))
     .filter((c) => !c.missing || (dur && c.x.dur))
-    .sort((a, b) => a.missing - b.missing || a.apart - b.apart || a.i - b.i);
+    .sort((a, b) => a.missing - b.missing || bySecond(a.x) - bySecond(b.x) || a.apart - b.apart || a.i - b.i);
   const same = near.map((c) => c.x);
   const album = albumWords(albumOfItem(item)), bare = albumWords(coreTitle(albumOfItem(item)));
   const first = (album && (same.find((x) => albumWords(x.albumName) === album)
@@ -1529,7 +1542,14 @@ function onSpotifyFound(m) {
   const a = spotifyAsk;
   if (!a || a.id !== m.id || a.playing) return;
   const hit = spotifyHit(m.found, a.item, a.artist, a.dur);
-  if (!hit) { spotifyFallBack(a.id); return; }
+  if (!hit) {
+    if (m.unavailable || !a.more.length) { spotifyFallBack(a.id); return; }
+    clearTimeout(a.timer);
+    const id = a.id = 'sf' + (++spotifyAskTurn);
+    a.timer = setTimeout(() => spotifyFallBack(id), 7000);
+    send('spotifyFind', 0, JSON.stringify({ q: a.more.shift(), id }));
+    return;
+  }
   a.playing = true;
   clearTimeout(a.timer);
   a.timer = setTimeout(() => spotifyFallBack(a.id), 15000);
@@ -1552,18 +1572,20 @@ function addToSpotifyQueue(item, next) {
   const artist = artistOfItem(item);
   if (!item.title || !artist) { toast(`Spotify is playing, and ${item.title || 'this'} can't be looked for there.`); return; }
   const id = 'sq' + (++spotifyQueueTurn);
-  const ask = { item, artist, next, dur: lengthIn(item.time) || lengthIn(item.subtitle) || 0 };
+  const [q, ...more] = spotifyWords(item.title, artist);
+  const ask = { item, artist, next, dur: lengthIn(item.time) || lengthIn(item.subtitle) || 0, more };
   ask.timer = setTimeout(() => spotifyQueueDone(id, false, 'noAnswer'), 20000);
   spotifyQueueAsks.set(id, ask);
   toast(`Adding to Spotify's queue: ${item.title}`, true);
-  send('spotifyFind', 0, JSON.stringify({ q: `${coreTitleWords(item.title)} ${artist.split(/\s*,\s*/)[0]}`.slice(0, 200), id }));
+  send('spotifyFind', 0, JSON.stringify({ q, id }));
 }
 // True when the answer was for one of these.
 function onSpotifyQueueFound(m) {
   const a = spotifyQueueAsks.get(m.id);
   if (!a) return false;
   const hit = spotifyHit(m.found, a.item, a.artist, a.dur);
-  if (!hit) spotifyQueueDone(m.id, false, 'notOnSpotify');
+  if (!hit && !m.unavailable && a.more.length) send('spotifyFind', 0, JSON.stringify({ q: a.more.shift(), id: m.id }));
+  else if (!hit) spotifyQueueDone(m.id, false, 'notOnSpotify');
   else send('spotifyQueue', 0, JSON.stringify({ album: hit.album, track: hit.track, title: hit.title, id: m.id }));
   return true;
 }
@@ -2539,17 +2561,20 @@ function onSpotifySaveFound(m) {
 // A YouTube Music song looked for on Spotify, then its list there.
 async function spotifyForSong(ctx, sec, song) {
   sec.loading();
-  const q = `${coreTitleWords(song.title)} ${String(song.artist || '').split(/\s*,\s*/)[0]}`.slice(0, 200).trim();
-  if (!q || !song.artist) { sec.note('Not found on Spotify.'); return; }
-  const m = await spotifyTurn(ctx, () => new Promise((resolve) => {
-    const id = 'sv' + (++spotifyFindTurn);
-    const timer = setTimeout(() => { spotifyFinds.delete(id); resolve(null); }, 25000);
-    spotifyFinds.set(id, (x) => { clearTimeout(timer); resolve(x); });
-    send('spotifyFind', 0, JSON.stringify({ q, id }));
-  }));
-  if (savePop !== ctx || !m) return;
-  if (m.unavailable) { sec.el.remove(); placeSavePop(); return; }
-  const hits = spotifyHits(m.found, { title: song.title, album: song.album ? { name: song.album } : null }, song.artist, song.dur);
+  if (!song.title || !song.artist) { sec.note('Not found on Spotify.'); return; }
+  let hits = [];
+  for (const q of spotifyWords(song.title, song.artist)) {
+    const m = await spotifyTurn(ctx, () => new Promise((resolve) => {
+      const id = 'sv' + (++spotifyFindTurn);
+      const timer = setTimeout(() => { spotifyFinds.delete(id); resolve(null); }, 25000);
+      spotifyFinds.set(id, (x) => { clearTimeout(timer); resolve(x); });
+      send('spotifyFind', 0, JSON.stringify({ q, id }));
+    }));
+    if (savePop !== ctx || !m) return;
+    if (m.unavailable) { sec.el.remove(); placeSavePop(); return; }
+    hits = spotifyHits(m.found, { title: song.title, album: song.album ? { name: song.album } : null }, song.artist, song.dur);
+    if (hits.length) break;
+  }
   if (!hits.length) { sec.note('Not found on Spotify.'); return; }
   const refOf = (h) => ({ album: h.album, track: h.track || '', title: h.title });
   const others = hits.slice(1).filter((h, i, l) => h.album !== hits[0].album && l.findIndex((x) => x.album === h.album) === i).slice(0, 3);

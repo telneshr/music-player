@@ -858,7 +858,7 @@ public partial class MainWindow : Window
     }
 
     // For the visualizers' levels while Spotify plays: as evenOut in bridge/volume.js.
-    double EvenOut => Volume > 0 ? 0.5 / Math.Pow(Volume / 100, 3) : 1;
+    double EvenOut => Volume > 0 ? 0.5 / (Volume / 100) : 1;
 
     // From the interface (from: ""), or a page's own slider: the other page follows.
     void SetVolume(double v, string from)

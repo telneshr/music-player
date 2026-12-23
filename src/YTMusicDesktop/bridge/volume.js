@@ -1,9 +1,10 @@
 // The volume on a player page. telnes keeps one volume (0-100, MainWindow.xaml.cs) and both player pages
 // get this, joined in front of their bridge, so a song sounds as loud from one as from the other:
-// - The sound itself is set here, on the element that plays, by the same curve on both pages. Left to the
-//   pages, the same number was far quieter on Spotify's (its curve is cubic, YouTube's is straight), each
-//   new song could bring back the page's own volume, and YouTube turned loud songs down (Shape of You by
-//   6 dB), which Spotify's page doesn't.
+// - The sound itself is set here, on the element that plays, the same on both pages. Left to the pages, the
+//   same number was far quieter on Spotify's (its curve is cubic, YouTube's is straight), each new song
+//   could bring back the page's own volume, and YouTube turned loud songs down (Shape of You by 6 dB),
+//   which Spotify's page doesn't. It's the straight one, as telnes' slider always was: with the cubic one
+//   20 could barely be heard (2026-12-23).
 // - The page's own slider shows the same number, and moving it moves telnes' volume too.
 //
 // io: now() ms; setGain(0-1): how loud the element plays; page(): the page's own slider, 0-100 (null: not
@@ -17,7 +18,7 @@ const telnesVolume = (io) => {
   let pushedAt = -Infinity, tries = 0, fresh = false; // fresh: changed since the page's slider was last set
   let synced = false; // the page's slider has settled on `level`, so another number there is a change
 
-  const gain = (v) => Math.pow(Math.min(100, Math.max(0, v)) / 100, 3);
+  const gain = (v) => Math.min(100, Math.max(0, v)) / 100;
   const apply = () => { if (level != null) io.setGain(gain(level) * fade); };
   const near = (at) => Math.abs(at - level) <= NEAR;
   function push() {

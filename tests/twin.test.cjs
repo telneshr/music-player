@@ -151,3 +151,19 @@ test('"no twin" is asked again after a day', async () => {
   await page({ kept }).youTubeTwin(playing);
   assert.equal(page.asked, 2);
 });
+
+test('a song Spotify has under the name in brackets (Hello Neighbor Song (Get Out), 2026-12-23)', () => {
+  const { spotifyHits } = page();
+  const hit = (found, title, artist, dur) => (spotifyHits(found, { title }, artist, dur)[0] || {}).track;
+  const row = (track, title, artists, dur) => ({ track, title, artists, dur, album: 'a' + track, albumName: title });
+  const found = [row('other', 'Get Out', ['Caleb Hyles'], 241), row('right', 'Get Out', ['Dagames'], 243), row('else', 'Meet Thy Maker', ['Dagames'], 263)];
+  assert.equal(hit(found, 'Hello Neighbor Song (Get Out)', 'DAGames', 262), 'right');
+  // The first name still wins, and a length too far off is another recording.
+  assert.equal(hit([...found, row('own', 'Hello Neighbor Song', ['Dagames'], 262)], 'Hello Neighbor Song (Get Out)', 'DAGames', 262), 'own');
+  assert.equal(hit(found, 'Hello Neighbor Song (Get Out)', 'DAGames', 330), undefined);
+  assert.equal(hit(found, 'Hello Neighbor Song (Get Out)', 'DAGames', 200), undefined);
+  // What's in brackets is mostly no name at all.
+  for (const [title, name] of [['Paper Boats (Live)', 'Live'], ['Paper Boats (Radio Edit)', 'Radio Edit'], ['Paper Boats (feat. Ana)', 'Ana'], ['Paper Boats [Official Video]', 'Official Video'], ['Paper Boats (Remix)', 'Remix']]) {
+    assert.equal(hit([row('no', name, ['Demo Band'], 200)], title, 'Demo Band', 200), undefined, title);
+  }
+});

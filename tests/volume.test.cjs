@@ -36,7 +36,7 @@ test('until telnes says the volume, the page is left alone', () => {
 test('after a start the page takes telnes’ volume, not the other way round', () => {
   const p = make({ page: 3 });
   p.v.set(60);
-  close(p.gain, 0.216);
+  close(p.gain, 0.6);
   p.run(5000);
   assert.equal(p.page, 60);
   assert.deepEqual(p.moved, []);
@@ -48,7 +48,7 @@ test('a new song that brings the page’s own loudness gets telnes’ again', ()
   p.run(3000);
   p.gain = 1;
   p.run(100);
-  close(p.gain, 0.125);
+  close(p.gain, 0.5);
 });
 
 test('the same number is as loud on both pages', () => {
@@ -64,7 +64,7 @@ test('moving the page’s slider moves telnes’ volume', () => {
   p.page = 80.4;
   p.run(100);
   assert.deepEqual(p.moved, [80]);
-  close(p.gain, 0.512);
+  close(p.gain, 0.8);
   p.run(3000);
   assert.deepEqual(p.moved, [80]);
   assert.equal(p.set.length, 1); // (only the 50 at the start)
@@ -83,7 +83,7 @@ test('a page that changes its number by itself is put back', () => {
 test('dragging telnes’ slider: the page gets a few numbers and ends on the last', () => {
   const p = make({ lag: 1400 });
   for (let v = 1; v <= 40; v++) { p.v.set(v); p.t += 25; }
-  close(p.gain, 0.064);
+  close(p.gain, 0.4);
   assert.ok(p.set.length <= 5, p.set.length + ' pushes');
   p.run(6000);
   assert.equal(p.page, 40);
@@ -116,11 +116,11 @@ test('the sleep timer turns the sound down, never the number', () => {
   p.run(3000);
   p.v.fade(0.5);
   p.run(500);
-  close(p.gain, 0.0625);
+  close(p.gain, 0.25);
   assert.equal(p.v.level, 50);
   assert.equal(p.page, 50);
   p.v.fade(1);
-  close(p.gain, 0.125);
+  close(p.gain, 0.5);
 });
 
 test('levels for the visualizers are the same at any volume, and never endless', () => {
