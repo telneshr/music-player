@@ -526,6 +526,15 @@
       rows = [];
       await wait(250);
     }
+    // (Until the list stands still: read as soon as its first row was there, the song asked for could be
+    // missing from it, or come after another one.)
+    for (let i = 0, seen = ''; i < 6 && rows.length && turn === findTurn; i++) {
+      const now = rows.length + ' ' + sign(rows);
+      if (now === seen) break;
+      seen = now;
+      await wait(200);
+      if (location.pathname === path) rows = listed();
+    }
     if (turn !== findTurn) return;
     const found = rows.slice(0, 8).map((r) => {
       const t = r.querySelector('a[href*="/track/"]'), al = r.querySelector('a[href*="/album/"]');

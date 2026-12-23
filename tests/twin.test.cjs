@@ -95,6 +95,28 @@ test('a concert recording is not played for the studio song, whose guest only Sp
   for (const a of ['Live Your Life', 'Long Live', 'Alive', 'We Live Here']) assert.deepEqual(tracks([hit('x', 'Paper Boats', ['Demo Band'], 204, a)], 'Paper Boats'), ['x'], a);
 });
 
+test('the recording asked for is the one taken from Spotify, in whatever order it lists them', () => {
+  const { spotifyHits } = page();
+  const hit = (track, title, artists, dur) => ({ track, title, artists, dur, albumName: 'Album ' + track });
+  const both = ['Demo Band', 'Other'], one = ['Demo Band'];
+  const list = [hit('solo', 'Paper Boats', one, 242), hit('radio', '(All Those) Paper Boats - Radio Version', both, 243),
+    hit('tv', 'Paper Boats (feat. Other) - TV Version', one, 239), hit('slow', '(All Those) Paper Boats - Slowed Down', both, 271),
+    hit('edit', 'Paper Boats - Radio Edit', one, 254), hit('remix', 'Paper Boats - Remix', one, 250)];
+  const orders = (l) => (l.length < 2 ? [l] : l.flatMap((x, i) => orders([...l.slice(0, i), ...l.slice(i + 1)]).map((r) => [x, ...r])));
+  const first = (l, title, artist, dur = 0) => (spotifyHits(l, { title }, artist, dur)[0] || {}).track;
+  for (const l of orders(list)) {
+    assert.equal(first(l, '(All Those) Paper Boats [Radio Version]', 'Demo Band & Other'), 'radio');
+    assert.equal(first(l, 'Paper Boats', 'Demo Band'), 'solo');
+    assert.equal(first(l, 'Paper Boats (Radio Edit)', 'Demo Band'), 'edit');
+    assert.equal(first(l, 'Paper Boats [Remix]', 'Demo Band'), 'remix');
+  }
+  // Without the right one there: none, and it plays from YouTube Music.
+  assert.equal(first([list[0], list[4]], '(All Those) Paper Boats [Radio Version]', 'Demo Band & Other'), undefined);
+  assert.equal(first([list[0]], 'Paper Boats (Acoustic)', 'Demo Band'), undefined);
+  assert.equal(first([list[0]], 'Paper Boats (Live)', 'Demo Band'), undefined);
+  assert.equal(first([list[0]], 'Paper Boats (Official Video)', 'Demo Band', 243), 'solo');
+});
+
 test('app.js and plsync.js decide the same about guests', () => {
   const { hasOtherGuest } = page();
   const songs = [solo, jid, song('Demo Band', 'Paper Boats'), song('Demo Band', 'Paper Boats (feat. Other)'),

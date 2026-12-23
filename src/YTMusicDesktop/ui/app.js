@@ -1480,18 +1480,45 @@ function spotifyHit(found, item, artist, dur) {
 // A recording from a concert, by its title or album ("Song (Live)", "Song - Live at ...", "Live from ...").
 const isLiveOne = (title, album) => /[([][^)\]]*\blive\b|\s[-–—]\s+(?:.*\s)?live\b/i.test(title || '')
   || /^live$|\blive (?:at|from)\b|^live (?:in|on)\b|[([:–—-]\s*live\b|\bunplugged\b|\bin concert\b/i.test(album || '');
-// Every release of the song Spotify showed, the song's own album first.
+// What a title says beside the name itself (in brackets, after " - "), and the words there that make it
+// another recording.
+const besideName = (t) => [...String(t || '').matchAll(/[([]([^)\]]*)[)\]]|\s[-–—]\s+(.*)$/g)].map((m) => m[1] || m[2] || '').join(' ');
+const RECORDING = /\b(remix(?:es|ed)?|acoustic|instrumental|karaoke|slowed|sped|speed|nightcore|reverb|unplugged|demo|cover|extended|(?:anime|tv) size)\b/gi;
+const recordingWords = (t) => (besideName(t).match(RECORDING) || []).map((w) => w.toLowerCase().replace(/^remix.*/, 'remix').replace('speed', 'sped'));
+// The whole title's words, without the guests and what says nothing about which recording it is.
+const PLAIN_WORD = /^(?:official|video|audio|lyrics?|lyric|music|remaster(?:ed)?|version|single|album|hd|hq|\d{4})$/;
+const titleWords = (t) => String(t || '').replace(TITLE_GUEST, ' ').normalize('NFKD').toLowerCase().replace(/[’'`]/g, '').replace(/\p{M}/gu, '')
+  .split(/[^\p{L}\p{N}]+/u).filter((w) => w && !PLAIN_WORD.test(w));
+const titleApart = (a, b) => { const x = new Set(titleWords(a)), y = new Set(titleWords(b)); return [...x].filter((w) => !y.has(w)).length + [...y].filter((w) => !x.has(w)).length; };
+// Is someone who sings in this song missing from the one found? (Of a song with one artist named, only a guest in its title counts.)
+function singerMissing(artist, title, x) {
+  const known = foldName(x.artists.join(' ') + ' ' + x.title);
+  const named = [...String(title).matchAll(TITLE_GUEST)].map((m) => m[1] || m[2] || m[3]);
+  if (artistsOf(artist).length > 1) named.push(artist);
+  return named.join(' ').normalize('NFC').split(/[^\p{L}\p{N}]+/u).map(foldName).some((w) => w.length > 1 && !JOINING.test(w) && !known.includes(w));
+}
+// Every release of the song Spotify showed, the best match first: the song's own album, then the one whose
+// whole title is nearest, then as Spotify lists them. "(When You Gonna) Give It Up to Me [Radio Version]" with
+// Keyshia Cole played "Give It Up to Me" without her, from another album (2026-12-23): with what's in brackets
+// left out they have the same name. Without a length to go by, a song missing one of the singers, or that
+// isn't the recording asked for (a remix, a live one), isn't taken at all.
 // Never a concert recording for a song that isn't one. And a guest only Spotify names is let through when
 // a single artist is all that's said of the song and Spotify has it no other way: "Got 2 Luv U" by "Sean
 // Paul" is "Got 2 Luv U (feat. Alexis Jordan)" there, and "Live at The Palm Room" played (2026-12-23).
 function spotifyHits(found, item, artist, dur) {
   const core = coreTitle(item.title), mine = artistsOf(artist), live = isLiveOne(item.title, albumOfItem(item));
+  const asked = recordingWords(item.title);
   const named = (found || []).filter((x) => coreTitle(x.title) === core
     && artistsOf(x.artists.join(', ')).some((n) => mine.includes(n))
-    && (live || !isLiveOne(x.title, x.albumName))
+    && (live || !isLiveOne(x.title, x.albumName)) && ((dur && x.dur) || !live || isLiveOne(x.title, x.albumName))
+    && recordingWords(x.title).every((w) => asked.includes(w)) && ((dur && x.dur) || asked.every((w) => recordingWords(x.title).includes(w)))
     && (!dur || !x.dur || Math.abs(x.dur - dur) <= 3));
   const alone = named.filter((x) => !hasOtherGuest({ artist, title: item.title }, x.artists.join(', '), x.title));
-  const same = alone.length || mine.length > 1 ? alone : named;
+  const near = (alone.length || mine.length > 1 ? alone : named)
+    .map((x, i) => ({ x, i, missing: singerMissing(artist, item.title, x), apart: titleApart(item.title, x.title) }))
+    .filter((c) => !c.missing || (dur && c.x.dur))
+    .sort((a, b) => a.missing - b.missing || a.apart - b.apart || a.i - b.i);
+  const same = near.map((c) => c.x);
   const album = albumWords(albumOfItem(item)), bare = albumWords(coreTitle(albumOfItem(item)));
   const first = (album && (same.find((x) => albumWords(x.albumName) === album)
     || same.find((x) => albumWords(coreTitle(x.albumName || '')) === bare))) || same[0];
