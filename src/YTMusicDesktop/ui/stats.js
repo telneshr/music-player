@@ -36,7 +36,7 @@ const Stats = (() => {
   let data = stored('stats', null) || empty();
   let on = stored('statsOn', true);
   let period = 7;
-  let lastId = '', lastPos = 0, lastAt = 0, session = 0, counted = false, savedAt = 0, dirty = false;
+  let lastId = '', lastPos = 0, lastDur = 0, lastAt = 0, session = 0, counted = false, savedAt = 0, dirty = false;
 
   const dayKey = (d = new Date()) => d.toLocaleDateString('sv');
 
@@ -101,19 +101,29 @@ const Stats = (() => {
     archive();
   }
 
+  // Left for another song while it was playing, before it counted as played: skipped. Only noticed while Home's
+  // covers are "Made by telnes" (ownpicks.js), the one thing that uses it.
+  function noteSkip() {
+    const song = data.songs[lastId];
+    if (!song || !lastAt || counted || session < 2 || lastDur - lastPos < 15 || stored('homeCovers', 'next') !== 'own') return;
+    song.k = (song.k || 0) + 1;
+    dirty = true;
+  }
+
   // A song counts as played after 30 seconds, or half of it if it's shorter than a minute.
   function note(s) {
     if (!on || !s.id || !s.title) return;
     const now = performance.now();
     const restarted = s.id === lastId && s.pos < 5 && lastPos > s.pos + 5;
     if (s.id !== lastId || restarted) {
-      if (s.id !== lastId) save();
+      if (s.id !== lastId) { noteSkip(); save(); }
       lastId = s.id;
       session = 0;
       counted = false;
       lastAt = 0;
     }
     lastPos = s.pos;
+    lastDur = s.dur || 0;
     if (s.playing && lastAt) {
       const passed = Math.min((now - lastAt) / 1000, 2);
       const song = data.songs[s.id] || (data.songs[s.id] = { t: s.title, a: s.artist, art: '', ar: [], s: 0, p: 0 });
@@ -200,7 +210,7 @@ const Stats = (() => {
       if (!twin) return true;
       twin.s += x.s;
       twin.p += x.p;
-      if ('late' in x) { twin.late += x.late; twin.last = Math.min(twin.last, x.last); }
+      if ('late' in x) { twin.late += x.late; twin.k += x.k; twin.last = Math.min(twin.last, x.last); }
       return false;
     });
   }
@@ -284,6 +294,25 @@ const Stats = (() => {
       .filter((x) => x.p >= 3 && x.song.t && !heard.has(x.id) && !(lately.get(nameOf(x.song).core) || []).some((n) => sameSong(n, nameOf(x.song))))
       .sort((a, b) => b.p - a.p || b.s - a.s).slice(0, max)
       .map((x) => ({ id: x.id, title: x.song.t, artist: x.song.a || '', art: x.song.art || '', artists: linksOf(x.song) }));
+  }
+
+  // Every song with what "Made by telnes" goes by: its plays, those of the last 30 days, its skips, and how many
+  // days ago it was heard (999: before the days kept here).
+  function taste() {
+    const today = Date.parse(dayKey() + 'T12:00:00'), lately = new Map();
+    Object.keys(data.days).forEach((d) => {
+      const ago = Math.round((today - Date.parse(d + 'T12:00:00')) / 86400000);
+      Object.entries(data.days[d]).forEach(([id, [, p]]) => {
+        const e = lately.get(id) || { last: 999, late: 0 };
+        lately.set(id, { last: Math.min(e.last, ago), late: e.late + (ago < 30 ? p : 0) });
+      });
+    });
+    return joined(Object.entries(data.songs).filter(([, song]) => song.t)
+      .map(([id, song]) => ({ id, song, s: song.s, p: song.p, k: song.k || 0, last: 999, late: 0, ...lately.get(id) })))
+      .map((x) => ({
+        id: x.id, title: x.song.t, artist: x.song.a || '', names: (x.song.ar || []).map((a) => a.name).filter(Boolean),
+        art: x.song.art || '', artists: linksOf(x.song), plays: x.p, late: x.late, skips: x.k, last: x.last,
+      }));
   }
 
   // Most played first (songs and artists), for Home: this month (days = 30) or all time (days = 0). A song
@@ -446,5 +475,5 @@ const Stats = (() => {
   }));
   window.addEventListener('beforeunload', save);
 
-  return { note, render, save, handOver, takeOver, recent, top, forgotten, counter, since, songs: () => data.songs, get on() { return on; } };
+  return { note, render, save, handOver, takeOver, recent, top, forgotten, taste, counter, since, songs: () => data.songs, get on() { return on; } };
 })();

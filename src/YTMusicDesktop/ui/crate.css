@@ -21,17 +21,17 @@
 .nosong .crate.pick #cratePlay { background: var(--accent); color: var(--ink); pointer-events: auto; }
 
 .sleeve { position: absolute; left: 0; top: 0; width: var(--f); height: var(--f); padding: 0; transform-origin: 0 0; background: none; transition: transform .7s var(--ease), opacity .45s ease; }
-.face { position: absolute; inset: 0; display: block; overflow: hidden; border-radius: 22px; background: var(--panel); transition: translate .2s var(--ease); }
+.face { position: absolute; inset: 0; display: block; overflow: hidden; border-radius: 22px; background: var(--panel); transform-origin: 0 100%; transition: translate .2s var(--ease), rotate .2s var(--ease); }
 /* Each record behind is darker than the one before, and shaded where it slips under it. */
 .sleeve .shade { position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(0, 0, 0, .7) var(--under, 0%), transparent calc(var(--under, 0%) + 26%)), rgba(0, 0, 0, var(--dim, 0)); transition: opacity .2s ease; pointer-events: none; }
 /* The one pointed at slides out whole (crate.js). Where there's no room for that, it only lifts. */
 .crate.browsing .sleeve { transition-duration: .34s; }
 .sleeve.out .shade { opacity: 0; }
-/* Pulled out like a record: to the right first, then down a little. The words under it make room. */
-.crate { --drop: 34px; }
-.sleeve.out .face { translate: 0 calc(var(--drop) / var(--size, 1)); transition: translate .32s var(--ease) .18s; }
+/* Pulled out like a record from a shelf: to the right first, then its right side tips down, as the lower left
+   corner still rests there. The words under it make room. */
+.sleeve.out .face { rotate: 5deg; transition: rotate .34s var(--ease) .14s; }
 .cratethen { transition: translate .2s var(--ease); }
-.crate.pulled + .cratecap .cratethen { translate: 0 26px; transition: translate .32s var(--ease) .18s; }
+.crate.pulled + .cratecap .cratethen { translate: 0 26px; transition: translate .34s var(--ease) .14s; }
 .crate:not(.slides) .sleeve:is(:hover, :focus-visible) .shade { opacity: 0; }
 .crate:not(.slides) .sleeve:is(:hover, :focus-visible) .face { translate: 0 -14px; }
 .sleeve:focus-visible { outline: none; }

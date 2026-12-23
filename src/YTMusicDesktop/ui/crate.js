@@ -128,8 +128,8 @@ const CrateModel = (() => {
   function after(crate, i) {
     const x = crate.back[(i || 1) - 1];
     if (crate.next === 'queue' || crate.next === 'mix') return x ? [i > 1 ? `In ${i} songs` : 'Next', x.title] : ['', ''];
-    if (i && x) return [FROM_WHERE[crate.next] || '', x.title];
-    if (crate.next === 'picks') return ['Recommended', ''];
+    if (i && x) return [x.why || FROM_WHERE[crate.next] || '', x.title];
+    if (crate.next === 'picks') return [x && x.why ? '' : 'Recommended', '']; // ("Made by telnes" isn't said on Home: the user's wish)
     return [crate.next === 'last' ? 'Last song in the queue' : '', ''];
   }
 
@@ -218,7 +218,20 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     return picks;
   }
 
-  const PICKS = { picks: recommended };
+  // "Made by telnes": worked out on this PC from the listening stats (ownpicks.js). One list for the day.
+  let ownFor = null, ownDay = '', own = [];
+  function madeHere() {
+    if (typeof Stats === 'undefined' || !Stats.on) return [];
+    const sp = $('spotifyOn').checked, day = new Date().toLocaleDateString('sv') + (sp ? '' : ' without Spotify');
+    if (own.length && ownFor === Stats.songs() && ownDay === day) return own;
+    own = OwnPicks.choose(Stats.taste().filter((x) => (sp || !isSpotifyId(x.id)) && !hiddenFromHome(x)), day, CrateModel.MOST + 2).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }));
+    ownFor = Stats.songs();
+    ownDay = day;
+    return own;
+  }
+  // (With new songs between them, when those are switched on: newsongs.js.)
+  const withNew = () => { const known = madeHere(), fresh = known.length ? NewSongs.now() : []; return fresh.length ? NewSongsModel.mix(known, fresh) : known; };
+  const PICKS = { picks: recommended, own: withNew };
 
   function inputs() {
     const song = playingSong();
@@ -266,6 +279,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     else if (x.from === 'mix') Mixes.jumpTo(x.at);
     else if (x.entry) x.entry.open();
     else if (x.item) { const e = entryOfItem(x.item); (browseIdOf(x.item) ? e.open : e.play)(); }
+    else if (x.isNew) NewSongs.play(x);
     else songEntry(x).play();
   }
 
@@ -381,7 +395,6 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     standing.forEach((b, i) => {
       const p = places[i];
       b.classList.toggle('out', places !== rest && i === at);
-      b.style.setProperty('--size', p.size);
       b.style.setProperty('--under', (p.under * 100).toFixed(1) + '%');
       b.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${p.size})`;
     });
@@ -487,6 +500,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   $('homeCovers').addEventListener('change', () => {
     settings.homeCovers = $('homeCovers').value;
     store('homeCovers', settings.homeCovers);
+    if (settings.homeCovers === 'own' && !madeHere().length) toast(Stats.on ? 'Made by telnes needs a few more songs. Until then the covers show what\'s up next.' : 'Made by telnes needs listening stats, which are turned off in Settings.');
   });
 
   const startPick = () => {
