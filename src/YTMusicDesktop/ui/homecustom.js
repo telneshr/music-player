@@ -230,7 +230,7 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
   // ---------- the list of rows ----------
   const say = (text) => { $('hcSaid').textContent = text; };
   const nameOf = (k) => {
-    if (k in NAMES) return { name: NAMES[k], note: notesNow().rows[k] };
+    if (k in NAMES) return { name: k === 'listenAgain' && !Crate.listenAgain().length ? listenTitle() : NAMES[k], note: notesNow().rows[k] };
     const id = k.slice(3), item = k.startsWith('pl:') ? railItems.find((i) => browseIdOf(i) === id && !isHidden(i)) : null;
     const sp = k.startsWith('sp:') ? spotifyHomeLists().find((x) => x.id === id) : null;
     return item ? { name: item.title, own: true } : sp ? { name: sp.name, own: true, note: 'Spotify' } : k.startsWith('yt:') ? { name: id, own: true } : null;

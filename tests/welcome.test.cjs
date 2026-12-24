@@ -85,3 +85,14 @@ test('Home says "Listen again" only to somebody who has listened: without an acc
   assert.match(app, /homeRow\(listenTitle\(\), songsFirst/);
   assert.match(read('ui/homecustom.js'), /key === 'listenAgain'\) return \{ title: listenTitle\(\)/);
 });
+
+test('back in telnes without having signed in, YouTube Music\'s page comes back too', () => {
+  // (Google's page takes its place, and without it nothing can be searched or played.)
+  const leave = read('MainWindow.xaml.cs').match(/void LeavePage\(\)\s+\{[^}]+\}/)[0];
+  assert.ok(leave.indexOf('LeaveSignIn();') > 0 && leave.indexOf('LeaveSignIn();') < leave.indexOf('ShowPage(false)'), 'before ShowPage, which forgets which page was asked for');
+  assert.match(read('FirstStart.cs'), /if \(askedPage == "youtube" \|\| \(!AtMusic && !AtConsent\)\) \{ pageComing = true; Player\.CoreWebView2\?\.Navigate\(Home\);/);
+  // What is searched or pressed before it is there waits for its first word, instead of being lost.
+  const cs = read('MainWindow.xaml.cs');
+  assert.match(cs, /if \(pageComing && cmd is "fetch" or "play"\) \{ held\.Add/);
+  assert.match(cs, /if \(type == "state"\)\s+\{\s+if \(pageComing\) PageCame\(\);/);
+});

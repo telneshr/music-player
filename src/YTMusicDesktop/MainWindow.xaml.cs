@@ -430,6 +430,7 @@ public partial class MainWindow : Window
     void LeavePage()
     {
         if (!signedIn && accountKnown && !welcomeWaits) GoWithout(true);
+        LeaveSignIn();
         ShowPage(false);
         SendAccount();
     }
@@ -475,6 +476,7 @@ public partial class MainWindow : Window
         if (type == "volume") { PageVolume(root, "youtube"); return; }
         if (type == "state")
         {
+            if (pageComing) PageCame();
             AskedVolume(root, "youtube");
             var now = root.GetProperty("signedIn").GetBoolean();
 #if DEBUG
@@ -888,7 +890,9 @@ public partial class MainWindow : Window
                 // A song pressed in Up next is in the queue of the page playing.
                 if (cmd == "jump" && SpotifyPlays) { Spotify.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id })); return; }
                 if (cmd is "play" or "jump" or "jumpAuto") Spotify.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "playDrop" }));
-                Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
+                var asked = JsonSerializer.Serialize(new { cmd, value, id });
+                if (pageComing && cmd is "fetch" or "play") { held.Add((DateTime.UtcNow, asked)); return; }
+                Player.CoreWebView2.PostWebMessageAsJson(asked);
                 return;
         }
     }

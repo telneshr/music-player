@@ -40,6 +40,7 @@ public partial class MainWindow
         if (!hadData) Mark(WelcomeFile, true);
         welcomeWaits = File.Exists(WelcomeFile);
         withoutAccount = File.Exists(NoAccountFile);
+        pageComing = OwnScreensFirst;
     }
 
     void Mark(string file, bool on)
@@ -115,6 +116,28 @@ public partial class MainWindow
         // Signed in, or the question about cookies answered: back to telnes.
         if (askedPage == "consent" || (askedPage == "youtube" && signedIn)) { askedPage = ""; if (pageOpen && !spotifyPage) ShowPage(false); }
         if (first || changed) { ShowSignBar(); SendAccount(); }
+    }
+
+    /// <summary>Back in telnes without having signed in: Google's page took the place of YouTube Music's, which
+    /// does the searching and playing, so that one comes back.</summary>
+    void LeaveSignIn()
+    {
+        if (signedIn && AtMusic) return;
+        if (askedPage == "youtube" || (!AtMusic && !AtConsent)) { pageComing = true; Player.CoreWebView2?.Navigate(Home); }
+    }
+
+    // telnes' own screens stand there while YouTube Music's page is still on its way: a search or a song pressed
+    // then would reach no page and be lost. It waits, as long as the screens wait for an answer (LOAD_WAIT_MS).
+    bool pageComing;
+    readonly List<(DateTime At, string Json)> held = [];
+
+    /// <summary>The page's first word: it's there, and knows who is signed in.</summary>
+    void PageCame()
+    {
+        pageComing = false;
+        foreach (var (at, json) in held)
+            if (DateTime.UtcNow - at < TimeSpan.FromSeconds(25)) Player.CoreWebView2?.PostWebMessageAsJson(json);
+        held.Clear();
     }
 
     void OnSpotifyAccount()
