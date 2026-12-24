@@ -48,7 +48,14 @@ const SeekBar = (() => {
     input.addEventListener('focus', () => { bar.focus = input.matches(':focus-visible'); kick(); });
     input.addEventListener('blur', set('focus', false));
     input.addEventListener('input', kick);
-    const letGo = () => { if (bar.held) { bar.held = false; kick(); } };
+    const letGo = () => {
+      if (!bar.held) return;
+      bar.held = false;
+      kick();
+      // (A small ring where it was let go. The mini player has none.)
+      const p = Number(input.value) / (Number(input.max) || 1);
+      if (typeof Motion !== 'undefined' && !input.disabled) Motion.ripple(canvas, HANDLE_W / 2 + p * (bar.w - HANDLE_W), bar.fill || theme);
+    };
     addEventListener('pointerup', letGo);
     addEventListener('pointercancel', letGo);
   }

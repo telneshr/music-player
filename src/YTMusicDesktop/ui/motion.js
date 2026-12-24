@@ -365,6 +365,18 @@ const Motion = (() => {
 
   // A button whose picture just changed: it settles into place.
   const pop = (el) => shown(el) && play(el, [{ scale: .8, opacity: .5 }, { scale: 1, opacity: 1 }], { duration: SOFT });
+  // Repeat, switched: a small turn. (Shuffle settles, as `pop`.)
+  const turn = (el) => shown(el) && play(el, [{ rotate: '-50deg' }, { rotate: '0deg' }], { duration: PAGE });
+  // Where a seek bar was let go: one small ring that goes. (seekbar.js; it takes the bar's colour.)
+  function ripple(canvas, x, colour) {
+    if (calm.matches) return;
+    const ring = document.createElement('span');
+    ring.className = 'seekring';
+    ring.style.left = x + 'px';
+    ring.style.background = colour;
+    canvas.parentElement.append(ring);
+    play(ring, [{ opacity: .4, scale: .4 }, { opacity: 0, scale: 1 }], { duration: PAGE }, () => ring.remove());
+  }
   // Something that just came on screen by itself: a bar, a figure.
   const rise = (el, delay = 0) => play(el, ROW_RISE, { duration: SOFT, delay, fill: 'backwards' });
 
@@ -404,7 +416,7 @@ const Motion = (() => {
 
   gate();
   return {
-    calm, get off() { return off(); }, screen, inSight, snapshot, pressedCover, findCover, connect, list, leaving, drag, fade, refresh, reveal, cover, song, lit, glide, pop, rise, room,
+    calm, get off() { return off(); }, screen, inSight, snapshot, pressedCover, findCover, connect, list, leaving, drag, fade, refresh, reveal, cover, song, lit, glide, pop, turn, ripple, rise, room,
     setOn(v) { on = !!v; gate(); },
     setLight(v) { light = !!v; gate(); },
   };

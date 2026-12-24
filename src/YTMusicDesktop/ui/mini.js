@@ -52,7 +52,7 @@ function applyLine(m) {
   names = m.names || null;
   offset = m.offset || 0;
   words = [];
-  const line = $('line');
+  const line = $('line'), was = line.textContent;
   line.className = 'miniline';
   if (m.status != null) {
     line.classList.add('plain');
@@ -71,6 +71,8 @@ function applyLine(m) {
     line.replaceChildren(...parts);
   }
   $('next').textContent = m.next || '';
+  // The new line is there at once, as before, and only comes up softly. (Its words fill by the clock.)
+  if (!still && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches && line.textContent !== was) [line, $('next')].forEach((e) => e.animate([{ opacity: .3 }, { opacity: 1 }], { duration: 160, easing: 'ease' }));
 }
 
 // The words fill 30 times a second while it plays (as in the lyrics), and the time and the slider's

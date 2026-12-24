@@ -1111,6 +1111,7 @@ function applyState(s) {
     });
     Downloads.refreshCurrent();
   }
+  const repeatTurned = state.repeat !== undefined && s.repeat !== state.repeat;
   state.repeat = s.repeat;
   const repeating = s.repeat === 'ONE' || s.repeat === 'ALL';
   all('[data-repeat]').forEach((b) => {
@@ -1118,6 +1119,7 @@ function applyState(s) {
     b.setAttribute('aria-pressed', String(repeating));
     nameButton(b, s.repeat === 'ONE' ? 'Repeat: this song' : s.repeat === 'ALL' ? 'Repeat: this queue' : 'Repeat: off');
     setIcon(b.querySelector('svg'), s.repeat === 'ONE' ? 'repeat-one' : 'repeat');
+    if (repeatTurned) Motion.turn(b.querySelector('svg'));
   });
   all('[data-repeat-one]').forEach((e) => { e.hidden = s.repeat !== 'ONE'; });
   $('repeatFlag').hidden = s.repeat !== 'ONE';
@@ -1234,6 +1236,9 @@ function updateControls(s, dj) {
 function fillSlider(input) {
   const min = Number(input.min), max = Number(input.max);
   input.style.setProperty('--p', (max > min ? (Number(input.value) - min) / (max - min) * 100 : 0) + '%');
+  // (The speaker beside a volume slider shows as many waves: motion.css.)
+  const vol = input.closest('.vol');
+  if (vol) vol.dataset.level = Number(input.value) <= min ? 0 : Number(input.value) < 50 ? 1 : 2;
 }
 
 // The room behind the Playing and album screens takes its colour from the cover showing there.
@@ -1300,6 +1305,7 @@ function showShuffle() {
   if (state.shuffle) shuffleAsked = 0;
   const on = state.shuffle || performance.now() < shuffleAsked;
   all('[data-shuffle]').forEach((b) => {
+    if (b.hasAttribute('aria-pressed') && b.classList.contains('active') !== on) Motion.pop(b.querySelector('svg'));
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', String(on));
     nameButton(b, on ? 'Shuffle: on' : 'Shuffle: off');

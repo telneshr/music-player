@@ -12,7 +12,15 @@
 @media (prefers-reduced-motion: no-preference) {
   .app { animation-duration: var(--page); }
   .nav.on .ic { animation-duration: var(--soft); }
-  [data-iplay], [data-ipause], #iplay, #ipause, .addrow .t2 .ic { animation: settle var(--quick) ease; }
+  .addrow .t2 .ic { animation: settle var(--quick) ease; }
+  /* Play and pause turn into each other: one goes as the other comes, in the same place. */
+  .pb { display: grid; place-items: center; }
+  .pb > svg { grid-area: 1 / 1; }
+  :is([data-iplay], [data-ipause], #iplay, #ipause) { animation: none; transition: opacity var(--quick) ease, scale var(--soft) var(--ease), display var(--quick) allow-discrete; }
+  :is([data-iplay], [data-ipause], #iplay, #ipause)[hidden] { opacity: 0; scale: .5; }
+  @starting-style { :is([data-iplay], [data-ipause], #iplay, #ipause):not([hidden]) { opacity: 0; scale: .5; } }
+  .volfar, .volnear { transition: opacity var(--soft) ease; }
+  .search::-webkit-search-cancel-button { transition: opacity var(--quick) ease; }
   .saverow.flip .tick { animation: settle var(--soft) var(--ease); }
   .menu { animation: menuin var(--soft) var(--ease), fadein var(--quick) ease; }
   .editor[open] { animation: dialogin var(--page) var(--ease), fadein var(--soft) ease; }
@@ -31,10 +39,11 @@
 
   /* Menus, lists of choices and windows fade away. They are closed at once all the same: what fades can't be
      clicked or typed in, and the click goes to what's behind it. */
-  .menu, .savepop, .choicelist, .sleeppop, .editor, .editor::backdrop {
+  .sdrop { transform-origin: top; animation: menuin var(--soft) var(--ease), fadein var(--quick) ease; }
+  .menu, .savepop, .sdrop, .choicelist, .sleeppop, .editor, .editor::backdrop {
     transition: opacity var(--quick) ease, display var(--quick) allow-discrete, overlay var(--quick) allow-discrete;
   }
-  :is(.menu, .savepop)[hidden], :is(.choicelist, .sleeppop):not(:popover-open), .editor:not([open]) { opacity: 0; pointer-events: none; interactivity: inert; }
+  :is(.menu, .savepop, .sdrop)[hidden], :is(.choicelist, .sleeppop):not(:popover-open), .editor:not([open]) { opacity: 0; pointer-events: none; interactivity: inert; }
   .editor:not([open])::backdrop { opacity: 0; pointer-events: none; }
 }
 /* What fades away keeps its layout on the way: these are laid out only while open in their own sheets (a test
@@ -43,6 +52,13 @@
 #plLinkDialog { flex-direction: column; }
 .sleeppop { flex-direction: column; gap: 12px; }
 .leaving { z-index: 1; pointer-events: none; }
+.seekring { position: absolute; top: 50%; width: 28px; height: 28px; margin: -14px; border-radius: 50%; pointer-events: none; }
+
+/* The speaker's waves come and go with the volume. */
+.volfar { opacity: var(--far, 1); }
+.volnear { opacity: var(--near, 1); }
+.vol[data-level="1"] { --far: 0; }
+.vol[data-level="0"] { --far: 0; --near: 0; }
 
 @keyframes settle { from { scale: .8; opacity: .4; } }
 

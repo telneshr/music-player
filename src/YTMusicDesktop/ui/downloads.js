@@ -86,10 +86,14 @@ const Downloads = (() => {
   }
 
   // ---------- showing it around the app ----------
-  function setButton(b, state, labels) {
+  function setButton(b, id, state, labels) {
+    // (It has just finished, before their eyes: the arrow becomes a check mark.)
+    const finished = b.shownId === id && b.classList.contains('dlbusy') && state === 'done';
+    b.shownId = id;
     b.classList.toggle('active', state === 'done');
     b.classList.toggle('dlbusy', state === 'busy' || state === 'paused');
     setIcon(b.querySelector('svg'), state === 'done' ? ICON.done : state === 'failed' ? ICON.retry : ICON.get);
+    if (finished) Motion.pop(b.querySelector('svg'));
     const label = labels[state || 'none'];
     b.title = label;
     b.setAttribute('aria-label', label);
@@ -106,7 +110,7 @@ const Downloads = (() => {
     if (!id) return;
     const now = listState(id), text = $('detailDownload').querySelector('span');
     text.textContent = !now ? 'Download' : now.state === 'done' ? 'Downloaded' : now.state === 'failed' ? 'Try again' : `Downloading ${now.done} of ${now.total}`;
-    setButton($('detailDownload'), now ? now.state : '', {
+    setButton($('detailDownload'), id, now ? now.state : '', {
       none: 'Download', done: 'Downloaded. Press to remove', failed: 'Download failed. Press to try again',
       busy: now && now.total ? `Downloading ${now.done} of ${now.total}. Press to remove` : 'Downloading. Press to remove', paused: 'Download paused. Press to remove',
     });
@@ -115,7 +119,7 @@ const Downloads = (() => {
   function refreshCurrent() {
     // (A Spotify song: its twin on YouTube Music, once found.)
     const id = currentItem().id;
-    setButton($('npDownload'), stateOfSong(id), {
+    setButton($('npDownload'), id, stateOfSong(id), {
       none: 'Download', done: 'Downloaded. Press to remove', failed: 'Download failed. Press to try again', busy: 'Downloading. Press to remove', paused: 'Download paused. Press to remove',
     });
   }

@@ -9,7 +9,7 @@ const vm = require('node:vm');
 
 const ui = path.join(__dirname, '../src/YTMusicDesktop/ui');
 const read = (f) => fs.readFileSync(path.join(ui, f), 'utf8').replace(/\r\n/g, '\n');
-const MOVES = new Set(['opacity', 'translate', 'scale', 'transform', 'offset']);
+const MOVES = new Set(['opacity', 'translate', 'scale', 'rotate', 'transform', 'offset']);
 
 // A page with just enough in it: elements in a column, 56 px each.
 function page({ reduced = false, hidden = false } = {}) {
@@ -62,7 +62,8 @@ const YT = 'https://lh3.googleusercontent.com/a', YT2 = 'https://lh3.googleuserc
 // Everything motion.js can be asked for. Gives what the page looks like at the end.
 async function all(p) {
   const { Motion, El, body, document } = p, list = column(p, 'abcd');
-  Motion.screen(new El()); Motion.fade(new El()); Motion.pop(new El()); Motion.rise(new El());
+  Motion.screen(new El()); Motion.fade(new El()); Motion.pop(new El()); Motion.turn(new El()); Motion.rise(new El());
+  const seek = new El('seek'), canvas = new El('canvas'); seek.append(canvas); Motion.ripple(canvas, 40, 'red');
   document.named = [new El()]; Motion.song();
   Motion.reveal(Object.assign(new El(), { matches: () => true, firstElementChild: new El() }));
   Motion.list(() => list.children, () => list.kids[1].remove());
@@ -217,6 +218,22 @@ test("the left bar's mark glides from page to page, one at a time, and is not le
   assert.equal(marks().length, 0);
   p.Motion.setOn(false); const n = p.started.length; go(a); go(b);
   assert.equal(p.started.length, n);
+});
+test('the ring where a seek bar was let go is gone after a moment', () => {
+  const p = page(), seek = new p.El('seek'), canvas = new p.El('canvas'); seek.append(canvas);
+  p.Motion.ripple(canvas, 40, 'red');
+  assert.equal(seek.kids.length, 2);
+  p.started.at(-1).finish();
+  assert.equal(seek.kids.length, 1);
+});
+test("the speaker's waves are apart in the drawing, and follow every volume slider", () => {
+  const page = read('index.html'), app = read('app.js');
+  assert.match(page, /<symbol id="i-volume"[^>]*><path class="volfar"[^>]*\/><path class="volnear"/);
+  const fill = app.match(/function fillSlider\(input\) \{[\s\S]*?\n\}/)[0], levels = [];
+  const vol = { dataset: {} }, input = { min: '0', max: '100', style: { setProperty() {} }, closest: () => vol };
+  const fillSlider = vm.runInNewContext('(' + fill + ')');
+  for (const value of ['0', '1', '49', '50', '100']) { fillSlider({ ...input, value }); levels.push(vol.dataset.level); }
+  assert.deepEqual(levels, [0, 1, 1, 2, 2]);
 });
 test('on again, what came in long ago does not come in once more', () => {
   const p = page(), ended = [];
