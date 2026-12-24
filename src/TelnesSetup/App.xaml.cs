@@ -30,7 +30,7 @@ public partial class App : Application
         Args = e.Args;
         WebView2.PretendMissing = Has("--no-webview2");
         var exe = Process.GetCurrentProcess().MainModule!.FileName;
-        var target = Arg("--target") ?? Installer.DefaultTarget;
+        var target = Path.GetFullPath(Arg("--target") ?? Installer.DefaultTarget);
 
         // Removing telnes from its own folder: run from a copy in the temporary folder instead, so this
         // program isn't in the way of deleting the folder it's in.

@@ -112,6 +112,7 @@ static class Installer
     /// closed at once (the button said so).</summary>
     public static void Install(Payload payload, string target, Choices choices, bool test, bool updating, string setupExe, Action<double, string> progress)
     {
+        StepOut();
         var parent = Path.GetDirectoryName(Path.GetFullPath(target))!;
         Directory.CreateDirectory(parent);
         var fresh = target + ".new";
@@ -158,6 +159,11 @@ static class Installer
         if (!test) Register(target, payload.Version ?? InstalledVersion(target) ?? "", choices);
         progress(1, "Done");
     }
+
+    /// <summary>Leaves the folder setup was started in. Started by telnes, that is telnes' own folder when it was
+    /// opened from its shortcut, and Windows doesn't let a folder be renamed or removed while a program is "in" it:
+    /// the update failed with "A file couldn't be written" (found 2026-12-24, in 1.1.0 to 1.3.0).</summary>
+    static void StepOut() => Environment.CurrentDirectory = Path.GetTempPath();
 
     static void CopyProgram(string from, string to)
     {
@@ -228,6 +234,7 @@ static class Installer
     /// <summary>Removes telnes. keepData: the sign-in, settings and downloads stay for a later install.</summary>
     public static void Uninstall(string target, bool keepData, bool test, Action<double, string> progress)
     {
+        StepOut();
         progress(0.1, "Closing telnes");
         CloseTelnes(target, test, TimeSpan.Zero);
         progress(0.3, "Removing telnes");
