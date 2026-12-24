@@ -104,6 +104,7 @@ public partial class MainWindow
     void SendSpotify()
     {
         if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotify", on = spotifyOn }));
+        SendAccount();
     }
 
     // A page on screen fills the window; off it, it sits past the window's left edge, still running.
@@ -159,7 +160,7 @@ public partial class MainWindow
 #endif
         AskedVolume(root, "spotify");
         var now = root.TryGetProperty("signedIn", out var si) && si.ValueKind == JsonValueKind.True;
-        if (now != spotifySignedIn) { spotifySignedIn = now; Log("spotify signedIn " + now); }
+        if (now != spotifySignedIn) { spotifySignedIn = now; Log("spotify signedIn " + now); OnSpotifyAccount(); }
         if (!spotifyLangNoted && root.TryGetProperty("lang", out var lg) && lg.ValueKind == JsonValueKind.String && lg.GetString() is { Length: > 0 and < 20 } lang && !lang.StartsWith("en", StringComparison.OrdinalIgnoreCase))
         {
             spotifyLangNoted = true;

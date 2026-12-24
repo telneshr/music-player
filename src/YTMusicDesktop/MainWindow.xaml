@@ -3,6 +3,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="telnes" Width="1200" Height="800" Background="#121212">
+    <DockPanel>
+    <!-- Above a page brought up to sign in: what to do there (FirstStart.cs). -->
+    <Border x:Name="SignBar" DockPanel.Dock="Top" Background="#1d1d1f" BorderBrush="#2b2b2e" BorderThickness="0,0,0,1" Padding="24,14" Visibility="Collapsed">
+        <TextBlock x:Name="SignLine" Foreground="#f4f4f5" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+    </Border>
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
@@ -22,7 +27,7 @@
                 <Path Data="M 14.5,25 Q 24,22 32.5,26.2" Stroke="#121212" StrokeThickness="2.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                 <Path Data="M 16,30.6 Q 24,28.4 30.5,31.6" Stroke="#121212" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
             </Grid>
-            <Button Content="Go back" Click="OnBackClick" Cursor="Hand" Width="72" Height="40"
+            <Button x:Name="PageBackButton" Content="Go back" Click="OnBackClick" Cursor="Hand" Width="72" Height="40"
                     Foreground="#111111" FontWeight="Bold" FontSize="12">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
@@ -43,4 +48,5 @@
         <wv2:WebView2 x:Name="Spotify" Grid.Column="1" Visibility="Collapsed" />
         <wv2:WebView2 x:Name="Ui" Grid.Column="0" Grid.ColumnSpan="2" Visibility="Hidden" />
     </Grid>
+    </DockPanel>
 </Window>

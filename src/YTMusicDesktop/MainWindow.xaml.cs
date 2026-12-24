@@ -38,6 +38,7 @@ public partial class MainWindow : Window
 #if DEBUG
         // A graphics test runs apart from the real app, with its own (signed-out) browser data.
         if (GfxTest != null) return Path.Combine(Path.GetTempPath(), "telnes-gfx");
+        if (FreshDir != null && Environment.GetCommandLineArgs().Contains("--probe")) return Path.GetFullPath(FreshDir);
 #endif
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YTMusicDesktop");
     }
@@ -160,11 +161,14 @@ public partial class MainWindow : Window
         LoadDrawMode();
         uiLight = drawMode == "on";
         if (!hadData) MarkMoved();
+        ReadFirstStart(hadData);
         var moving = File.Exists(MovedFile) ? null : await ReadOldUiData(env);
+        player.NavigationCompleted += (_, _) => SendAccount(); // (Google may ask about cookies first)
         await StartUi(moving);
         player.Navigate(Home);
+        if (OwnScreensFirst) ShowPage(false);
         await StartSpotify(env);
-        ShowPage(true);
+        if (!OwnScreensFirst) ShowPage(true);
 #if DEBUG
         if (GfxTest != null) { signedIn = true; ShowPage(false); }
 #endif
@@ -390,9 +394,9 @@ public partial class MainWindow : Window
     {
         pageOpen = open;
         spotifyPage = open && spotify && spotifyOn;
-        // Sign-in needs the page; without an account there is nothing for the interface to show.
-        var mustSignIn = !signedIn && !spotifyPage;
-        PageBack.Visibility = open && !mustSignIn ? Visibility.Visible : Visibility.Collapsed;
+        if (open && uiReady) stateKnown = true; // (a page asked for has Windows' own title bar: see UpdateOwnBar)
+        PageBack.Visibility = open && BackWorks ? Visibility.Visible : Visibility.Collapsed;
+        ShowSignBar();
         YouTubeMark.Visibility = spotifyPage ? Visibility.Collapsed : Visibility.Visible;
         SpotifyMark.Visibility = spotifyPage ? Visibility.Visible : Visibility.Collapsed;
         // The pages move off-screen rather than being hidden, so they keep running like visible pages.
@@ -406,14 +410,23 @@ public partial class MainWindow : Window
         UpdateOwnBar();
     }
 
-    void OnBackClick(object sender, RoutedEventArgs e) => ShowPage(false);
+    void OnBackClick(object sender, RoutedEventArgs e) => LeavePage();
 
-    // Esc on the official page returns to the interface; while signing in there's nothing to return to.
+    // From the first moment the interface can be shown, signed in or not (see FirstStart.cs).
+    bool BackWorks => uiReady && (signedIn || spotifyPage || accountKnown || OwnScreensFirst);
+    void LeavePage()
+    {
+        if (!signedIn && accountKnown && !welcomeWaits) GoWithout(true);
+        ShowPage(false);
+        SendAccount();
+    }
+
+    // Esc on the official page returns to the interface.
     void OnPreviewKey(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Escape || !pageOpen || (!signedIn && !spotifyPage)) return;
+        if (e.Key != Key.Escape || !pageOpen || !BackWorks) return;
         e.Handled = true;
-        ShowPage(false);
+        LeavePage();
     }
 
     // ---------- timing the words by AI (AiListen.cs, AiTiming.cs) ----------
@@ -454,12 +467,14 @@ public partial class MainWindow : Window
 #if DEBUG
             if (GfxTest != null) now = true; // (the interface must show, though nobody is signed in there)
 #endif
-            if (now != signedIn)
+            var news = now != signedIn;
+            if (news)
             {
                 Log("signedIn " + now);
                 signedIn = now;
-                if (!spotifyPage) ShowPage(!signedIn);
+                if (!spotifyPage && !(OwnScreensFirst && !now)) ShowPage(!signedIn);
             }
+            if (news || !accountKnown || askedPage.Length > 0) OnAccount(news);
             // A song started here takes over from Spotify's page; until then, this page's state isn't shown.
             if (Started(ref youTubePlayed, root.GetProperty("playing").GetBoolean()))
             {
@@ -578,6 +593,8 @@ public partial class MainWindow : Window
                 if (!updateTimerOn) { updateTimerOn = true; StartUpdateChecks(); }
                 SendStartup();
                 SendSpotify();
+                SendAccount();
+                if (pageOpen && accountKnown) ShowPage(true); // (it can go back now)
                 SendAiDev();
                 SendDiscord();
                 SendDrawMode();
@@ -734,6 +751,12 @@ public partial class MainWindow : Window
                 return;
             case "showSpotify":
                 ShowPage(true, true);
+                return;
+            case "signIn": // on the service's own page: "youtube", "spotify", or "consent" (see FirstStart.cs)
+                _ = AskOnPage(id);
+                return;
+            case "welcomeDone":
+                EndWelcome();
                 return;
             case "setResume":
                 resumeSong?.Dispose();
@@ -1841,6 +1864,7 @@ public partial class MainWindow : Window
         // that way and the app crashed when opened from the tray after closing it to the tray
         // (2026-12-15/16). Opening it here is meant to take the focus anyway.
         ShowActivated = true;
+        trayNote?.Close();
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
@@ -1851,7 +1875,9 @@ public partial class MainWindow : Window
         SavePlace();
         if (quitting) return;
         e.Cancel = true;
+        var seen = IsVisible;
         Hide();
+        if (seen) TellTray();
     }
 
     // Without Microsoft's WebView2 Runtime there's nothing to show, so say what's missing instead of
@@ -1877,6 +1903,7 @@ public partial class MainWindow : Window
             catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception) { Log("update start failed " + e.GetType().Name); }
         }
         quitting = true;
+        trayNote?.Close();
         discord?.Dispose();
         SaveVolume();
         ownSound?.Dispose();

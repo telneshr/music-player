@@ -66,13 +66,14 @@ test('without internet it waits for the internet instead', () => {
 
 test('after signing in, or signing in with another account, Home and the playlists are that account’s', () => {
   const did = [];
-  const see = vm.runInNewContext(`let homeLoaded = false;\n${app.includes('function loadOnceSignedIn') ? cut('function loadOnceSignedIn', '\n}') + '\n}'
-    : `function loadOnceSignedIn(s) {${cut('  if (s.signedIn && !homeLoaded)', '\n')}}`}\nloadOnceSignedIn`, { loadHome: () => did.push('home'), loadRailLists: () => did.push('lists') });
+  const see = vm.runInNewContext(`let homeLoaded = false, libraryLoaded = false, current = 'home';\n${cut('function loadOnceSignedIn', '\n}')}\n}\nloadOnceSignedIn`, { loadHome: () => did.push('home'), loadRailLists: () => did.push('lists') });
   see({ signedIn: true }); see({ signedIn: true }); // (a new PC: said for a moment before the page knows)
   see({ signedIn: false }); see({ signedIn: false, source: 'spotify' });
-  assert.deepEqual(did, ['home', 'lists']);
+  // (Without an account: YouTube Music's own Home, once, and no playlists.)
+  see({ signedIn: false });
+  assert.deepEqual(did, ['home', 'lists', 'home']);
   see({ signedIn: true });
-  assert.deepEqual(did, ['home', 'lists', 'home', 'lists']);
+  assert.deepEqual(did, ['home', 'lists', 'home', 'home', 'lists']);
   see({ signedIn: false, source: 'spotify' }); see({ signedIn: true, source: 'spotify' }); // (Spotify's sign-in is another thing)
-  assert.equal(did.length, 4);
+  assert.equal(did.length, 5);
 });

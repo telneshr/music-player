@@ -318,6 +318,9 @@ const Search = (() => {
     slot.append(filter === 'all' ? skeleton() : skeletonRows(8));
     slot.setAttribute('aria-busy', 'true');
     body.replaceChildren(...(own ? [own] : []), slot);
+    // (Google's question about cookies still stands before YouTube Music: nothing there can answer.)
+    const asked = Welcome.question();
+    if (asked) { slot.removeAttribute('aria-busy'); slot.replaceChildren(asked); return; }
     const got = {}, asks = FILTERS[filter].map((f) => ask(query, f).then((m) => { got[f] = m; return m; }));
     const part = filter === 'all' || filter === 'songs' ? otherPartSpelling(query) : '';
     if (part) asks.push(ask(part, 'songs').then((m) => { got.other = m; return m; }));

@@ -205,7 +205,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     signedIn = true;
     waitSince = Date.now();
   }
-  const waiting = () => !!lastStateSeen.signedIn && !offline && !homeYt.loaded && Date.now() - waitSince < WAIT_MS;
+  const waiting = () => (!!lastStateSeen.signedIn || (lastStateSeen.signedIn === false && homeLoaded)) && !offline && !homeYt.loaded && Date.now() - waitSince < WAIT_MS;
 
   const numbers = new WeakMap(); let lastNumber = 0;
   const numberOf = (o) => { if (!o) return 0; if (!numbers.has(o)) numbers.set(o, ++lastNumber); return numbers.get(o); };
@@ -296,7 +296,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     let recent = null, listen = null, lists = null;
     // (Worked out only when asked for: most of the time the queue fills the crate.)
     return {
-      ready: 'playing' in lastStateSeen,
+      ready: 'playing' in lastStateSeen || Welcome.missing() === 'consent',
       waiting: waiting(),
       song, resuming,
       queue: queueNow.map(row),
@@ -675,15 +675,16 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   }
 
   function nothingYet() {
-    const note = emptyState('Nothing played yet', 'Songs you play stand here like records.', { label: 'Find a song', run: () => Search.focus() });
+    const note = Welcome.question() || emptyState('Nothing played yet', 'Search for a song, press it, and it plays.', { label: 'Find a song', run: () => Search.focus() });
     note.querySelector('button').classList.add('primary');
     return note;
   }
   function drawEmpty() {
     const slot = $('crateEmpty');
     slot.hidden = shown.mode !== 'empty';
-    if (slot.hidden || slot.firstChild) return;
-    slot.append(nothingYet());
+    if (slot.hidden || (slot.firstChild && slot.dataset.why === Welcome.missing())) return;
+    slot.dataset.why = Welcome.missing(); // (Google's question goes once it's answered)
+    slot.replaceChildren(nothingYet());
   }
 
   function words() {
@@ -851,7 +852,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   function tilesEmpty(how) {
     if (how === 'failed') return emptyState('Couldn\'t load your playlists', 'YouTube Music didn\'t answer.', { label: 'Try again', run: () => { waitSince = Date.now(); loadRailLists(); renderHomeRows(); } });
     if (offline) return emptyState('No playlists here', 'You\'re offline. Your playlists show up when you\'re back.');
-    if (lastStateSeen.signedIn === false) return emptyState('No playlists yet', 'Sign in to YouTube Music to see your playlists here.', { label: 'Open the YouTube Music page', run: () => $('openPage').click() });
+    if (Welcome.missing()) return emptyState('No playlists yet', 'Sign in to YouTube Music and yours show up here. You can also make one just in telnes.', { label: 'Sign in', run: () => Welcome.signIn('youtube') });
     return emptyState('No playlists yet', 'Playlists you make or follow show up here.', { label: 'Open Playlists', run: () => showView('library') });
   }
 
@@ -860,10 +861,10 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const list = playlistEntries(), across = CrateModel.columns(width());
     const most = across.cards ? across.n : across.n * 2;
     // (Before the player's first word there's no telling whether there are any.)
-    const how = list.length ? '' : !('playing' in lastStateSeen) ? 'loading' : tilesWaiting() || 'none';
+    const how = list.length ? '' : !('playing' in lastStateSeen) && !Welcome.missing() ? 'loading' : tilesWaiting() || 'none';
     const on = list.find(isPlayingFrom);
     playingKey = on ? on.key : '';
-    const now = [across.n, tilesAll, how, offline, lastStateSeen.signedIn, playingKey,
+    const now = [across.n, tilesAll, how, offline, lastStateSeen.signedIn, Welcome.missing(), playingKey,
       list.map((e) => e.key + e.title + (e.sub || '') + artOf(e) + drawn(e)).join(',')].join('|');
     if (now === tilesSig && tiles) return tiles;
     tilesSig = now;

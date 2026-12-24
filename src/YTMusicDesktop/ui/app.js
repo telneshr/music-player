@@ -1059,7 +1059,7 @@ function applyState(s) {
   // Only something actually started replaces the song waiting to continue.
   const onlyLoaded = !s.playing && (s.playerState === -1 || s.playerState === 5);
   const fromSpotify = s.source === 'spotify';
-  const waits = !fromSpotify && !!lastSong && s.signedIn && (!s.title || (onlyLoaded && s.id !== lastSong.id));
+  const waits = !fromSpotify && !!lastSong && (s.signedIn || Welcome.without) && (!s.title || (onlyLoaded && s.id !== lastSong.id));
   const real = !!s.title && !waits;
   lastStateSeen = s;
   if (typeof Mixes !== 'undefined') Mixes.onState(s);
@@ -1133,7 +1133,7 @@ function applyState(s) {
   // Only when it changes: this runs many times a second, and rewriting the name clears a highlight on it.
   // (With no song, the words there are the app's own: marked data-tr so they're translated.)
   all('[data-title], [data-artist]').forEach((e) => e.toggleAttribute('data-tr', !s.title));
-  all('[data-title]').forEach((e) => setText(e, songName(s.title, s.artist) || 'Nothing playing'));
+  all('[data-title]').forEach((e) => setText(e, songName(s.title, s.artist) || I18N.tr('Nothing playing'))); // (compared with what's shown, so in its language)
   if (s.title) checkTitleShown(songName(s.title, s.artist));
   const artistLine = s.title ? latinName([ArtistNames.once(s.artist), ArtistNames.album(s.album, s.artist)].filter(Boolean).join(' · ')) : 'Pick a song to start';
   const nowItem = s.title ? currentItem() : null, lineItem = nowItem ? { ...latinLinks(nowItem), explicit: nowItem.explicit } : null;
@@ -1194,11 +1194,16 @@ function applyState(s) {
   if (typeof PlayingScreen !== 'undefined') PlayingScreen.onState(s, dj);
 }
 
-// Home and the playlists, once somebody is signed in to YouTube Music; and again after signing out and in, as they were
-// the other account's, or, on a new PC, nobody's: the page says "signed in" for a moment before it knows (2026-12-24).
+// Home and the playlists, once it's known who is signed in to YouTube Music; and again after signing in or out, as they
+// were the other account's, or nobody's. (Without an account YouTube Music has a Home too, and no playlists.)
 function loadOnceSignedIn(s) {
-  if (!s.signedIn && s.source !== 'spotify') homeLoaded = false;
-  if (s.signedIn && !homeLoaded) { homeLoaded = true; loadHome(); loadRailLists(); }
+  const who = s.signedIn ? 'in' : 'out';
+  if (s.source === 'spotify' || homeLoaded === who) return;
+  homeLoaded = who;
+  libraryLoaded = false;
+  loadHome();
+  if (s.signedIn) loadRailLists();
+  if (current === 'library') loadLibrary();
 }
 
 // Dims the controls that can't work right now (controls.js decides).
@@ -3804,11 +3809,13 @@ function loadLibrary() {
   loadHistory();
 }
 function loadAlbums() {
-  load({ kind: 'albums' }, $('libAlbums'), null, { library: true, cards: true, empty: ['No albums yet', 'Albums you save on YouTube Music show up here.', { label: 'Search for music', run: () => Search.focus() }] });
+  load({ kind: 'albums' }, $('libAlbums'), null, { library: true, cards: true, empty: Welcome.missing() ? ['No albums yet', 'Sign in to YouTube Music and the albums you saved show up here.', { label: 'Sign in', run: () => Welcome.signIn('youtube') }] : ['No albums yet', 'Albums you save on YouTube Music show up here.', { label: 'Search for music', run: () => Search.focus() }] });
 }
 
 function loadHistory() {
-  load({ kind: 'history' }, $('libHistory'), null, { limit: 60, history: true, empty: ['Nothing played yet', 'Songs you play on YouTube Music show up here.'] });
+  load({ kind: 'history' }, $('libHistory'), null, { limit: 60, history: true, empty: Welcome.missing()
+    ? ['Nothing played yet', 'Sign in to YouTube Music and what you played there shows up here.', { label: 'Sign in', run: () => Welcome.signIn('youtube') }]
+    : ['Nothing played yet', 'Songs you play on YouTube Music show up here.', { label: 'Find a song', run: () => Search.focus() }] });
 }
 
 // ---------- taking a song off your YouTube history: only from its button or menu, after you confirm ----------
@@ -4439,6 +4446,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   if (m.type === 'vis') Vis.data(m.b, m.s);
   else if (m.type === 'state') { applyState(m); Eq.check(m.eq); }
   else if (m.type === 'winBar') applyWinBar(m);
+  else if (m.type === 'account') Welcome.take(m); // (who is signed in, and whether the welcome is due)
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'spotifyPlayed') { if (m.ok && !m.why && m.list) Playlists.noteHeard('sp:' + m.list); SongRadio.onPlayed(m); if (!MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyDirectPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
   else if (m.type === 'spotifyStuck') onSpotifyStuck(m);

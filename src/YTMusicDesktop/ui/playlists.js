@@ -297,7 +297,7 @@ else window.Playlists = (() => {
     if (chip === 'sp') return SpLists.why();
     if (offlineNow) return emptyState('You\'re offline', 'Your playlists show up when you\'re back.');
     if (ytWhy) return emptyState('Couldn\'t load your playlists', 'YouTube Music didn\'t answer.', { label: 'Try again', run: () => { ytWhy = ''; loadLibrary(); render(); } });
-    if (!lastStateSeen.signedIn) return emptyState('No playlists yet', 'Sign in to YouTube Music to see your playlists here.');
+    if (!lastStateSeen.signedIn) return Welcome.question() || emptyState('No playlists yet', 'Sign in to YouTube Music and yours show up here. You can also make one just in telnes.', { label: 'Sign in', run: () => Welcome.signIn('youtube') });
     return emptyState('No playlists yet', 'Playlists you make or save on YouTube Music show up here.', { label: 'Search for music', run: () => Search.focus() });
   }
 

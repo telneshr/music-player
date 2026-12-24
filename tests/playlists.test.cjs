@@ -113,7 +113,7 @@ function page({ kept = {}, items = ['VLa', 'VLb'], sp = [], mixes = [], free = f
   const els = {}, saved = { ...kept }, opened = [], menus = [], asked = [];
   const yt = (id) => ({ title: id, subtitle: 'me • 12 tracks', art: 'https://yt/' + id, endpoint: { browseEndpoint: { browseId: id } } });
   const window = {}, idOf = (i) => (i.endpoint ? i.endpoint.browseEndpoint.browseId : '');
-  const context = vm.createContext({
+  const context = vm.createContext({ Welcome: { question: () => null, signIn() {}, missing: () => '' },
     window, console, document: { querySelector: () => element() }, $: (id) => (els[id] = els[id] || element()), all: () => [], make: element, svgIcon: () => element('svg'),
     stored: (k, f) => (k in saved ? saved[k] : f), store: (k, v) => { saved[k] = JSON.parse(JSON.stringify(v)); },
     itemKey: (i) => (!i ? '' : i.sp ? 'sp:' + i.sp : i.mix ? 'm:' + i.mix : 'l:' + idOf(i)), browseIdOf: idOf, plainWords: (t) => String(t).toLowerCase().split(/\s+/).filter(Boolean), safeArt: (a) => a,

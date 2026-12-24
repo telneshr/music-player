@@ -20,6 +20,17 @@ static class Lang
         ["Repeat: this queue"] = "Ponavljanje: cijeli red",
         ["Repeat: off"] = "Ponavljanje: isključeno",
         ["Quit"] = "Zatvori telnes",
+        ["Go back"] = "Natrag",
+        ["Sign in line: youtube"] = "Prijavi se svojim Google računom. telnes se vraća sam čim to napraviš, a lozinku ne vidi.",
+        ["Sign in line: spotify"] = "Prijavi se na Spotify. telnes se vraća sam čim to napraviš, a lozinku ne vidi.",
+        ["Sign in line: consent"] = "Google prije YouTube Musica pita za kolačiće. Odaberi što želiš i telnes se vraća sam.",
+        ["Sign in line: again"] = "Na YouTube Musicu nema prijave. Prijavi se ovdje ili se vrati u telnes i slušaj bez računa.",
+        ["telnes is still on"] = "telnes i dalje radi",
+        ["Your music keeps playing."] = "Glazba svira dalje.",
+        ["It waits by the clock, ready to play."] = "Čeka pokraj sata, spreman za slušanje.",
+        ["To open it, click its icon by the clock. Not there? Click the small arrow ^ first."] = "Otvori ga klikom na njegovu ikonu pokraj sata. Nije tamo? Prvo klikni malu strelicu ^.",
+        ["OK"] = "U redu",
+        ["Quit instead"] = "Ipak zatvori telnes",
         ["Play"] = "Reproduciraj",
         ["Pause"] = "Pauziraj",
         ["Previous"] = "Prethodna",
@@ -34,6 +45,10 @@ static class Lang
 
     static readonly Dictionary<string, string> En = new()
     {
+        ["Sign in line: youtube"] = "Sign in with your Google account. telnes comes back by itself when you're done, and never sees your password.",
+        ["Sign in line: spotify"] = "Sign in to Spotify. telnes comes back by itself when you're done, and never sees your password.",
+        ["Sign in line: consent"] = "Google asks about cookies before YouTube Music opens. Choose what you like and telnes comes back by itself.",
+        ["Sign in line: again"] = "You're not signed in to YouTube Music. Sign in here, or go back to telnes and listen without an account.",
         ["WebView2 missing"] =
             "telnes can't start because Microsoft's WebView2 Runtime is missing from this PC. telnes uses it to show YouTube Music and its own screens. "
             + "It sometimes gets removed together with apps like Microsoft Teams.\n\n"

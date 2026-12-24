@@ -55,6 +55,9 @@
     return cfg === false || !!$('.sign-in-link');
   };
 
+  // The page says who's signed in a moment after it opens: until then nobody can tell (10 s at most).
+  const accountKnown = () => !!(window.ytcfg && window.ytcfg.get && window.ytcfg.get('LOGGED_IN') !== undefined) || !!$('.sign-in-link') || performance.now() > 10000;
+
   // Read only. YouTube keeps this in different places over time, and the button's label is translated.
   const repeatInfo = () => {
     const bar = $('ytmusic-player-bar'), button = $('ytmusic-player-bar .repeat');
@@ -117,6 +120,7 @@
   };
 
   const sendState = () => {
+    if (!accountKnown()) return;
     const p = player(), v = video(), m = navigator.mediaSession.metadata;
     const art = (m && m.artwork) || [];
     const like = $('ytmusic-player-bar ytmusic-like-button-renderer');
