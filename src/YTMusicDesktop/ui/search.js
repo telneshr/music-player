@@ -346,7 +346,7 @@ const Search = (() => {
 
   // What went wrong, and what can be done about it.
   function problem(query, answered) {
-    if (offline || answered.some((m) => m.offline)) return emptyState('You\'re offline', 'Your downloads still play, and your own music can still be found here.');
+    if (offline || answered.some((m) => m.offline)) return emptyState('You\'re offline', 'Your downloads still play, and your own music can still be found here.', { label: 'Try again', run: () => run(query, { filter }) });
     if (answered.some((m) => m.refused)) {
       const e = emptyState('YouTube isn\'t answering searches right now', 'It limits searches made without an account for a while. You can wait a few minutes, or make this search with your account. It then shows in your YouTube search history.',
         { label: 'Search with my account', run: () => run(query, { filter, withAccount: true }) });
