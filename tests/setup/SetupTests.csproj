@@ -12,6 +12,11 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <!-- (The setup window itself is pressed through too.) -->
+    <ProjectReference Include="..\..\src\TelnesSetup\TelnesSetup.csproj" ReferenceOutputAssembly="false" />
+    <EmbeddedResource Include="..\..\src\TelnesSetup\telnes-files.txt" LogicalName="telnes-files.txt" />
+    <Reference Include="UIAutomationClient" />
+    <Reference Include="UIAutomationTypes" />
     <Compile Include="Tests.cs" />
     <Compile Include="..\..\src\TelnesSetup\Installer.cs;..\..\src\TelnesSetup\Payload.cs;..\..\src\TelnesSetup\ShellLink.cs;..\..\src\TelnesSetup\OldCopies.cs;..\..\src\TelnesSetup\RecycleBin.cs;..\..\src\YTMusicDesktop\OlderCopy.cs;..\..\src\YTMusicDesktop\WaitingUpdate.cs" />
     <Reference Include="System.IO.Compression" />

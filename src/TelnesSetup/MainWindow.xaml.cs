@@ -27,6 +27,7 @@ public partial class MainWindow : Window
         this.target = target;
         test = App.Arg("--target") != null;
         updating = App.Has("--update");
+        if (test) Installer.LookIn = App.Arg("--old-in");
         uninstalling = App.Has("--uninstall");
         try { payload = Payload.Find(exe, App.Arg("--payload")); }
         catch (Exception e) when (e is IOException or InvalidDataException) { payload = null; }
@@ -86,7 +87,7 @@ public partial class MainWindow : Window
     // ---------- the pages ----------
     void Show(FrameworkElement page)
     {
-        foreach (var p in new FrameworkElement[] { welcome, working, finished, remove })
+        foreach (var p in new FrameworkElement[] { welcome, working, ask, finished, remove })
             p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -182,17 +183,84 @@ public partial class MainWindow : Window
             Close();
             return;
         }
+        // (Not after an update telnes started itself, above: nobody may be there to answer.)
+        var version = Installer.InstalledVersion(target) ?? "";
+        var known = await Task.Run(() => OldCopies.Known(payload));
+        var offered = await Task.Run(() => oldCopies.FindAll(c => OldCopies.CanRemove(c, target, version, known)));
+        var removed = 0;
+        if (offered.Count > 0 && await AskOld(offered) is { Count: > 0 } chosen)
+        {
+            workTitle.Text = L.T("Moving the old telnes to the Recycle Bin");
+            Show(working);
+            busy = true;
+            closeX.IsEnabled = false;
+            try
+            {
+                var gone = await Task.Run(() => OldCopies.Remove(chosen, target, version, known, RecycleBin.Put));
+                removed = gone.Count;
+                oldCopies.RemoveAll(gone.Contains);
+            }
+            finally { busy = false; closeX.IsEnabled = true; }
+        }
+        if (closed) return;
         Show(finished);
         SetDone(ok: true);
         doneTitle.Text = L.T(word == "Updating" ? "telnes is up to date" : "telnes is installed");
         doneDesc.Text = webView2Problem != null
             ? L.T("{0} Run setup again later, or get it from Microsoft's WebView2 page.", L.T(webView2Problem))
             : L.T(choices.DesktopShortcut ? "You'll find it in the Start menu and on your desktop." : "You'll find it in the Start menu.");
-        ShowOldCopy(oldCopies, Installer.Removed);
+        ShowOldCopy(oldCopies, removed);
         doneMain.Content = L.T("Open telnes");
         doneClose.Content = L.T("Close");
         doneMain.Tag = "open";
     }
+
+    // ---------- an older telnes found ----------
+    TaskCompletionSource<System.Collections.Generic.List<OldCopies.Copy>?>? oldAnswer;
+    readonly System.Collections.Generic.List<(CheckBox Tick, OldCopies.Copy Copy)> oldTicks = [];
+    bool closed;
+
+    /// <summary>Asks once about all of them. Null: none may go ("Keep it", Esc, or the window closed).</summary>
+    Task<System.Collections.Generic.List<OldCopies.Copy>?> AskOld(System.Collections.Generic.List<OldCopies.Copy> copies)
+    {
+        var many = copies.Count > 1;
+        askTitle.Text = L.T(many ? "Are these old copies of telnes?" : "Is this the old telnes?");
+        askDesc.Text = L.T(many ? "The new telnes is installed. The ones you tick are moved to the Recycle Bin: only telnes' own files, nothing else in those folders. Your sign-in and settings aren't in them."
+            : "The new telnes is installed. This one is moved to the Recycle Bin: only telnes' own files, nothing else in that folder. Your sign-in and settings aren't in it.");
+        askKeep.Content = L.T(many ? "Keep them" : "Keep it");
+        askList.Children.Clear();
+        oldTicks.Clear();
+        foreach (var copy in copies)
+        {
+            var row = new Grid { Style = (Style)FindResource("Row") };
+            foreach (var w in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto }) row.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+            var tick = new CheckBox { Style = (Style)FindResource("Tick"), IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0), Visibility = many ? Visibility.Visible : Visibility.Collapsed };
+            System.Windows.Automation.AutomationProperties.SetName(tick, copy.Folder);
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(new TextBlock { Style = (Style)FindResource("Name"), Text = copy.Folder, TextWrapping = TextWrapping.Wrap });
+            text.Children.Add(new TextBlock { Style = (Style)FindResource("Desc"), Text = "telnes " + copy.Version });
+            var open = new Button { Style = (Style)FindResource("TextButton"), Content = L.T("Open folder"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, -14, 0) };
+            open.Click += (_, _) =>
+            {
+                try { Process.Start(new ProcessStartInfo("explorer.exe", "\"" + copy.Folder + "\"") { UseShellExecute = false }); }
+                catch (System.ComponentModel.Win32Exception) { }
+            };
+            tick.Click += (_, _) => askMove.IsEnabled = oldTicks.Exists(t => t.Tick.IsChecked == true);
+            Grid.SetColumn(text, 1);
+            Grid.SetColumn(open, 2);
+            row.Children.Add(tick); row.Children.Add(text); row.Children.Add(open);
+            askList.Children.Add(row);
+            oldTicks.Add((tick, copy));
+        }
+        askMove.IsEnabled = true;
+        oldAnswer = new();
+        Show(ask);
+        askKeep.Focus(); // (Enter doesn't remove anything by accident)
+        return oldAnswer.Task;
+    }
+
+    void OnKeepOld(object sender, RoutedEventArgs e) => oldAnswer?.TrySetResult(null);
+    void OnMoveOld(object sender, RoutedEventArgs e) => oldAnswer?.TrySetResult(oldTicks.FindAll(t => t.Tick.IsChecked == true).ConvertAll(t => t.Copy));
 
     // The newest is named when there are several (one folder at a time: it says so again after the next setup).
     void ShowOldCopy(System.Collections.Generic.List<OldCopies.Copy> copies, int removed)
@@ -286,6 +354,8 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         base.OnClosed(e);
+        closed = true;
+        oldAnswer?.TrySetResult(null);
         payload?.Dispose();
     }
 
@@ -325,6 +395,8 @@ public partial class MainWindow : Window
             case "working": workTitle.Text = L.T("Installing telnes"); langBtn.Visibility = Visibility.Collapsed; Show(working); SetProgress(0.58, "Unpacking telnes"); break;
             case "done": Show(finished); SetDone(true); break;
             case "old": Show(finished); SetDone(true); ShowOldCopy([new OldCopies.Copy(@"C:\Users\Ana\Downloads\telnes-windows-x64\telnes\app", "1.0.0")], 0); break;
+            case "ask": _ = AskOld([new OldCopies.Copy(@"C:\Users\Ana\Downloads\telnes-windows-x64\telnes\app", "1.0.0")]); break;
+            case "ask2": _ = AskOld([new OldCopies.Copy(@"C:\Users\Ana\Downloads\telnes-windows-x64\telnes\app", "1.0.0"), new OldCopies.Copy(@"D:\Music\telnes", "1.2.0")]); break;
             case "removed": Show(finished); SetDone(true); ShowOldCopy([], 1); break;
             case "fail": Fail(L.T("telnes couldn't be installed"), L.T("{0} Nothing was changed: the telnes you had still works.", L.T("A file of telnes was still in use.")), true); break;
             case "remove": Show(remove); break;

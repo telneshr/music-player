@@ -127,8 +127,8 @@ static class Installer
     /// <summary>telnes was opened while it was being updated.</summary>
     public static bool OpenedMeanwhile { get; private set; }
 
-    /// <summary>How many older copies went to the Recycle Bin.</summary>
-    public static int Removed { get; private set; }
+    /// <summary>For testing: the only place a test looks for older copies in.</summary>
+    public static string? LookIn { get; set; }
 
     /// <summary>Installs (or updates) telnes. progress gets a share from 0 to 1 and what's happening.</summary>
     /// <summary>updating: telnes started this and is closing by itself, so it gets a moment; otherwise it's
@@ -188,8 +188,8 @@ static class Installer
             foreach (var c in OldCopies.Repoint(OldCopies.LinkFolders(), target, version)
                          .Concat(OldCopies.Unpacked(OldCopies.DownloadPlaces(), target, version)))
                 OldCopies.Add(oldCopies, c.Folder, c.Version);
-            Removed = OldCopies.Remove(oldCopies, target, version, RecycleBin.Put);
         }
+        else if (LookIn != null) oldCopies = OldCopies.Unpacked([LookIn], target, version);
         progress(1, "Done");
         return oldCopies;
     }

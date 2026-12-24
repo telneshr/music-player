@@ -135,6 +135,19 @@
           <TextBlock x:Name="workPercent" Style="{StaticResource Desc}" Margin="0,12,0,0" Text="0%"/>
         </StackPanel>
 
+        <!-- ===== An older telnes found: may it go? ===== -->
+        <StackPanel x:Name="ask" Visibility="Collapsed" Margin="0,24,0,0">
+          <TextBlock x:Name="askTitle" Style="{StaticResource Title}" Text="Is this the old telnes?"/>
+          <TextBlock x:Name="askDesc" Style="{StaticResource Desc}" FontSize="14" Margin="0,6,0,0"/>
+          <Border Style="{StaticResource Card}" Margin="0,24,0,0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="320"><StackPanel x:Name="askList"/></ScrollViewer>
+          </Border>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,32,0,0">
+            <Button x:Name="askKeep" Style="{StaticResource Secondary}" Content="Keep it" MinWidth="110" Margin="0,0,12,0" IsCancel="True" Click="OnKeepOld"/>
+            <Button x:Name="askMove" Style="{StaticResource Primary}" Content="Move to Recycle Bin" MinWidth="140" Click="OnMoveOld"/>
+          </StackPanel>
+        </StackPanel>
+
         <!-- ===== Finished (or failed) ===== -->
         <StackPanel x:Name="finished" Visibility="Collapsed" Margin="0,24,0,0">
           <Grid Width="56" Height="56" HorizontalAlignment="Left">

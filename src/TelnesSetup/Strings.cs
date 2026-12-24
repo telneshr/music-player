@@ -109,6 +109,17 @@ static class L
         ["You'll find it in the Start menu and on your desktop."] = "Naći ćeš ga u izborniku Start i na radnoj površini.",
         ["An older telnes ({0}) is still in {1}. Opening or installing it again brings the old version back, so you can delete that folder. Your sign-in and settings are not in it."] =
             "Starija verzija telnesa ({0}) još je u mapi {1}. Ako je otvoriš ili ponovo instaliraš, vratit će se stara verzija, pa tu mapu možeš obrisati. Prijava i postavke nisu u njoj.",
+        ["Is this the old telnes?"] = "Je li ovo stari telnes?",
+        ["Are these old copies of telnes?"] = "Jesu li ovo stare kopije telnesa?",
+        ["The new telnes is installed. This one is moved to the Recycle Bin: only telnes' own files, nothing else in that folder. Your sign-in and settings aren't in it."] =
+            "Novi telnes je instaliran. Ovaj se premješta u koš za smeće: samo telnesove datoteke, ništa drugo iz te mape. Prijava i postavke nisu u njemu.",
+        ["The new telnes is installed. The ones you tick are moved to the Recycle Bin: only telnes' own files, nothing else in those folders. Your sign-in and settings aren't in them."] =
+            "Novi telnes je instaliran. Označene kopije premještaju se u koš za smeće: samo telnesove datoteke, ništa drugo iz tih mapa. Prijava i postavke nisu u njima.",
+        ["Open folder"] = "Otvori mapu",
+        ["Keep it"] = "Zadrži",
+        ["Keep them"] = "Zadrži ih",
+        ["Move to Recycle Bin"] = "Premjesti u koš",
+        ["Moving the old telnes to the Recycle Bin"] = "Premještam stari telnes u koš",
         ["Removed 1 older copy of telnes. It's in the Recycle Bin."] = "Uklonjena je 1 starija kopija telnesa. U košu za smeće je.",
         ["Removed {0} older copies of telnes. They're in the Recycle Bin."] = "Uklonjeno starijih kopija telnesa: {0}. U košu za smeće su.",
         ["Open telnes"] = "Otvori telnes",

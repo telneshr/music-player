@@ -13,7 +13,7 @@ namespace TelnesSetup;
 ///   --uninstall [--quiet]     remove telnes (from Settings > Apps); --quiet asks nothing and keeps the data
 /// For testing, never touching the real telnes: --target DIR (installs there, no shortcuts or registry),
 ///   --payload ZIP (telnes from this zip instead of from the end of this file), --no-webview2 (act as if
-///   WebView2 were missing), --shot PNG [--page NAME] (save a picture of a page and quit).</summary>
+///   WebView2 were missing), --old-in DIR (with --target: older copies are looked for there), --shot PNG [--page NAME] (save a picture of a page and quit).</summary>
 public partial class App : Application
 {
     public static string[] Args = [];

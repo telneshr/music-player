@@ -30,6 +30,8 @@
     <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="System.Net.Http" />
     <Reference Include="Microsoft.CSharp" />
+    <!-- The files each telnes brought, so that an old copy is taken away without anything else in its folder. -->
+    <EmbeddedResource Include="telnes-files.txt" LogicalName="telnes-files.txt" />
     <Resource Include="..\YTMusicDesktop\ui\icon.png" Link="icon.png" />
   </ItemGroup>
 
