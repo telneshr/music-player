@@ -33,7 +33,11 @@ try
 
     // it can't be written: the old file stays whole
     using (new FileStream(At("a.telnes-backup"), FileMode.Open, FileAccess.Read, FileShare.Read))
+    {
         Check(BackupFiles.Write(At("a.telnes-backup"), "x") == "write", "a file in use isn't replaced");
+        Check(BackupFiles.Says(At("a.telnes-backup"), text + " ") && !BackupFiles.Says(At("a.telnes-backup"), "x"), "what it says can still be told");
+    }
+    Check(!BackupFiles.Says(At("gone.telnes-backup"), ""), "a file that isn't there says nothing");
     Check(BackupFiles.Read(At("a.telnes-backup")).text == text + " " && !File.Exists(At("a.telnes-backup.part")), "it stays as it was, and nothing is left beside it");
     Check(BackupFiles.Write(At("no\0name"), "x") == "write", "an impossible name is an answer, not a crash");
 

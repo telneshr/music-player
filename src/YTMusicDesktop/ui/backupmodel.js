@@ -22,6 +22,7 @@
 //    - spotify-api.json, spotify.json   the Spotify connection: made again by signing in
 //    - WebView2          YouTube's and Spotify's pages with their sign-in cookies: SECRET, never in a backup
 //    - lang              the language, set by setup or in Settings (the "lang" above says the same)
+//    - welcome-waiting, without-account, tray-told   how this PC's telnes was started first, and what it was told
 //    - window.json, mini.json, volume.txt, dev-mode, ai-dev.txt, *-off files, discord-worked.txt,
 //      ui-data-moved.txt, continue.json   about this PC, or about this very moment
 //    - ai, extensions, updates, motion-covers.json   downloaded again
@@ -48,7 +49,7 @@ const BackupModel = (() => {
     ...Object.fromEntries(['theme', 'followCover', 'wordColour', 'room', 'barStyle', 'playingScreen', 'bigBoth', 'visStyle', 'videoVis',
       'blobPlace', 'smallVis', 'eq', 'animatedCovers', 'homeCovers', 'homeRows', 'ownMix', 'newSongs', 'listSort', 'plSort',
       'checkStyle', 'letterEffect', 'latinLetters', 'lineByLine', 'speakerColours', 'showTranslations', 'translateTo', 'offsetMs',
-      'aiAuto', 'aiModel', 'aiFirst', 'spotifyFirst', 'spotifyAutoLike', 'spotifyCovers', 'statsOn', 'stopTimeOn', 'wrappedOnHome', 'setLayout',
+      'aiAuto', 'aiModel', 'aiFirst', 'spotifyFirst', 'spotifyAutoLike', 'spotifyCovers', 'statsOn', 'stopTimeOn', 'wrappedOnHome', 'animations', 'mistralFirst', 'setLayout',
       'setLayoutsFound', 'setPreviewHidden', 'mainList'].map((k) => [k, 'set'])),
     hiddenPlaylists: 'list', homeHidden: 'list', pinnedLists: 'list',
     // made here
