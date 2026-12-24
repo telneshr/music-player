@@ -265,6 +265,7 @@ export const choiceKeyOf = (r: LrcRecord) => String(r.id) + (hasWordTiming(r) ? 
 // How far apart (seconds) the length of the song timed on telnes.de and of the one playing may be, when it was
 // found by its name: more, and it's another edit, where the times don't fit.
 const SHARED_LENGTH_S = 3;
+const SHARED_AGAIN_MS = 5 * 60000;
 // The sources telnes.de knows (as sourceOf names them); the person's own words and timings aren't among them.
 const SITE_SOURCES = ['LRCLIB', 'Better Lyrics', 'Unison', 'lrc.red', 'AMLL TTML DB'];
 const sourceOf = (r: LrcRecord) => (r.yourWords ? 'Your lyrics' : r.aiWritten ? 'The AI’s words' : r.mine ? 'Your timing' : !r.unison ? 'LRCLIB' : r.unison.lrcred ? 'lrc.red' : r.unison.amll != null ? 'AMLL TTML DB' : r.unison.api ? 'Better Lyrics' : 'Unison');
@@ -1046,7 +1047,8 @@ export class LyricsEngine implements LyricsHost {
     return src && SITE_SOURCES.includes(src) ? { key: cacheKeyOf(asked.artist, asked.title), timingType: timingTypeOf(s) } : null;
   }
   // Songs whose timing telnes.de was asked for this session (once each; once more when LRCLIB's upload comes later).
-  private sharedTried = new Set<string>();
+  // No answer isn't "none there": then it's asked again, SHARED_AGAIN_MS later (the time from which it may be).
+  private sharedTried = new Map<string, number>();
   /** Quietly uses telnes.de's timing (approved there, so it shows as telnes sync) for a song with no timing
    *  or words of the person's own on this PC, and no source picked by them: on another PC, or after a new
    *  install, the songs timed here come back by themselves. Never replaces anything made or chosen here. */
@@ -1055,11 +1057,13 @@ export class LyricsEngine implements LyricsHost {
     // (plain lyrics too: a song LRCLIB has only untimed words for is where a timing from the site helps most)
     if (!key || !s || (this.model.kind !== 'synced' && this.model.kind !== 'plain') || s.mine || s.yourWords || s.aiWritten) return;
     if (this.ownTimingMade(key) !== null || this.store.get(this.yourKey(key)) || this.store.get(this.pickKey(key)) || this.timing) return;
-    const base = this.timingBase(), byName = this.media.duration > 0 && !this.sharedTried.has(key), byId = !!base && !this.sharedTried.has(key + '|' + base.id);
+    const tried = (k: string) => (this.sharedTried.get(k) ?? 0) > this.now();
+    const base = this.timingBase(), byName = this.media.duration > 0 && !tried(key), byId = !!base && !tried(key + '|' + base.id);
     if (!byName && !byId) return;
-    if (byName) this.sharedTried.add(key);
-    if (base) this.sharedTried.add(key + '|' + base.id);
-    this.getSharedTiming(byName).catch(() => {});
+    const until = (at: number) => { if (byName) this.sharedTried.set(key, at); if (base) this.sharedTried.set(key + '|' + base.id, at); };
+    until(Infinity);
+    const again = () => until(this.now() + SHARED_AGAIN_MS);
+    this.getSharedTiming(byName).then((r) => { if (r === 'failed') again(); }, again);
   }
   /** Can a timing be fetched from telnes.de for LRCLIB's upload at hand (and there's no timing by hand)? */
   canGetSharedTiming(): boolean { return !!this.key && !this.timing && !!this.timingBase() && this.ownTimingMade(this.key) !== 'hand'; }

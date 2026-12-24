@@ -106,6 +106,25 @@ test('telnes.de is asked by itself, once a song, only when nothing of the person
   assert.equal(n.model.mine, undefined);
 });
 
+test('telnes.de not answering isn\'t taken for "none there": asked again later, not at once', async () => {
+  const site = { status: 500, body: formatTiming(timing()) }, asked: { url: string; key: string | undefined }[] = [];
+  const e = engine(site, asked);
+  let now = Date.now();
+  (e as unknown as { now: () => number }).now = () => now;
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  e.autoSharedTiming();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(asked.length, 1);
+  site.status = 200;
+  e.autoSharedTiming();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(asked.length, 1);
+  now += 6 * 60000;
+  e.autoSharedTiming();
+  await until(() => e.model.mine === 123456);
+});
+
 test('telnes.de never replaces a timing made here', async () => {
   const asked: { url: string; key: string | undefined }[] = [];
   const e = engine({ status: 200, body: formatTiming(timing()) }, asked);
