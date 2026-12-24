@@ -66,6 +66,7 @@ const Backup = typeof document === 'undefined' ? null : (() => {
     let text = null;
     try {
       const { pc } = await ask();
+      if (!pc) throw new Error('files not read');
       if (typeof Stats !== 'undefined') Stats.save();
       const { data } = BackupModel.collect(await BackupModel.stores().now(pc));
       const nothing = !BackupModel.weight(BackupModel.count(data));
@@ -158,13 +159,14 @@ const Backup = typeof document === 'undefined' ? null : (() => {
     try {
       const got = await BackupModel.read(parts.join(''));
       parts = [];
+      if (got.ok && !m.pc) throw new Error('files not read');
       if (!got.ok) { send('backupClose'); problem('This file can’t be used', BackupWords.notOpened(got.why), true); return; }
       if (typeof Stats !== 'undefined') Stats.save();
       const now = await BackupModel.stores().now(m.pc);
       file = got; how = 'add';
       plans = Object.fromEntries(['add', 'back'].map((k) => { const p = BackupModel.plan(now, got, k); return [k, { said: p.said, fits: p.fits, changes: p.changes }]; }));
       look();
-    } catch (e) { console.error(e); send('backupClose'); problem('This file can’t be used', BackupWords.notOpened('damaged'), true); }
+    } catch (e) { console.error(e); send('backupClose'); problem('Nothing was restored', BackupWords.notRestored('other')); }
   }
 
   const WAYS = [

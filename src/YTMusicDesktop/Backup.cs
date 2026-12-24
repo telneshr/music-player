@@ -35,7 +35,10 @@ public partial class MainWindow
 
     readonly List<string> backupParts = [];
     string? openedBackup;      // the file looked at in the interface: the very text that's restored
-    bool restoring, restoreFine; // restoreFine: the last one went well, so its undo is only waiting to be deleted
+    // undoOld: what's here is whole (the new or the old), and the undo on the disk only waits to be deleted.
+    bool restoring, undoOld;
+    int undoTurn;
+    string? placeAfterRestore; // where the interface was, with the song being counted (as in SwitchUi)
     object? restoreSaid;       // told to the interface once it's there again
     System.Threading.Channels.Channel<(string cmd, string id, int n)>? restoreAnswers;
 
@@ -152,12 +155,16 @@ public partial class MainWindow
     }
 
     // ---------- the app's own files ----------
-    Dictionary<string, string?> PcTexts() => PcFiles.ToDictionary(f => f.Key, f =>
+    // Each one's text, null for one that isn't there; no answer at all when one is there and can't be read, so it's
+    // never taken for missing.
+    Dictionary<string, string?>? PcTexts()
     {
-        var path = Path.Combine(dataDir, f.Value);
-        try { return File.Exists(path) ? File.ReadAllText(path) : null; }
-        catch (Exception e) when (BackupFiles.Disk(e)) { return null; }
-    });
+        try
+        {
+            return PcFiles.ToDictionary(f => f.Key, f => Path.Combine(dataDir, f.Value) is var path && File.Exists(path) ? File.ReadAllText(path) : null);
+        }
+        catch (Exception e) when (BackupFiles.Disk(e)) { Log("backup: files not read, " + e.GetType().Name); return null; }
+    }
 
     // Puts these files in place (null: there was none), and what's held in memory with them.
     bool WritePcFiles(JsonElement files, bool reload = true)
@@ -183,7 +190,8 @@ public partial class MainWindow
     {
         restoreAnswers = System.Threading.Channels.Channel.CreateUnbounded<(string, string, int)>();
         Ui.CoreWebView2.Navigate($"https://{UiHost}/restore.html");
-        return await RestoreAnswer(30) is { cmd: "restoreReady" };
+        while (await RestoreAnswer(45) is { } a) if (a.cmd == "restoreReady") return true; // (not a late word of a page before)
+        return false;
     }
 
     async Task<(string cmd, string id, int n)?> RestoreAnswer(int seconds)
@@ -214,16 +222,19 @@ public partial class MainWindow
         }
         restoring = true;
         openedBackup = null;
-        ForgetUndo(); // (of an earlier one that went well)
-        uiReady = false; // (nothing else is sent, and the interface isn't switched, until it's back)
         string why = "page", said = "";
         bool ok = false, settled = true; // settled: what's here is whole, the new or the old
         try
         {
-            if (await OpenRestorePage())
+            ForgetUndo(); // (of an earlier one)
+            // (As in SwitchUi. This also saves the stats so far, and a play already counted isn't counted again.)
+            var asked = Ui.CoreWebView2.ExecuteScriptAsync("typeof placeForSwitch === 'function' ? placeForSwitch() : ''");
+            if (await Task.WhenAny(asked, Task.Delay(2000)) == asked) placeAfterRestore = JsonSerializer.Deserialize<string>(await asked);
+            uiReady = false; // (nothing else is sent, and the interface isn't switched, until it's back)
+            if (!File.Exists(UndoFile) && PcTexts() is { } pcNow && await OpenRestorePage())
             {
                 PostParts("restoreText", text);
-                TellBackup(new { type = "restoreGo", how, test = BackupTest, pc = PcTexts(), version = Updater.Current.ToString() });
+                TellBackup(new { type = "restoreGo", how, test = BackupTest, pc = pcNow, version = Updater.Current.ToString() });
                 while (true)
                 {
                     if (await RestoreText(120) is not { } a) { why = "page"; settled = !File.Exists(UndoFile); break; }
@@ -238,7 +249,7 @@ public partial class MainWindow
                         if (why == "")
                         {
                             using var files = JsonDocument.Parse(a.id);
-                            if (!WritePcFiles(files.RootElement)) { why = "write"; UndoFiles(true); ForgetUndo(true); }
+                            if (!WritePcFiles(files.RootElement)) why = "write";
                         }
                         TellBackup(new { type = "restoreOn", ok = why == "" });
                     }
@@ -255,22 +266,19 @@ public partial class MainWindow
                 }
             }
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or System.Runtime.InteropServices.COMException)
+        catch (Exception e) // (whatever it was: the interface has to come back, and nothing may stay half done)
         {
             Log("restore: " + e.GetType().Name);
             settled = !File.Exists(UndoFile);
         }
         Log($"restore {how}: ok={ok} settled={settled} {(ok ? "" : why)}");
-        if (ok)
-        {
-            restoreFine = true;
-            _ = ForgetUndoLater();
-        }
-        else if (settled) { UndoFiles(true); ForgetUndo(true); }
+        if (!ok && settled && File.Exists(UndoFile) && !UndoFiles(true)) why = "stuck";
+        if (ok || settled) ForgetUndoLater();
         else if (!await UndoRestore()) why = "stuck";
         restoreSaid = new { type = "restored", ok, why = ok ? "" : why, said };
         restoring = false;
-        Ui.CoreWebView2.Navigate($"https://{UiHost}/index.html");
+        try { Ui.CoreWebView2.Navigate($"https://{UiHost}/index.html"); }
+        catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { Log("restore: interface not back, " + e.GetType().Name); }
     }
 
     // The interface is there again after a restore: what the player last said, and how it went.
@@ -278,69 +286,79 @@ public partial class MainWindow
     {
         SendBackupState();
         if (restoreSaid == null) return;
+        if (placeAfterRestore is { Length: > 0 }) TellBackup(new { type = "restorePlace", place = placeAfterRestore });
+        placeAfterRestore = null;
         foreach (var json in lastFromPage.Values) Ui.CoreWebView2.PostWebMessageAsJson(json);
         TellBackup(restoreSaid);
         restoreSaid = null;
     }
 
     // ---------- the undo ----------
-    // The browser writes to the disk a few seconds after the page did: the undo stays a little longer than that.
-    async Task ForgetUndoLater()
+    // The browser writes to the disk a few seconds after the page did, new things and things put back alike: the undo
+    // stays a little longer than that. (Until it's really gone it's tried again: at the next start it would be carried out.)
+    async void ForgetUndoLater()
     {
-        await Task.Delay(TimeSpan.FromSeconds(20));
-        ForgetUndo();
+        undoOld = true;
+        var turn = ++undoTurn;
+        for (var i = 0; i < 30 && undoOld && turn == undoTurn; i++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(20));
+            if (turn == undoTurn) ForgetUndo();
+        }
     }
 
-    void ForgetUndo(bool failed = false)
+    void ForgetUndo()
     {
-        if (!restoreFine && !failed) return;
-        restoreFine = false;
-        try { File.Delete(UndoFile); } catch (Exception e) when (BackupFiles.Disk(e)) { Log("restore: undo not deleted, " + e.GetType().Name); }
+        if (!undoOld) return;
+        try { File.Delete(UndoFile); undoOld = false; }
+        catch (Exception e) when (BackupFiles.Disk(e)) { Log("restore: undo not deleted, " + e.GetType().Name); }
     }
 
-    // The app's files as they were. At the start this runs before any of them is read.
-    void UndoFiles(bool reload)
+    // The app's files as they were. At the start this runs before any of them is read. False when that didn't work.
+    bool UndoFiles(bool reload)
     {
         try
         {
-            if (restoreFine || !File.Exists(UndoFile)) return;
+            if (undoOld || !File.Exists(UndoFile)) return true;
             using var doc = JsonDocument.Parse(File.ReadAllText(UndoFile));
-            if (doc.RootElement.TryGetProperty("pc", out var pc)) WritePcFiles(pc, reload);
+            if (!doc.RootElement.TryGetProperty("pc", out var pc)) return true;
+            // (A file can be in use for a moment, by a virus scanner say.)
+            for (var i = 0; i < 3; i++) { if (WritePcFiles(pc, reload)) return true; Thread.Sleep(200); }
         }
         catch (Exception e) when (e is JsonException || BackupFiles.Disk(e)) { Log("restore: files not put back, " + e.GetType().Name); }
+        return false;
     }
 
     // A restore that was cut off: the page puts back what the undo says.
     async Task<bool> UndoRestore()
     {
         var ok = false;
-        try
-        {
-            var text = File.ReadAllText(UndoFile);
-            UndoFiles(uiReady || restoring);
-            if (await OpenRestorePage())
+        for (var i = 0; i < 3 && !ok; i++)
+            try
             {
+                var text = File.ReadAllText(UndoFile);
+                if (!UndoFiles(true) || !await OpenRestorePage()) continue;
                 PostParts("restoreText", text);
                 TellBackup(new { type = "restoreBack", test = BackupTest });
                 ok = await RestoreAnswer(120) is { cmd: "restoreDone" } a && a.id.Contains("\"ok\":true", StringComparison.Ordinal);
             }
-        }
-        catch (Exception e) when (BackupFiles.Disk(e) || e is System.Runtime.InteropServices.COMException) { Log("restore: undo failed, " + e.GetType().Name); }
+            catch (Exception e) when (BackupFiles.Disk(e) || e is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { Log("restore: undo failed, " + e.GetType().Name); }
         Log("restore: undone=" + ok);
         // (One that can't be carried out isn't tried at every start, over what was made since. The backup from
         // before the restore is in the list.)
-        try { if (ok) File.Delete(UndoFile); else File.Move(UndoFile, Path.ChangeExtension(UndoFile, ".failed.json"), true); }
+        if (ok) { ForgetUndoLater(); return true; }
+        try { File.Move(UndoFile, Path.ChangeExtension(UndoFile, ".failed.json"), true); }
         catch (Exception e) when (BackupFiles.Disk(e)) { Log("restore: undo not put away, " + e.GetType().Name); }
-        return ok;
+        return false;
     }
 
     // Before the interface starts: a restore that telnes didn't get to finish is undone.
     async Task FinishRestore()
     {
-        if (restoreFine || restoring || !File.Exists(UndoFile)) return;
+        if (undoOld || restoring || !File.Exists(UndoFile)) return;
         restoring = true;
-        var ok = await UndoRestore();
-        restoring = false;
+        var ok = false;
+        try { ok = await UndoRestore(); } finally { restoring = false; }
         restoreSaid = new { type = "restored", ok = false, why = ok ? "cut" : "stuck", said = "" };
     }
 }

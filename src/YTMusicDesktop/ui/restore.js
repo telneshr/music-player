@@ -38,8 +38,9 @@
   async function back({ test }) {
     const undo = JSON.parse(parts.join('')), real = B.stores();
     const env = test ? B.memory(await real.now()) : real;
-    await B.apply({ local: undo.local || {}, days: undo.days || {} }, env);
-    return { ok: true };
+    for (let i = 0; ; i++) {
+      try { await B.apply({ local: undo.local || {}, days: undo.days || {} }, env); return { ok: true }; } catch (e) { if (i === 2) throw e; }
+    }
   }
 
   const TEXT = { en: ['Restoring your backup…', 'Putting things back as they were…'], hr: ['Vraćam tvoju kopiju…', 'Vraćam sve kako je bilo…'] };

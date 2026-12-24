@@ -97,6 +97,13 @@ test('the first line says what it holds', async () => {
 });
 
 // ---------- t-sync ----------
+test('words the AI wrote and the person confirmed aren’t hidden by an unconfirmed timing or lyrics', async () => {
+  const mine = { at: 5, r: rec('heard', { aiWritten: true }), checked: true };
+  const r = await restore(here({ lyrics: { ['mytiming:' + S]: timing(99), ['yourwords:' + S]: own(99, 'x') } }), here({ lyrics: { ['aiwords:' + S]: mine } }));
+  assert.deepEqual([r.get('aiwords:' + S), r.get('mytiming:' + S), r.get('yourwords:' + S)], [mine, undefined, undefined]);
+  const both = await restore(here({ lyrics: { ['mytiming:' + S]: timing(99, { checked: true }) } }), here({ lyrics: { ['aiwords:' + S]: mine } }));
+  assert.equal(both.get('mytiming:' + S).at, 99);
+});
 test('a t-sync song here is never overwritten by an unconfirmed timing, however new', async () => {
   const mine = timing(10, { checked: true });
   for (const how of ['add', 'back']) for (const theirs of [timing(99999), timing(99999, { ai: true }), timing(99999, { checked: false })]) {
@@ -327,6 +334,19 @@ test('fields named like a secret are left out whatever they hold', async () => {
 test('a restore takes no secret from a file either', async () => {
   const r = await B.read(await reseal({ things: { theme: SECRETS.openai, geminiKey: SECRETS.gemini }, lyrics: {}, days: {}, plain: {}, pc: {} }));
   assert.deepEqual(r.data.things, {});
+});
+test('lines of lyrics are no secrets, whatever they say', async () => {
+  const lyrics = { ['tr:english:' + S]: { t: { 'Can you keep a secret': 'na na na na', 'My password': 'la la la la la' }, v: 9, at: 1 }, ['yourwords:' + S]: own(2, 'Sk-sk-sk-sk-sk-sk-sk-sk-sk-sk', { checked: true }) };
+  const r = await restore(here({ lyrics }), here());
+  for (const k of Object.keys(lyrics)) assert.deepEqual(r.get(k), lyrics[k]);
+});
+test('something here that looks like a key is left out of the file, but isn’t missing here', async () => {
+  const mine = own(9, 'la ' + SECRETS.openai, { checked: true });
+  const to = here({ lyrics: { ['yourwords:' + S]: mine }, things: { mixes: [{ ...mix('m1', 'v1'), name: SECRETS.github }] } });
+  assert.ok(!(await save(to)).includes(SECRETS.openai));
+  const r = await restore(here({ lyrics: { ['yourwords:' + S]: own(99, 'other') }, things: { mixes: [mix('m1', 'v2')] } }), to);
+  assert.deepEqual(r.get('yourwords:' + S), mine);
+  assert.equal(r.thing('mixes')[0].name, SECRETS.github);
 });
 test('a cover’s address is no secret, whatever letters it has', () => {
   assert.equal(B.looksSecret('https://lh3.googleusercontent.com/abc-sk_' + 'a1B2c3D4'.repeat(6) + '=w60-h60'), false);

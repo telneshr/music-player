@@ -101,22 +101,23 @@ const BackupModel = (() => {
   // Only what's named above is ever taken, and none of it is a key. This is the second lock: whatever looks
   // like a key, a token or a cookie is left out even there. (Backup.cs has the third: it knows the keys
   // themselves, and refuses to write a file that holds one.)
-  const SECRET = [/AIza[\w-]{30,}/, /\bAQ\.[\w-]{30,}/, /(?<![\w-])(?:sk|pk|rk|gsk|xai)[-_][\w-]{20,}/i, /\bya29\.[\w-]{20,}/, /\bgh[a-z]_\w{30,}/, /\bgithub_pat_\w{20,}/,
+  const SECRET = [/AIza[\w-]{30,}/, /\bAQ\.[\w-]{30,}/, /(?<![\w-])(?:sk|pk|rk|gsk|xai)[-_](?=[\w-]*\d)[\w-]{20,}/i, /\bya29\.[\w-]{20,}/, /\bgh[a-z]_\w{30,}/, /\bgithub_pat_\w{20,}/,
     /\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}/, /\bBearer\s+[\w.~+/-]{16,}/i, /\b(?:__Secure-|__Host-)?(?:SAPISID|APISID|HSID|SSID|SID|LOGIN_INFO|sp_dc|sp_key)=[\w%./+-]{8,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/];
   const SECRET_NAME = /^(?:.*(?:api[-_]?key|secret|password|passwd|token|write[-_]?key)|cookies?|authorization|sapisid)$/i;
   // (An address of a cover is a long run of random letters, which can look like anything: only what it's asked with counts.)
   const URL_SECRET = /[?&#](?:key|sig|signature|[\w-]*(?:api_?key|token|secret|password))=[^&#]{8,}/i;
   const secretText = (s) => (/^https?:\/\/\S+$/.test(s) ? URL_SECRET.test(s) : SECRET.some((re) => re.test(s)));
+  // (Lyrics are kept by their own lines: "Can you keep a secret" is a line, not the name of one. words: true there.)
   /** The value without anything that looks like a secret (undefined when it is one itself); lost.n counts what went. */
-  function clean(v, lost) {
+  function clean(v, lost, words) {
     if (typeof v === 'string') { if (!secretText(v)) return v; lost.n++; return undefined; }
-    if (Array.isArray(v)) return v.map((x) => clean(x, lost)).filter((x, i) => x !== undefined || v[i] === undefined);
+    if (Array.isArray(v)) return v.map((x) => clean(x, lost, words)).filter((x, i) => x !== undefined || v[i] === undefined);
     if (!isObj(v)) return v;
     const out = {};
     for (const [k, x] of Object.entries(v)) {
       if (UNSAFE.has(k)) continue;
-      if (secretText(k) || (typeof x === 'string' && x.length >= 8 && SECRET_NAME.test(k))) { lost.n++; continue; }
-      const c = clean(x, lost);
+      if (secretText(k) || (!words && typeof x === 'string' && x.length >= 8 && SECRET_NAME.test(k))) { lost.n++; continue; }
+      const c = clean(x, lost, words);
       if (c !== undefined) out[k] = c;
     }
     return out;
@@ -167,13 +168,14 @@ const BackupModel = (() => {
    *   local: { key: text } of the whole localStorage; days: { date: day } of the stats database;
    *   pc: { discord, drawing, uploads } as the app's files have them (their text, or null).
    * Answers { data, skipped }: skipped counts what couldn't be read or looked like a key.
+   * asIs: with what looks like a key too, for comparing with a backup: nothing here may count as missing for that.
    */
-  function collect({ local, days = {}, pc = {} }) {
+  function collect({ local, days = {}, pc = {} }, asIs = false) {
     const data = { things: {}, plain: {}, lyrics: {}, days: {}, pc: {} };
     let skipped = 0;
-    const take = (box, key, v, ok) => {
+    const take = (box, key, v, ok, words) => {
       if (UNSAFE.has(key)) return;
-      const lost = { n: 0 }, c = v === undefined || secretText(key) ? undefined : clean(v, lost);
+      const lost = { n: 0 }, c = asIs ? v : v === undefined || secretText(key) ? undefined : clean(v, lost, words);
       skipped += lost.n;
       if (c === undefined || !ok(c)) skipped += lost.n ? 0 : 1; else box[key] = c;
     };
@@ -182,7 +184,7 @@ const BackupModel = (() => {
         const k = key.slice(LYRICS_PREFIX.length), l = lyricOf(k);
         if (!l) continue;
         const v = parse(text);
-        take(data.lyrics, k, v, (x) => lyricOk(l.kind, x));
+        take(data.lyrics, k, v, (x) => lyricOk(l.kind, x), true);
       } else if (key.startsWith(APP_PREFIX)) {
         const k = key.slice(APP_PREFIX.length), how = Object.hasOwn(THINGS, k) ? THINGS[k] : null;
         if (typeof how !== 'string') continue;
@@ -324,6 +326,8 @@ const BackupModel = (() => {
       const kept = (k) => here[k] && (here[k].checked === true || byHand(k, here[k]) === 2);
       // Lyrics from the backup would show instead of the timing here: not over a confirmed one or one by hand.
       if (!here['yourwords:'] && out['yourwords:'] && !here['pick|'] && kept('mytiming:')) delete out['yourwords:'];
+      // Nor lyrics or a timing over words the AI wrote and the person confirmed: those show only when there's nothing else.
+      if (here['aiwords:'] && here['aiwords:'].checked === true) for (const k of ['yourwords:', 'mytiming:']) if (!here[k] && out[k] && !out[k].checked) delete out[k];
       // The AI's timing was deleted here since: it doesn't come back.
       const back = out['mytiming:'];
       if (!here['mytiming:'] && back && here['aioff:'] && !back.checked && byHand('mytiming:', back) === 1 && time(here['aioff:']) >= time(back)) delete out['mytiming:'];
@@ -439,7 +443,7 @@ const BackupModel = (() => {
    * Answers { local: { key: text or null }, days: { date: day or null }, pc: { name: value }, said, fits }.
    */
   function plan(now, file, how = 'add', today = Date.now()) {
-    const back = how === 'back', here = collect(now).data, there = file.data, knows = there.knows || { things: new Set(), lyrics: new Set(), pc: new Set() };
+    const back = how === 'back', here = collect(now, true).data, there = file.data, knows = there.knows || { things: new Set(), lyrics: new Set(), pc: new Set() };
     const local = {}, days = {}, pc = {};
     const said = { timings: 0, renewed: 0, scores: 0, marks: 0, translations: 0, mixes: 0, mixSongs: 0, links: 0, covers: 0, days: 0, settings: 0, gone: 0, guarded: 0, uploads: 0 };
     const put = (key, v, text = JSON.stringify(v)) => { if (now.local[key] !== text) local[key] = text; };
