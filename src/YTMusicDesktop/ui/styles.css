@@ -1156,10 +1156,12 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .views { grid-column: 1; }
   .view.scroll { padding: 8px 16px 28px; }
   .np { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+  /* (The song at its full height, then the lyrics: sharing the window's height, they lay over each other.) */
+  body:not(.biglyrics) .np { grid-auto-rows: max-content; align-content: start; }
   .npl { padding: 18px 16px; overflow: visible; }
-  .npart { width: min(68vw, 40vh); }
+  .npart { width: var(--art); }
   .npinfo, .seek, .flags { width: 100%; }
-  .npr { padding: 0 16px 16px; min-height: 380px; }
+  .npr { padding: 0 16px 16px; min-height: max(380px, 100vh - 146px); }
   .bar { grid-template-columns: minmax(0, 1fr) auto; height: 68px; padding: 0 8px; gap: 4px; }
   .bar .ctrl .wideonly, .barside { display: none; }
   .rows { grid-template-columns: minmax(0, 1fr); }
@@ -1170,7 +1172,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .track .album { display: none; }
   .track.nonum { grid-template-columns: 56px minmax(0, 1fr) 46px; }
   .track.nothumb { grid-template-columns: 26px minmax(0, 1fr) 46px; }
-  .npl { --art: min(68vw, 40vh); }
+  .npl { --art: min(68vw, 40vh, max(140px, 100vh - 430px)); } /* (a low window: the play buttons in view) */
   .npinfo, .seek, .flags, .npcontrols { width: 100%; }
   .searchlay { grid-template-columns: minmax(0, 1fr); }
   .topresult { position: static; }

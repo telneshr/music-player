@@ -102,7 +102,7 @@ body[data-playing=cover]:not(.biglyrics) #view-playing {
 body[data-playing=cover]:not(.biglyrics) #view-playing {
   /* (Always room for a name on two lines: one used to push the cover up.) */
   & .npinfo > .txt { min-height: calc(2.3 * var(--name) + 28px); justify-content: flex-end; }
-  & .npl > .npart { align-self: center; flex: none; width: min(100%, 100vh - 420px); height: auto; aspect-ratio: 1; min-width: 180px; margin-bottom: auto; margin-top: auto; }
+  & .npl > .npart { align-self: center; flex: none; width: min(100%, 100vh - 420px); height: auto; aspect-ratio: 1; min-width: 130px; margin-bottom: auto; margin-top: auto; }
 }
 
 /* ---------- Shelf: the songs across the top, lyrics in the middle, the controls in a bar ---------- */
@@ -149,7 +149,7 @@ body[data-playing=shelf]:not(.biglyrics) #view-playing {
 @media (max-width: 860px) {
   body[data-playing=cards]:not(.biglyrics) #view-playing {
     grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; overflow-y: auto; padding: 4px 8px 16px;
-    & .npl { --art: min(60vw, 40vh); --wide: calc(100vw - 72px); overflow: visible; }
+    & .npl { --art: min(60vw, 40vh, max(140px, 100vh - 480px)); --wide: calc(100vw - 72px); overflow: visible; }
     & .npr { min-height: 420px; }
   }
   body[data-playing=cover]:not(.biglyrics) #view-playing {
@@ -157,12 +157,9 @@ body[data-playing=shelf]:not(.biglyrics) #view-playing {
     & .npl { min-height: calc(100vh - 140px); padding: 0 16px 12px; }
     & .npr { min-height: 420px; padding: 8px 16px 16px; }
   }
-  body[data-playing=cover]:not(.biglyrics) #view-playing {
-    & .npl > .npart { width: min(68vw, 40vh); margin-top: 8px; }
-  }
   body[data-playing=shelf]:not(.biglyrics) #view-playing {
-    --disc: min(44vw, 24vh);
-    grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--disc) minmax(220px, 1fr) auto auto auto auto; overflow-y: auto; padding: 4px 8px 12px;
+    --disc: min(44vw, 24vh, max(96px, 100vh - 450px));
+    grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--disc) minmax(clamp(120px, 100vh - 430px, 220px), 1fr) auto auto auto auto; overflow-y: auto; padding: 4px 8px 12px;
     & .npr { padding-top: 8px; min-height: 0; overflow: hidden; }
     & .panes { margin: 0; }
     & .tabs .tabend { display: none; }
@@ -226,4 +223,12 @@ body[data-cover=plain][data-playing]:not([data-playing=simple]):not(.biglyrics):
 @media (max-width: 1100px) {
   body[data-playing=cover]:not(.biglyrics) #view-playing .npinfo { flex-wrap: wrap; & > .txt { flex: 1 0 100%; } }
   body[data-playing=cover]:not(.biglyrics) #view-playing .npl > .npart { width: min(100%, 100vh - 490px); }
+}
+@media (max-width: 1000px) {
+  body[data-playing=cards]:not(.biglyrics) #view-playing .tab { padding: 0 14px; } /* (the full screen button stays inside the card) */
+}
+@media (max-width: 860px) {
+  body[data-playing=cover]:not(.biglyrics) #view-playing {
+    & .npl > .npart { width: min(68vw, 40vh, max(140px, 100vh - 460px)); min-width: 140px; margin-top: 8px; }
+  }
 }
