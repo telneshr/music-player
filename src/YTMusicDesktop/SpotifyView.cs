@@ -475,8 +475,12 @@ public partial class MainWindow
     // looked for or started doesn't come after all, into the quiet. (A mixed playlist sees to its own songs.)
     bool Pauses(string cmd) => cmd == "toggle" && !mixOn && (SpotifyPlays ? spotifyPlayed : youTubePlayed);
 
+    // A song pressed while YouTube Music's page is still on its way waits for it (FirstStart.cs): not once something else is picked.
+    void DropHeldPlay() => held.RemoveAll(h => h.Json.StartsWith("{\"cmd\":\"play\"", StringComparison.Ordinal));
+
     void DropStarting()
     {
+        DropHeldPlay();
         Spotify.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "playDrop" }));
         if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "paused" }));
     }

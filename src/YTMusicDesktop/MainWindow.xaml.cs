@@ -871,9 +871,11 @@ public partial class MainWindow : Window
                 if (spotifyOn) Spotify.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "resume" }));
                 return;
             case "spotifyPlay":
+                DropHeldPlay();
                 PlayOnSpotify(id);
                 return;
             case "spotifyPlayList":
+                DropHeldPlay();
                 PlayListOnSpotify(id);
                 return;
             case "spotifySaved":
@@ -912,6 +914,7 @@ public partial class MainWindow : Window
                 if (cmd == "jump" && SpotifyPlays) { Spotify.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id })); return; }
                 if (cmd is "play" or "jump" or "jumpAuto") Spotify.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "playDrop" }));
                 var asked = JsonSerializer.Serialize(new { cmd, value, id });
+                if (cmd is "play" or "jump" or "jumpAuto") DropHeldPlay();
                 if (pageComing && cmd is "fetch" or "play") { held.Add((DateTime.UtcNow, asked)); return; }
                 Player.CoreWebView2.PostWebMessageAsJson(asked);
                 return;

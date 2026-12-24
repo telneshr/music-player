@@ -129,6 +129,9 @@ test('every way to pause tells both the interface and Spotify\'s page', () => {
   const main = read('MainWindow.xaml.cs'), view = read('SpotifyView.cs');
   assert.equal(main.split('if (pauses) DropStarting();').length, 3);
   assert.match(view, /cmd = "playDrop"[\s\S]{0,120}type = "paused"/);
+  // A song waiting for YouTube Music's page doesn't come after a newer one, or a pause, either.
+  assert.match(view, /void DropStarting\(\)\s*\{\s*DropHeldPlay\(\);/);
+  for (const part of [/DropHeldPlay\(\);\s*PlayOnSpotify\(id\);/, /DropHeldPlay\(\);\s*PlayListOnSpotify\(id\);/, /"jumpAuto"\) DropHeldPlay\(\);\s*if \(pageComing/]) assert.match(main, part);
 });
 
 // Spotify's page: the row is pressed, something else is picked, and the song sounds only then.
