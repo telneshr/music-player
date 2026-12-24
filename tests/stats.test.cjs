@@ -49,7 +49,7 @@ function database() {
 function load(data, { db = database(), testCopy = false, quota = Infinity, homeCovers = 'next' } = {}) {
   const saved = new Map(data ? [['telnes.stats', JSON.stringify(data)]] : []);
   saved.set('telnes.homeCovers', JSON.stringify(homeCovers));
-  const rows = [], clicks = {}, asked = [], played = [];
+  const rows = [], clicks = {}, asked = [], played = [], problems = [];
   const element = () => ({
     classList: { add() {}, toggle() {} }, style: {}, dataset: {}, children: [], checked: false,
     append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; }, addEventListener() {}, setAttribute() {},
@@ -77,7 +77,7 @@ function load(data, { db = database(), testCopy = false, quota = Infinity, homeC
     playItem: (item) => played.push(['yt', item.id]),
     playSpotifyId: (x) => played.push(['sp', x.id]),
     askConfirm: (ask) => asked.push(ask),
-    toast() {}, current: '',
+    toast() {}, send: (cmd, n, text) => { if (cmd === 'uiProblem') problems.push(text); }, current: '',
     performance: { now: () => now },
     currentItem: () => ({}),
     safeArt: (a) => a || '',
@@ -86,7 +86,7 @@ function load(data, { db = database(), testCopy = false, quota = Infinity, homeC
   vm.runInContext(CODE, context);
   const stats = vm.runInContext('Stats', context);
   return {
-    stats, db, rows, clicks, asked, played,
+    stats, db, rows, clicks, asked, played, problems,
     saved: () => JSON.parse(saved.get('telnes.stats')),
     // The song plays for `secs` seconds, then everything counted is saved.
     async hear(id, title, artist, secs = 2, art = '') {
@@ -119,6 +119,13 @@ test('a day stays where it is when the database does not take it, and moves late
   await app.hear('c', 'Third One', 'Demo Band');
   assert.equal(app.saved().days[day(100)], undefined);
   assert.ok(db.rows.has(day(100)));
+});
+
+test('no room for the plays at all: noted once, without a song', async () => {
+  const app = load({ songs: {}, days: {} }, { quota: 10 });
+  await app.hear('b', 'New One', 'Demo Band');
+  await app.hear('c', 'Third One', 'Demo Band');
+  assert.deepEqual(app.problems, ['stats not saved: no room left']);
 });
 
 test('a test copy moves nothing and saves nothing', async () => {

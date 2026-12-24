@@ -90,6 +90,7 @@ const Stats = (() => {
     } finally { archiving = false; }
   }
 
+  let fullNoted = false; // (once per start)
   function save() {
     if (!dirty) return;
     dirty = false;
@@ -97,7 +98,7 @@ const Stats = (() => {
     slim(MAX_SONGS);
     if (!write()) {
       slim(0);
-      if (!write()) console.warn('stats: not saved, storage is full');
+      if (!write() && !fullNoted) { fullNoted = true; send('uiProblem', 0, 'stats not saved: no room left'); }
     }
     archive();
   }
