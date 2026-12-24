@@ -38,6 +38,19 @@ test('no answer is noted, but not when another song came or the internet is away
   await assert.rejects(p.noteSource(fails)('https://a.example/x'));
   assert.deepEqual(p.notes, []);
 });
+test('no answer the app hands on as status 0, and a source stopped after its seconds, are noted too', async () => {
+  const p = page();
+  await p.noteSource(answers(0), 'lrc.red')('https://lrc.red/x');
+  assert.deepEqual(p.notes, ['uiProblem lyrics source lrc.red: no answer']);
+  let now = 0;
+  const slow = page({ Date: { now: () => now } }), stopped = { signal: { aborted: false } };
+  const waits = async () => { now += 6000; stopped.signal.aborted = true; throw new DOMException('Aborted', 'AbortError'); };
+  await assert.rejects(slow.noteSource(waits)('https://a.example/x', stopped));
+  assert.deepEqual(slow.notes, ['uiProblem lyrics source a.example: no answer, AbortError']);
+  const away = page({ offline: true });
+  await away.noteSource(answers(0), 'lrc.red')('https://lrc.red/x');
+  assert.deepEqual(away.notes, []);
+});
 test('every place the lyrics ask goes through it', () => {
   assert.match(app, /lyricsFrame\.contentWindow\.fetch = noteSource\(/);
   assert.match(app, /betterApi\.useFetch\(noteSource\(askBetterLyrics, 'betterlyrics'\)\)/);

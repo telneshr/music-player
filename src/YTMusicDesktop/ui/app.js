@@ -291,18 +291,23 @@ function checkTitleShown(text) {
 
 // A place the lyrics come from that refuses or doesn't answer looks the same as one that hasn't got the song. So each
 // is noted once per start, by its name and what it said: never the song, nor the rest of the address. (2026-12-24)
-const sourcesNoted = new Set();
+const sourcesNoted = new Set(), NO_ANSWER_MS = 5000; // (each source is given 6 seconds or more)
 const noteSource = (ask, name) => async (url, init) => {
   const from = name || (() => { try { return new URL(String(url), location.href).host; } catch { return ''; } })();
+  const asked = Date.now(), online = () => !offline && navigator.onLine !== false;
   const note = (what) => { if (from && !sourcesNoted.has(from)) { sourcesNoted.add(from); send('uiProblem', 0, `lyrics source ${from}: ${what}`); } };
   try {
     const res = await ask(url, init);
     // (404: it hasn't got the song. Better Lyrics says 401 for one it hasn't got ready.)
+    // (0: the app asked, and got no answer: MainWindow.xaml.cs, AskBetterLyrics and AskLrcRed.)
+    if (res && res.status === 0 && online()) note('no answer');
     if (res && res.status >= 400 && res.status !== 404 && !(name === 'betterlyrics' && res.status === 401)) note('HTTP ' + res.status);
     return res;
   } catch (err) {
-    // (Stopped because another song came, or because there's no internet at all: nothing to do with the source.)
-    if (!(init && init.signal && init.signal.aborted) && !offline && navigator.onLine !== false) note(`no answer, ${(err && err.name) || 'error'}`);
+    // (Stopped early because another song came, or no internet at all: nothing to do with the source. Stopped after
+    // seconds of waiting, it didn't answer.)
+    const early = init && init.signal && init.signal.aborted && Date.now() - asked < NO_ANSWER_MS;
+    if (!early && online()) note(`no answer, ${(err && err.name) || 'error'}`);
     throw err;
   }
 };
