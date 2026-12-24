@@ -103,7 +103,10 @@ const WrappedPoster = (() => {
         words([...a.name][0].toUpperCase(), x, cy + 19, 54, 800, 100, 'center');
         g.fillStyle = ink;
       }
-      words(a.name, x, cy + r + 36, 23, 700, col - 14, 'center');
+      // (A longer name is written a little smaller before it's cut.)
+      let size = 23;
+      for (g.font = `700 ${size}px ${FONT}`; size > 18 && g.measureText(a.name).width > col - 14; g.font = `700 ${size}px ${FONT}`) size--;
+      words(a.name, x, cy + r + 36, size, 700, col - 14, 'center');
     });
 
     // The year as a line of dots, and whose picture this is.
