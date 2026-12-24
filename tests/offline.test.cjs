@@ -11,7 +11,7 @@ const cut = (from, to) => { const a = app.indexOf(from), b = app.indexOf(to, a);
 function page({ listen = null, homeLoaded = true } = {}) {
   const did = [], timers = [];
   const context = {
-    did, homeLoaded, homeYt: { loaded: true, listen, shelves: new Map() }, current: 'search', Downloads: { hasAny: () => false }, Lists: { ask: async () => ({ ok: true }) },
+    did, homeLoaded, whenBack: null, showLoadFailed() {}, homeYt: { loaded: true, listen, shelves: new Map() }, current: 'search', Downloads: { hasAny: () => false }, Lists: { ask: async () => ({ ok: true }) },
     $: () => ({ hidden: false, addEventListener() {} }), renderHomeLocal() {}, renderHomeRows() {}, SpLists: { render() {} }, SpPage: { refresh() {} }, refreshHomeSpotify() {}, showView() {},
     setTimeout: (fn, ms) => timers.push([ms, fn]), clearInterval() {}, setInterval: () => 1, pending: new Map(),
     loadHome: () => did.push('home'), loadRailLists: () => did.push('lists'), send: (cmd, v, text) => did.push(cmd + ' ' + text),
@@ -30,6 +30,13 @@ test('back online, Home and the playlists come, whatever was the first to answer
   p.context.applyData({ ok: true, reqId: 5 }); // a search
   p.run();
   assert.deepEqual(p.did, ['home', 'lists']);
+});
+test('back online, a page that couldn\'t come is fetched again, once', () => {
+  const p = page();
+  p.context.applyData({ ok: false, offline: true });
+  p.context.whenBack = () => p.did.push('page');
+  p.context.applyData({ ok: true, reqId: 5 });
+  assert.deepEqual([p.did[0], p.context.whenBack], ['page', null]);
 });
 test('a Home that is there stays as it is', () => {
   const p = page({ listen: {} });

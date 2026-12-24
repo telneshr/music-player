@@ -152,6 +152,14 @@ const bareMark = (item) => {
   const id = coverIdOf(item).replace(/^VL/, '');
   return id === 'LM' ? 'liked' : item.id || isArtistItem(item) || id.startsWith('MPRE') ? 'song' : 'playlists';
 };
+// What an icon-only button does, for the tooltip and for a screen reader. (One that's dimmed says why instead, and
+// gets its own words back later: controls.js.)
+const nameButton = (b, text) => {
+  if (b.named === text) return;
+  b.named = text;
+  b.setAttribute('aria-label', text);
+  if (b.hasAttribute('aria-disabled')) b.dataset.was = text; else b.title = text;
+};
 const setIcon = (svg, name) => { const use = svg && svg.querySelector('use'); if (use) use.setAttribute('href', '#i-' + name); };
 const make = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -1075,7 +1083,7 @@ function applyState(s) {
   all('[data-repeat]').forEach((b) => {
     b.classList.toggle('active', repeating);
     b.setAttribute('aria-pressed', String(repeating));
-    b.setAttribute('aria-label', s.repeat === 'ONE' ? 'Repeat: this song' : s.repeat === 'ALL' ? 'Repeat: this queue' : 'Repeat: off');
+    nameButton(b, s.repeat === 'ONE' ? 'Repeat: this song' : s.repeat === 'ALL' ? 'Repeat: this queue' : 'Repeat: off');
     setIcon(b.querySelector('svg'), s.repeat === 'ONE' ? 'repeat-one' : 'repeat');
   });
   all('[data-repeat-one]').forEach((e) => { e.hidden = s.repeat !== 'ONE'; });
@@ -1150,7 +1158,7 @@ function applyState(s) {
 
   $('like').classList.toggle('liked', s.liked);
   all('[data-add]').forEach((b) => b.classList.toggle('liked', !!s.liked));
-  $('like').setAttribute('aria-label', s.liked ? 'Remove like' : 'Like');
+  nameButton($('like'), s.liked ? 'Remove like' : 'Like');
 
   all('[data-seek]').forEach((e) => { e.max = Math.max(1, Math.floor(s.dur)); });
   all('[data-dur]').forEach((e) => { e.textContent = fmt(s.dur); });
@@ -1254,7 +1262,7 @@ function showShuffle() {
   all('[data-shuffle]').forEach((b) => {
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', String(on));
-    b.setAttribute('aria-label', on ? 'Shuffle: on' : 'Shuffle: off');
+    nameButton(b, on ? 'Shuffle: on' : 'Shuffle: off');
   });
   const looping = state.repeat === 'ALL';
   $('tabNote').textContent = on && looping ? 'Shuffled, repeating queue' : on ? 'Shuffled' : looping ? 'Repeating queue' : '';
@@ -1473,6 +1481,41 @@ let lastQuery = '';
 let nextRequest = 1;
 const pending = new Map();
 
+// While a page is fetched: faint rows, or faint covers where covers will come.
+function skeletonRows(n = 8) {
+  const list = make('div', 'skelrows');
+  list.setAttribute('aria-busy', 'true');
+  list.setAttribute('aria-label', 'Loading…');
+  for (let i = 0; i < n; i++) {
+    const r = make('div', 'skelcard skelrow'), t = make('div', 'skeltxt');
+    t.append(make('i', 'skelln'), make('i', 'skelln short'));
+    r.append(make('i', 'skelthumb'), t);
+    list.append(r);
+  }
+  return list;
+}
+function skeletonCards(n = 10) {
+  const grid = make('div', 'grid');
+  grid.setAttribute('aria-busy', 'true');
+  grid.setAttribute('aria-label', 'Loading…');
+  for (let i = 0; i < n; i++) {
+    const c = make('div', 'skelcard');
+    c.append(make('i', 'skelart'), make('i', 'skelln'), make('i', 'skelln short'));
+    grid.append(c);
+  }
+  return grid;
+}
+// A page that didn't come: why, and what to do. (Offline, it's fetched by itself once there's internet again.)
+const LOAD_WAIT_MS = 25000;
+let whenBack = null;
+function showLoadFailed(target, isOffline, retry) {
+  const req = target.dataset.req;
+  whenBack = isOffline ? () => { if (target.dataset.req === req) retry(); } : null;
+  target.replaceChildren(isOffline
+    ? emptyState('You\'re offline', 'This page shows up when you\'re back. Your downloads still play.', current === 'downloads' ? null : { label: 'Open Downloads', run: () => showView('downloads') })
+    : emptyState('This page didn\'t load', 'YouTube Music didn\'t answer.', { label: 'Try again', run: retry }));
+}
+
 function load(query, target, after, options = {}) {
   const reqId = nextRequest++;
   const path = query.kind === 'search' ? '/search' : '/browse';
@@ -1494,8 +1537,15 @@ function load(query, target, after, options = {}) {
     });
     return;
   }
-  if (!options.take) target.replaceChildren(make('p', 'note', 'Loading…'));
-  pending.set(reqId, { target, after, options, path });
+  if (!options.take && !options.home) target.replaceChildren(options.cards ? skeletonCards() : skeletonRows());
+  const retry = () => load(query, target, after, options);
+  pending.set(reqId, { target, after, options, path, retry });
+  // (No answer at all: said so, instead of waiting for ever.)
+  if (!options.take && !options.home) setTimeout(() => {
+    if (!pending.has(reqId) || target.dataset.req !== String(reqId)) return;
+    pending.delete(reqId);
+    showLoadFailed(target, offline, retry);
+  }, LOAD_WAIT_MS);
   send('fetch', 0, JSON.stringify({ ...query, reqId }));
   if (key) Lists.refresh(key, query);
 }
@@ -1512,7 +1562,7 @@ function applyData(m) {
   if (req.options.take) { req.options.take(m); return; } // (the asker draws it: the Playlists page)
   if (!m.ok && req.options.home) { req.target.replaceChildren(); homeYtFailed(m); return; } // (Home's rows stay away until it's asked again)
   if (!m.ok) {
-    req.target.replaceChildren(make('p', 'note', m.offline ? 'You\'re offline. Your downloads still play.' : 'Could not load this. Try again in a moment.'));
+    showLoadFailed(req.target, !!m.offline, req.retry);
     return;
   }
   req.options.editable = !!m.editable;
@@ -1521,7 +1571,7 @@ function applyData(m) {
     const items = m.shelves.flatMap((s) => s.items).slice(0, req.options.limit);
     m.shelves = items.length ? [{ title: '', items, more: '' }] : [];
   }
-  if (!m.shelves.length && !req.options.home) req.target.replaceChildren(req.options.empty ? emptyState(...req.options.empty) : make('p', 'note', 'Nothing here.'));
+  if (!m.shelves.length && !req.options.home) req.target.replaceChildren(req.options.empty ? emptyState(...req.options.empty) : emptyState('Nothing here yet'));
   else if (req.options.home) renderHome(m.shelves, req);
   else req.target.replaceChildren(...m.shelves.map((s) => renderShelf(s, req.options, req.path)));
   if (req.after) req.after(m.shelves, !!m.editable, m.header, m.listDownload);
@@ -1543,7 +1593,13 @@ function addLoadMore(list, token, path, addItems, extra = {}) {
     pending.set(reqId, {
       onAnswer: (m) => {
         marker.remove();
-        if (!m.ok) { list.after(make('p', 'note', 'Could not load the rest of this list.')); return; }
+        if (!m.ok) {
+          const again = make('button', 'textbtn', 'The rest couldn\'t be loaded. Try again');
+          again.type = 'button';
+          again.addEventListener('click', () => { again.remove(); addLoadMore(list, token, path, addItems, extra); });
+          list.after(again);
+          return;
+        }
         const items = m.shelves.flatMap((s) => s.items);
         addItems(items);
         addLoadMore(list, (m.shelves.find((s) => s.more) || {}).more, path, addItems, extra);
@@ -1782,7 +1838,12 @@ function setOffline(on) {
   renderHomeLocal(); // (the playlist tiles say when there are none because it's offline)
   SpLists.render();
   SpPage.refresh();
-  if (!on && current === 'library') refreshHomeSpotify();
+  if (!on) {
+    const again = whenBack;
+    whenBack = null;
+    if (again) again();
+    if (current === 'library') refreshHomeSpotify();
+  }
   clearInterval(offlineTimer);
   if (on) {
     showDownloadsIfOffline();
@@ -3631,7 +3692,8 @@ function fillDetail(item, scrollTo = 0) {
     const playlistId = withList ? withList.playlistId : browseId.replace(/^VL/, '');
     $('detailPlay').onclick = () => { playItem(first); };
     $('detailShuffle').onclick = () => { shufflePlaylist(playlistId); };
-  }, { tracks: true, art: item.art, playlistId: playlistKey, scrollTo, noThumbs: browseId.startsWith('MPRE') });
+  }, { tracks: true, art: item.art, playlistId: playlistKey, scrollTo, noThumbs: browseId.startsWith('MPRE'),
+    empty: isPlaylist ? ['No songs yet', 'Songs you add to this playlist show up here.'] : undefined });
 }
 
 // The line under an album's or playlist's name, with the artist's name opening the artist.
@@ -3689,7 +3751,7 @@ function fillArtist(item, scrollTo = 0) {
     $('artistRadio').onclick = () => send('play', 0, JSON.stringify(header.radio));
     $('artistBtns').hidden = !header.play && !header.radio;
     refreshAmbient();
-  }, { artist: true, scrollTo });
+  }, { artist: true, scrollTo, empty: ['Nothing here yet', 'YouTube Music has no songs or albums on this artist\'s page.'] });
 }
 $('artistArt').addEventListener('load', refreshAmbient);
 
@@ -3715,7 +3777,7 @@ function loadLibrary() {
   loadHistory();
 }
 function loadAlbums() {
-  load({ kind: 'albums' }, $('libAlbums'), null, { library: true, empty: ['No albums yet', 'Albums you save on YouTube Music show up here.', { label: 'Search for music', run: () => Search.focus() }] });
+  load({ kind: 'albums' }, $('libAlbums'), null, { library: true, cards: true, empty: ['No albums yet', 'Albums you save on YouTube Music show up here.', { label: 'Search for music', run: () => Search.focus() }] });
 }
 
 function loadHistory() {

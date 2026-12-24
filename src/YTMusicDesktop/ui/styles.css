@@ -23,7 +23,7 @@ body[data-playing=cards]:not(.biglyrics) .npl::-webkit-scrollbar-track { margin:
 :is(.editor, .sdrop, .choicelist, .sleeppop, .hcview)::-webkit-scrollbar-thumb,
 body[data-playing=cards]:not(.biglyrics) .npl::-webkit-scrollbar-thumb { border-width: 4px 6px 4px 2px; border-radius: 4px 8px 8px 4px / 6px; }
 
-.app { display: grid; grid-template-columns: 92px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; overflow: hidden; }
+.app { display: grid; grid-template-columns: 92px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; overflow: clip; } /* (clip, not hidden: the room's colour is larger than the window, and going to a setting scrolled the whole app up by that much) */
 /* The t sits over the middle of the bar below it, and the search box lines up with the screens. */
 .topbar { position: relative; z-index: 2; grid-column: 1 / -1; grid-row: 1; display: flex; align-items: center; gap: 36px; padding: 10px 24px; }
 .homebtn { display: block; border-radius: 12px; flex: none; }
@@ -451,6 +451,9 @@ body[data-playing=cards]:not(.biglyrics) .npl::-webkit-scrollbar-thumb { border-
 .editrow .text { width: 100%; }
 select.text { cursor: pointer; }
 .editbtns { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 22px; }
+/* (A dialog taller than the window: its buttons stay in view while the rest scrolls.) */
+.editor:not(.homecust, .pllink) > .editbtns { position: sticky; bottom: -26px; z-index: 2; margin: 10px -28px -26px; padding: 12px 28px 26px; background: var(--panel); }
+#coverEditor > .editbtns { margin-top: 18px; border-top: 1px solid var(--line); }
 .spacer { flex: 1; }
 
 .sec.first { margin-top: 0; }

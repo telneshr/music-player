@@ -556,7 +556,12 @@
     'Nothing here.': 'Ovdje nema ničega.',
     "You're offline. Your downloads still play.": 'Offline si. Tvoja preuzimanja i dalje sviraju.',
     'Could not load this. Try again in a moment.': 'Učitavanje nije uspjelo. Pokušaj ponovno za trenutak.',
-    'Could not load the rest of this list.': 'Ostatak ovog popisa nije se mogao učitati.',
+    'The rest couldn\'t be loaded. Try again': 'Ostatak se nije učitao. Pokušaj ponovno',
+    'This page didn\'t load': 'Stranica se nije učitala',
+    'This page shows up when you\'re back. Your downloads still play.': 'Stranica će se pokazati kad se veza vrati. Preuzete pjesme i dalje sviraju.',
+    'Nothing here yet': 'Ovdje još nema ničega',
+    'YouTube Music has no songs or albums on this artist\'s page.': 'YouTube Music na stranici ovog izvođača nema pjesama ni albuma.',
+    'Songs you add to this playlist show up here.': 'Ovdje se pojavljuju pjesme koje dodaš u ovu playlistu.',
     "You're offline, and this song isn't downloaded.": 'Offline si, a ova pjesma nije preuzeta.',
 
     // ---------- Playlist cover editor ----------

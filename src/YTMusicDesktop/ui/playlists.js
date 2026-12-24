@@ -189,7 +189,7 @@ else window.Playlists = (() => {
   function under(e) {
     const sub = make('span', 't2 libsub'), two = e.kind === 'mix' || !!e.twin;
     sub.append(...(e.kind === 'sp' ? ['sp', ...(two ? ['yt'] : [])] : ['yt', ...(two ? ['sp'] : [])]).map((s) => markOf[s]()));
-    const nothing = e.kind === 'mix' ? 'No songs yet' : e.kind === 'sp' ? 'Playlist' : '';
+    const nothing = e.kind === 'mix' ? 'No songs yet' : e.kind === 'yt' && e.item && e.item.subtitle ? '' : 'Playlist';
     const counted = e.auto ? 'Updates by itself' : e.dj ? 'Spotify picks the songs' : e.count ? songsText(e.count) + (e.twin ? ', on both services' : '') : e.twin ? 'On both services' : nothing;
     const text = make('span', '', counted || (e.item && e.item.subtitle) || '');
     if (counted) text.dataset.tr = ''; // (the app's words; else it's YouTube's own line)
@@ -336,7 +336,7 @@ else window.Playlists = (() => {
     $('libSpotifyWhy').replaceChildren(...(spWhy ? [spWhy] : unsaid && g.spotify.length ? [make('p', 'note', M.uncountedSays(unsaid))] : []));
 
     const none = !waiting && !g.pinned.length && !g.rest.length && (words.length ? !g.spotify.length : true);
-    const why = none ? whyNone(offline) : ytWhy && !railItems.length && chip !== 'mixed' && chip !== 'sp' ? whyNone(false) : null;
+    const why = none ? whyNone(offline) : ytWhy && !railItems.length && chip !== 'mixed' && chip !== 'sp' ? whyNone(offline) : null;
     $('libNone').hidden = !(none && words.length);
     $('libWhy').replaceChildren(...(why ? [why] : []));
     // (What's missing for "On repeat" to show, said where mixed playlists are looked for.)

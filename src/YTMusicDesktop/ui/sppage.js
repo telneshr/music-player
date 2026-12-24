@@ -92,15 +92,8 @@ else window.SpPage = (() => {
     },
   };
   function loading() {
-    const list = make('div', 'tracks');
-    list.setAttribute('aria-busy', 'true');
+    const list = skeletonRows();
     list.setAttribute('aria-label', 'Reading the Spotify playlist…');
-    for (let i = 0; i < 8; i++) {
-      const r = make('div', 'skelcard skelrow'), t = make('div', 'skeltxt');
-      t.append(make('i', 'skelln'), make('i', 'skelln short'));
-      r.append(make('i', 'skelthumb'), t);
-      list.append(r);
-    }
     return list;
   }
 
