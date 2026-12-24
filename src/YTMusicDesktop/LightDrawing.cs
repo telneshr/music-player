@@ -161,6 +161,10 @@ public partial class MainWindow
         ui.Settings.IsZoomControlEnabled = false; // (the size is a setting, and Ctrl + and Ctrl - are the page's: UiZoom.cs)
         // The interface's top bar stands in for the title bar: see TopBar.cs.
         ui.Settings.IsNonClientRegionSupportEnabled = true;
+        // SmartScreen looked up telnes' own page, which is on this PC, before showing it: about a second at
+        // most starts. Here and in the mini player only (one that has it on turns it on for this whole
+        // browser); YouTube's and Spotify's pages keep it. (2026-12-24)
+        ui.Settings.IsReputationCheckingRequired = false;
         ui.SetVirtualHostNameToFolderMapping(UiHost, UiFolder, CoreWebView2HostResourceAccessKind.DenyCors);
         ui.NavigationStarting += OnUiNavigationStarting;
         ui.NewWindowRequested += (_, e) => e.Handled = true;

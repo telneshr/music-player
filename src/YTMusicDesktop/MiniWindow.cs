@@ -105,6 +105,7 @@ public sealed class MiniWindow : Window
         core.Settings.IsPasswordAutosaveEnabled = false;
         core.Settings.IsGeneralAutofillEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
+        core.Settings.IsReputationCheckingRequired = false; // (it shares the interface's browser: see StartUi)
         core.SetVirtualHostNameToFolderMapping(uiHost, Path.Combine(AppContext.BaseDirectory, "ui"), CoreWebView2HostResourceAccessKind.DenyCors);
         core.NavigationStarting += (_, e) => { if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var u) || u.Host != uiHost) e.Cancel = true; };
         core.NewWindowRequested += (_, e) => e.Handled = true;
