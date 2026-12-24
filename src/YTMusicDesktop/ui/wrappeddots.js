@@ -18,22 +18,28 @@ const WrappedDots = (() => {
     const g = c.getContext('2d', { willReadFrequently: true });
     g.font = `800 100px ${font}`;
     const m = g.measureText(text), tall = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, wide = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-    const size = 100 * Math.min(w / wide, h / tall);
+    const flat = g.measureText('7').actualBoundingBoxAscent, size = 100 * Math.min(w / wide, h / tall);
     g.font = `800 ${size}px ${font}`;
     const k = size / 100;
-    g.fillText(text, (w - wide * k) / 2 + m.actualBoundingBoxLeft * k, (h - tall * k) / 2 + m.actualBoundingBoxAscent * k);
+    const foot = (h - tall * k) / 2 + m.actualBoundingBoxAscent * k, head = foot - flat * k;
+    g.fillText(text, (w - wide * k) / 2 + m.actualBoundingBoxLeft * k, foot);
     const pixels = g.getImageData(0, 0, w, h).data, on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && pixels[(Math.floor(y) * w + Math.floor(x)) * 4 + 3] > 110;
     let area = 0;
     for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) if (on(x, y)) area += 9;
     const step = Math.max(3, Math.sqrt(area / (most * 0.95 * 0.866))), list = [];
     for (let row = 0, y = step / 2; y < h; y += step * 0.866, row++) {
+      const line = [];
       for (let x = (row % 2 ? step : step / 2); x < w; x += step) {
-        // (Most of the dot has to be on the letter: a round top would else end in a single one.)
+        // (Most of the dot has to be on the letter: a round top would else end in a single one. And round letters reach
+        // a little over and under the lines flat ones keep to: no dots there, they'd stick out as a lump.)
         const s = step * 0.32;
+        if (y + s > foot + 1 || y - s < head - 1) continue;
         if ([[0, 0], [s, 0], [-s, 0], [0, s], [0, -s]].filter(([a, b]) => on(x + a, y + b)).length < 4) continue;
         const grow = Math.min(1, Math.max(0, 0.25 * (x / w) + 0.75 * (y / h)));
-        list.push({ x: box.x + x, y: box.y + y, r: step * (0.24 + 0.34 * grow), tone: 'full' });
+        line.push({ x: box.x + x, y: box.y + y, r: step * (0.24 + 0.34 * grow), tone: 'full' });
       }
+      // (One without another beside it is the tip of a curve, and looks like a mistake.)
+      list.push(...line.filter((d, i) => [line[i - 1], line[i + 1]].some((o) => o && Math.abs(o.x - d.x) < step * 1.1)));
     }
     return list.sort((a, b) => a.x - b.x || a.y - b.y);
   }
