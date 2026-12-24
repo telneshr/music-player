@@ -255,21 +255,11 @@ static class Installer
         progress(1, "Done");
     }
 
+    // (Without its shortcut telnes is still installed: it isn't said to have failed.)
     static void MakeShortcut(string path, string exe, string folder)
     {
-        var shellType = Type.GetTypeFromProgID("WScript.Shell");
-        if (shellType == null) return;
-        dynamic shell = Activator.CreateInstance(shellType)!;
-        try
-        {
-            dynamic link = shell.CreateShortcut(path);
-            link.TargetPath = exe;
-            link.WorkingDirectory = folder;
-            link.IconLocation = exe + ",0";
-            link.Description = "telnes music player";
-            link.Save();
-        }
-        finally { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); }
+        try { ShellLink.Make(path, exe, folder, "telnes music player"); }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException) { }
     }
 
     static long FolderSize(string dir)
