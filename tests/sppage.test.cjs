@@ -66,7 +66,7 @@ function spotify({ count = 300, name = 'Road trip', shuffle = false, context = n
     location: { get pathname() { return went[went.length - 1]; } }, document: { querySelector: () => ({ textContent: name }), body: {} }, plTurn: 0,
   };
   const code = [
-    cut('  const core = (t)', '\n'), cut('  const startRow = async', '  // ---------- "Play next"').replace(/^  let listBusy/m, '  var listBusy'),
+    cut('  const core = (t)', '\n'), cut('  let starting = 0', '  // ---------- "Play next"').replace(/^  let listBusy/m, '  var listBusy'),
     cut('  const until = async', '\n'), cut('  const idIn = ', '\n'), cut('  const scrollerOf = ', '\n'), cut('  const timeIn = ', '\n'), cut('  const rowSong = ', '  // The cover in a row'),
     'const coverIn = () => "";', cut('  const plRead = async', '  const plChange = async'),
   ].join('\n');

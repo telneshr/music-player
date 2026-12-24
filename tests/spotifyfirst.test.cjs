@@ -34,7 +34,7 @@ async function play({ label, sounding = false, name = 'Sledeca', starts = null }
   const button = { getAttribute: () => s.label, click: () => { did.push('play'); if (starts) { s.sounding = true; s.name = starts; s.label = 'Pause Sledeca'; } } };
   const row = { querySelectorAll: () => [button], getAttribute: () => null, isConnected: true };
   const context = {
-    posts, wait: async () => {}, post: (m) => posts.push(m), otherDevice: () => false, playsHere: () => s.sounding, playsElsewhere: () => false,
+    posts, performance, wait: async () => {}, post: (m) => posts.push(m), otherDevice: () => false, playsHere: () => s.sounding, playsElsewhere: () => false,
     claimHere: async () => false, seekHere: (v) => did.push('seek ' + v), albumRow: async () => ({ hit: { r: row, t: 'Sledeca', id: 'x' } }),
     navigator: { mediaSession: { get metadata() { return { title: s.name }; } } },
   };

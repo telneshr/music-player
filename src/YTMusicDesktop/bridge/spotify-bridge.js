@@ -250,9 +250,10 @@
       // (Spotify's own button, off and on: the sound element kept may still be the song before's.)
       click('control-button-playpause');
       setTimeout(() => { if (!playsElsewhere() && !playsHere()) click('control-button-playpause'); }, 800);
-    } else if (hung > 12000 && !stuck.told && title && !radioTried) {
+    } else if (hung > 12000 && !stuck.told && title && !radioTried && !starting) {
       stuck.told = true;
       click('control-button-playpause');
+      if (now - gaveUp < 30000) return;
       post({ type: 'stuck', source: 'spotify', id: songId(title), title, artist: m ? m.artist : '', album: m ? m.album : '', dur: songLength(), pos: Math.max(0, at / 1000) });
     }
   };
@@ -490,8 +491,19 @@
     const why = await startRow(hit, still);
     if (why !== null) reply(!why, why, hit.id);
   };
+  // (While a song is being started its own answer says how it went, and the app plays it from YouTube Music on that: told
+  // by watchStuck as well, it began twice there and ended a mixed playlist. 2026-12-24)
+  let starting = 0, gaveUp = -1e9;
   // Presses a row's own Play and waits to hear the song: '' once it plays, else why not (null: another ask came).
   const startRow = async (hit, still) => {
+    starting++;
+    try {
+      const why = await pressRow(hit, still);
+      if (why === 'notStarted') gaveUp = performance.now();
+      return why;
+    } finally { starting--; }
+  };
+  const pressRow = async (hit, still) => {
     const button = (what) => [...hit.r.querySelectorAll('button')].find((b) => what.test(b.getAttribute('aria-label') || ''));
     const play = button(/^play\b/i);
     if (!play || hit.r.getAttribute('aria-disabled') === 'true') return 'unavailable';
