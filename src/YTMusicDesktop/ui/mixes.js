@@ -218,7 +218,10 @@ const Mixes = (() => {
     Playlists.drawBar();
     Playlists.render();
     listeners.forEach((f) => f());
-    if (current === 'detail' && detailItem && detailItem.mix) Motion.list(() => $('detailBody').querySelectorAll('.trackwrap'), () => fill(detailItem, $('view-detail').scrollTop));
+    if (current === 'detail' && detailItem && detailItem.mix) Motion.list(() => $('detailBody').querySelectorAll('.trackwrap'), () => {
+      fill(detailItem, $('view-detail').scrollTop);
+      PlaySort.order(detailItem.mix); // (sorted at once, or the songs would go to their own order first)
+    });
   }
   window.addEventListener('storage', (e) => { if (e.key === 'telnes.' + KEY) changed(); });
 

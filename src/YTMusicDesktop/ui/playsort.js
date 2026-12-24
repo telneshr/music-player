@@ -50,7 +50,7 @@
     Object.keys(all).slice(0, -KEPT).forEach((k) => delete all[k]);
     store('listSort', all);
     uncount(); // (the counts are looked up afresh)
-    apply();
+    apply(true);
   }
 
   const buttonOf = (row) => (row.classList.contains('track') ? row : row.querySelector('.track'));
@@ -95,7 +95,9 @@
     if (note.dataset.said !== text) { note.dataset.said = text; note.textContent = text; }
   }
 
-  function apply() {
+  // `picked`: another order was just chosen, so the songs are seen going there. A list that opens sorted, or gets
+  // more songs, is simply in order.
+  function apply(picked) {
     const key = keyNow();
     const lists = key && Stats.on ? [...body.querySelectorAll('.tracks')] : [];
     const has = lists.some((l) => l.children.length);
@@ -116,7 +118,11 @@
       // Each row's place in the playlist, noted as it arrives (later batches are added at the end).
       rows.forEach((r) => { if (r.dataset.at === undefined) { r.dataset.at = String(Number(list.dataset.next || 0)); list.dataset.next = String(Number(r.dataset.at) + 1); } });
       const want = arrange(rows.map((row) => ({ row, at: Number(row.dataset.at), plays: Number(row.dataset.plays) || 0 })), mode);
-      if (want.some((w, i) => w.row !== rows[i])) { Motion.list(() => list.children, () => list.append(...want.map((w) => w.row))); moved = true; }
+      if (want.some((w, i) => w.row !== rows[i])) {
+        const sort = () => list.append(...want.map((w) => w.row));
+        if (picked) Motion.list(() => list.children, sort); else sort();
+        moved = true;
+      }
       // Sorting is over the whole list, so the rest of it is fetched now.
       if (mode && list.loadRest && !list.filling) list.loadRest();
     });

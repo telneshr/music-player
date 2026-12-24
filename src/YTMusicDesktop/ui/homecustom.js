@@ -548,9 +548,9 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
     if (dlg.open) return; // (this comes a moment late: it can be open again)
     if (drag) dragDone(false);
     document.body.append($('toast'));
-    drawn.clear();
-    home.replaceChildren();
-    topNode = null;
+    // (Once the window has faded away.)
+    const empty = () => { if (!dlg.open) { drawn.clear(); home.replaceChildren(); topNode = null; } };
+    if (Motion.calm.matches) empty(); else setTimeout(empty, 200);
     // (Only now: a row that was added asks for its songs when the real Home draws it.)
     if (changed) renderHomeRows();
     changed = false;

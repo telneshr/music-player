@@ -16,9 +16,10 @@ function page({ reduced = false, hidden = false } = {}) {
   const later = [], started = [], listeners = {}, media = { matches: reduced, addEventListener(_, f) { media.changed = f; } };
   const classes = () => { const set = new Set(); return { set, toggle: (c, v = !set.has(c)) => { if (v) set.add(c); else set.delete(c); }, add: (c) => set.add(c), contains: (c) => set.has(c) }; };
   class El {
-    constructor(name = '', art = '') { Object.assign(this, { name, src: art, currentSrc: art, style: {}, attrs: {}, classList: classes(), kids: [], hidden: false, complete: true, naturalWidth: 544, offsetWidth: 100, y: null }); }
+    constructor(name = '', art = '') { Object.assign(this, { name, src: art, currentSrc: art, style: {}, attrs: {}, classList: classes(), kids: [], hidden: false, complete: true, naturalWidth: 544, offsetWidth: 100, imgs: [] }); }
     animate(frames, options) { const a = { el: this, frames, options, cancel() { if (a.over) return; a.over = true; a.oncancel?.(); }, finish() { a.over = true; a.onfinish?.(); } }; started.push(a); return a; }
-    getBoundingClientRect() { const y = this.y ?? (this.parent ? this.parent.kids.indexOf(this) * 56 : 0); return { x: 0, y, top: y, bottom: y + 56, width: 100, height: 56 }; }
+    // (Where it's drawn: half way through a movement that's running.)
+    getBoundingClientRect() { const y = (this.parent ? this.parent.kids.indexOf(this) * 56 : 0) + started.filter((a) => a.el === this && !a.over && a.frames[0].translate).reduce((sum, a) => sum + parseFloat(a.frames[0].translate.split(' ')[1]) / 2, 0); return { x: 0, y, top: y, bottom: y + 56, width: 100, height: 56 }; }
     get isConnected() { return !!this.parent; }
     get parentElement() { return this.parent; }
     get children() { return this.kids; }
@@ -28,6 +29,7 @@ function page({ reduced = false, hidden = false } = {}) {
     remove() { if (this.parent) { this.parent.kids.splice(this.parent.kids.indexOf(this), 1); this.parent = null; } }
     closest(s) { return s === '.view' ? this : null; }
     matches() { return false; }
+    getElementsByTagName() { return this.imgs; }
     checkVisibility() { return !this.off; }
     getAttribute(k) { return k === 'src' ? this.src : this.attrs[k]; }
     hasAttribute() { return false; }
@@ -126,6 +128,14 @@ test('a list: rows go from where they were to where they belong, new ones fade i
   p.Motion.list(() => list.children, () => { [...list.kids].forEach((k) => k.remove()); list.append(...again); });
   assert.deepEqual(p.started.map((a) => [a.el.name, a.frames[0].opacity]), [['e', 0]]);
 });
+test('a list changed again in the middle of a movement: a row goes on from where it is seen', () => {
+  const p = page(), list = column(p, 'abcd'), d = list.kids[3];
+  p.Motion.list(() => list.children, () => list.kids[0].remove()); // d: from 168 to 112, seen at 140
+  p.Motion.list(() => list.children, () => list.kids[0].remove()); // on to 56
+  const of = p.started.filter((a) => a.el === d);
+  assert.deepEqual(of.map((a) => a.frames[0].translate), ['0 56px', '0 84px']);
+  assert.deepEqual(of.map((a) => !!a.over), [true, false]); // (never two at once)
+});
 test('a list: a row that comes from far away fades in, and only rows in sight are moved', () => {
   const p = page(), list = column(p, Array.from({ length: 500 }, (_, i) => 'r' + i));
   p.Motion.list(() => list.children, () => list.append(list.kids[0]));
@@ -167,6 +177,27 @@ test('a Spotify cover is never faded, dimmed or covered', () => {
   assert.equal(p.started.length, 0);
 });
 
+test('what holds a Spotify cover moves without fading, but for whole screens', () => {
+  const p = page(), { Motion, El } = p, holding = (n) => Object.assign(new El(n), { imgs: [{ src: SP }] });
+  Motion.fade(holding('group')); Motion.refresh(holding('group')); // (nothing but fading: nothing at all)
+  assert.equal(p.started.length, 0);
+  Motion.rise(holding('bar'));
+  assert.deepEqual(p.started.map((a) => [...a.frames].flatMap(Object.keys).join()), ['translate,translate']);
+  p.started.length = 0;
+  const list = column(p, 'ab'); // a new row with a Spotify cover is there at once
+  Motion.list(() => list.children, () => list.append(holding('c')));
+  assert.equal(p.started.length, 0);
+  Motion.fade(Object.assign(new El(), { imgs: [{ src: YT }] }));
+  Motion.screen(holding('screen'));
+  assert.deepEqual(p.started.map((a) => 'opacity' in a.frames[0]), [true, true]);
+});
+test('a sorted playlist only shows its songs moving when another order is picked', () => {
+  const sort = read('playsort.js'), mixes = read('mixes.js');
+  assert.match(sort, /if \(picked\) Motion\.list\(/);
+  assert.equal(sort.split('apply(true)').length - 1, 1);
+  assert.match(sort.slice(sort.indexOf('function choose('), sort.indexOf('const buttonOf')), /apply\(true\)/);
+  assert.match(mixes, /fill\(detailItem, [^\n]+\n\s+PlaySort\.order\(detailItem\.mix\)/);
+});
 test('Settings has the switch, on at first, with its words in Croatian; the styles stop with it', () => {
   const app = read('app.js'), page = read('index.html'), css = read('motion.css'), hr = read('lang-hr-app.js');
   assert.match(page, /id="animations" type="checkbox"/);
@@ -177,6 +208,17 @@ test('Settings has the switch, on at first, with its words in Croatian; the styl
   assert.ok(page.indexOf('motion.css') > page.indexOf('styles.css') && page.lastIndexOf('rel="stylesheet"') < page.indexOf('motion.css')); // (it has the last word)
   const said = /<span class="setname">Animations<\/span><span class="setdesc">([^<]+)</.exec(page)[1];
   assert.ok(hr.includes(`"${said}"`) && hr.includes("'Animations':"));
+});
+test('a window that fades away keeps the layout it has while open', () => {
+  const kept = read('motion.css'), found = [];
+  for (const f of fs.readdirSync(ui).filter((x) => x.endsWith('.css') && x !== 'motion.css')) {
+    for (const [, name, inside] of read(f).matchAll(/^\s*([.#][\w-]+)(?:\[open\]|:popover-open) \{([^}]*)\}/gm)) {
+      const layout = inside.split(';').map((x) => x.trim()).filter((x) => x && !/^(display|animation)/.test(x));
+      const own = kept.split('\n').find((l) => l.startsWith(name + ' {')) || '';
+      for (const x of layout) { found.push(name); assert.ok(own.includes(x + ';'), `${f}: "${name}" needs "${x}" in motion.css too`); }
+    }
+  }
+  assert.ok(found.length >= 4, found.join());
 });
 test('the durations are the same in the script and in the style sheet', () => {
   const js = read('motion.js'), css = read('motion.css');

@@ -29,14 +29,23 @@ const Motion = (() => {
   document.addEventListener('visibilitychange', gate);
 
   // `after` runs once, when the movement is over, was cut short, or didn't happen at all.
-  function play(el, frames, options, after) {
-    if (!el || calm.matches) { if (after) after(); return null; }
+  // (Something with a Spotify cover in it moves, but isn't faded: those covers are never dimmed. Whole screens
+  // are the one exception, `screen` and `connect`.)
+  function play(el, frames, options, after, whole) {
+    if (el && !whole && !calm.matches && holdsSpotifys(el)) frames = withoutFade(frames);
+    if (!el || calm.matches || !frames) { if (after) after(); return null; }
     const a = el.animate(frames, { easing: EASE, ...options });
     const done = () => { if (running.delete(a) && after) after(); };
     running.add(a);
     a.onfinish = a.oncancel = done;
     a.end = () => { done(); a.cancel(); };
     return a;
+  }
+  const isSpotifys = (src) => typeof CrateModel !== 'undefined' && CrateModel.spotifyArt(src); // (the one place that knows: crate.js)
+  const holdsSpotifys = (el) => [...el.getElementsByTagName('img')].some((img) => !img.hidden && isSpotifys(img.src));
+  function withoutFade(frames) {
+    const left = frames.map(({ opacity, ...rest }) => rest);
+    return left.some((f) => Object.keys(f).some((k) => k !== 'offset')) ? left : null;
   }
   const fade = (el, duration = SOFT) => play(el, FADE, { duration, easing: 'ease' });
   // The same place with something else in it (a filter, another period): not from nothing, or the page would blink.
@@ -49,7 +58,7 @@ const Motion = (() => {
     stopFlight?.();
     stopCovers();
     entrance?.end();
-    enter(play(el, RISE, { duration: PAGE }));
+    enter(play(el, RISE, { duration: PAGE }, null, true));
   }
   const arriving = () => !!entrance && running.has(entrance);
 
@@ -82,7 +91,7 @@ const Motion = (() => {
     if (!from || !target || calm.matches || !target.offsetWidth) return;
     // Keep the destination stationary while the rest of the screen fades in.
     entrance?.end();
-    enter(fade(target.closest('.view'), PAGE));
+    enter(play(target.closest('.view'), FADE, { duration: PAGE, easing: 'ease' }, null, true));
     const r = target.getBoundingClientRect(), start = from.rect;
     if (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) !== target) return;
     const copy = copyOf(from.src, target, r, '100');
@@ -135,14 +144,17 @@ const Motion = (() => {
   // `change` changes a list's rows; those in sight then go from where they were drawn to where they belong,
   // and new ones fade in. `rowsOf` gives the rows from top to bottom. A row that's made again is known by its
   // `moveKey`. Changed again in the middle of a movement, a row goes on from where it's seen.
+  const moves = new WeakMap(); // row -> its movement
   function list(rowsOf, change, held) {
     const first = calm.matches ? null : rowsOf()[0];
     if (!first || !first.checkVisibility({ visibilityProperty: true })) { change(); return; }
-    const was = new Map();
-    rowsInSight(rowsOf()).forEach(([row, top]) => {
+    const was = new Map(), before = rowsInSight(rowsOf());
+    before.forEach(([row, top]) => {
       const key = row.moveKey ?? row;
       if (was.has(key)) was.get(key).push(top); else was.set(key, [top]); // (the same song twice)
     });
+    // (A row still on its way: where it's seen is noted, so from here on it counts where it stands.)
+    before.forEach(([row]) => { moves.get(row)?.end(); });
     change();
     const now = rowsInSight(rowsOf()).map(([row, top]) => {
       const tops = was.get(row.moveKey ?? row);
@@ -152,7 +164,7 @@ const Motion = (() => {
     now.forEach(({ row, by }) => {
       if (row === held) play(row, [{ opacity: .5 }, { opacity: 1 }], { duration: SOFT, easing: 'ease' });
       else if (by == null || Math.abs(by) > FURTHEST) fade(row, other ? SOFT : PAGE);
-      else if (Math.abs(by) >= 1) play(row, [{ translate: `0 ${by}px` }, { translate: '0 0' }], { duration: SOFT });
+      else if (Math.abs(by) >= 1) { const a = play(row, [{ translate: `0 ${by}px` }, { translate: '0 0' }], { duration: SOFT }); if (a) moves.set(row, a); }
     });
   }
   // A row dragged to another place. (The one that was held is let go where the mouse is: it only settles.)
@@ -163,16 +175,16 @@ const Motion = (() => {
   // ---------- the playing song ----------
   // Only where they can be seen. (Moving them on a screen that isn't showing could draw them through the one in front.)
   const shown = (e) => !e.closest('.view.off, .pane.off');
-  const isSpotifys = (src) => typeof CrateModel !== 'undefined' && CrateModel.spotifyArt(src); // (the one place that knows: crate.js)
   const COVER_WAIT = 400;
   const coverCopies = new Set();
   function stopCovers() { [...coverCopies].forEach((a) => a.end()); }
   document.addEventListener('scroll', () => { if (coverCopies.size) stopCovers(); }, { capture: true, passive: true });
   // Its cover: the old one fades away over the new one. `set` puts the new one there. A Spotify cover is never
-  // faded, dimmed or covered (`plain`), so there it's there at once.
+  // faded, dimmed or covered (`plain`), so there it's there at once. (Home's big cover moves with the covers
+  // beside it: crate.js.)
   function cover(imgs, set, plain) {
     stopCovers();
-    const olds = plain || calm.matches ? [] : imgs.filter((img) => !img.hidden && img.complete && img.naturalWidth && !isSpotifys(img.src) && !img.heldPlain && shown(img) && inSight(img))
+    const olds = plain || calm.matches ? [] : imgs.filter((img) => !img.hidden && img.complete && img.naturalWidth && !isSpotifys(img.src) && !img.heldPlain && !img.matches('.heroart') && shown(img) && inSight(img))
       .map((img) => copyOf(img.currentSrc, img, img.getBoundingClientRect(), '2'));
     set();
     imgs.forEach((img) => { img.heldPlain = !!plain; });

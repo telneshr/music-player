@@ -28,6 +28,12 @@
   :is(.menu, .savepop)[hidden], :is(.choicelist, .sleeppop):not(:popover-open), .editor:not([open]) { opacity: 0; pointer-events: none; interactivity: inert; }
   .editor:not([open])::backdrop { opacity: 0; pointer-events: none; }
 }
+/* What fades away keeps its layout on the way: these are laid out only while open in their own sheets (a test
+   compares the two). */
+.homecust { grid-template-rows: auto minmax(0, 1fr) auto; }
+#plLinkDialog { flex-direction: column; }
+.sleeppop { flex-direction: column; gap: 12px; }
+
 @keyframes settle { from { scale: .8; opacity: .4; } }
 
 /* Settings > Animations off, Windows' "Animation effects" off, or a game running (motion.js says which). */
