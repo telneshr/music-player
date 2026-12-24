@@ -1152,10 +1152,17 @@ function applyState(s) {
   if (!state.volumeHeld && s.volume != null) all('[data-volume]').forEach((e) => { e.value = s.volume; fillSlider(e); });
 
   if (!homeLocalReady) { homeLocalReady = true; if (typeof Mixes !== 'undefined') Mixes.onChange(renderHomeLocal); renderHomeLocal(); }
-  if (s.signedIn && !homeLoaded) { homeLoaded = true; loadHome(); loadRailLists(); }
+  loadOnceSignedIn(s);
   if (real) { Stats.note(s); Playlists.onState(s); }
   updateControls(s, dj);
   if (typeof PlayingScreen !== 'undefined') PlayingScreen.onState(s, dj);
+}
+
+// Home and the playlists, once somebody is signed in to YouTube Music; and again after signing out and in, as they were
+// the other account's, or, on a new PC, nobody's: the page says "signed in" for a moment before it knows (2026-12-24).
+function loadOnceSignedIn(s) {
+  if (!s.signedIn && s.source !== 'spotify') homeLoaded = false;
+  if (s.signedIn && !homeLoaded) { homeLoaded = true; loadHome(); loadRailLists(); }
 }
 
 // Dims the controls that can't work right now (controls.js decides).
