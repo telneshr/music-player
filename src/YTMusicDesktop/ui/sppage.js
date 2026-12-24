@@ -66,8 +66,8 @@ else window.SpPage = (() => {
     Downloads.showList('');
     MotionCovers.show($('detailArt'), null);
     $('detailTitle').textContent = item.title;
-    $('detailArt').hidden = !safeArt(item.art);
-    if (safeArt(item.art)) setCover($('detailArt'), item.art, 680);
+    $('detailArt').hidden = false;
+    if (safeArt(item.art)) setCover($('detailArt'), item.art, 680); else bareCover($('detailArt'), isSpotifyDj(item.sp) ? 'dj' : 'playlists');
     const kept = lists.get(item.sp);
     if (!kept || !kept.whole || Date.now() - kept.at > STALE) read(item.sp);
     drawn = '';

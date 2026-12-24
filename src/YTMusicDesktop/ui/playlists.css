@@ -34,7 +34,6 @@
 .libhid { gap: 12px; padding: 8px 12px 8px 8px; }
 .libopen .txt, .libhid .txt { flex: 1; min-width: 0; }
 .libthumb { width: 64px; height: 64px; flex: none; }
-.cardart.libthumb.ph { font-size: 24px; }
 .libcard { position: relative; min-width: 0; }
 .libcard > .card { width: 100%; }
 .libcard > .card > .txt { min-height: 40px; }

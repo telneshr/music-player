@@ -190,18 +190,12 @@ else window.Playlists = (() => {
   }
   const isSpotifyPicture = (e) => CrateModel.spotifyArt(e.art);
   function picture(e, cls, size) {
-    if (e.art || e.drawn) {
-      const img = make('img', cls);
-      img.alt = '';
-      img.loading = 'lazy';
-      e.cover(img, size);
-      if (isSpotifyPicture(e)) img.classList.add('sp');
-      return img;
-    }
-    const ph = make('span', cls + ' ph');
-    ph.setAttribute('aria-hidden', 'true');
-    ph.append(svgIcon(e.key === 'l:' + LIKED ? 'liked' : e.dj ? 'dj' : 'playlists', 'fi'));
-    return ph;
+    const img = make('img', cls);
+    img.alt = '';
+    img.loading = 'lazy';
+    if (e.art || e.drawn) e.cover(img, size); else bareCover(img, e.key === 'l:' + LIKED ? 'liked' : e.dj ? 'dj' : 'playlists');
+    if (isSpotifyPicture(e)) img.classList.add('sp');
+    return img;
   }
 
   function menuOf(e) {
@@ -372,7 +366,6 @@ else window.Playlists = (() => {
       const row = make('div', 'libtile libhid'), img = make('img', 'cardart libthumb'), txt = make('span', 'txt'), back = make('button', 'btn small', 'Show again');
       img.alt = '';
       setItemCover(img, item, 180);
-      if (!img.getAttribute('src')) img.src = NO_COVER;
       txt.append(make('span', 't1', item.title), make('span', 't2', item.subtitle || ''));
       back.type = 'button';
       back.addEventListener('click', () => {

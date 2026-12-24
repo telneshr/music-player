@@ -110,7 +110,6 @@
 .plopen { display: flex; align-items: center; gap: 12px; width: 100%; height: 56px; padding: 0 12px 0 0; overflow: hidden; border-radius: 10px; background: color-mix(in srgb, var(--panel) 82%, transparent); color: var(--text); text-align: left; transition: background-color .12s ease; }
 .plopen:hover { background: var(--raise); }
 .plart { flex: none; width: 56px; height: 56px; object-fit: cover; }
-.plart.ph { display: flex; align-items: center; justify-content: center; background: var(--raise); color: var(--muted); font-size: 21px; font-weight: 800; }
 .plname { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .plname .t1 { display: block; overflow: hidden; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
 .plname .t2 { display: block; overflow: hidden; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
@@ -120,7 +119,6 @@
 .pltile:hover .plplay ~ *, .pltile:has(.plplay):hover .plname, .pltile:has(.plplay:focus-visible) .plname { padding-right: 40px; }
 .pltiles.cards .plopen { flex-direction: column; align-items: stretch; gap: 8px; height: auto; padding: 0 0 10px; }
 .pltiles.cards .plart { width: 100%; height: auto; aspect-ratio: 1; }
-.pltiles.cards .plart.ph { font-size: 30px; }
 .pltiles.cards .plname { flex: none; padding-left: 10px; padding-right: 10px; }
 .pltiles.cards .pltile:has(.plplay):hover .plname, .pltiles.cards .pltile:has(.plplay:focus-visible) .plname { padding-right: 52px; }
 .plskel { height: 56px; border-radius: 10px; background: var(--panel); opacity: .6; }

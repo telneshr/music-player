@@ -108,11 +108,12 @@ function setItemCover(img, item, size) {
   const id = coverIdOf(item);
   img.coverItem = item;
   if (id && Covers.apply(img, id, size)) return;
-  setCover(img, item.art, size, item.id);
+  if (safeArt(item.art)) setCover(img, item.art, size, item.id); else bareCover(img, bareMark(item));
 }
 Covers.onChange((id) => {
   all('img[data-cover-id]').forEach((img) => {
-    if (img.dataset.coverId === id && img.coverItem && !Covers.has(id)) setCover(img, img.coverItem.art, Number(img.dataset.coverSize), img.coverItem.id);
+    if (img.dataset.coverId !== id || !img.coverItem || Covers.has(id)) return;
+    if (safeArt(img.coverItem.art)) setCover(img, img.coverItem.art, Number(img.dataset.coverSize), img.coverItem.id); else bareCover(img, bareMark(img.coverItem));
   });
 });
 
@@ -125,6 +126,31 @@ const svgIcon = (name, cls = 'ic') => {
   use.setAttribute('href', '#i-' + name);
   svg.append(use);
   return svg;
+};
+
+// Something with no cover of its own (a new playlist, one Spotify draws no picture for): telnes' own quiet one, a mark
+// over a few halftone dots. The same everywhere, from a row's small square to the head of its page.
+const bareCovers = new Map();
+function bareUrl(mark) {
+  if (mark === 'song') return NO_COVER;
+  if (bareCovers.has(mark)) return bareCovers.get(mark);
+  let dots = '';
+  if (mark) for (let y = 0; y < 5; y++) for (let x = 0; x < 11; x++) dots += `<circle cx="${10 + x * 10}" cy="${74 + y * 10}" r="${(0.5 + y * 0.72).toFixed(2)}"/>`;
+  const drawn = mark && document.getElementById('i-' + mark);
+  const url = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="480" height="480"><path fill="#222226" d="M0 0h120v120H0z"/>'
+    + `<g fill="#fff" opacity=".05">${dots}</g>` + (drawn ? `<svg x="36" y="36" width="48" height="48" viewBox="${drawn.getAttribute('viewBox')}" fill="#a0a0a8">${drawn.innerHTML}</svg>` : '') + '</svg>');
+  bareCovers.set(mark, url);
+  return url;
+}
+// `mark`: the icon's name, 'song' for the square with a note, or '' for a plain square while it isn't known yet.
+function bareCover(img, mark = 'playlists') {
+  img.onerror = null;
+  img.src = bareUrl(mark);
+}
+const isBare = (img) => img.src === NO_COVER || [...bareCovers.values()].includes(img.src);
+const bareMark = (item) => {
+  const id = coverIdOf(item).replace(/^VL/, '');
+  return id === 'LM' ? 'liked' : item.id || isArtistItem(item) || id.startsWith('MPRE') ? 'song' : 'playlists';
 };
 const setIcon = (svg, name) => { const use = svg && svg.querySelector('use'); if (use) use.setAttribute('href', '#i-' + name); };
 const make = (tag, cls, text) => {
@@ -1152,7 +1178,7 @@ function fillSlider(input) {
 
 // The room behind the Playing and album screens takes its colour from the cover showing there.
 function refreshAmbient() {
-  const own = current === 'detail' && !$('detailArt').hidden ? $('detailArt').src
+  const own = current === 'detail' && !$('detailArt').hidden && !isBare($('detailArt')) ? $('detailArt').src
     : current === 'artist' && !$('artistArt').hidden ? $('artistArt').src : '';
   const src = settings.room === 'off' ? '' : own || (current === 'playing' || settings.room === 'all' ? state.art : '');
   const ambient = $('ambient');
@@ -1788,7 +1814,6 @@ function card(item) {
   img.alt = '';
   img.loading = 'lazy';
   setItemCover(img, item, 480);
-  if (!img.getAttribute('src')) img.src = NO_COVER;
   if (isArtistItem(item)) img.classList.add('round');
   const txt = make('span', 'txt');
   const sub = make('span', 't2');
@@ -2433,7 +2458,8 @@ function saveRow(ctx, label, on, toggle, cover, icon) {
   b.setAttribute('role', 'checkbox');
   const thumb = make('span', 'spthumb');
   const img = cover ? make('img') : null;
-  if (img && typeof cover === 'object') { img.alt = ''; setItemCover(img, cover, 96); thumb.append(img); }
+  if (img && typeof cover === 'object' && !safeArt(cover.art) && !Covers.has(coverIdOf(cover))) thumb.append(svgIcon(icon || 'playlists'));
+  else if (img && typeof cover === 'object') { img.alt = ''; setItemCover(img, cover, 96); thumb.append(img); }
   else if (img && safeArt(cover)) { img.alt = ''; img.src = safeArt(cover); img.onerror = () => thumb.replaceChildren(svgIcon(icon || 'playlists')); thumb.append(img); }
   else thumb.append(svgIcon(icon || 'playlists'));
   const box = make('span', 'tick');
@@ -3224,6 +3250,12 @@ function coverBox(e, cls, size) {
     e.cover(img, size);
     return img;
   }
+  if (!e.letter && /\b(cardart|plart)\b/.test(cls)) {
+    const img = make('img', cls);
+    img.alt = '';
+    bareCover(img, e.icon === 'spotify' ? 'playlists' : e.icon);
+    return img;
+  }
   const ph = make('span', cls + ' ph');
   ph.setAttribute('aria-hidden', 'true');
   if (e.letter) ph.textContent = e.letter; else ph.append(svgIcon(e.icon || 'playlists', 'fi'));
@@ -3490,8 +3522,9 @@ function fillDetail(item, scrollTo = 0) {
   if (item.sp) { SpPage.fill(item, scrollTo); return; }
   detailItem = item;
   const id = browseIdOf(item);
-  $('detailArt').hidden = !safeArt(item.art) && !Covers.has(id);
-  setItemCover($('detailArt'), item, 680);
+  // (Opened from a link, there may be a cover YouTube is still to tell: a plain square until it has.)
+  $('detailArt').hidden = false;
+  if (item.art || item.subtitle || Covers.has(id)) setItemCover($('detailArt'), item, 680); else bareCover($('detailArt'), '');
   MotionCovers.show($('detailArt'), null);
   // Your own playlists have ids starting with VL; albums keep their real covers.
   $('detailCover').hidden = !id.startsWith('VL') || !!item.notYours;
@@ -3515,15 +3548,12 @@ function fillDetail(item, scrollTo = 0) {
     Downloads.showList(listDownload || (isPlaylist && shelves.some((s) => s.items.length) ? playlistKey : ''), item.title, Math.max(shelves.reduce((sum, s) => sum + s.items.length, 0), Downloads.songsIn(item.subtitle)));
     // Opened from a link, the page itself says what it looks like.
     if (header) {
-      if (!item.art && header.art && !Covers.has(id)) {
-        item.art = header.art;
-        $('detailArt').hidden = false;
-        setItemCover($('detailArt'), item, 680);
-      }
+      if (!item.art && header.art && !Covers.has(id)) item.art = header.art;
       if (!item.subtitle && header.subtitle) item.subtitle = header.subtitle;
       if (!(item.artists || []).length && (header.artists || []).length) item.artists = header.artists;
       showDetailSub(item);
     }
+    if (isBare($('detailArt'))) setItemCover($('detailArt'), item, 680);
     Opened.note(item);
     const shown = shelves.reduce((sum, s) => sum + s.items.length, 0);
     $('detailFilterBox').hidden = shown < 12 && !shelves.some((s) => s.more);

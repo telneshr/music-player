@@ -812,9 +812,9 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       if (e.spotify) setCover(art, e.art, size); else e.cover(art, size);
       if (CrateModel.spotifyArt(artOf(e))) art.classList.add('sp');
     } else {
-      art = make('span', 'plart ph', ([...e.title.trim()][0] || '?').toUpperCase());
-      art.dataset.notr = '';
-      art.setAttribute('aria-hidden', 'true');
+      art = make('img', 'plart');
+      art.alt = '';
+      bareCover(art, e.item && !e.mix ? bareMark(e.item) : 'playlists');
     }
     const name = make('span', 'plname');
     const t1 = make('span', 't1', e.title);

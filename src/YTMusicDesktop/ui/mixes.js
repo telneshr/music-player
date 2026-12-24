@@ -143,8 +143,8 @@ const Mixes = (() => {
     $('detailTitle').textContent = m.name;
     Playlists.says({ songs: m.songs.length, secs: secsOf(m), note: m.auto ? 'Your most played songs of the last 30 days.' : 'Mixed, kept in telnes.' });
     const c = coverOf(m);
-    $('detailArt').hidden = !(c && c.url);
-    if (c && c.url) setCover($('detailArt'), c.url, 680, c.video);
+    $('detailArt').hidden = false;
+    if (c && c.url) setCover($('detailArt'), c.url, 680, c.video); else bareCover($('detailArt'));
     $('detailBtns').hidden = false;
     $('detailPlay').hidden = $('detailShuffle').hidden = !m.songs.length;
     $('detailPlay').onclick = () => play(m.id, null, false, PlaySort.order(m.id));
