@@ -412,7 +412,10 @@
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const otherDevice = () => {
     const bar = $('[data-testid="now-playing-bar"]');
-    return /playing on/i.test(bar && bar.parentElement ? bar.parentElement.innerText : '');
+    const box = bar && bar.parentElement;
+    // (Asked ten times a second by the volume. innerText makes the page work out its layout, so it's only read when
+    // the words are there at all, shown or not.)
+    return !!box && /playing\s+on/i.test(box.textContent) && /playing on/i.test(box.innerText);
   };
   const core = (t) => String(t || '').replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+-\s+.*$/, '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   // The song's row on its album's page; null when another ask came after (`still()` false).
