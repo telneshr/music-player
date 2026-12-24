@@ -152,3 +152,79 @@ test('its word timing comes before LRCLIB\'s line timing, credited to AMLL and n
   assert.equal(e.canReport(), false);
 });
 
+
+/* ---------- a late length, a list that didn't load, and a song marked for AMLL ---------- */
+
+// LRCLIB has this one timed by line, which ranks after AMLL's word timing; the others have nothing.
+const track = { title: 'Paper Boats', artist: 'Demo Band', album: '', videoId: 'abcdefghijk' };
+function engineWith(o: { storage?: MemoryStorage; list?: () => boolean; now?: () => number } = {}) {
+  const paths: string[] = [];
+  const fetch = (async (url: string) => {
+    if (url.startsWith(AMLL_DB)) {
+      const path = url.slice(AMLL_DB.length);
+      paths.push(path);
+      return fakeResponse(o.list && !o.list() ? { status: 503, body: '' } : db()(path));
+    }
+    if (url.includes('lrclib')) return fakeResponse({ status: 200, body: url.includes('/search') ? [lrclibLine] : lrclibLine });
+    return fakeResponse({ status: 404, body: {} });
+  }) as unknown as FetchLike;
+  const storage = o.storage || new MemoryStorage();
+  return { paths, storage, e: new LyricsEngine({ fetch, storage, debounceMs: 0, durationWaitMs: 0, now: o.now }) };
+}
+const sources = (e: LyricsEngine) => (e.choices || []).map((c) => c.source);
+
+test('a song whose length comes late (waiting after a restart) still gets AMLL\'s lyrics', async () => {
+  const { e } = engineWith();
+  e.setTrack({ ...track, duration: 0 });
+  await until(() => e.model.kind === 'synced' && !e.gathering);
+  assert.equal(e.shownSource(), 'LRCLIB');
+  assert.equal(sources(e).includes('AMLL TTML DB'), false);
+  e.setTrack({ ...track, duration: 100 });
+  await until(() => e.shownSource() === 'AMLL TTML DB');
+  assert.equal(sources(e).includes('AMLL TTML DB'), true);
+});
+
+test('why there was no answer: no length, no list, or simply not there', async () => {
+  let up = false, t = 1000;
+  const { amll } = asking((path) => (up ? db()(path) : { status: 503, body: '' }), { now: () => t });
+  await amll.find(media(), signal);
+  assert.equal(amll.unanswered(media()), 'again');
+  up = true; t += 65 * 1000; // (telnes asks once more after this long)
+  await amll.find(media({ duration: 0 }), signal);
+  assert.equal(amll.unanswered(media()), 'length');
+  assert.ok(await amll.find(media(), signal));
+  assert.equal(amll.unanswered(media()), null);
+  const other = media({ title: 'Glass Towers', videoId: 'bcdefghijkl' });
+  assert.equal(await amll.find(other, signal), null);
+  assert.equal(amll.unanswered(other), null);
+});
+
+test('a song marked t✓ shows the source it was marked for, not the one ranked first', async () => {
+  const first = engineWith();
+  first.e.setTrack({ ...track, duration: 100 });
+  await until(() => first.e.shownSource() === 'AMLL TTML DB' && !first.e.gathering);
+  // Marked while LRCLIB's lyrics showed; the pick itself is gone (as after some 60 songs, before 2026-12-22).
+  first.e.choose(first.e.choices!.find((c) => c.source === 'LRCLIB')!.key);
+  first.e.setReview({ score: 0, notes: [], explicit: null });
+  first.storage.removeItem('yl1:pick|' + first.e.key);
+  const next = engineWith({ storage: first.storage });
+  next.e.setTrack({ ...track, duration: 100 });
+  await until(() => next.e.model.kind === 'synced' && !next.e.gathering);
+  assert.equal(next.e.shownSource(), 'LRCLIB');
+  assert.equal(next.e.review()!.current, true);
+  assert.equal(sources(next.e).includes('AMLL TTML DB'), true); // still there to choose
+  // Choosing another one by hand still wins.
+  next.e.choose(next.e.choices!.find((c) => c.source === 'AMLL TTML DB')!.key);
+  assert.equal(next.e.shownSource(), 'AMLL TTML DB');
+  // Unmarked and unpicked: the ranking again.
+  const plain = engineWith({ storage: new MemoryStorage() });
+  plain.e.setTrack({ ...track, duration: 100 });
+  await until(() => plain.e.shownSource() === 'AMLL TTML DB');
+});
+
+test('marked for a source that doesn\'t have the song any more: the ranking decides', async () => {
+  const { e, storage } = engineWith();
+  e.setTrack({ ...track, duration: 100 });
+  storage.setItem('yl1:review:' + e.key, JSON.stringify({ v: 2, source: 'Unison', score: 8, notes: [], explicit: null, at: 1 }));
+  await until(() => e.shownSource() === 'AMLL TTML DB');
+});

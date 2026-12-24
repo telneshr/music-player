@@ -20,7 +20,7 @@ export const AMLL_DB = 'https://raw.githubusercontent.com/amll-dev/amll-ttml-db/
 const INDEX_PATH = 'metadata/raw-lyrics-index.jsonl';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REFRESH_MS = DAY_MS; // the list of songs is read again after this long
-const RETRY_MS = 10 * 60 * 1000; // and, when it couldn't be read, tried again after this long
+const RETRY_MS = 60 * 1000; // and, when it couldn't be read, tried again after this long
 const KEEP_MS = 30 * DAY_MS; // how long lyrics found here are used before reading the file again
 const MISS_MS = DAY_MS; // and how long a song found in the list whose file didn't fit isn't tried
 const INDEX_TIMEOUT_MS = 20000;
@@ -150,6 +150,7 @@ export class Amll {
   private failedAt = -Infinity;
   private reading: Promise<void> | null = null;
   private pauseUntil = 0;
+  private readonly open = new Map<string, 'length' | 'again'>();
 
   constructor(store: Store, o: AmllOptions = {}) {
     this.store = store;
@@ -162,6 +163,10 @@ export class Amll {
   private keyOf(m: Media) { return 'amll|' + (m.videoId || norm(m.artist) + '|' + norm(m.title)); }
   /** Forgets what was saved for this song, so it's looked for anew (the "Search again" button). */
   forget(m: Media): void { this.store.remove(this.keyOf(m)); }
+
+  /** Why this song's last answer was "none" without having looked properly: its length wasn't known yet
+   *  ('length'), or the list or its file couldn't be read ('again'). Null: that answer stands. */
+  unanswered(m: Media): 'length' | 'again' | null { return this.open.get(this.keyOf(m)) || null; }
 
   /** Starts reading the list of songs, so the first song needn't wait for it. */
   warm(): void { void this.songs().catch(() => null); }
@@ -197,19 +202,24 @@ export class Amll {
     if (!media.title || !media.artist) return null;
     const m = { ...media }, key = this.keyOf(m);
     const saved = this.store.get<Saved>(key);
+    this.open.delete(key);
     if (saved && this.now() - saved.at < (saved.r ? KEEP_MS : MISS_MS)) return saved.r;
+    const notYet = (why: 'length' | 'again') => { if (!saved || !saved.r) this.open.set(key, why); return saved ? saved.r : null; };
     try {
       const list = await this.songs();
-      const c = list ? nameToAsk(m) : null;
-      const found = c ? findSongs(list!, c) : [];
+      if (!list) return notYet('again');
+      const c = nameToAsk(m);
+      const found = c ? findSongs(list, c) : [];
       if (!found.length || signal.aborted) return saved ? saved.r : null; // not in the list: nothing asked
       if (!(media.duration > 0)) await lengthKnown(media, signal, this.durationWaitMs, this.now);
       const duration = media.duration > 0 ? media.duration : 0;
-      if (!duration || signal.aborted) return saved ? saved.r : null; // (without the length it could be another version)
+      if (signal.aborted) return saved ? saved.r : null;
+      if (!duration) return notYet('length'); // (without the length it could be another version)
       let r: LrcRecord | null = null;
       for (const song of found) {
         for (const file of filesOf(song)) {
-          if (signal.aborted || this.now() < this.pauseUntil) return saved ? saved.r : null;
+          if (signal.aborted) return saved ? saved.r : null;
+          if (this.now() < this.pauseUntil) return notYet('again');
           const ttml = await this.get(file, signal, FILE_TIMEOUT_MS);
           if (ttml == null) continue; // not in that folder
           if (fitsLength(ttml, duration)) r = amllRecordOf(ttml, song, file);
@@ -221,7 +231,7 @@ export class Amll {
       this.store.set(key, { at: this.now(), r } satisfies Saved);
       return r;
     } catch {
-      return saved ? saved.r : null;
+      return signal.aborted ? (saved ? saved.r : null) : notYet('again');
     }
   }
 

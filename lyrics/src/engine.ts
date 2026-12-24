@@ -267,6 +267,7 @@ export const choiceKeyOf = (r: LrcRecord) => String(r.id) + (hasWordTiming(r) ? 
 const SHARED_LENGTH_S = 3;
 const SHARED_AGAIN_MS = 5 * 60000;
 // The sources telnes.de knows (as sourceOf names them); the person's own words and timings aren't among them.
+const AMLL_AGAIN_MS = 65 * 1000; // (a little after AMLL's list may be read again)
 const SITE_SOURCES = ['LRCLIB', 'Better Lyrics', 'Unison', 'lrc.red', 'AMLL TTML DB'];
 const sourceOf = (r: LrcRecord) => (r.yourWords ? 'Your lyrics' : r.aiWritten ? 'The AI’s words' : r.mine ? 'Your timing' : !r.unison ? 'LRCLIB' : r.unison.lrcred ? 'lrc.red' : r.unison.amll != null ? 'AMLL TTML DB' : r.unison.api ? 'Better Lyrics' : 'Unison');
 /** How an answer is timed, as telnes.de keeps it (syllable timing counts as word by word). */
@@ -361,6 +362,7 @@ export class LyricsEngine implements LyricsHost {
   private ctl: AbortController | null = null;
   private timer: ReturnType<typeof setTimeout> | 0 = 0;
   private recheckKey = '';
+  private readonly lengthWaits: (() => void)[] = []; // (what to do once this song's length is known)
   private asked: { title: string; artist: string } | null = null;
   // Stays on from song to song once Translate is pressed, until Original is.
   private trFollow = false;
@@ -425,12 +427,13 @@ export class LyricsEngine implements LyricsHost {
       if (duration > 0 && Math.abs(duration - this.media.duration) > 0.5) {
         const had = this.media.duration > 0;
         this.media.duration = duration;
-        if (!had) this.durationKnown();
+        if (!had) { this.durationKnown(); for (const go of this.lengthWaits.splice(0)) go(); }
         this.onChange('track');
       }
       return;
     }
     this.key = key;
+    this.lengthWaits.length = 0;
     this.reportedKey = '';
     this.dropChoices();
     this.ownPick = false;
@@ -2355,10 +2358,18 @@ export class LyricsEngine implements LyricsHost {
     if (!job.recheck && this.model.kind === 'synced') this.durationKnown(); // the length may have arrived meanwhile
   }
 
+  // The source the person marked t✓ for this song ("looked at, the best source chosen"), when it's one that can be asked.
+  private checkedSource(key: string): string | null {
+    const r = this.store.get<SongReview>('review:' + key);
+    return r && r.v === 2 && SITE_SOURCES.includes(r.source) ? r.source : null;
+  }
+
   // Every song is asked of Unison, the Better Lyrics API, lrc.red, AMLL and LRCLIB at the same time, and
   // LYRICS_PRIORITY says which is shown. An answer no source still to answer could beat shows at
   // once (LRCLIB's lookup still finishes, and is saved). Once LRCLIB has answered, the others get a
   // moment; if one takes longer, its lyrics replace those shown only if they rank higher.
+  // A song marked t✓ shows the source it was marked for, whatever the ranking says, as long as that source has
+  // it ("California Dreamin'", marked for AMLL, came up with Better Lyrics once the pick was gone, 2026-12-24).
   // Each answer goes into the lyrics to choose from as it comes (only: just that, for lyrics shown without asking).
   private async allSources(job: { title: string; artist: string; key: string; ctl: AbortController; only?: boolean }): Promise<LrcRecord | null> {
     const { title, artist, key, ctl } = job, signal = ctl.signal;
@@ -2377,7 +2388,10 @@ export class LyricsEngine implements LyricsHost {
       .then(async (r) => (l = !r && !failed && timedId > 0 ? await this.uploadById(timedId, signal) : r));
     const dur = () => this.media.duration;
     const curated = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur());
-    const best = () => { const b = chooseLyrics(curated(), l, dur()); return otherSongsWords(b, [u, a, d, h]) ? curated() || b : b; };
+    const checked = this.checkedSource(key);
+    const liked = () => (checked && [u, a, d, h, l].find((r) => r && sourceOf(r) === checked && !r.unison?.guest
+      && chooseLyrics(r, null, dur()) && !(r === l && otherSongsWords(r, [u, a, d, h])))) || null;
+    const best = () => { const b = liked() || chooseLyrics(curated(), l, dur()); return b !== liked() && otherSongsWords(b, [u, a, d, h]) ? curated() || b : b; };
     const all = [fromUnison, fromApi, fromRed, fromAmll, fromLrclib];
     const offer = () => {
       if (signal.aborted || this.key !== key) return;
@@ -2388,32 +2402,48 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('choices');
     for (const heard of all) void heard.then(offer, () => {});
     void Promise.allSettled(all).then(() => { if (signal.aborted || this.key !== key) return; this.gathering = false; offer(); });
-    if (job.only) return null;
-    await new Promise<void>((resolve) => {
-      let grace: ReturnType<typeof setTimeout> | 0 = 0;
-      const check = () => {
-        const couldBeat = Math.min(u === undefined ? 0 : Infinity, a === undefined ? FIRST_API : Infinity,
-          d === undefined ? FIRST_LRCRED : Infinity, h === undefined ? FIRST_AMLL : Infinity, l === undefined ? FIRST_LRCLIB : Infinity);
-        const b = best();
-        if (couldBeat === Infinity || (b && rankOf(b) < couldBeat)) { if (grace) clearTimeout(grace); resolve(); }
-        else if (l !== undefined && !grace) grace = setTimeout(resolve, UNISON_GRACE_MS);
-      };
-      for (const heard of [fromUnison, fromApi, fromRed, fromAmll, fromLrclib]) void heard.then(check);
-    });
     const replaceIfBetter = (late: LrcRecord | null) => {
-      if (signal.aborted || this.key !== key || this.ownPick || (this.showing && this.showing.mine) || !late) return;
-      // (A late source also replaces LRCLIB lyrics that turn out to be another song's.)
-      if (chooseLyrics(late, this.showing, dur()) !== late && !otherSongsWords(this.showing, [late])) return;
+      if (signal.aborted || this.key !== key || this.ownPick || (this.showing && this.showing.mine) || !late || job.only) return;
+      if (late !== liked()) {
+        if (checked && this.showing && sourceOf(this.showing) === checked) return;
+        // (A late source also replaces LRCLIB lyrics that turn out to be another song's.)
+        if (chooseLyrics(late, this.showing, dur()) !== late && !otherSongsWords(this.showing, [late])) return;
+      }
       this.showing = late;
       this.picker.stop();
       this.model = this.build(late);
       this.applyCachedTr();
       this.onChange('lyrics');
     };
+    // AMLL can only tell versions apart by the song's length. A song that waits (after a restart) has none
+    // until it plays, and AMLL's list can fail to load: it's asked once more when that can have changed.
+    void fromAmll.then((r) => {
+      const why = r || signal.aborted ? null : this.amll.unanswered(this.media);
+      const again = () => {
+        if (signal.aborted || this.key !== key) return;
+        void this.amll.find(this.media, signal).then((late) => { if (!late) return; h = late; offer(); replaceIfBetter(late); });
+      };
+      if (why === 'length') { if (this.media.duration > 0) again(); else this.lengthWaits.push(again); }
+      else if (why === 'again') (setTimeout(again, AMLL_AGAIN_MS) as { unref?: () => void }).unref?.();
+    });
+    if (job.only) return null;
+    await new Promise<void>((resolve) => {
+      let grace: ReturnType<typeof setTimeout> | 0 = 0;
+      const check = () => {
+        const couldBeat = Math.min(u === undefined ? 0 : Infinity, a === undefined ? FIRST_API : Infinity,
+          d === undefined ? FIRST_LRCRED : Infinity, h === undefined ? FIRST_AMLL : Infinity, l === undefined ? FIRST_LRCLIB : Infinity);
+        const b = best(), heard: Record<string, unknown> = { Unison: u, 'Better Lyrics': a, 'lrc.red': d, 'AMLL TTML DB': h, LRCLIB: l };
+        const toCome = !!checked && heard[checked] === undefined; // (the marked source hasn't answered yet: it gets the same moment)
+        if (liked() || (!toCome && (couldBeat === Infinity || (b && rankOf(b) < couldBeat)))) { if (grace) clearTimeout(grace); resolve(); }
+        else if ((l !== undefined || (toCome && b)) && !grace) grace = setTimeout(resolve, UNISON_GRACE_MS);
+      };
+      for (const heard of [fromUnison, fromApi, fromRed, fromAmll, fromLrclib]) void heard.then(check);
+    });
     if (u === undefined) void fromUnison.then(replaceIfBetter);
     if (a === undefined) void fromApi.then(replaceIfBetter);
     if (d === undefined) void fromRed.then(replaceIfBetter);
     if (h === undefined) void fromAmll.then(replaceIfBetter);
+    if (l === undefined && checked === 'LRCLIB') void fromLrclib.then(replaceIfBetter);
     const chosen = best();
     if (failed && !chosen) throw failure;
     return chosen;
