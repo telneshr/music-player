@@ -250,3 +250,17 @@ test('browsing: the words beside the song are about the first one in sight', () 
 test('nothing playing: the rest of the list is there to browse as well', () => {
   assert.equal(stack({ picks: Array.from({ length: 40 }, (_, i) => song('p' + i)) }).back.length, 39);
 });
+
+// Home's covers are marked "pick" when nothing plays. The Playlists page's button had the same class, styled by
+// itself: the row of covers shrank to that button's size. (2026-12-24)
+test('no stylesheet styles the marks of the crate by themselves', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const ui = path.join(__dirname, '../src/YTMusicDesktop/ui');
+  const marks = [...fs.readFileSync(path.join(ui, 'crate.js'), 'utf8').matchAll(/(?:box|cap|el)\.classList\.(?:toggle|add)\('([\w-]+)'/g)].map((m) => m[1]);
+  assert.ok(marks.includes('pick') && marks.includes('playing'));
+  for (const name of fs.readdirSync(ui).filter((n) => n.endsWith('.css'))) {
+    const css = fs.readFileSync(path.join(ui, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const alone = [...css.matchAll(/([^{}]+)\{/g)].flatMap((m) => m[1].split(',')).map((s) => s.trim());
+    for (const mark of marks) assert.ok(!alone.includes('.' + mark), `${name} styles .${mark} by itself`);
+  }
+});

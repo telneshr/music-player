@@ -17,10 +17,10 @@
 .findbox input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 14px; }
 .findbox input::placeholder { color: var(--muted); }
 .findbox input::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.8); cursor: pointer; }
-.pick { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border-radius: 20px; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-.pick b { font-weight: 700; color: var(--text-2); }
-.pick .ic { width: 16px; height: 16px; }
-.pick:hover { background: var(--hover); }
+button.pick { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border-radius: 20px; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+button.pick b { font-weight: 700; color: var(--text-2); }
+button.pick .ic { width: 16px; height: 16px; }
+button.pick:hover { background: var(--hover); }
 .liblab { margin: 22px 0 10px; font-size: 13px; font-weight: 700; color: var(--muted); }
 
 /* ---------- playlists: tiles for the pinned ones, covers for the rest ---------- */
@@ -81,7 +81,7 @@
 .pairline button:hover { color: #fff; }
 .listtools { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .listtools .findbox { flex: 0 1 320px; }
-.listtools .pick { margin-left: auto; }
+.listtools button.pick { margin-left: auto; }
 
 /* ---------- the menus' icons ---------- */
 .menuitem.withic { display: flex; align-items: center; gap: 10px; }
