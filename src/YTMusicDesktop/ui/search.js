@@ -11,18 +11,34 @@ const Search = (() => {
   // ---------- your own music, from what's already kept on this PC ----------
   const Mine = (() => {
     const STALE_MS = 60000;
+    // The words of what was read before, by its name and artist: they're most of the work of reading it all again,
+    // which happens each time a playlist arrives, also while typing. Only what the last reading had is kept.
+    let wordsOf = new Map();
     let index = [], builtAt = -STALE_MS, builtFrom = -1, building = false, waiting = false;
 
     // `play`: how often it was heard here, so the version you listen to goes first.
     function build() {
       const out = [], songs = new Map(), seen = new Set();
-      const words = (...texts) => plainWords(texts.filter(Boolean).join(' '));
+      const before = wordsOf, now = wordsOf = new Map();
+      const wordsFor = (title, by) => {
+        const key = title + '\n' + (by || '');
+        let w = now.get(key);
+        if (w) return w;
+        w = before.get(key);
+        if (!w) {
+          const name = plainWords(title);
+          w = { name, text: by ? plainWords(title + ' ' + by) : name, same: name.join(' ') + '|' + (artistsOf(by)[0] || '') };
+        }
+        now.set(key, w);
+        return w;
+      };
       const plays = Stats.songs();
-      const add = (e) => { if (!e.title || seen.has(e.key)) return; seen.add(e.key); out.push({ ...e, name: plainWords(e.title), text: words(e.title, e.by) }); };
+      const add = (e) => { if (!e.title || seen.has(e.key)) return; seen.add(e.key); const w = wordsFor(e.title, e.by); out.push({ ...e, name: w.name, text: w.text }); };
       const addSong = (key, entry, title, by, where, tr) => {
         // The same song in several places, or on both services, shows once, with the first place it was found in.
-        const same = plainWords(title).join(' ') + '|' + (artistsOf(by)[0] || '');
-        if (!title || songs.has(same)) return;
+        if (!title) return;
+        const same = wordsFor(title, by).same;
+        if (songs.has(same)) return;
         songs.set(same, true);
         add({ key, kind: 'song', title, by, where, tr, entry, plays: (plays[key.slice(2)] || {}).p || 0 });
       };
