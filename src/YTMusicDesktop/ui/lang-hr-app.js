@@ -622,7 +622,7 @@
     // ----- title/aria of links and buttons built from a name -----
     [/^Open (.+) on LRCLIB, in your browser$/, (m, n) => 'Otvori ' + n + ' na LRCLIB, u pregledniku'],
     [/^Hide (.+) from this library$/, (m, n) => 'Sakrij ' + n + ' iz ove biblioteke'],
-    [/^See all: (.+)$/, (m, n) => 'Prikaži sve: ' + n],
+    [/^See all: (.+)$/, 'Prikaži sve: $1'],
     [/^Play: (.+)$/, (m, n) => 'Pusti: ' + n],
     [/^Similar to (.+)$/, 'Slično kao: $1'],
     [/^Not played for (\d+) weeks$/, (m, n) => 'Nije svirano ' + n + ' ' + hrPlural(n, 'tjedan', 'tjedna', 'tjedana')],
@@ -667,7 +667,6 @@
     [/^Stop recommending (.+)\?$/, (m, n) => 'Prestati preporučivati ' + n + '?'],
     [/^YouTube will stop recommending (.+) on your account, and they'll leave Home here\.$/, (m, n) => 'YouTube će prestati preporučivati ' + n + ' na tvom računu, a ' + n + ' će nestati i s ovdašnje početne.'],
     [/^Spotify · (\d+) songs?$/, (m, n) => 'Spotify · ' + n + ' ' + hrPlural(+n, 'pjesma', 'pjesme', 'pjesama')],
-    [/^Move (up|down): (.+)$/, (m, d, n) => (d === 'up' ? 'Pomakni gore: ' : 'Pomakni dolje: ') + n],
     [/^Removed from Home: (.+)$/, (m, n) => 'Uklonjeno s početne: ' + n],
     [/^(.+) comes off your YouTube Music history, on every device\. Your listening stats in telnes don't change\.$/, (m, n) => n + ' nestaje iz tvoje YouTube Music povijesti, na svim uređajima. Tvoja statistika slušanja u telnesu ostaje ista.'],
     [/^Removed from history: (.+)$/, (m, n) => 'Uklonjeno iz povijesti: ' + n],

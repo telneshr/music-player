@@ -2507,6 +2507,7 @@ async function openAddDialog(videoId, title, artist, entry) {
     const b = make('button', 'addrow');
     b.type = 'button';
     const note = make('span', 't2');
+    note.dataset.tr = '';
     b.append(make('span', 't1', p.title), note);
     let already = false, askedTwice = false, added = false;
     const show = (found) => {
@@ -2705,7 +2706,9 @@ function ytNewPlaylist(ctx, sec, song) {
   open.type = 'button';
   const thumb = make('span', 'spthumb');
   thumb.append(svgIcon('playlist-add'));
-  open.append(thumb, make('span', 't1', 'New private playlist'));
+  const words = make('span', 't1', 'New private playlist');
+  words.dataset.tr = '';
+  open.append(thumb, words);
   open.addEventListener('click', () => {
     const form = make('form', 'spnew');
     const input = make('input', 'text');

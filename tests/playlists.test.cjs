@@ -123,7 +123,7 @@ function page({ kept = {}, items = ['VLa', 'VLb'], sp = [], mixes = [], free = f
     setItemCover() {}, setCover() {}, bareCover() {}, openItem: (i) => opened.push(idOf(i)), renderHomeLocal() {}, showHiddenStatus() {}, loadAlbums() {}, loadHistory() {}, loadLibrary() {}, loadRailLists() {}, showView() {}, toast() {}, goBack() {}, lengthIn: () => 0, testCopy: false, act: async (q) => { asked.push(q); return { ok: true }; },
     SongMenu: { open: (x, y, list) => menus.push(list) }, Covers: { has: () => false }, Downloads: { songsIn: () => 12, listState: () => null }, SpotifyCovers: { free }, CrateModel: { spotifyArt: (u) => !free && /spotify/.test(u) },
     Mixes: { shown: () => mixes, coverOf: () => null, open: (m) => opened.push(m.id), running: null, askName: (t, now, done) => done('Fresh') }, OnRepeat: { missing: () => 'not yet' }, Lists: { get: () => null, version: 0 }, Stats: { on: true, recent: () => [] },
-    PlLink: { linkFor: () => null, linkedFrom: () => null, openFrom: (p) => asked.push('make ' + p.id) }, SpLists: { why: () => null }, SpPage: { open: (p) => opened.push(p.id) }, I18N: { lang: 'en' }, Motion: {}, Search: {},
+    PlLink: { linkFor: () => null, linkedFrom: () => null, openFrom: (p) => asked.push('make ' + p.id) }, SpLists: { why: () => null }, SpPage: { open: (p) => opened.push(p.id) }, I18N: { lang: 'en', tr: (x) => x }, Motion: {}, Search: {},
   });
   context.isHidden = (i) => context.hiddenPlaylists.includes(idOf(i));
   vm.runInContext(fs.readFileSync(path.join(root, 'ui/playlists.js'), 'utf8'), context);

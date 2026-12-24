@@ -655,6 +655,7 @@ input[data-volume]:active::-webkit-slider-thumb { width: 2px; }
 .np { grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); }
 .npl { --art: min(58vh, calc(100vh - 350px), 100%); gap: 12px; padding: 8px 28px 16px; }
 .npart, .npinfo, .seek, .flags, .npcontrols { width: var(--art); }
+.npinfo, .seek, .flags, .npcontrols { width: max(var(--art), min(360px, 100%)); } /* (a low window's small cover leaves the name its room) */
 .npart { box-shadow: 0 24px 70px rgba(0, 0, 0, .5); }
 .npinfo { margin-top: 6px; }
 .npcontrols { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
@@ -1025,7 +1026,8 @@ input.eqslider:disabled { cursor: default; }
 .eqpre { font-size: 13px; color: var(--muted); }
 .eqfoot .textbtn { margin: 0 0 0 auto; }
 .eqfoot .textbtn:disabled { visibility: hidden; }
-.eqblock.off .eqcurve, .eqblock.off .eqval { opacity: .4; }
+.eqblock.off .eqcurve { opacity: .4; }
+.eqblock.off .eqval { color: var(--muted); }
 .eqblock.off .eqslider { filter: grayscale(1); opacity: .6; }
 /* An on/off switch, drawn from a checkbox so it still works like one. */
 .switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 44px; height: 26px; margin: 0; border-radius: 999px; background: rgba(255, 255, 255, .2); cursor: pointer; transition: background .15s ease; }
@@ -1149,6 +1151,12 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .biglyrics .bigseek { grid-column: 1 / -1; grid-row: 2; }
 }
 
+/* (Simple in a small window: the song's name gets the whole width, its buttons a row of their own.) */
+@media (min-width: 861px) and (max-width: 1100px) {
+  body[data-playing=simple]:not(.biglyrics) .npl { --art: max(150px, min(58vh, 100vh - 404px, 100%)); }
+  body[data-playing=simple]:not(.biglyrics) .npinfo { flex-wrap: wrap; gap: 4px 8px; }
+  body[data-playing=simple]:not(.biglyrics) .npinfo > .txt { flex: 1 0 100%; }
+}
 @media (max-width: 860px) {
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto 64px; }
   .topbar { padding: 10px 16px; gap: 12px; }

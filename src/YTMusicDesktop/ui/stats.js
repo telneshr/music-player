@@ -495,14 +495,20 @@ const Stats = (() => {
     right.append(make('h2', 'sec first', 'Top songs'));
     const songs = make('div', 'statlist');
     songs.append(...sum.songs.slice(0, 15).map((x) => {
+      // (The counts are telnes' own words, so they're said in the language chosen; the artist's name isn't.)
+      const told = (row) => {
+        const line = row.querySelector && row.querySelector('.txt .t2'), counts = line && line.childNodes && [...line.childNodes].find((n) => n.nodeType === 3 && /plays? · /.test(n.data));
+        if (counts) { const at = counts.data.search(/ · \d+ plays? · /), end = make('span', '', counts.data.slice(at)); end.dataset.tr = ''; counts.data = counts.data.slice(0, at); counts.after(end); }
+        return row;
+      };
       const item = {
         title: x.song.t, subtitle: `${ArtistNames.once(x.song.a)} · ${x.p} ${x.p === 1 ? 'play' : 'plays'} · ${timeText(x.s)}`, art: x.song.art || '',
         artists: linksOf(x.song), album: null,
       };
       // A Spotify song has no YouTube id: given one, its row and menu would send YouTube a wrong one.
-      if (isSpotifyId(x.id)) return songRow(item, () => playSpotifyId({ id: x.id, artist: x.song.a }));
+      if (isSpotifyId(x.id)) return told(songRow(item, () => playSpotifyId({ id: x.id, artist: x.song.a })));
       Object.assign(item, { id: x.id, endpoint: { watchEndpoint: { videoId: x.id } } });
-      return songRow(item, () => playItem(item));
+      return told(songRow(item, () => playItem(item)));
     }));
     right.append(songs);
     layout.append(left, right);

@@ -469,6 +469,7 @@
     [/^Hidden: ([\s\S]+)$/, (m, n) => 'Skriveno: ' + n],
     [/^Made ([\s\S]+) on YouTube Music\. Only you can see it\.$/, (m, n) => 'Napravljeno na YouTube Musicu: ' + n + '. Vidiš je samo ti.'],
     [/^Renamed to ([\s\S]+)$/, (m, n) => 'Novi naziv: ' + n],
+    [/^· (\d+) plays? · (.+)$/, (m, n, t) => '· ' + count(n, 'slušanje', 'slušanja', 'slušanja') + ' · ' + t],
     [/^(\d+) plays?$/, (m, n) => count(n, 'slušanje', 'slušanja', 'slušanja')],
     [/^Your own plays, counted by telnes(?: since (.+))?$/, (m, day) => 'Tvoja slušanja, kako ih telnes broji' + (day ? ' od ' + day : '')],
   );

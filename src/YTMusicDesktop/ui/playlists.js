@@ -141,7 +141,7 @@ else window.Playlists = (() => {
   function ytEntry(item) {
     const id = browseIdOf(item), link = PlLink.linkFor(id.slice(2));
     return {
-      key: 'l:' + id, kind: 'yt', title: item.title, item, find: plainWords(item.title).join(' '), count: Downloads.songsIn(item.subtitle),
+      key: 'l:' + id, kind: 'yt', title: item === liked ? I18N.tr(item.title) : item.title, item, find: plainWords(item.title).join(' '), count: Downloads.songsIn(item.subtitle),
       twin: link ? 'sp:' + link.sp.id : '', downloaded: !!Downloads.listState(id.slice(2)), hidden: isHidden(item),
       art: safeArt(item.art) || '', drawn: Covers.has(id), cover: (img, size) => setItemCover(img, item, size), open: (from) => openItem(item, from),
     };
