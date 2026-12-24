@@ -487,6 +487,8 @@ test('one copy a week', () => {
   assert.equal(B.due([copyOf('a', 6)], TODAY), false);
   assert.equal(B.due([copyOf('a', 7), copyOf('b', 0, 'before')], TODAY), true);
   assert.equal(B.due([copyOf('a', -400)], TODAY), true, 'made with the clock set wrong');
+  assert.equal(B.due([copyOf('a', -400), copyOf('b', 0)], TODAY), false, 'and not again every few hours after that');
+  assert.equal(B.due([copyOf('a', -400), copyOf('b', 7)], TODAY), true);
 });
 test('the last five stay and the oldest goes; copies from before a restore are counted apart', () => {
   const list = [0, 7, 14, 21, 28, 35, 42].map((d) => copyOf('a' + d, d, 'auto', 100 - d));

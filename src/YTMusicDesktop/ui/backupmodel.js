@@ -606,10 +606,11 @@ const BackupModel = (() => {
   // ---------- the copies telnes makes itself ----------
   const KEEP = { auto: 5, before: 3 }, EVERY = 7 * 86400000;
   const madeAt = (c) => Date.parse((c.head && c.head.made) || '') || 0;
-  /** Is it time for the weekly copy? (A clock set back doesn't stop them for good.) */
+  /** Is it time for the weekly copy? One made with the clock set wrong, in days to come, says nothing: it neither
+      stops them, nor has one made every few hours, which would push the good ones out within a day. */
   function due(copies, now = Date.now()) {
-    const last = Math.max(0, ...copies.filter((c) => c.head && c.head.kind === 'auto').map(madeAt));
-    return !last || now - last >= EVERY || last - now > 86400000;
+    const last = Math.max(0, ...copies.filter((c) => c.head && c.head.kind === 'auto').map(madeAt).filter((t) => t - now <= 86400000));
+    return !last || now - last >= EVERY;
   }
   /**
    * The copies to delete after a new one: the oldest past the number kept, of each kind. Never the one that holds
