@@ -28,7 +28,7 @@ function page({ reduced = false, hidden = false } = {}) {
     after(e) { e.remove(); e.parent = this.parent; this.parent.kids.splice(this.parent.kids.indexOf(this) + 1, 0, e); }
     remove() { if (this.parent) { this.parent.kids.splice(this.parent.kids.indexOf(this), 1); this.parent = null; } }
     closest(s) { return s === '.view' ? this : null; }
-    matches(s) { return s === 'img' && this.name === 'img'; }
+    matches(s) { return s === 'img' ? this.name === 'img' : s === '.npart' && this.name === 'main'; }
     getElementsByTagName() { return this.imgs; }
     checkVisibility() { return !this.off; }
     getAttribute(k) { return k === 'src' ? this.src : this.attrs[k]; }
@@ -50,9 +50,10 @@ function page({ reduced = false, hidden = false } = {}) {
     hidden, documentElement: root, body, addEventListener(type, f) { listeners[type] = f; },
     elementFromPoint: () => document.front, getAnimations: () => [], querySelectorAll: (s) => (s === '.ambientold' ? body.kids.filter((e) => e.classList.contains('ambientold')) : document.named || []),
   };
-  const context = vm.createContext({ document, matchMedia: () => media, Image: El, setTimeout: (f) => { later.push(f); }, clearTimeout() {}, getComputedStyle: () => ({}), innerHeight: 700, CrateModel: { spotifyArt: (u) => /scdn\.co/.test(u) } });
+  const clock = { now: 1000 };
+  const context = vm.createContext({ document, performance: { now: () => clock.now }, matchMedia: () => media, Image: El, setTimeout: (f) => { later.push(f); }, clearTimeout() {}, getComputedStyle: () => ({}), innerHeight: 700, CrateModel: { spotifyArt: (u) => /scdn\.co/.test(u) } });
   vm.runInContext(read('motion.js') + '\nthis.Motion = Motion;', context);
-  return { Motion: context.Motion, El, press(e) { listeners.click({ target: e }); }, started, later, root, body, document, media, hide(v) { document.hidden = v; listeners.visibilitychange(); } };
+  return { Motion: context.Motion, El, clock, press(e) { listeners.click({ target: e }); }, started, later, root, body, document, media, hide(v) { document.hidden = v; listeners.visibilitychange(); } };
 }
 const column = (p, names) => { const list = new p.El('list'); list.append(...[...names].map((n) => { const e = new p.El(n); e.moveKey = n; return e; })); return list; };
 const names = (list) => list.kids.map((k) => k.name).join('');
@@ -171,6 +172,35 @@ test("a cover that lands before the page's own picture is there stands in for it
   p.Motion.connect({ rect: { x: 9, y: 9, width: 9, height: 9 }, src: YT }, target);
   p.Motion.screen(new p.El('view'));
   assert.equal(p.body.kids.length, 0);
+});
+test("the next song's cover goes from its card into the main place; skipping quickly only fades, and nothing lines up", () => {
+  const p = page(), main = new p.El('main', YT), from = { rect: { x: 5, y: 300, width: 44, height: 44 }, src: YT2 }; p.document.front = main;
+  p.Motion.cover([main], () => { main.src = YT2; }, false, from);
+  assert.equal(main.src, YT2);
+  const flight = p.started.find((a) => a.frames[0].transform);
+  assert.ok(flight.options.duration <= 400);
+  assert.equal(p.body.kids.length, 2); // (the old one stays under it till it's there)
+  p.clock.now += 100;
+  p.Motion.cover([main], () => { main.src = YT; }, false, { ...from, src: YT });
+  assert.equal(p.started.filter((a) => a.frames[0].transform && !a.over).length, 0);
+  assert.equal(p.body.kids.length, 1);
+  p.later.forEach((f) => f());
+  for (const a of p.started) if (!a.over) a.finish();
+  assert.equal(p.body.kids.length, 0);
+  p.clock.now += 1000;
+  p.Motion.cover([main], () => { main.src = YT2; }, false, from);
+  for (const a of p.started) if (!a.over) a.finish();
+  assert.equal(p.body.kids.length, 0);
+});
+test("one of Spotify's comes from its card itself: nothing lies over a cover, and nothing fades", () => {
+  for (const [was, next, plain] of [[SP, SP + 'b', true], [YT, SP, true], [SP, YT, false]]) {
+    const p = page(), main = new p.El('main', was); p.document.front = main;
+    p.Motion.cover([main], () => { main.src = next; }, plain, { rect: { x: 5, y: 300, width: 44, height: 44 }, src: next });
+    assert.equal(p.body.kids.length, 0);
+    assert.equal(p.started.length, 1);
+    assert.equal(p.started[0].el, main);
+    assert.ok(p.started.every((a) => a.frames.every((f) => !('opacity' in f))));
+  }
 });
 test('on again, what came in long ago does not come in once more', () => {
   const p = page(), ended = [];

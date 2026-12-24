@@ -89,10 +89,23 @@ const PlayingScreen = (() => {
     img.classList.toggle('noart', !safeArt(art));
   }
 
+  // Where the covers of the songs beside this one stand: on the Next card, or left and right of the main one (Shelf).
+  // Kept for a moment after they change, as the list can move on just before the song does.
+  const PLACES_MS = 1500;
+  let places = [];
+  const placesNow = () => [upArt, ...shelf.querySelectorAll('[data-at="1"] img, [data-at="-1"] img')].map((img) => Motion.snapshot(img)).filter(Boolean);
+  function notePlaces() {
+    const now = performance.now();
+    places = [...placesNow().map((x) => ({ ...x, at: now })), ...places.filter((x) => now - x.at < PLACES_MS)];
+  }
+  const placeOf = (art) => [...placesNow(), ...places.filter((x) => performance.now() - x.at < PLACES_MS)].find((x) => SavedCovers.sameCover(x.src, art));
+
   function drawUp(s) {
     const t = around.next[0];
     const canRadio = around.note === 'end' && s.source !== 'spotify' && !offline && !!currentItem().id;
     if (!changed('up', [t && t.title, t && t.artist, t && t.art, around.note, canRadio])) return;
+    notePlaces();
+    if (t) Motion.fade(upSong);
     upSong.hidden = !t;
     upNote.hidden = !!t || !around.note;
     up.classList.toggle('blank', !t && !around.note); // (the volume takes the room)
@@ -127,6 +140,7 @@ const PlayingScreen = (() => {
       ...around.next.slice(0, 2).map((t, i) => [i + 1, t]),
     ];
     if (!changed('shelf', [!!mix && mix.at, sides.map(([d, t]) => [d, t.id, t.title, t.art, t.index])])) return;
+    notePlaces();
     const old = new Map([...shelf.children].map((e) => [e.dataset.key, e])), kept = new Set();
     sides.forEach(([d, t]) => {
       const key = fromSpotify(t) ? 'sp:' + t.title : String(t.id || t.title); // (Spotify's ids are places in its list)
@@ -331,5 +345,5 @@ const PlayingScreen = (() => {
   // (The queue can arrive between two reports of the song.)
   if (window.chrome && window.chrome.webview) window.chrome.webview.addEventListener('message', (e) => { if (e.data && e.data.type === 'queue') setTimeout(draw, 0); });
 
-  return { onState, choose, recolour };
+  return { onState, choose, recolour, placeOf };
 })();

@@ -260,19 +260,35 @@ const Motion = (() => {
   // ---------- the playing song ----------
   // Only where they can be seen. (Moving them on a screen that isn't showing could draw them through the one in front.)
   const shown = (e) => !e.closest('.view.off, .pane.off');
-  const COVER_WAIT = 400;
+  const COVER_WAIT = 400, SKIP = 380; // (SKIP: the next song's cover on its way into the main place)
   const coverCopies = new Set();
   function stopCovers() { [...coverCopies].forEach((a) => a.end()); }
   document.addEventListener('scroll', () => { if (coverCopies.size) stopCovers(); if (landed) stopFlight?.(); }, { capture: true, passive: true });
   // Its cover: the old one fades away over the new one. `set` puts the new one there. A Spotify cover is never
   // faded, dimmed or covered (`plain`), so there it's there at once. (Home's big cover moves with the covers
   // beside it: crate.js.)
-  function cover(imgs, set, plain) {
+  // `from`: where that cover stood until now, on the Next card or beside the main one. It goes from there to the main
+  // place. Skipping quickly doesn't line these up: one that comes while another is on its way only fades.
+  let skipped = -Infinity;
+  function cover(imgs, set, plain, from) {
+    const quick = performance.now() - skipped < SKIP;
     stopCovers();
-    const olds = plain || calm.matches ? [] : imgs.filter((img) => !img.hidden && img.complete && img.naturalWidth && !isSpotifys(img.src) && !img.heldPlain && !img.matches('.heroart') && shown(img) && inSight(img))
-      .map((img) => copyOf(img.currentSrc, img, img.getBoundingClientRect(), '2'));
+    const place = from && !quick && !calm.matches && imgs.find((img) => img.matches('.npart') && img.offsetWidth && shown(img));
+    if (from) skipped = performance.now();
+    // (Nothing goes over a Spotify cover. There the main cover itself comes from the card, and nothing else is moved.)
+    if (place && (plain || isSpotifys(place.src))) {
+      set();
+      imgs.forEach((img) => { img.heldPlain = !!plain; });
+      const r = place.getBoundingClientRect(), a = play(place, [{ transform: `translate(${from.rect.x + from.rect.width / 2 - r.x - r.width / 2}px, ${from.rect.y + from.rect.height / 2 - r.y - r.height / 2}px) scale(${from.rect.width / r.width})`, offset: 0 }], { duration: SKIP }, () => coverCopies.delete(a));
+      if (a) coverCopies.add(a);
+      return;
+    }
+    const copies = plain || calm.matches ? [] : imgs.filter((img) => !img.hidden && img.complete && img.naturalWidth && !isSpotifys(img.src) && !img.heldPlain && !img.matches('.heroart') && shown(img) && inSight(img))
+      .map((img) => { const copy = copyOf(img.currentSrc, img, img.getBoundingClientRect(), '2'); copy.of = img; return copy; });
     set();
     imgs.forEach((img) => { img.heldPlain = !!plain; });
+    const old = place && copies.find((copy) => copy.of === place), olds = copies.filter((copy) => copy !== old);
+    if (place) flyIn(from, place, old);
     if (!olds.length) return;
     // (It waits for the new picture, or what's under it would still be the old one. A slow one isn't waited for long.)
     let a = [];
@@ -282,6 +298,21 @@ const Motion = (() => {
     const go = () => { if (coverCopies.has(held) && !a.length) a = olds.map((copy) => play(copy, [{ opacity: 1 }, { opacity: 0 }], { duration: COVER, easing: 'ease' }, () => held.end())); };
     imgs[0].decode().then(go, go);
     setTimeout(go, COVER_WAIT);
+  }
+  // The next song's cover grows from its card into the main place, over the old one, which goes when it's covered.
+  function flyIn(from, place, old) {
+    const r = place.getBoundingClientRect(), s = from.rect, copy = copyOf(from.src, place, r, '3');
+    let late = 0;
+    const flying = { end() { if (!coverCopies.delete(flying)) return; clearTimeout(late); a?.end(); copy.remove(); old?.remove(); } };
+    coverCopies.add(flying);
+    document.body.append(...(old ? [old] : []), copy);
+    const a = play(copy, [{ transform: `translate(${s.x - r.x}px, ${s.y - r.y}px) scale(${s.width / r.width}, ${s.height / r.height})` }, { transform: 'none' }], { duration: SKIP }, () => {
+      if (!coverCopies.has(flying)) return;
+      // (It stays till the picture under it is there: the same one, only larger.)
+      if (place.complete || calm.matches) { flying.end(); return; }
+      place.addEventListener('load', flying.end, { once: true });
+      late = setTimeout(flying.end, LATE);
+    });
   }
   function song() {
     document.querySelectorAll('[data-title], [data-artist]').forEach((e) => { if (shown(e)) play(e, [{ opacity: 0, translate: '0 4px' }, { opacity: 1, translate: '0 0' }], { duration: SOFT }); });

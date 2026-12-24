@@ -62,7 +62,8 @@ function fetchNowCover(url) {
   return cover;
 }
 
-async function showNowCover(art) {
+// (`from`: where it stood on the Playing screen until now, as the next song's: playing.js.)
+async function showNowCover(art, from) {
   const turn = ++nowCoverTurn;
   all('[data-art]').forEach((e) => { e.hidden = !art; });
   all('[data-noart]').forEach((e) => { e.hidden = !!art; });
@@ -71,7 +72,7 @@ async function showNowCover(art) {
     const imgs = all('[data-art]'), set = () => imgs.forEach((e) => { e.src = src; });
     if (art === coverMoved) { set(); return; } // (not again when the big picture replaces the small one)
     coverMoved = art;
-    Motion.cover(imgs, set, CrateModel.spotifyArt(art));
+    Motion.cover(imgs, set, CrateModel.spotifyArt(art), from);
   };
   const big = nowCoverUrl(art), cover = fetchNowCover(big);
   cover.loaded.then(prepareNextCover);
@@ -1169,7 +1170,7 @@ function applyState(s) {
   });
   if (art !== state.art) {
     state.art = art;
-    showNowCover(art);
+    showNowCover(art, art && typeof PlayingScreen !== 'undefined' && PlayingScreen.placeOf(art));
     refreshAmbient();
     Theme.sample(art);
     Vis.setCover(art);
