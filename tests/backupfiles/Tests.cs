@@ -27,6 +27,10 @@ try
     Check(BackupFiles.Write(At("a.telnes-backup"), key, [key]) == "secret" && BackupFiles.Read(At("a.telnes-backup")).text == text + " ", "the old one stays");
     Check(BackupFiles.Write(At("e.telnes-backup"), text, ["", "abc"]) == null, "an empty or tiny key stops nothing");
 
+    foreach (var file in new[] { key, key + "\r\n", "telnes.de write key: " + key + "\nkeep it safe", "{\"access\":\"" + key + "\",\"until\":1}" })
+        Check(BackupFiles.Write(At("l.telnes-backup"), "{\"x\":\"" + key + "\"}", BackupFiles.KeysIn(file)) == "secret", "a key is known whatever stands around it in its file");
+    Check(BackupFiles.Write(At("l.telnes-backup"), "https://telnes.de/some/place/2 user-library-modify", BackupFiles.KeysIn("https://telnes.de/some/place/2 user-library-modify and more")) == null, "an address or a word beside a key is no key");
+
     // it can't be written: the old file stays whole
     using (new FileStream(At("a.telnes-backup"), FileMode.Open, FileAccess.Read, FileShare.Read))
         Check(BackupFiles.Write(At("a.telnes-backup"), "x") == "write", "a file in use isn't replaced");

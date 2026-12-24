@@ -109,9 +109,9 @@ public partial class MainWindow
         try
         {
             foreach (var f in Directory.EnumerateFiles(dataDir, "*.key"))
-                try { all.Add(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(f), null, DataProtectionScope.CurrentUser)).Trim()); }
+                try { all.AddRange(BackupFiles.KeysIn(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(f), null, DataProtectionScope.CurrentUser)))); }
                 catch (Exception e) when (e is CryptographicException || BackupFiles.Disk(e)) { }
-            foreach (var f in Directory.EnumerateFiles(dataDir, "*key*.txt")) all.Add(File.ReadAllText(f).Trim());
+            foreach (var f in Directory.EnumerateFiles(dataDir, "*key*.txt")) all.AddRange(BackupFiles.KeysIn(File.ReadAllText(f)));
         }
         catch (Exception e) when (BackupFiles.Disk(e)) { Log("backup: keys not checked, " + e.GetType().Name); }
         return all;
@@ -226,11 +226,11 @@ public partial class MainWindow
         bool ok = false, settled = true; // settled: what's here is whole, the new or the old
         try
         {
+            uiReady = false; // (nothing else is sent, and the interface isn't switched, until it's back)
             ForgetUndo(); // (of an earlier one)
             // (As in SwitchUi. This also saves the stats so far, and a play already counted isn't counted again.)
             var asked = Ui.CoreWebView2.ExecuteScriptAsync("typeof placeForSwitch === 'function' ? placeForSwitch() : ''");
             if (await Task.WhenAny(asked, Task.Delay(2000)) == asked) placeAfterRestore = JsonSerializer.Deserialize<string>(await asked);
-            uiReady = false; // (nothing else is sent, and the interface isn't switched, until it's back)
             if (!File.Exists(UndoFile) && PcTexts() is { } pcNow && await OpenRestorePage())
             {
                 PostParts("restoreText", text);
@@ -332,21 +332,22 @@ public partial class MainWindow
     // A restore that was cut off: the page puts back what the undo says.
     async Task<bool> UndoRestore()
     {
-        var ok = false;
-        for (var i = 0; i < 3 && !ok; i++)
+        bool ok = false, files = false;
+        for (var i = 0; i < 3 && !(ok && files); i++)
             try
             {
                 var text = File.ReadAllText(UndoFile);
-                if (!UndoFiles(true) || !await OpenRestorePage()) continue;
+                files = files || UndoFiles(true); // (each on its own: a file in use doesn't keep the rest from going back)
+                if (ok || !await OpenRestorePage()) continue;
                 PostParts("restoreText", text);
                 TellBackup(new { type = "restoreBack", test = BackupTest });
                 ok = await RestoreAnswer(120) is { cmd: "restoreDone" } a && a.id.Contains("\"ok\":true", StringComparison.Ordinal);
             }
             catch (Exception e) when (BackupFiles.Disk(e) || e is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { Log("restore: undo failed, " + e.GetType().Name); }
-        Log("restore: undone=" + ok);
+        Log($"restore: undone={ok} files={files}");
         // (One that can't be carried out isn't tried at every start, over what was made since. The backup from
         // before the restore is in the list.)
-        if (ok) { ForgetUndoLater(); return true; }
+        if (ok && files) { ForgetUndoLater(); return true; }
         try { File.Move(UndoFile, Path.ChangeExtension(UndoFile, ".failed.json"), true); }
         catch (Exception e) when (BackupFiles.Disk(e)) { Log("restore: undo not put away, " + e.GetType().Name); }
         return false;

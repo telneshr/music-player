@@ -448,11 +448,14 @@ const BackupModel = (() => {
     const said = { timings: 0, renewed: 0, scores: 0, marks: 0, translations: 0, mixes: 0, mixSongs: 0, links: 0, covers: 0, days: 0, settings: 0, gone: 0, guarded: 0, uploads: 0 };
     const put = (key, v, text = JSON.stringify(v)) => { if (now.local[key] !== text) local[key] = text; };
 
+    // (Something here in a shape this telnes doesn't know isn't missing: "add" leaves it alone.)
+    const odd = (box, k, key) => !back && here[box][k] === undefined && Object.hasOwn(now.local, key) && (box === 'plain' || parse(now.local[key]) != null);
+
     // lyrics
     const ly = mergeLyrics(here.lyrics, there.lyrics, back, there.knows);
     said.guarded = ly.guarded;
     for (const [k, v] of Object.entries(ly.lyrics)) {
-      if (same(here.lyrics[k], v)) continue;
+      if (same(here.lyrics[k], v) || odd('lyrics', k, LYRICS_PREFIX + k)) continue;
       put(LYRICS_PREFIX + k, v);
       const { kind } = lyricOf(k), isNew = !here.lyrics[k];
       if (kind === 'mytiming:' || kind === 'yourwords:' || kind === 'aiwords:') said[isNew ? 'timings' : 'renewed']++;
@@ -467,7 +470,7 @@ const BackupModel = (() => {
 
     // things
     for (const [k, kind] of Object.entries(THINGS)) {
-      if (typeof kind !== 'string' || kind === 'stats') continue;
+      if (typeof kind !== 'string' || kind === 'stats' || odd('things', k, APP_PREFIX + k)) continue;
       const h = here.things[k], t = there.things[k];
       if (t === undefined) {
         // (In "as it was", a thing that telnes knew and hadn't then goes back to that.)
@@ -498,12 +501,12 @@ const BackupModel = (() => {
     // plain settings
     for (const k of Object.keys(PLAIN)) {
       const t = there.plain[k], h = here.plain[k];
-      if (t !== undefined && t !== h && (back || h === undefined)) { put(k, t, t); said.settings++; }
+      if (t !== undefined && t !== h && (back || h === undefined) && !odd('plain', k, k)) { put(k, t, t); said.settings++; }
     }
 
     // stats
     const none = { songs: {}, days: {} }, hs = here.things.stats || none, ts = there.things.stats || none;
-    if (there.things.stats || Object.keys(there.days).length) {
+    if ((there.things.stats || Object.keys(there.days).length) && !odd('things', 'stats', APP_PREFIX + 'stats')) {
       const st = back ? { songs: Object.fromEntries(Object.entries(ts.songs).filter(([, s]) => okSong(s))), days: daysOf(ts, there.days) } : mergeStats(hs, here.days, ts, there.days);
       const cut = new Date(today - LOCAL_DAYS * 86400000).toLocaleDateString('sv'), mine = {}, had = daysOf(hs, here.days);
       for (const [date, day] of Object.entries(st.days)) {

@@ -348,6 +348,16 @@ test('something here that looks like a key is left out of the file, but isn’t 
   assert.deepEqual(r.get('yourwords:' + S), mine);
   assert.equal(r.thing('mixes')[0].name, SECRETS.github);
 });
+test('something here in a shape this telnes doesn’t know is left alone, not taken for missing', async () => {
+  const to = here({ things: { theme: { from: 'a newer telnes' }, mixes: { v: 2 }, stats: { v: 2 } }, lyrics: { ['mytiming:' + S]: { v: 3 } } });
+  const r = await restore(full(), to);
+  for (const k of Object.keys(to.local)) assert.equal(r.after.local[k], to.local[k], k);
+  // (Text that can't be read by anyone is.)
+  const broken = here(); broken.local['telnes.mixes'] = '[{"id":'; broken.local['telnes.theme'] = 'null';
+  const b = await restore(full(), broken);
+  assert.equal(b.thing('mixes')[0].id, 'm1');
+  assert.equal(b.thing('theme'), 'plum');
+});
 test('a cover’s address is no secret, whatever letters it has', () => {
   assert.equal(B.looksSecret('https://lh3.googleusercontent.com/abc-sk_' + 'a1B2c3D4'.repeat(6) + '=w60-h60'), false);
   assert.equal(B.looksSecret('https://example.com/x?access_token=abcdef0123456789'), true);

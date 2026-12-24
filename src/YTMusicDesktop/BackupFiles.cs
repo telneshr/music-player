@@ -58,6 +58,11 @@ static class BackupFiles
         }
     }
 
+    /// <summary>What can be a key in a key file's text: all of it, and each long piece of it, for one that also has a
+    /// name, a second line or JSON around it. (With a digit in it, and no address: those aren't keys.)</summary>
+    public static IEnumerable<string> KeysIn(string text) =>
+        Regex.Split(text, @"[\s""'`,;:{}\[\]()<>=]+").Where(p => p.Length >= 16 && p.Any(char.IsAsciiDigit) && !p.Contains("//")).Prepend(text.Trim()).Distinct();
+
     /// <summary>A backup file's text, or why it can't be one: "big", "foreign" (another kind of file) or "open".</summary>
     public static (string? text, string? why) Read(string path, long most = MostBytes)
     {
