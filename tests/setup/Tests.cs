@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
-using System.Linq;
 using System.Reflection;
+using System.Threading;
+using YTMusicDesktop;
 
 namespace TelnesSetup;
 
@@ -49,8 +51,63 @@ static class Tests
         return Payload.Find("", zip)!;
     }
 
-    static int Main()
+    /// <summary>Stands in for a running telnes: holds the mark, says so, and stays until ended (or asked, when it listens).</summary>
+    static int Sit(string name, bool listens)
     {
+        using var mark = new Mutex(true, name);
+        using var ask = listens ? new EventWaitHandle(false, EventResetMode.AutoReset, name + ".Update") : null;
+        using (var up = EventWaitHandle.OpenExisting(name + ".Up")) up.Set();
+        if (ask == null) Thread.Sleep(30000); else ask.WaitOne(30000);
+        if (listens) File.WriteAllText(Me + ".closed", "by itself");
+        mark.ReleaseMutex();
+        return 0;
+    }
+
+    static (Process, Mutex) Running(string exe, string name, bool listens)
+    {
+        using var up = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".Up");
+        var p = Process.Start(new ProcessStartInfo(exe, "--sit " + name + (listens ? " listens" : "")) { UseShellExecute = false })!;
+        if (!up.WaitOne(15000)) throw new Exception("the made-up telnes didn't start");
+        return (p, new Mutex(false, name));
+    }
+
+    static int Main(string[] args)
+    {
+        if (args.Length > 1 && args[0] == "--sit") return Sit(args[1], args.Length > 2);
+
+        foreach (var listens in new[] { false, true })
+            Test("a newer telnes takes the place of an older one still running, which " + (listens ? "listens" : "doesn't listen (1.2.0 and older)"), root =>
+            {
+                var old = OldTelnes(Folder(root, "old", "app")); var mine = Path.Combine(Folder(root, "Programs", "telnes"), "telnes.exe");
+                var name = @"Local\telnes-test-" + Guid.NewGuid().ToString("N");
+                var (p, mark) = Running(old, name, listens);
+                using (p) using (mark)
+                {
+                    try
+                    {
+                        Is(false, OlderCopy.Close(name, mine, new Version(1, 0, 0), root), "closed one that is as new");
+                        Is(false, p.HasExited, "as new, and closed");
+                        Is(true, OlderCopy.Close(name, mine, new Version(1, 3, 1), root), "closed");
+                        Is(listens, File.Exists(old + ".closed"), "closed by itself");
+                        Is(true, OlderCopy.TakeOver(mark), "took over");
+                    }
+                    finally { if (!p.HasExited) p.Kill(); p.WaitForExit(5000); }
+                }
+            });
+
+        Test("which copy takes the other's place", _ =>
+        {
+            const string mine = @"C:\Programs\telnes\telnes.exe", zip = @"C:\Downloads\telnes\app\telnes.exe";
+            var v = new Version(1, 3, 1);
+            Is(true, OlderCopy.Replaces(mine, v, zip, "telnes", "1.0.0+abc"), "an older one elsewhere");
+            Is(false, OlderCopy.Replaces(zip, new Version(1, 0, 0), mine, "telnes", "1.3.1"), "the older never the newer");
+            Is(false, OlderCopy.Replaces(mine, v, zip, "telnes", "1.3.1"), "one as new");
+            Is(false, OlderCopy.Replaces(mine, v, mine, "telnes", "1.0.0"), "the same folder");
+            Is(false, OlderCopy.Replaces(mine, v, zip, "other", "1.0.0"), "another program");
+            Is(false, OlderCopy.Replaces(mine, v, @"C:\code\bin\Debug\telnes.exe", "telnes", "1.0.0"), "a developer's build");
+            Is(false, OlderCopy.Replaces(@"C:\code\bin\Debug\telnes.exe", v, zip, "telnes", "1.0.0"), "by a developer's build");
+        });
+
         Test("an update started from telnes' own folder goes in (telnes was opened from its shortcut)", root =>
         {
             var target = Folder(root, "telnes");

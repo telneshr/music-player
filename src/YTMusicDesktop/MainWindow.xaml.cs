@@ -33,7 +33,7 @@ public partial class MainWindow : Window
 
     readonly bool testLog;
     readonly string dataDir = DataDir();
-    static string DataDir()
+    internal static string DataDir()
     {
 #if DEBUG
         // A graphics test runs apart from the real app, with its own (signed-out) browser data.

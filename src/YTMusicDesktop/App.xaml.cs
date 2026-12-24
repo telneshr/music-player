@@ -48,8 +48,16 @@ public partial class App : Application
 #endif
         var show = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".Show");
 
-        // Only one copy at a time: a second start just brings the first one back.
+        // Only one copy at a time: a second start just brings the first one back. Unless that is an older telnes
+        // from another folder: then this one takes its place (OlderCopy.cs).
         instance = new Mutex(true, name, out var first);
+#if !DEBUG
+        if (!first && OlderCopy.Close(name, Environment.ProcessPath ?? "", Updater.Current) && OlderCopy.TakeOver(instance))
+        {
+            first = true;
+            OlderCopy.WaitForBrowser(YTMusicDesktop.MainWindow.DataDir());
+        }
+#endif
         if (!first)
         {
             show.Set();
