@@ -1929,10 +1929,18 @@ function rowAction(label, icon, onClick) {
 // ---------- changes to your YouTube account ----------
 let nextAct = 1;
 const pendingActs = new Map();
+// (YouTube Music's page always answers, unless it was loaded again meanwhile or the PC slept: a window that asked stayed
+// on "Saving…" for good. Longer than a playlist with many songs takes to change. 2026-12-24)
+const ACT_LIMIT_MS = 60000;
 function act(query) {
   return new Promise((resolve) => {
     const reqId = nextAct++;
+    const limit = setTimeout(() => {
+      send('uiProblem', 0, `youtube music never answered: ${query.kind}`);
+      resolve({ ok: false, noAnswer: true }); // (one that comes later still counts for the lists kept: Lists.changed)
+    }, ACT_LIMIT_MS);
     pendingActs.set(reqId, (m) => {
+      clearTimeout(limit);
       if (m.ok) Lists.changed(query);
       resolve(m);
     });

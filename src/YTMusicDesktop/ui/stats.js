@@ -16,6 +16,7 @@ async function fetchArtistPics(top, list) {
       const a = top[i], had = a.browseId && pics[a.browseId];
       if (!a.browseId || (had && now - had.at < ARTIST_PIC_DAYS * 864e5)) continue;
       const m = await fetchData({ kind: 'browse', browseId: a.browseId });
+      if (!m || !m.ok) continue; // (no answer isn't "no picture", which is kept for 30 days: asked again next time)
       const art = m && m.header && safeArt(m.header.art);
       pics[a.browseId] = { art: art || '', at: now };
       localStorage.setItem('artistPics', JSON.stringify(pics));
