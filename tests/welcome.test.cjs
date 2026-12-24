@@ -22,7 +22,7 @@ test('the app only lets it wait on a PC telnes was never on, until it is over', 
   assert.match(cs, /if \(!hadData\) Mark\(WelcomeFile, true\);\s+welcomeWaits = File\.Exists\(WelcomeFile\);/);
   assert.match(cs, /void EndWelcome\(\)\s+\{\s+welcomeWaits = false;\s+Mark\(WelcomeFile, false\);/);
   // A test copy on the real data folder writes none of it, and never says the note about the clock.
-  assert.match(cs, /bool KeepsNothing => probeDir != null && FreshDir == null;/);
+  assert.match(cs, /bool KeepsNothing => TestCopy && FreshDir == null;\s+bool TestCopy => probeDir != null;/);
   assert.match(cs, /void Mark\(string file, bool on\)\s+\{\s+if \(KeepsNothing\) return;/);
   assert.match(cs, /if \(KeepsNothing \|\| startedInTray \|\| File\.Exists\(TrayToldFile\)\) return;/);
 });

@@ -15,9 +15,10 @@ public partial class MainWindow
     // "--fresh <folder>" with --probe: a test copy with a data folder of its own, as on a PC telnes was never on.
     static readonly string? FreshDir = Environment.GetCommandLineArgs().SkipWhile(a => a != "--fresh").Skip(1).FirstOrDefault();
     // (Any other test copy shares the real data folder: nothing is written there.)
-    bool KeepsNothing => probeDir != null && FreshDir == null;
+    bool KeepsNothing => TestCopy && FreshDir == null;
+    bool TestCopy => probeDir != null;
 #else
-    const bool KeepsNothing = false;
+    const bool KeepsNothing = false, TestCopy = false;
 #endif
 
     /// <summary>There from the first start until the welcome is finished or closed, so one cut short comes back.</summary>
@@ -146,7 +147,7 @@ public partial class MainWindow
     {
         if (KeepsNothing || startedInTray || File.Exists(TrayToldFile)) return;
         Mark(TrayToldFile, true);
-        trayNote = new TrayNote(shownPlaying, Quit);
+        trayNote = new TrayNote(shownPlaying, Quit) { Aside = TestCopy };
         trayNote.Closed += (_, _) => trayNote = null;
         trayNote.Show();
     }

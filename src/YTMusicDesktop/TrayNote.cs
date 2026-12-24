@@ -20,6 +20,9 @@ public sealed class TrayNote : Window
         Accent = Paint(0xff, 0xd2, 0x3f), Ink = Paint(0x11, 0x11, 0x11), Quiet = Paint(0x33, 0x33, 0x36);
     static SolidColorBrush Paint(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
 
+    /// <summary>The test copy's note stays off the screen, like its window.</summary>
+    public bool Aside { get; init; }
+
     public TrayNote(bool playing, Action quit)
     {
         Title = "telnes";
@@ -70,6 +73,7 @@ public sealed class TrayNote : Window
     // Above the clock: the corner of the screen Windows' own icons sit in.
     void Place()
     {
+        if (Aside) { Left = SystemParameters.VirtualScreenLeft - 3000; Top = 100; return; }
         var area = SystemParameters.WorkArea;
         Left = area.Right - ActualWidth;
         Top = area.Bottom - ActualHeight;
