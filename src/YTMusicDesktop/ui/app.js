@@ -723,6 +723,7 @@ function keepTwin(id, item) {
 let twinSearchFailed = false;
 function youTubeTwin(s) {
   if (!s || s.source !== 'spotify' || !s.id || !s.title) return Promise.resolve(null);
+  twinSearchFailed = false; // (about this song: one before it may have failed)
   if (!ytTwins.has(s.id)) ytTwins.set(s.id, (async () => {
     const kept = keptTwin(s.id);
     if (kept) return kept.item;

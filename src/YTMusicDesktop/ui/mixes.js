@@ -262,6 +262,9 @@ const Mixes = (() => {
       id = twin ? twin.id : '';
     }
     if (run !== mine || run.songs[run.at] !== e) return;
+    // (YouTube Music didn't answer, or there's no internet: that says nothing about the song, and going on skipped the
+    // whole playlist, song by song. 2026-12-24)
+    if (!id && twinSearchFailed) { toast(offline ? 'You\'re offline, so the playlist stops here.' : 'YouTube Music didn\'t answer the search, so the playlist stops here. Try again in a moment.'); stop(); return; }
     if (!id) { toast(`Skipped ${e.title}: it doesn't play on Spotify here, and wasn't found on YouTube Music.`); next(); return; }
     run.ytId = id; run.since = Date.now();
     mixSend('play', 0, JSON.stringify({ watchEndpoint: { videoId: id } }));

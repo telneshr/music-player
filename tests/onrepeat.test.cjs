@@ -176,3 +176,19 @@ test('Home\'s crate: what a mixed playlist plays next, and starting from one of 
   many.M.jumpTo(99);
   assert.equal(many.M.upcoming()[0].id, 'yt4');
 });
+
+test('YouTube Music not answering stops a mixed playlist where it is; a song that isn\'t there is skipped', async () => {
+  const spotify = [1, 2, 3].map((n) => ({ src: 'sp', album: ALBUM, title: 'S' + n, artist: 'Demo Band', dur: 100 }));
+  const run = async (failed) => {
+    const app = load([]);
+    Object.assign(app.context, { offline: false, twinSearchFailed: failed });
+    const said = []; app.context.toast = (t) => said.push(t);
+    app.context.stored = (k, d) => (k === 'mixes' ? [{ id: 'm2', name: 'Two', songs: spotify }] : d);
+    app.M.play('m2');
+    app.M.onSpotifyPlayed({ ok: false, why: 'off' });
+    await new Promise((r) => setImmediate(r));
+    return { at: app.M.running && app.M.running.at, said };
+  };
+  assert.deepEqual(await run(false).then((r) => [r.at, r.said.length, /^Skipped S1/.test(r.said[0])]), [1, 1, true]);
+  assert.deepEqual(await run(true).then((r) => [r.at, r.said]), [null, ['YouTube Music didn\'t answer the search, so the playlist stops here. Try again in a moment.']]);
+});
