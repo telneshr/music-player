@@ -14,12 +14,12 @@ const MOVES = new Set(['opacity', 'translate', 'scale', 'transform', 'offset']);
 // A page with just enough in it: elements in a column, 56 px each.
 function page({ reduced = false, hidden = false } = {}) {
   const later = [], started = [], listeners = {}, media = { matches: reduced, addEventListener(_, f) { media.changed = f; } };
-  const classes = () => { const set = new Set(); return { set, toggle: (c, v = !set.has(c)) => { if (v) set.add(c); else set.delete(c); }, add: (c) => set.add(c), contains: (c) => set.has(c) }; };
+  const classes = () => { const set = new Set(); return { set, toggle: (c, v = !set.has(c)) => { if (v) set.add(c); else set.delete(c); }, add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c) }; };
   class El {
     constructor(name = '', art = '') { Object.assign(this, { name, src: art, currentSrc: art, style: {}, attrs: {}, classList: classes(), kids: [], hidden: false, complete: true, naturalWidth: 544, offsetWidth: 100, imgs: [] }); }
     animate(frames, options) { const a = { el: this, frames, options, cancel() { if (a.over) return; a.over = true; a.oncancel?.(); }, finish() { a.over = true; a.onfinish?.(); } }; started.push(a); return a; }
     // (Where it's drawn: half way through a movement that's running.)
-    getBoundingClientRect() { const y = (this.parent ? this.parent.kids.indexOf(this) * 56 : 0) + started.filter((a) => a.el === this && !a.over && a.frames[0].translate).reduce((sum, a) => sum + parseFloat(a.frames[0].translate.split(' ')[1]) / 2, 0); return { x: 0, y, top: y, bottom: y + 56, width: 100, height: 56 }; }
+    getBoundingClientRect() { const y = (this.parent && this.parent !== body ? this.parent.kids.indexOf(this) * 56 : 0) + started.filter((a) => a.el === this && !a.over && a.frames[0].translate).reduce((sum, a) => sum + parseFloat(a.frames[0].translate.split(' ')[1]) / 2, 0); return { x: 0, y, top: y, bottom: y + 56, width: 100, height: 56 }; }
     get isConnected() { return !!this.parent; }
     get parentElement() { return this.parent; }
     get children() { return this.kids; }
@@ -37,11 +37,16 @@ function page({ reduced = false, hidden = false } = {}) {
     cloneNode() { return new El('old', this.src); }
     querySelectorAll() { return []; }
     decode() { return Promise.resolve(); }
+    get offsetTop() { return this.parent ? this.parent.kids.indexOf(this) * 56 : 0; }
+    get offsetHeight() { return 56; }
+    get offsetParent() { return body; }
+    insertBefore(e, x) { if (x) x.before(e); else this.append(e); }
+    setAttribute(k, v) { this.attrs[k] = v; }
   }
-  const root = new El('html'), body = new El('body');
+  const root = new El('html'), body = new El('body'); Object.defineProperty(body, 'isConnected', { value: true });
   const document = {
     hidden, documentElement: root, body, addEventListener(type, f) { listeners[type] = f; },
-    elementFromPoint: () => document.front, querySelectorAll: (s) => (s === '.ambientold' ? body.kids.filter((e) => e.classList.contains('ambientold')) : document.named || []),
+    elementFromPoint: () => document.front, getAnimations: () => [], querySelectorAll: (s) => (s === '.ambientold' ? body.kids.filter((e) => e.classList.contains('ambientold')) : document.named || []),
   };
   const context = vm.createContext({ document, matchMedia: () => media, Image: El, setTimeout: (f) => { later.push(f); }, getComputedStyle: () => ({}), innerHeight: 700, CrateModel: { spotifyArt: (u) => /scdn\.co/.test(u) } });
   vm.runInContext(read('motion.js') + '\nthis.Motion = Motion;', context);
@@ -58,7 +63,8 @@ async function all(p) {
   document.named = [new El()]; Motion.song();
   Motion.reveal(Object.assign(new El(), { matches: () => true, firstElementChild: new El() }));
   Motion.list(() => list.children, () => list.kids[1].remove());
-  Motion.reorder(list.kids[2], list.kids[0], false);
+  const drag = Motion.drag(list.kids[2]); drag.over(-5); drag.done(() => list.children, true);
+  const gone = Motion.leaving(new El('taken')); gone();
   const target = new El('target', YT); document.front = target;
   Motion.connect({ rect: { x: 9, y: 9, width: 9, height: 9 }, src: YT }, target);
   const cover = new El('cover', YT); document.front = cover;
@@ -110,6 +116,40 @@ test('turned off in the middle: what moves stops at its end, and copies go away'
     assert.ok(p.started.every((a) => a.over));
     assert.deepEqual(p.body.kids.map((k) => k.name), ['room']);
   }
+});
+test('a song dragged through Up next: the others make room, only by how they are drawn, and letting go puts it there', () => {
+  const p = page(), list = column(p, 'abcdef'), rows = [...list.kids], seen = () => rows.map((r) => parseFloat((r.style.translate || '0 0').split(' ')[1]) / 56);
+  const drag = p.Motion.drag(rows[2], 1);
+  drag.over(2 * 56 + 27); assert.deepEqual(seen(), [0, 0, 0, 0, 0, 0]); // (not half way over the next one yet)
+  drag.over(4 * 56); assert.deepEqual(seen(), [0, 0, 2, -1, -1, 0]);
+  drag.over(1 * 56); assert.deepEqual(seen(), [0, 1, -1, 0, 0, 0]);
+  drag.over(-300); assert.deepEqual(seen(), [0, 1, -1, 0, 0, 0]); // (the song playing stays on top)
+  assert.equal(names(list), 'abcdef');
+  drag.home(); assert.deepEqual(seen(), [0, 0, 0, 0, 0, 0]);
+  drag.over(900); assert.equal(drag.to, 5);
+  drag.done(() => list.children, true);
+  assert.equal(names(list), 'abdefc');
+  assert.deepEqual(seen(), [0, 0, 0, 0, 0, 0]);
+  const other = p.Motion.drag(list.kids[1], 1); other.over(3 * 56); other.done(() => list.children, false);
+  assert.equal(names(list), 'abdefc'); // (Esc)
+});
+test('a row taken out leaves to the side as a picture that nothing can press, and is gone after', () => {
+  const p = page(), list = column(p, 'abc'), row = list.kids[1], gone = p.Motion.leaving(row);
+  p.Motion.list(() => list.children, () => row.remove());
+  gone();
+  assert.equal(names(list), 'ac');
+  const [copy] = p.body.kids, slide = p.started.at(-1);
+  assert.equal(copy.inert, true);
+  assert.match(slide.frames.at(-1).translate, /^-/);
+  slide.finish();
+  assert.equal(p.body.kids.length, 0);
+});
+test('on again, what came in long ago does not come in once more', () => {
+  const p = page(), ended = [];
+  const running = (name, iterations) => ({ animationName: name, finish: () => ended.push(name), effect: { getComputedTiming: () => ({ iterations }) } });
+  p.document.getAnimations = () => [running('appin', 1), running('spin', Infinity), running(undefined, 1)];
+  p.Motion.setLight(true); p.Motion.setLight(false);
+  assert.deepEqual(ended, ['appin']);
 });
 test('back on, it moves again', () => {
   const p = page();

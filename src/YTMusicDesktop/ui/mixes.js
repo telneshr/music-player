@@ -190,7 +190,11 @@ const Mixes = (() => {
       wrap.append(b);
       return wrap;
     }
-    const removeIt = () => update(m.id, (x) => { if (sameSong(x.songs[i], e)) x.songs.splice(i, 1); });
+    const removeIt = () => {
+      const gone = Motion.leaving(wrap);
+      update(m.id, (x) => { if (sameSong(x.songs[i], e)) x.songs.splice(i, 1); });
+      gone();
+    };
     const move = (by) => update(m.id, (x) => {
       const j = i + by;
       if (j < 0 || j >= x.songs.length || !sameSong(x.songs[i], e)) return;

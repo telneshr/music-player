@@ -22,7 +22,10 @@ const Motion = (() => {
   const off = () => wish.matches || !on || light;
   const calm = { get matches() { return off() || document.hidden; } }; // (asked like a media query, always as it is now)
   function gate() {
-    document.documentElement.classList.toggle('nomotion', off()); // (motion.css: the style sheets' own movement)
+    const root = document.documentElement, back = root.classList.contains('nomotion') && !off();
+    root.classList.toggle('nomotion', off()); // (motion.css: the style sheets' own movement)
+    // (On again, as after a game: what came in long ago would come in once more, the whole window first.)
+    if (back) document.getAnimations().forEach((a) => { if (a.animationName && a.effect.getComputedTiming().iterations !== Infinity) a.finish(); });
     if (calm.matches) { [...running].forEach((a) => a.end()); stopCovers(); }
   }
   wish.addEventListener('change', gate);
@@ -167,9 +170,60 @@ const Motion = (() => {
       else if (Math.abs(by) >= 1) { const a = play(row, [{ translate: `0 ${by}px` }, { translate: '0 0' }], { duration: SOFT }); if (a) moves.set(row, a); }
     });
   }
-  // A row dragged to another place. (The one that was held is let go where the mouse is: it only settles.)
-  function reorder(moving, anchor, after) {
-    list(() => moving.parentElement.children, () => { if (after) anchor.after(moving); else anchor.before(moving); }, moving);
+  // A row that's taken out slides away to the side while the others close the gap (`list`). Asked before it goes;
+  // what this gives is called when it has gone. (It's a picture of the row: the row itself is out of the list
+  // at once. To the left, as to the right it could make the list scroll sideways.)
+  function leaving(row) {
+    const home = !calm.matches && row.offsetParent, r = home && row.getBoundingClientRect();
+    if (!home || !r.height || r.bottom <= 0 || r.top >= innerHeight) return () => {};
+    const copy = row.cloneNode(true);
+    return () => {
+      if (calm.matches || !home.isConnected) return;
+      const at = home.getBoundingClientRect();
+      copy.inert = true;
+      copy.setAttribute('aria-hidden', 'true');
+      copy.classList.add('leaving');
+      Object.assign(copy.style, { position: 'absolute', margin: '0', left: r.left - at.left - home.clientLeft + home.scrollLeft + 'px', top: r.top - at.top - home.clientTop + home.scrollTop + 'px', width: r.width + 'px', height: r.height + 'px' });
+      home.append(copy);
+      play(copy, [{ opacity: 1, translate: '0 0' }, { opacity: 0, offset: .7 }, { opacity: 0, translate: '-48px 0' }], { duration: SOFT }, () => copy.remove());
+    };
+  }
+
+  // A row being dragged through its list: the others make room for it, and it waits in the gap itself, so what's
+  // seen is what letting go will give. Only how they're drawn moves, so where the mouse is in the list doesn't
+  // change under it. (The time and curve: .makingroom in motion.css.) `first`: how many rows at the top stay put.
+  function drag(row, first = 0) {
+    const box = row.parentElement, rows = [...box.children], from = rows.indexOf(row);
+    const tops = rows.map((r) => r.offsetTop), high = rows.map((r) => r.offsetHeight), others = rows.filter((r) => r !== row);
+    let to = from;
+    const shift = (r, by) => { r.style.translate = by ? `0 ${by}px` : ''; };
+    function show(next) {
+      if (next === to) return;
+      for (let i = Math.min(to, next); i < Math.max(to, next); i++) shift(others[i], i < from ? (i >= next ? high[from] : 0) : (i < next ? -high[from] : 0));
+      to = next;
+      shift(row, to > from ? tops[to] + high[to] - high[from] - tops[from] : tops[to] - tops[from]);
+    }
+    box.classList.add('makingroom');
+    return {
+      get to() { return to; }, others,
+      // `y`: where the dragged row's top would be, in the window.
+      over(y) {
+        const at = y - box.getBoundingClientRect().top + box.offsetTop; // (offsetTop: from the same edge as `tops`)
+        let k = 0, top = tops[0];
+        while (k < others.length && at > top + others[k].offsetHeight / 2 - 1) top += high[k < from ? k : k + 1], k++;
+        show(Math.max(first, k));
+      },
+      home() { show(from); },
+      // Let go. `keep`: it stays where it is now; otherwise all go back.
+      done(rowsOf, keep) {
+        const before = others[to];
+        list(rowsOf, () => {
+          box.classList.remove('makingroom');
+          rows.forEach((r) => { if (r.style.translate) r.style.translate = ''; });
+          if (keep && to !== from) box.insertBefore(row, before || null);
+        }, row);
+      },
+    };
   }
 
   // ---------- the playing song ----------
@@ -243,7 +297,7 @@ const Motion = (() => {
 
   gate();
   return {
-    calm, get off() { return off(); }, screen, inSight, snapshot, connect, list, reorder, fade, refresh, reveal, cover, song, pop, rise, room,
+    calm, get off() { return off(); }, screen, inSight, snapshot, connect, list, leaving, drag, fade, refresh, reveal, cover, song, pop, rise, room,
     setOn(v) { on = !!v; gate(); },
     setLight(v) { light = !!v; gate(); },
   };

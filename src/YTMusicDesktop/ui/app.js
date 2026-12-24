@@ -1357,6 +1357,7 @@ function queueRow(t, at) {
   const item = { id: t.spotify ? '' : t.id, title: songName(t.title, t.artist), subtitle: artistName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
   const wrap = make('div', 'queuerow');
   wrap.moveKey = queueKey(t);
+  wrap.place = t.index;
   // Spotify's queue (read from its page) can only be played from: moving and removing are YouTube's.
   if (t.spotify) {
     const own = songRow(item, () => { if (!t.selected) send('jump', t.index, t.id); }, t.selected ? { current: true } : {});
@@ -1375,33 +1376,32 @@ function queueRow(t, at) {
   wrap.append(rowAction('Remove from queue', CLOSE_ICON, () => removeFromQueue(t, wrap)));
   wrap.draggable = true;
   wrap.addEventListener('dragstart', (e) => {
-    queueDragging = { t, wrap, at };
+    // (The song playing stays on top.)
+    const rows = $('queueRows').children, first = [...rows].findIndex((r) => r.draggable);
+    queueDragging = { t, wrap, hold: e.clientY - wrap.getBoundingClientRect().top, rows: Motion.drag(wrap, first) };
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', t.title);
-    wrap.classList.add('dragging');
+    setTimeout(() => { if (queueDragging && queueDragging.wrap === wrap) wrap.classList.add('dragging'); }, 0); // (after the picture under the mouse is taken)
   });
-  wrap.addEventListener('dragend', endQueueDrag);
-  wrap.addEventListener('dragover', (e) => {
-    if (!queueDragging || queueDragging.wrap === wrap) return;
-    e.preventDefault();
-    const r = wrap.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
-    clearDropMarks();
-    wrap.classList.add(after ? 'dropafter' : 'dropbefore');
-  });
-  wrap.addEventListener('drop', (e) => {
-    if (!queueDragging || queueDragging.wrap === wrap) return;
-    e.preventDefault();
-    const from = queueDragging.t.index, moving = queueDragging.wrap;
-    const r = wrap.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
-    const slot = t.index + (after ? 1 : 0);
-    const to = from < slot ? slot - 1 : slot;
-    if (to !== from) {
-      Motion.reorder(moving, wrap, after);
-      queueAct({ kind: 'queueMove', index: from, videoId: queueDragging.t.id, to }, 'Could not move this song.');
-    }
-  });
+  wrap.addEventListener('dragend', () => endQueueDrag());
   return wrap;
 }
+// A song dragged over the queue: the others make room for it. Out of the queue, they go back.
+['dragenter', 'dragover'].forEach((type) => $('queue').addEventListener(type, (e) => { // (either one says it can be let go here)
+  if (!queueDragging) return;
+  e.preventDefault();
+  queueDragging.rows.over(e.clientY - queueDragging.hold);
+}));
+$('queue').addEventListener('dragleave', (e) => { if (queueDragging && !$('queue').contains(e.relatedTarget)) queueDragging.rows.home(); });
+$('queue').addEventListener('drop', (e) => {
+  if (!queueDragging) return;
+  e.preventDefault();
+  const { t, rows } = queueDragging, from = t.index, next = rows.others[rows.to];
+  const slot = next ? next.place : (rows.others.at(-1)?.place ?? from) + 1;
+  const to = from < slot ? slot - 1 : slot;
+  endQueueDrag(true);
+  if (to !== from) queueAct({ kind: 'queueMove', index: from, videoId: t.id, to }, 'Could not move this song.');
+});
 
 // A song Autoplay would add. Pressing it plays it, and YouTube moves it into the queue.
 function autoRow(t) {
@@ -1418,19 +1418,19 @@ $('autoplayOn').addEventListener('change', () => {
   send('autoplay', autoNow.on ? 1 : 0);
 });
 
-function clearDropMarks() {
-  all('.queuerow.dropafter, .queuerow.dropbefore').forEach((x) => x.classList.remove('dropafter', 'dropbefore'));
-}
-
-function endQueueDrag() {
-  if (queueDragging) queueDragging.wrap.classList.remove('dragging');
+function endQueueDrag(keep = false) {
+  if (!queueDragging) return; // (dropped already)
+  const { wrap, rows } = queueDragging;
   queueDragging = null;
-  clearDropMarks();
+  wrap.classList.remove('dragging');
+  rows.done(queueShown, keep);
   if (queueWaiting) { const w = queueWaiting; queueWaiting = null; applyQueue(w.items, w.autoplay); }
 }
 
 function removeFromQueue(t, wrap) {
+  const gone = Motion.leaving(wrap);
   Motion.list(queueShown, () => wrap.remove());
+  gone();
   queueAct({ kind: 'queueRemove', index: t.index, videoId: t.id }, 'Could not remove this song.');
 }
 
@@ -2006,7 +2006,11 @@ function trackRow(item, number, fallbackArt, options) {
   const askRemove = () => askConfirm({
     title: 'Remove this song?', text: `"${item.title}" will be removed from this playlist on your YouTube account.`, yes: 'Remove',
     run: () => act({ kind: 'remove', playlistId: options.playlistId, videoId: item.id, setVideoId: item.setVideoId }),
-    done: () => { const list = wrap.parentElement; if (list) Motion.list(() => list.children, () => wrap.remove()); },
+    done: () => {
+      const list = wrap.parentElement, gone = Motion.leaving(wrap);
+      if (list) Motion.list(() => list.children, () => wrap.remove());
+      gone();
+    },
   });
   const removable = options && options.editable && item.setVideoId;
   const menuOptions = removable ? { end: [{ label: 'Remove from this playlist', danger: true, run: askRemove }] } : {};

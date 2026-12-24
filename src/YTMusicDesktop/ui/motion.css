@@ -20,6 +20,9 @@
   .statbar { animation-duration: var(--page); }
   .ambient, .ambientveil { transition-duration: .4s; }
 
+  /* Up next, while a song is dragged through it (Motion.drag). */
+  .makingroom > .queuerow { transition: translate .18s var(--ease); }
+
   /* Menus, lists of choices and windows fade away. They are closed at once all the same: what fades can't be
      clicked or typed in, and the click goes to what's behind it. */
   .menu, .savepop, .choicelist, .sleeppop, .editor, .editor::backdrop {
@@ -33,6 +36,7 @@
 .homecust { grid-template-rows: auto minmax(0, 1fr) auto; }
 #plLinkDialog { flex-direction: column; }
 .sleeppop { flex-direction: column; gap: 12px; }
+.leaving { z-index: 1; pointer-events: none; }
 
 @keyframes settle { from { scale: .8; opacity: .4; } }
 
