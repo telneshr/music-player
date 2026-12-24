@@ -96,3 +96,14 @@ test('back in telnes without having signed in, YouTube Music\'s page comes back 
   assert.match(cs, /if \(pageComing && cmd is "fetch" or "play"\) \{ held\.Add/);
   assert.match(cs, /if \(type == "state"\)\s+\{\s+if \(pageComing\) PageCame\(\);/);
 });
+
+test('YouTube Music never gets to ask "Leave site?" when telnes goes to the sign-in page', () => {
+  const js = read('bridge/player-bridge.js'), line = js.match(/  window\.addEventListener\('beforeunload'.*/)[0];
+  assert.ok(js.indexOf(line) < js.indexOf('const player ='), 'before anything else');
+  const page = new EventTarget();
+  new Function('window', line)(page);
+  page.addEventListener('beforeunload', (e) => e.preventDefault()); // (the page's own, added later)
+  const e = new Event('beforeunload', { cancelable: true });
+  page.dispatchEvent(e);
+  assert.equal(e.defaultPrevented, false);
+});

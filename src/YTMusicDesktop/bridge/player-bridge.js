@@ -3,6 +3,11 @@
 (() => {
   if (window.top !== window || location.origin !== 'https://music.youtube.com') return;
 
+  // "Leave site?": YouTube Music asks it while a song plays. telnes only leaves this page on purpose (to sign in),
+  // and the question held up everything: Google's page never came, and nothing could be searched or played.
+  // (This runs before the page's own scripts, so none of them gets to ask.)
+  window.addEventListener('beforeunload', (e) => e.stopImmediatePropagation(), true);
+
   const post = (o) => window.chrome.webview.postMessage(o);
   const $ = (s) => document.querySelector(s);
   const player = () => $('#movie_player');
