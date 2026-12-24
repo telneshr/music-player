@@ -63,6 +63,30 @@ test('LRCLIB down: "Waiting for LRCLIB…", and the lookup tries again', async (
   await until(() => e.model.kind === 'synced');
 });
 
+test('nothing found while the AI couldn\'t answer: it\'s asked the next time the song plays', async () => {
+  let up = false, asked = 0;
+  const inner = fakeFetch(records);
+  const fetch: FetchLike = async (url, init) => {
+    if (!url.includes('generativelanguage')) return inner(url, init);
+    asked++;
+    return up ? fakeResponse({ status: 200, body: { candidates: [{ content: { parts: [{ text: '[]' }] } }] } }) : fakeResponse({ status: 429, body: {} });
+  };
+  const { e } = engine(fetch);
+  e.setGeminiKey('k');
+  const again = async () => {
+    play(e, 'missing'); await until(() => e.model.kind === 'none');
+    const n = asked;
+    asked = 0;
+    play(e, 'northbound'); await until(() => e.model.kind === 'synced');
+    (e.gemini as unknown as { cooldownUntil: number }).cooldownUntil = 0;
+    return n;
+  };
+  assert.ok(await again() > 0);
+  up = true;
+  assert.ok(await again() > 0);
+  assert.equal(await again(), 0); // (it did answer: nothing to find)
+});
+
 test('a translation included in the lyrics is shown, and the button hides it', async () => {
   const { e } = engine(fakeFetch(records));
   play(e, 'papersun'); await until(() => e.model.kind === 'synced');

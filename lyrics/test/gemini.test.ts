@@ -125,6 +125,13 @@ test('a model at its limit hands over to the next, and only all of them at their
   assert.match(none.problem, /rate limit/);
 });
 
+test('all of them past the day\'s allowance: said so, not "in a minute"', async () => {
+  const day = gemini(() => refused(429, '{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}'));
+  assert.deepEqual(await day.g.translate(['un'], 'English', SONG), { problem: 'Gemini has no free requests left today, try again tomorrow' });
+  const some = gemini((_p, model) => refused(429, model === 'gemini-3.1-flash-lite' ? '{"quotaId": "PerMinute"}' : '{"quotaId": "PerDay"}'));
+  assert.deepEqual(await some.g.translate(['un'], 'English', SONG), { problem: 'Gemini rate limit, try again in a minute' });
+});
+
 test('a model past its allowance for the day is not asked first again for an hour', async () => {
   let now = 1_000_000;
   const models: string[] = [];

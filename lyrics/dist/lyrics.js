@@ -5226,7 +5226,7 @@ ${exception.mark.snippet}`;
     async callGemini(body, models, limitMs, signal) {
       if (!this.key) return { problem: "No Gemini key" };
       if (this.now() < this.cooldownUntil) return { problem: this.problem || "Gemini is resting" };
-      let limited = false, busy = false;
+      let limited = false, busy = false, forToday = true;
       const resting = (m) => (this.busyUntil.get(m) || 0) > this.now();
       for (const m of [...models.filter((x) => !resting(x)), ...models.filter(resting)]) {
         const ctl = new AbortController();
@@ -5247,7 +5247,9 @@ ${exception.mark.snippet}`;
           if (res.status === 429) {
             limited = true;
             const txt = await res.text().catch(() => "");
-            this.busyUntil.set(m, this.now() + (/per ?day/i.test(txt) ? DAY_LIMIT_REST_MS : MINUTE_LIMIT_REST_MS));
+            const day = /per ?day/i.test(txt);
+            if (!day) forToday = false;
+            this.busyUntil.set(m, this.now() + (day ? DAY_LIMIT_REST_MS : MINUTE_LIMIT_REST_MS));
             continue;
           }
           if (res.status === 401 || res.status === 403) {
@@ -5294,7 +5296,7 @@ ${exception.mark.snippet}`;
       }
       if (limited) {
         this.cooldownUntil = this.now() + 6e4;
-        return { problem: this.problem = "Gemini rate limit, try again in a minute" };
+        return { problem: this.problem = forToday && !busy ? "Gemini has no free requests left today, try again tomorrow" : "Gemini rate limit, try again in a minute" };
       }
       return { problem: this.problem = busy ? "Gemini is overloaded, try again in a moment" : "No Gemini model available" };
     }
@@ -5828,7 +5830,7 @@ ${JSON.stringify(lines)}` }] }],
         if (o) otherVersion = o;
       }
       if (otherVersion) return finish(otherVersion);
-      store.set(cacheKey, { hit: false, at: this.now(), ai: useAI, mv: MISS_VERSION });
+      store.set(cacheKey, { hit: false, at: this.now(), ai: useAI && !this.gemini.problem, mv: MISS_VERSION });
       return null;
     }
     /* ---------- differently-timed entries of the same song ---------- */

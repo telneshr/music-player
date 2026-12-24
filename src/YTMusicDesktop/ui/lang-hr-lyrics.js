@@ -359,6 +359,7 @@
     'Gemini key rejected': 'Gemini je odbio ključ',
     'Gemini answer unreadable': 'Geminijev odgovor je nečitljiv',
     'Gemini unreachable': 'Gemini nije dostupan',
+    'Gemini has no free requests left today, try again tomorrow': 'Gemini za danas nema više besplatnih upita, pokušaj ponovo sutra',
     'Gemini rate limit, try again in a minute': 'Gemini je dosegnuo ograničenje, pokušaj ponovo za minutu',
     'Gemini is overloaded, try again in a moment': 'Gemini je preopterećen, pokušaj ponovo za trenutak',
     'No Gemini model available': 'Nema dostupnog Geminijevog modela',

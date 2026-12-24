@@ -188,7 +188,7 @@ export class Gemini {
   private async callGemini(body: unknown, models: string[], limitMs: number, signal?: AbortSignal): Promise<{ data?: any; model?: string; problem?: string }> {
     if (!this.key) return { problem: 'No Gemini key' };
     if (this.now() < this.cooldownUntil) return { problem: this.problem || 'Gemini is resting' };
-    let limited = false, busy = false;
+    let limited = false, busy = false, forToday = true; // forToday: every model at its limit is there for the day
     const resting = (m: string) => (this.busyUntil.get(m) || 0) > this.now();
     for (const m of [...models.filter((x) => !resting(x)), ...models.filter(resting)]) {
       const ctl = new AbortController();
@@ -203,7 +203,9 @@ export class Gemini {
         if (res.status === 429) { // each model has its own allowance: it waits at the back of the line
           limited = true;
           const txt = await res.text().catch(() => '');
-          this.busyUntil.set(m, this.now() + (/per ?day/i.test(txt) ? DAY_LIMIT_REST_MS : MINUTE_LIMIT_REST_MS));
+          const day = /per ?day/i.test(txt);
+          if (!day) forToday = false;
+          this.busyUntil.set(m, this.now() + (day ? DAY_LIMIT_REST_MS : MINUTE_LIMIT_REST_MS));
           continue;
         }
         if (res.status === 401 || res.status === 403) { this.cooldownUntil = this.now() + 600000; return { problem: (this.problem = 'Gemini key rejected') }; }
@@ -231,7 +233,7 @@ export class Gemini {
         signal?.removeEventListener('abort', passOn);
       }
     }
-    if (limited) { this.cooldownUntil = this.now() + 60000; return { problem: (this.problem = 'Gemini rate limit, try again in a minute') }; }
+    if (limited) { this.cooldownUntil = this.now() + 60000; return { problem: (this.problem = forToday && !busy ? 'Gemini has no free requests left today, try again tomorrow' : 'Gemini rate limit, try again in a minute') }; }
     return { problem: (this.problem = busy ? 'Gemini is overloaded, try again in a moment' : 'No Gemini model available') };
   }
 

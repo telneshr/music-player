@@ -367,7 +367,8 @@ export class Finder {
       if (o) otherVersion = o;
     }
     if (otherVersion) return finish(otherVersion);
-    store.set(cacheKey, { hit: false, at: this.now(), ai: useAI, mv: MISS_VERSION } satisfies CacheEntry);
+    // (An AI that couldn't answer hasn't been asked: then it is the next time the song plays.)
+    store.set(cacheKey, { hit: false, at: this.now(), ai: useAI && !this.gemini!.problem, mv: MISS_VERSION } satisfies CacheEntry);
     return null;
   }
 
