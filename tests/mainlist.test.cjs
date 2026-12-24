@@ -209,6 +209,29 @@ test('reading the main playlist on Spotify, cut short by a song looked for there
   assert.deepEqual(await reads('notFound'), [1, 'Its songs couldn\'t be read. telnes tries again later.']);
 });
 
+test('a main playlist renamed since it was picked is called by its new name', async () => {
+  const p = await page({ choice: { key: 'yt:PLgym', name: 'Old gym name' }, lists: NUMB });
+  p.tick();
+  p.click(loose('e', 'In the End', 'Linkin Park'));
+  assert.deepEqual(p.toasts, ['Playing from Gym']);
+  assert.equal(p.data.mainList.name, 'Gym');
+  const gone = await page({ choice: { key: 'yt:PLgone', name: 'Gone' } }); // (not in the list, or the list isn't here yet)
+  gone.tick();
+  assert.equal(gone.data.mainList.name, 'Gone');
+});
+
+test('a main playlist YouTube Music can\'t read isn\'t "being read" for ever', async () => {
+  const p = await page({ choice: { key: 'yt:PLgone', name: 'Gone' } });
+  let answer = null;
+  p.context.Lists.refresh = (key, query, o) => { if (key.endsWith('PLgone')) answer = o; };
+  p.context.current = 'settings';
+  p.L.showSetting();
+  assert.equal(p.context.$('mainListSays').textContent, 'Reading its songs…');
+  p.tick();
+  answer.failed();
+  assert.equal(p.context.$('mainListSays').textContent, 'Its songs couldn\'t be read. telnes tries again later.');
+});
+
 test('the list under the search box counts as Search, on any screen', async () => {
   const p = await page({ lists: NUMB, screen: 'detail' });
   p.L.fromSearch(() => assert.equal(p.click(row('n', 'Numb', 'Linkin Park', '3:07', 'LM')), true));

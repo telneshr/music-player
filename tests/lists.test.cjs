@@ -44,3 +44,9 @@ test('and never replaces the whole one kept from before', async () => {
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(ids(Lists.get('browse:VLa')), 103);
 });
+test('whoever asked for a list hears that it couldn\'t be read', async () => {
+  const { Lists } = lists([false, false]), said = [];
+  Lists.refresh('browse:VLa', { kind: 'browse', browseId: 'VLa' }, { listener: () => said.push('read'), failed: () => said.push('failed') });
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(said, ['failed']);
+});

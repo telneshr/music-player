@@ -334,7 +334,7 @@ else window.MainList = (() => {
   // playlist: one at a time, minutes apart, never around a song being started, nor with that page on screen.
   const TICK = MIN, MAIN_STALE = HOUR, OTHER_STALE = 12 * HOUR, SP_OTHER_STALE = 24 * HOUR, SP_APART = 3 * MIN, SP_AGAIN = 3 * HOUR, QUIET = 45000;
   const tried = new Map(); // Spotify playlist id -> when it was last tried
-  let reading = '', readAt = 0, failed = false;
+  let reading = '', readAt = 0, failed = false, ytFailed = false;
   async function readSpotify(id) {
     if (reading) return;
     reading = id;
@@ -351,7 +351,8 @@ else window.MainList = (() => {
     if (id === (mainId('sp') || partnerId())) { failed = !(r && r.ok) && !cut; if (cut) readAt = 0; }
     showStatus();
   }
-  const refreshYt = (id, maxAge) => Lists.refresh('browse:VL' + id, { kind: 'browse', browseId: 'VL' + id }, { maxAge, listener: () => showStatus() });
+  const refreshYt = (id, maxAge) => Lists.refresh('browse:VL' + id, { kind: 'browse', browseId: 'VL' + id }, { maxAge, listener: () => ytRead(id, true), failed: () => ytRead(id, false) });
+  const ytRead = (id, ok) => { if (id === mainId('yt')) ytFailed = !ok; showStatus(); };
   const mainId = (kind) => (choice && choice.key.startsWith(kind + ':') ? choice.key.slice(kind.length + 1) : '');
   const age = (kept) => (kept ? Date.now() - kept.at : Infinity);
   // The main playlist, after a song was found or it was picked.
@@ -361,8 +362,15 @@ else window.MainList = (() => {
     if (sp && spOn() && age(spotify.get(sp)) > maxAge && Date.now() - askedAt > QUIET) readSpotify(sp);
   }
   let ytTurnAt = Date.now();
+  // Renamed on YouTube Music, Spotify or here since it was picked: its name follows.
+  function nameNow() {
+    const now = choice && [...ytShown().map((i) => ['yt:' + bare(browseIdOf(i)), i.title]), ...spOthers().map((p) => ['sp:' + p.id, p.name]), ...Mixes.list().map((m) => ['mix:' + m.id, m.name])]
+      .find(([key, name]) => key === choice.key && name);
+    if (now && now[1] !== choice.name) { choice = { ...choice, name: now[1] }; store('mainList', choice); }
+  }
   function tick() {
     if (!choice) return;
+    nameNow();
     warm();
     if (offline || !lastStateSeen.signedIn) return;
     const yt = mainId('yt'), sp = mainId('sp') || partnerId(), now = Date.now();
@@ -399,6 +407,7 @@ else window.MainList = (() => {
   }
   let filled = '';
   function showSetting() {
+    nameNow();
     const groups = options(), sig = JSON.stringify(groups);
     if (sig !== filled) {
       filled = sig;
@@ -424,14 +433,14 @@ else window.MainList = (() => {
     if (list) return (list.songs.length === 1 ? '1 song ready' : `${list.songs.length} songs ready`) + (sp ? ' on Spotify' : mainId('yt') ? ' on YouTube Music' : '');
     if (offline) return 'You\'re offline. Its songs are read when you\'re back.';
     if (choice.key.startsWith('mix:')) return 'This playlist isn\'t there any more. Pick another one.';
-    return sp && failed && reading !== sp ? 'Its songs couldn\'t be read. telnes tries again later.' : 'Reading its songs…';
+    return (sp ? failed && reading !== sp : ytFailed) ? 'Its songs couldn\'t be read. telnes tries again later.' : 'Reading its songs…';
   }
   function showStatus() { if (current === 'settings') setText($('mainListSays'), statusNow()); }
   box.addEventListener('change', () => {
     // (Its name as it is, not as the list shows it: that may be translated.)
     const picked = options().flatMap(([, list]) => list).find(([key]) => key === box.value);
     choice = picked ? { key: picked[0], name: picked[1] } : null;
-    failed = false;
+    failed = ytFailed = false;
     store('mainList', choice);
     showStatus();
     askedAt = 0;

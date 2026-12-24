@@ -101,23 +101,25 @@ const Lists = (() => {
         const changed = !kept || fingerprint(kept) !== fingerprint(fresh);
         save(job.key, fresh);
         job.listeners.forEach((fn) => fn(fresh, changed));
-      }
+      } else job.failed.forEach((fn) => fn());
       working = null;
       if (jobs.length) await wait(PAUSE_MS);
     }
   }
 
-  // Fetches a list again if it's older than `maxAge`. `listener` hears the result, and whether it changed.
-  function refresh(key, query, { maxAge = STALE_ON_OPEN, first = false, listener = null } = {}) {
+  // Fetches a list again if it's older than `maxAge`. `listener` hears the result, and whether it changed;
+  // `failed` that it couldn't be read.
+  function refresh(key, query, { maxAge = STALE_ON_OPEN, first = false, listener = null, failed = null } = {}) {
     const kept = memory.get(key);
     if (kept && Date.now() - kept.at < maxAge) return false;
     const same = (working && working.key === key) ? working : jobs.find((j) => j.key === key);
     if (same) {
       if (listener) same.listeners.push(listener);
+      if (failed) same.failed.push(failed);
       if (first && same !== working) { jobs.splice(jobs.indexOf(same), 1); jobs.unshift(same); }
       return true;
     }
-    const job = { key, query, listeners: listener ? [listener] : [] };
+    const job = { key, query, listeners: listener ? [listener] : [], failed: failed ? [failed] : [] };
     if (first) jobs.unshift(job); else jobs.push(job);
     work();
     return true;
