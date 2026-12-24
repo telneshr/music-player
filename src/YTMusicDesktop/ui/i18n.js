@@ -42,6 +42,8 @@
   };
 
   function doText(node) {
+    // (In English a text never translated is right as it is: a list of thousands of rows is passed over quickly.)
+    if (lang === 'en' && !originals.has(node)) return;
     const el = node.parentElement;
     if (skip(el)) return;
     let saved = originals.get(node); // { en, shown }
@@ -56,6 +58,7 @@
   const FIELD = 'input, textarea';
 
   function doAttrs(el) {
+    if (lang === 'en' && !attrOriginals.has(el)) return;
     if (el.matches && el.matches(FIELD) ? skip(el.parentElement) : skip(el)) return;
     let saved = attrOriginals.get(el);
     for (const a of ATTRS) {

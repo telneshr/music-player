@@ -4630,6 +4630,8 @@ all('[data-view]').forEach((b) => b.addEventListener('click', () => { setNavMenu
 // ---------- the sandwich menu ----------
 function setNavMenu(open) {
   const wasOpen = !$('navMenu').hidden;
+  // (Only for the keyboard: after a mouse click Space is play and pause, not the button again.)
+  if (!open && document.activeElement.matches('#navMenu :focus-visible')) $('navButton').focus({ preventScroll: true });
   $('navMenu').hidden = !open;
   $('navButton').setAttribute('aria-expanded', String(open));
   if (open) $('navMenu').querySelector('button').focus({ preventScroll: true });
@@ -4647,6 +4649,8 @@ $('navMenu').addEventListener('keydown', (e) => {
 window.addEventListener('mousedown', (e) => {
   if (!$('navMenu').contains(e.target) && !$('navButton').contains(e.target)) setNavMenu(false);
 }, true);
+// (Left with Tab: it closes, instead of staying open over what has the keyboard now.)
+$('navMenu').addEventListener('focusout', (e) => { if (e.relatedTarget && !$('navMenu').contains(e.relatedTarget) && e.relatedTarget !== $('navButton')) setNavMenu(false); });
 window.addEventListener('blur', () => setNavMenu(false));
 window.addEventListener('resize', () => setNavMenu(false));
 

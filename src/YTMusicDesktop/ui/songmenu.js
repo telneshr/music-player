@@ -7,15 +7,20 @@ const SongMenu = (() => {
   box.hidden = true;
   document.body.append(box);
 
+  let opener = null; // (what had the keyboard before: it gets it back)
   const isOpen = () => !box.hidden;
   const close = () => {
     if (box.hidden) return false;
+    const back = box.contains(document.activeElement) && document.activeElement.matches(':focus-visible') ? opener : null;
+    opener = null;
     box.hidden = true;
+    if (back && back.isConnected) back.focus({ preventScroll: true });
     return true;
   };
 
   function open(x, y, entries) {
     if (!entries.length || document.querySelector('dialog[open]')) return;
+    if (!box.contains(document.activeElement)) opener = document.activeElement;
     box.replaceChildren(...entries.map((entry) => {
       if (entry === '-') { const line = make('div', 'menuline'); line.setAttribute('role', 'separator'); return line; }
       const b = make('button', 'menuitem' + (entry.danger ? ' danger' : ''), entry.label);
@@ -46,7 +51,9 @@ const SongMenu = (() => {
   window.addEventListener('mousedown', (e) => { if (!box.contains(e.target)) close(); }, true);
   window.addEventListener('blur', close);
   window.addEventListener('resize', close);
-  document.addEventListener('scroll', close, true);
+  document.addEventListener('scroll', (e) => { if (e.target !== box) close(); }, true);
+  // (Left with Tab: it closes, instead of staying open over what has the keyboard now.)
+  box.addEventListener('focusout', (e) => { if (!box.hidden && e.relatedTarget && !box.contains(e.relatedTarget)) close(); });
 
   return { open, close, isOpen };
 })();

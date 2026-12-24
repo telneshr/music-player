@@ -67,6 +67,8 @@
     const uncounted = rows.filter((r) => r.dataset.plays === undefined);
     if (!uncounted.length) return;
     const plays = Stats.counter();
+    // (Said once for the whole batch: writing a date takes long enough to feel over 2000 rows.)
+    const told = 'Your own plays, counted by telnes' + (since ? ' since ' + sinceText() : '');
     uncounted.forEach((row) => {
       const button = buttonOf(row);
       if (!button) return;
@@ -74,7 +76,7 @@
       row.dataset.plays = String(n);
       button.classList.add('counted');
       const cell = make('span', 'yourplays', playsText(n));
-      cell.title = 'Your own plays, counted by telnes' + (since ? ' since ' + sinceText() : '');
+      cell.title = told;
       button.querySelector('.len').before(cell);
     });
   }
