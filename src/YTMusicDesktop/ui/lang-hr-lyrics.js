@@ -137,6 +137,7 @@
     'Moves every line of these lyrics. Kept for this song and these lyrics only.': 'Pomiče svaki redak ovog teksta. Čuva se samo za ovu pjesmu i ovaj tekst.',
     'Not moved': 'Nije pomaknuto',
     'Reset': 'Poništi',
+    'telnes.de isn’t answering right now, so word timing and checks from there can be missing. telnes asks again by itself.': 'telnes.de trenutačno ne odgovara, pa mogu nedostajati tajming riječi i provjere koje su tamo. telnes će sam pitati ponovo.',
     'As telnes.de has it for these lyrics.': 'Kako ga telnes.de ima za ovaj tekst.',
     'Click a word, then move it earlier or later.': 'Klikni riječ, pa je pomakni ranije ili kasnije.',
     'It can’t start before the word before it.': 'Ne može početi prije prethodne riječi.',

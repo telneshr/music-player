@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatTiming, textCheck, textLines, type OwnTiming } from '../src/owntiming.ts';
-import { checkShared, sameSong, TELNES_DE } from '../src/telnesde.ts';
+import { checkShared, readShift, sameSong, sharedUpload, siteSong, TELNES_DE } from '../src/telnesde.ts';
 import { MemoryStorage } from '../src/cache.ts';
 import { LyricsEngine } from '../src/engine.ts';
 import { fakeResponse } from '../demo/fake-lrclib.ts';
@@ -123,6 +123,55 @@ test('telnes.de not answering isn\'t taken for "none there": asked again later, 
   now += 6 * 60000;
   e.autoSharedTiming();
   await until(() => e.model.mine === 123456);
+});
+
+test('telnes.de refusing telnes: known after two requests, asked again later for the score too, and over once it answers', async () => {
+  const site = { status: 401, body: '{}' }, asked: { url: string; key: string | undefined }[] = [];
+  const e = engine(site, asked);
+  let now = Date.now();
+  (e as unknown as { now: () => number }).now = () => now;
+  const songs = () => asked.filter((x) => x.url.includes('/api/song')).length;
+  const wait = () => new Promise((r) => setTimeout(r, 30));
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  assert.equal(e.siteSilent(), false);
+  e.loadSiteReview();
+  await wait();
+  assert.equal(songs(), 1); // (refused: not asked by the upload as well)
+  assert.equal(e.siteSilent(), false); // (once can be the connection)
+  e.autoSharedTiming();
+  await wait();
+  assert.equal(e.siteSilent(), true);
+  e.loadSiteReview();
+  await wait();
+  assert.equal(songs(), 1); // (not at once)
+  site.status = 200; site.body = JSON.stringify({ source: 'LRCLIB', review: { score: 8, notes: [], explicit: null } });
+  now += 6 * 60000;
+  e.loadSiteReview();
+  await until(() => !!e.siteReview());
+  assert.equal(e.siteReview()!.score, 8);
+  assert.equal(e.siteSilent(), false);
+  now += 60 * 60000;
+  e.loadSiteReview();
+  await wait();
+  assert.equal(songs(), 2); // (answered: once a session)
+});
+
+test('"not there" is an answer, and no answer isn\'t "not there"', async () => {
+  const f = (status: number, body = '{}') => (async () => ({ status, ok: status === 200, headers: { get: () => null }, json: async () => JSON.parse(body), text: async () => body })) as unknown as FetchLike;
+  const gone = (async () => { throw new TypeError('Failed to fetch'); }) as unknown as FetchLike;
+  assert.equal(await siteSong(f(404), 'a|b', 5), null);
+  assert.equal(await siteSong(f(403), 'a|b', 5), 'failed');
+  assert.equal(await siteSong(gone, 'a|b', 5), 'failed');
+  assert.equal(await sharedUpload(f(200, '[]'), 'Paper Boats', 'Demo Band'), null);
+  assert.equal(await sharedUpload(f(500), 'Paper Boats', 'Demo Band'), 'failed');
+  assert.equal(await sharedUpload(gone, 'Paper Boats', 'Demo Band'), 'failed');
+});
+
+test('a moved timing is read for every kind of lyrics entry, and nothing else', () => {
+  const ok = ['123456', 'lrcred:USABC1234567', 'unison:42', 'amll:1699-ab_c.ttml', 'betterlyrics:dQw4w9WgXcQ', 'betterlyrics:demo band|paper boats', 'betterlyrics:đorđe primjer|šećer i so', 'betterlyrics:藤井 風|きらり'];
+  for (const entry of ok) assert.deepEqual(readShift({ shift: { entry, ms: -350 } }), { entry, ms: -350 }, entry);
+  for (const entry of ['', 'words: more words', 'unison:', 'betterlyrics:a\nb', 'betterlyrics:' + 'a'.repeat(161)]) assert.equal(readShift({ shift: { entry, ms: 100 } }), null, entry);
 });
 
 test('telnes.de never replaces a timing made here', async () => {

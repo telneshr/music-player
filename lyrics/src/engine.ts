@@ -7,7 +7,7 @@ import { Amll } from './amll.ts';
 import { FIRST_AMLL, FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics, rankOf } from './unison.ts';
 import { asLineTimed } from './timing.ts';
 import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming, type WordTime } from './owntiming.ts';
-import { readReview, readShift, readSpeakers, sharedTiming, sharedUpload, type SharedTiming, siteSong, SHIFT_MAX_MS, type SiteReview, type SiteShift, type SiteSpeakers } from './telnesde.ts';
+import { readReview, readShift, readSpeakers, sharedTiming, sharedUpload, type SharedTiming, siteSong, SHIFT_ENTRY, SHIFT_MAX_MS, type SiteReview, type SiteShift, type SiteSpeakers } from './telnesde.ts';
 import { toLyricsfile } from './unison.ts';
 import { parseLRC, parseLyricsfile } from './parse.ts';
 import type { UploadDraft } from './publish.ts';
@@ -1079,12 +1079,13 @@ export class LyricsEngine implements LyricsHost {
     let base = this.timingBase();
     if (!key || this.timing || this.ownTimingMade(key) === 'hand' || (!base && !byName)) return 'none';
     const made = this.ownTimingMade(key), picked = this.store.get(this.pickKey(key));
-    let got: SharedTiming = base ? await sharedTiming(this.fetchFn, base) : 'none';
+    let got: SharedTiming = base ? await sharedTiming(this.siteFetch, base) : 'none';
     if (byName && (got === 'none' || got === 'mismatch') && this.key === key) {
-      const id = await sharedUpload(this.fetchFn, title, artist);
-      if (id && !(base && Number(base.id) === id) && this.key === key) {
+      const id = await sharedUpload(this.siteFetch, title, artist);
+      if (id === 'failed') got = 'failed'; // (not "none there": asked again later)
+      else if (id && !(base && Number(base.id) === id) && this.key === key) {
         const other = await this.uploadById(id, new AbortController().signal);
-        const its: SharedTiming = other ? await sharedTiming(this.fetchFn, other) : 'none';
+        const its: SharedTiming = other ? await sharedTiming(this.siteFetch, other) : 'none';
         if (other && typeof its !== 'string' && its.f.length > 0 && duration > 0 && Math.abs(its.f.length - duration) <= SHARED_LENGTH_S) { base = other; got = its; }
       }
     }
@@ -1743,23 +1744,43 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('lyrics');
   }
 
+  // ---------- does telnes.de answer? ----------
+  // From 12 to 24 December 2026 it refused every telnes, and nobody could tell: songs only looked unchecked.
+  private siteFails = 0;
+  /** fetch, for what's asked of telnes.de: counts the requests in a row it didn't answer ("not there" is an answer). */
+  private readonly siteFetch: FetchLike = async (url, init) => {
+    const said = (ok: boolean) => { if (ok) this.siteFails = 0; else if (globalThis.navigator?.onLine !== false) this.siteFails++; };
+    try {
+      const res = await this.fetchFn(url, init);
+      said(res.ok || res.status === 404);
+      return res;
+    } catch (e) { said(false); throw e; }
+  };
+  /** telnes.de doesn't answer telnes (two requests in a row: one alone can be the connection). */
+  siteSilent(): boolean { return this.siteFails >= 2; }
+
   // ---------- scores from telnes.de: what people without developer mode see (they can't score) ----------
   private siteReviews = new Map<string, SiteReview | null>();
+  // Songs asked for: from when they may be asked again (never this session, or SHARED_AGAIN_MS after no answer).
+  private siteTried = new Map<string, number>();
   /** telnes.de's score for this song (after loadSiteReview), with "current": its lyrics are the ones showing. */
   siteReview(): (SiteReview & { current: boolean }) | null {
     const k = this.siteKey();
     const r = k ? this.siteReviews.get(k) : null;
     return r ? { ...r, current: r.source === this.shownSource() } : null;
   }
-  /** Asks telnes.de for this song's score, once per song in a session; tells onChange('lyrics') when one comes. */
+  /** Asks telnes.de for this song's score, once per song in a session (again later when it didn't answer);
+   *  tells onChange('lyrics') when one comes. */
   loadSiteReview(): void {
     const k = this.siteKey();
-    if (!k || this.siteReviews.has(k)) return;
-    this.siteReviews.set(k, null);
+    if (!k || (this.siteTried.get(k) ?? 0) > this.now()) return;
+    this.siteTried.set(k, Infinity);
     const shown = this.showing as { id?: unknown } | null;
     const id = shown && Number(shown.id) > 0 ? Number(shown.id) : 0;
     const song = this.key;
-    siteSong(this.fetchFn, k, id).then((answer) => {
+    const again = () => { this.siteTried.set(k, this.now() + SHARED_AGAIN_MS); };
+    siteSong(this.siteFetch, k, id).then((answer) => {
+      if (answer === 'failed') { again(); return; }
       const shift = readShift(answer);
       if (shift && song) {
         this.siteShifts.set(song, shift);
@@ -1771,7 +1792,7 @@ export class LyricsEngine implements LyricsHost {
       if (!r) return;
       this.siteReviews.set(k, r);
       if (this.siteKey() === k) this.onChange('lyrics');
-    }).catch(() => {});
+    }).catch(again);
   }
 
   // ---------- who sings which line, from telnes.de ----------
@@ -1967,7 +1988,8 @@ export class LyricsEngine implements LyricsHost {
     const r = this.showing;
     if (!this.key || !LyricsEngine.shiftable(r)) return {};
     const own = this.store.get<{ entry: string; ms: number }>(this.handShiftKey(this.key));
-    return own && own.entry === String(r.id) ? { shift: { entry: own.entry, ms: own.ms } } : {};
+    // (An id telnes.de wouldn't take stays out: it would refuse the whole song for it.)
+    return own && own.entry === String(r.id) && SHIFT_ENTRY.test(own.entry) ? { shift: { entry: own.entry, ms: own.ms } } : {};
   }
 
   /** The speakers named in this song's lyrics now, in order, and any set by hand before. */

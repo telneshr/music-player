@@ -42,8 +42,8 @@ export async function sharedTiming(fetchFn: FetchLike, base: LrcRecord, signal?:
 /** The names of telnes.de's songs that match one playing, with its LRCLIB upload: for when LRCLIB gave this
  *  PC another upload of the song than the one timed there (it often holds several, 2026-12-24). The same
  *  title (without "feat." and the like), an artist in common, and the same version (a remix or a live one
- *  isn't the song). Its length is checked by whoever uses the timing. Null: none, or no answer. */
-export async function sharedUpload(fetchFn: FetchLike, title: string, artist: string, signal?: AbortSignal): Promise<number | null> {
+ *  isn't the song). Its length is checked by whoever uses the timing. Null: none; 'failed': no answer. */
+export async function sharedUpload(fetchFn: FetchLike, title: string, artist: string, signal?: AbortSignal): Promise<number | null | 'failed'> {
   const want = candidates(title, artist).map((c) => norm(c.t));
   // (The shortest of the names, so that one with fewer words is found as well.)
   const q = want.filter(Boolean).sort((a, b) => a.length - b.length)[0];
@@ -55,11 +55,11 @@ export async function sharedUpload(fetchFn: FetchLike, title: string, artist: st
   try {
     const res = await fetchFn(`${TELNES_DE}/api/search?q=${encodeURIComponent(q)}`, { signal: ctl.signal });
     const list: unknown = res.ok ? await res.json() : null;
-    if (!Array.isArray(list)) return null;
+    if (!Array.isArray(list)) return 'failed';
     const hit = list.find((x) => x && x.timed === true && Number(x.lrclib) > 0 && sameSong(title, artist, String(x.title || ''), String(x.artists || '')));
     return hit ? Number(hit.lrclib) : null;
   } catch {
-    return null;
+    return 'failed';
   } finally {
     clearTimeout(t);
     if (signal) signal.removeEventListener('abort', stop);
@@ -102,7 +102,7 @@ export function readSpeakers(song: unknown): SiteSpeakers | null {
 }
 
 /** telnes.de's facts about a song (with the app's key: its score and speakers too), by song key, else by
- *  the LRCLIB upload shown. Null: none, or no answer. */
+ *  the LRCLIB upload shown. Null: none; 'failed': no answer (which isn't "none": it's asked again later). */
 export async function siteSong(fetchFn: FetchLike, key: string, lrclib: number, signal?: AbortSignal): Promise<unknown> {
   const ask = async (q: string): Promise<unknown> => {
     const ctl = new AbortController();
@@ -111,27 +111,31 @@ export async function siteSong(fetchFn: FetchLike, key: string, lrclib: number, 
     if (signal) signal.addEventListener('abort', stop, { once: true });
     try {
       const res = await fetchFn(`${TELNES_DE}/api/song?${q}`, { headers: { 'X-Telnes-Key': READ_KEY }, signal: ctl.signal });
-      return res.ok ? await res.json() : null;
+      return res.ok ? await res.json() : res.status === 404 ? null : 'failed';
     } catch {
-      return null;
+      return 'failed';
     } finally {
       clearTimeout(t);
       if (signal) signal.removeEventListener('abort', stop);
     }
   };
   let song = await ask('key=' + encodeURIComponent(key));
-  if (!readReview(song) && lrclib > 0) { const other = await ask('lrclib=' + lrclib); if (other) song = other; }
+  if (song === 'failed') return song;
+  if (!readReview(song) && lrclib > 0) { const other = await ask('lrclib=' + lrclib); if (other && (other !== 'failed' || !song)) song = other; }
   return song;
 }
 
 /** A whole lyrics entry moved by hand: which entry (its id, as "lrcred:…" or an LRCLIB number) and by how
  *  much (ms, later when more than 0). The site keeps one per song. */
 export interface SiteShift { entry: string; ms: number }
+/** An entry's id. Better Lyrics' without a video is "betterlyrics:artist|title", so letters of any script
+ *  and spaces come in it (telnes.de checks the same way). */
+export const SHIFT_ENTRY = /^(?:\d{1,12}|(?:lrcred|betterlyrics|unison|amll):[\p{L}\p{N}\p{M}_.| -]{1,160})$/u;
 export const SHIFT_MAX_MS = 30000;
 export function readShift(song: unknown): SiteShift | null {
   if (!song || typeof song !== 'object') return null;
   const x = (song as { shift?: unknown }).shift as { entry?: unknown; ms?: unknown } | null | undefined;
-  if (!x || typeof x !== 'object' || typeof x.entry !== 'string' || !/^[\w:.|-]{1,80}$/.test(x.entry)) return null;
+  if (!x || typeof x !== 'object' || typeof x.entry !== 'string' || !SHIFT_ENTRY.test(x.entry)) return null;
   const ms = Number(x.ms);
   if (!Number.isInteger(ms) || ms === 0 || Math.abs(ms) > SHIFT_MAX_MS) return null;
   return { entry: x.entry, ms };

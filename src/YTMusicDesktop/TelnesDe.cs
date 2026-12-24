@@ -80,7 +80,20 @@ static class TelnesDe
         // (The score, and who sings which line by line number: plain values only, checked again by the site.)
         if (r.TryGetProperty("review", out var review) && review.ValueKind == JsonValueKind.Object) o["review"] = review.Clone();
         if (r.TryGetProperty("speakers", out var speakers) && speakers.ValueKind == JsonValueKind.Array) o["speakers"] = speakers.Clone();
+        // The whole timing moved by hand: which lyrics entry (its id) and by how many ms, 0 for not moved any more.
+        // (Left out until 2026-12-24, so no move ever reached the site.)
+        if (r.TryGetProperty("shift", out var shift) && shift.ValueKind == JsonValueKind.Object
+            && shift.TryGetProperty("entry", out var entry) && entry.ValueKind == JsonValueKind.String && entry.GetString() is { Length: > 0 and <= 180 } which
+            && shift.TryGetProperty("ms", out var by) && by.ValueKind == JsonValueKind.Number && by.TryGetInt32(out var ms) && Math.Abs(ms) <= 30_000)
+            o["shift"] = new Dictionary<string, object> { ["entry"] = which, ["ms"] = ms };
         return JsonSerializer.Serialize(o);
+    }
+
+    /// <summary>The same song without its moved timing, or null when it has none.</summary>
+    static string? WithoutShift(string body)
+    {
+        var o = System.Text.Json.Nodes.JsonNode.Parse(body)!.AsObject();
+        return o.Remove("shift") ? o.ToJsonString() : null;
     }
 
     /// <summary>A song with a Spotify track gets its album cover's image id (40 hex digits on i.scdn.co), from
@@ -118,6 +131,14 @@ static class TelnesDe
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { log("telnes.de list failed " + e.GetType().Name); return null; }
     }
 
+    static async Task<int> Post(string body, string key)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, Api + "/api/submit") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
+        using var res = await http.SendAsync(req);
+        return (int)res.StatusCode;
+    }
+
     public static async Task<bool> Send(string dataDir, string json, Action<string> log)
     {
         try
@@ -126,11 +147,16 @@ static class TelnesDe
             var body = Body(json);
             if (key == null || body == null) { log("telnes.de send: " + (key == null ? "no key" : "not valid")); return false; }
             body = await WithArt(body, log);
-            using var req = new HttpRequestMessage(HttpMethod.Post, Api + "/api/submit") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
-            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
-            using var res = await http.SendAsync(req);
-            log("telnes.de send " + (int)res.StatusCode);
-            return res.IsSuccessStatusCode;
+            var status = await Post(body, key);
+            log("telnes.de send " + status);
+            // (An older site takes no moved timing for some Better Lyrics entries, and refuses the whole song
+            // for it: then the song goes without the move.)
+            if (status == 400 && WithoutShift(body) is { } rest)
+            {
+                status = await Post(rest, key);
+                log("telnes.de send without the moved timing " + status);
+            }
+            return status is >= 200 and < 300;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or IOException) { log("telnes.de send failed " + e.GetType().Name); return false; }
     }

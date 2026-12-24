@@ -507,7 +507,7 @@
     return n / (A.size + B.size - n) < 0.3;
   }
 
-  // node_modules/js-yaml/dist/js-yaml.mjs
+  // ../../../../lyrics/node_modules/js-yaml/dist/js-yaml.mjs
   var NOT_RESOLVED = /* @__PURE__ */ Symbol("NOT_RESOLVED");
   function defineScalarTag(tagName, options) {
     return {
@@ -4879,11 +4879,11 @@ ${exception.mark.snippet}`;
     try {
       const res = await fetchFn(`${TELNES_DE}/api/search?q=${encodeURIComponent(q2)}`, { signal: ctl.signal });
       const list = res.ok ? await res.json() : null;
-      if (!Array.isArray(list)) return null;
+      if (!Array.isArray(list)) return "failed";
       const hit = list.find((x) => x && x.timed === true && Number(x.lrclib) > 0 && sameSong(title, artist, String(x.title || ""), String(x.artists || "")));
       return hit ? Number(hit.lrclib) : null;
     } catch {
-      return null;
+      return "failed";
     } finally {
       clearTimeout(t);
       if (signal) signal.removeEventListener("abort", stop);
@@ -4917,26 +4917,28 @@ ${exception.mark.snippet}`;
       if (signal) signal.addEventListener("abort", stop, { once: true });
       try {
         const res = await fetchFn(`${TELNES_DE}/api/song?${q2}`, { headers: { "X-Telnes-Key": READ_KEY }, signal: ctl.signal });
-        return res.ok ? await res.json() : null;
+        return res.ok ? await res.json() : res.status === 404 ? null : "failed";
       } catch {
-        return null;
+        return "failed";
       } finally {
         clearTimeout(t);
         if (signal) signal.removeEventListener("abort", stop);
       }
     };
     let song = await ask("key=" + encodeURIComponent(key));
+    if (song === "failed") return song;
     if (!readReview(song) && lrclib > 0) {
       const other = await ask("lrclib=" + lrclib);
-      if (other) song = other;
+      if (other && (other !== "failed" || !song)) song = other;
     }
     return song;
   }
+  var SHIFT_ENTRY = /^(?:\d{1,12}|(?:lrcred|betterlyrics|unison|amll):[\p{L}\p{N}\p{M}_.| -]{1,160})$/u;
   var SHIFT_MAX_MS = 3e4;
   function readShift(song) {
     if (!song || typeof song !== "object") return null;
     const x = song.shift;
-    if (!x || typeof x !== "object" || typeof x.entry !== "string" || !/^[\w:.|-]{1,80}$/.test(x.entry)) return null;
+    if (!x || typeof x !== "object" || typeof x.entry !== "string" || !SHIFT_ENTRY.test(x.entry)) return null;
     const ms3 = Number(x.ms);
     if (!Number.isInteger(ms3) || ms3 === 0 || Math.abs(ms3) > SHIFT_MAX_MS) return null;
     return { entry: x.entry, ms: ms3 };
@@ -7821,12 +7823,13 @@ ${JSON.stringify(lines)}` }] }],
       let base = this.timingBase();
       if (!key || this.timing || this.ownTimingMade(key) === "hand" || !base && !byName) return "none";
       const made = this.ownTimingMade(key), picked = this.store.get(this.pickKey(key));
-      let got = base ? await sharedTiming(this.fetchFn, base) : "none";
+      let got = base ? await sharedTiming(this.siteFetch, base) : "none";
       if (byName && (got === "none" || got === "mismatch") && this.key === key) {
-        const id = await sharedUpload(this.fetchFn, title, artist);
-        if (id && !(base && Number(base.id) === id) && this.key === key) {
+        const id = await sharedUpload(this.siteFetch, title, artist);
+        if (id === "failed") got = "failed";
+        else if (id && !(base && Number(base.id) === id) && this.key === key) {
           const other = await this.uploadById(id, new AbortController().signal);
-          const its = other ? await sharedTiming(this.fetchFn, other) : "none";
+          const its = other ? await sharedTiming(this.siteFetch, other) : "none";
           if (other && typeof its !== "string" && its.f.length > 0 && duration > 0 && Math.abs(its.f.length - duration) <= SHARED_LENGTH_S) {
             base = other;
             got = its;
@@ -8557,23 +8560,55 @@ ${JSON.stringify(lines)}` }] }],
       this.store.set(k, { v: 2, source, score: score2, notes, explicit, at: this.now() });
       this.onChange("lyrics");
     }
+    // ---------- does telnes.de answer? ----------
+    // From 12 to 24 December 2026 it refused every telnes, and nobody could tell: songs only looked unchecked.
+    siteFails = 0;
+    /** fetch, for what's asked of telnes.de: counts the requests in a row it didn't answer ("not there" is an answer). */
+    siteFetch = async (url, init) => {
+      const said = (ok) => {
+        if (ok) this.siteFails = 0;
+        else if (globalThis.navigator?.onLine !== false) this.siteFails++;
+      };
+      try {
+        const res = await this.fetchFn(url, init);
+        said(res.ok || res.status === 404);
+        return res;
+      } catch (e) {
+        said(false);
+        throw e;
+      }
+    };
+    /** telnes.de doesn't answer telnes (two requests in a row: one alone can be the connection). */
+    siteSilent() {
+      return this.siteFails >= 2;
+    }
     // ---------- scores from telnes.de: what people without developer mode see (they can't score) ----------
     siteReviews = /* @__PURE__ */ new Map();
+    // Songs asked for: from when they may be asked again (never this session, or SHARED_AGAIN_MS after no answer).
+    siteTried = /* @__PURE__ */ new Map();
     /** telnes.de's score for this song (after loadSiteReview), with "current": its lyrics are the ones showing. */
     siteReview() {
       const k = this.siteKey();
       const r = k ? this.siteReviews.get(k) : null;
       return r ? { ...r, current: r.source === this.shownSource() } : null;
     }
-    /** Asks telnes.de for this song's score, once per song in a session; tells onChange('lyrics') when one comes. */
+    /** Asks telnes.de for this song's score, once per song in a session (again later when it didn't answer);
+     *  tells onChange('lyrics') when one comes. */
     loadSiteReview() {
       const k = this.siteKey();
-      if (!k || this.siteReviews.has(k)) return;
-      this.siteReviews.set(k, null);
+      if (!k || (this.siteTried.get(k) ?? 0) > this.now()) return;
+      this.siteTried.set(k, Infinity);
       const shown = this.showing;
       const id = shown && Number(shown.id) > 0 ? Number(shown.id) : 0;
       const song = this.key;
-      siteSong(this.fetchFn, k, id).then((answer) => {
+      const again = () => {
+        this.siteTried.set(k, this.now() + SHARED_AGAIN_MS);
+      };
+      siteSong(this.siteFetch, k, id).then((answer) => {
+        if (answer === "failed") {
+          again();
+          return;
+        }
         const shift = readShift(answer);
         if (shift && song) {
           this.siteShifts.set(song, shift);
@@ -8588,8 +8623,7 @@ ${JSON.stringify(lines)}` }] }],
         if (!r) return;
         this.siteReviews.set(k, r);
         if (this.siteKey() === k) this.onChange("lyrics");
-      }).catch(() => {
-      });
+      }).catch(again);
     }
     // ---------- who sings which line, from telnes.de ----------
     siteSpeakers = /* @__PURE__ */ new Map();
@@ -8810,7 +8844,7 @@ ${JSON.stringify(lines)}` }] }],
       const r = this.showing;
       if (!this.key || !_LyricsEngine.shiftable(r)) return {};
       const own = this.store.get(this.handShiftKey(this.key));
-      return own && own.entry === String(r.id) ? { shift: { entry: own.entry, ms: own.ms } } : {};
+      return own && own.entry === String(r.id) && SHIFT_ENTRY.test(own.entry) ? { shift: { entry: own.entry, ms: own.ms } } : {};
     }
     /** The speakers named in this song's lyrics now, in order, and any set by hand before. */
     speakerNames() {
@@ -10703,6 +10737,7 @@ ${JSON.stringify(lines)}` }] }],
       if (e.gathering) listBox.append(el("div", "sm-wait", list ? "Still asking the other sources…" : "Asking every source…"));
       else if (!list) listBox.append(el("div", "sm-wait", "No other lyrics found for this song."));
       parts.push(listBox);
+      if (e.siteSilent()) parts.push(el("div", "sm-wait sm-site", "telnes.de isn’t answering right now, so word timing and checks from there can be missing. telnes asks again by itself."));
       const row = el("div", "sm-row");
       if (info.page) {
         const [label, go] = info.page;

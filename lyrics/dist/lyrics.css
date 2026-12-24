@@ -177,6 +177,7 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .drawn svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sm-len { flex: none; margin-left: auto; padding-left: .75em; color: rgba(255, 255, 255, .55); font-variant-numeric: tabular-nums; }
 .sm-wait { padding: .45em .6em; color: rgba(255, 255, 255, .55); font: 500 .93em var(--font); }
+.sm-site { max-width: 32em; line-height: 1.45; }
 .smItem {
   all: unset; cursor: pointer; display: flex; align-items: center; gap: .65em; padding: .5em .6em; border-radius: .7em; white-space: nowrap;
   font: 500 1em var(--font);

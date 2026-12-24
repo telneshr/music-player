@@ -945,6 +945,7 @@ export class LyricsView {
     if (e.gathering) listBox.append(el('div', 'sm-wait', list ? 'Still asking the other sources…' : 'Asking every source…'));
     else if (!list) listBox.append(el('div', 'sm-wait', 'No other lyrics found for this song.'));
     parts.push(listBox);
+    if (e.siteSilent()) parts.push(el('div', 'sm-wait sm-site', 'telnes.de isn’t answering right now, so word timing and checks from there can be missing. telnes asks again by itself.'));
     // The source's site; then two icons: the lyrics (what a song with none offers, and searching again),
     // and the word timing (as in a line's menu).
     const row = el('div', 'sm-row');

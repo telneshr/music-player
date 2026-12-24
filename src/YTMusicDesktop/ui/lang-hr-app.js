@@ -488,6 +488,8 @@
     'Give a score or write a note first': 'Prvo daj ocjenu ili napiši bilješku',
     'Saved': 'Spremljeno',
     'These lyrics haven’t been checked yet.': 'Ovi tekstovi još nisu provjereni.',
+    'telnes.de isn’t answering right now, so telnes can’t tell if these lyrics were checked. It asks again by itself.': 'telnes.de trenutačno ne odgovara, pa telnes ne zna je li ovaj tekst provjeren. Sam će pitati ponovo.',
+    'telnes.de isn’t answering': 'telnes.de ne odgovara',
     'Checked on telnes.de': 'Provjereno na telnes.de',
 
     // ---------- LRCLIB link dialog ----------

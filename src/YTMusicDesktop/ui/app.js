@@ -2132,7 +2132,9 @@ function showLocalSync(api = lyricsApi(), wordSynced = false) {
   }
 }
 const bySyllable = (lyrics) => !!(lyrics && lyrics.credit && lyrics.credit.timing === 'syllable');
-const syncSig = (e) => JSON.stringify(e ? [state.id, bySyllable(e.model), e.model && e.model.fit, e.handShift && e.handShift(), settings.devMode, e.shownSource && e.shownSource(), e.localSync && e.localSync(), e.review && e.review(), e.siteReview && e.siteReview()] : null);
+const syncSig = (e) => JSON.stringify(e ? [state.id, bySyllable(e.model), e.model && e.model.fit, e.handShift && e.handShift(), settings.devMode, e.shownSource && e.shownSource(), e.localSync && e.localSync(), e.review && e.review(), e.siteReview && e.siteReview(), siteSilent(e)] : null);
+// telnes.de doesn't answer telnes: then "not checked" isn't known, and the cards say so.
+const siteSilent = (e) => !!(e && e.siteSilent && e.siteSilent());
 
 // ---- the score card: over the label (or the lyrics), where the person scores the lyrics shown ----
 // One score out of 10 (a big number and a slider), notes as plain bullet points, the lyrics' source with
@@ -2317,7 +2319,7 @@ function fillWordInfo(e, body, local) {
   body.append(make('p', 'scmuted scwhat', syllable ? 'Each syllable lights up as it’s sung.' : 'Each word lights up as it’s sung.'));
   const review = settings.devMode ? (e.review ? e.review() : null) : (e.siteReview ? e.siteReview() : null);
   const checked = local ? local.checked : !!(review && review.current);
-  const facts = [['Checked', checked ? 'Yes' : 'Not yet']];
+  const facts = [['Checked', checked ? 'Yes' : !settings.devMode && !local && !review && siteSilent(e) ? 'telnes.de isn’t answering' : 'Not yet']];
   if (local) facts.unshift(['Timed', 'On this PC']);
   if (m && m.fit) facts.push(['Fitted', 'From another version of the song']);
   const moved = e.handShift ? e.handShift().ms : 0;
@@ -2332,7 +2334,7 @@ function fillSiteCard(e, body, local) {
   const r = e.siteReview ? e.siteReview() : null;
   if (local) body.append(make('p', 'scnote', local.checked ? 'Timed word by word for telnes.' : 'Timed on this PC, not checked yet.'));
   if (!r || !r.current) {
-    body.append(make('p', 'spnote', 'These lyrics haven’t been checked yet.'));
+    body.append(make('p', 'spnote', siteSilent(e) && !r ? 'telnes.de isn’t answering right now, so telnes can’t tell if these lyrics were checked. It asks again by itself.' : 'These lyrics haven’t been checked yet.'));
     requestAnimationFrame(placeSyncPop);
     return;
   }

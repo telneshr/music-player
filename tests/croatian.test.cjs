@@ -22,6 +22,12 @@ test('every message about a song that can\'t start has its Croatian', () => {
   for (const why of ['You\'re offline', 'Spotify isn\'t on']) for (const what of ['this song can\'t play', 'this playlist can\'t open', 'Hello can\'t continue']) said.push(`${why}, so ${what}.`);
   for (const s of said) assert.notEqual(tr(s), s, s);
 });
+test('what telnes says when telnes.de doesn\'t answer has its Croatian', () => {
+  const view = fs.readFileSync(path.join(__dirname, '../lyrics/src/view.ts'), 'utf8');
+  const said = [...(read('app.js') + view).matchAll(/'(telnes\.de isn’t answering[^']*)'/g)].map((m) => m[1]);
+  assert.equal(said.length, 3);
+  for (const s of said) assert.notEqual(tr(s), s, s);
+});
 test('without internet it isn\'t Spotify that "isn\'t on"', () => {
   const app = read('app.js'), a = app.indexOf('const noSpotify = '), line = app.slice(a, app.indexOf('\n', a));
   const say = (offline) => vm.runInNewContext(`${line}\nnoSpotify('this song can\\'t play')`, { offline });
