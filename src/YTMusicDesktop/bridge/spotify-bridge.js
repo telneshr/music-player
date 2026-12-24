@@ -222,6 +222,7 @@
       page: controlFacts(),
       eq: '',
       at: Date.now(),
+      lang: document.documentElement.lang || '',
       // (For checking the timing: both clocks the time can come from.)
       barTime: barTime(), mediaTime: mediaTime(),
       can: Object.keys(handlers).filter((k) => handlers[k]),

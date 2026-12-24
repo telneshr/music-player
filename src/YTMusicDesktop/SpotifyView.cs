@@ -60,9 +60,20 @@ public partial class MainWindow
             await core.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript("spotify-bridge.js"));
         }
         Place(Spotify, false);
+        InEnglish(Spotify.CoreWebView2!);
         Spotify.CoreWebView2!.Navigate(SpotifyHome);
         Log("spotify started");
     }
+
+    // Spotify's page comes in Windows' language, and its buttons are told apart by their English names
+    // (spotify-bridge.js): on a Croatian Windows nothing telnes asked for there played. The cookie is the one
+    // Spotify's own language setting writes. (2026-12-24)
+    static void InEnglish(CoreWebView2 core)
+    {
+        core.CookieManager.DeleteCookies("sp_locale", SpotifyHome);
+        core.CookieManager.AddOrUpdateCookie(core.CookieManager.CreateCookie("sp_locale", "en", ".spotify.com", "/"));
+    }
+    bool spotifyLangNoted;
 
     // The setting: on starts Spotify's page and shows it (to sign in, or pick something); off closes it.
     async Task SetSpotify(bool on)
@@ -149,6 +160,11 @@ public partial class MainWindow
         AskedVolume(root, "spotify");
         var now = root.TryGetProperty("signedIn", out var si) && si.ValueKind == JsonValueKind.True;
         if (now != spotifySignedIn) { spotifySignedIn = now; Log("spotify signedIn " + now); }
+        if (!spotifyLangNoted && root.TryGetProperty("lang", out var lg) && lg.ValueKind == JsonValueKind.String && lg.GetString() is { Length: > 0 and < 20 } lang && !lang.StartsWith("en", StringComparison.OrdinalIgnoreCase))
+        {
+            spotifyLangNoted = true;
+            NoteProblem("spotify's page is not in English: " + lang);
+        }
         var playing = root.GetProperty("playing").GetBoolean();
         var loaded = root.TryGetProperty("id", out var lid) && lid.ValueKind == JsonValueKind.String ? lid.GetString() ?? "" : "";
         // (Told again once the interface is there: Spotify's page often reports before it is, at start.)
