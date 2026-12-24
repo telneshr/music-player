@@ -121,7 +121,7 @@ else window.SpPage = (() => {
     $('detailSpotify').onclick = openThere(id);
     const linked = PlLink.linkedFrom(id), link = $('detailLink');
     link.hidden = false;
-    link.title = linked ? 'Linked with YouTube Music: check for changes' : 'Make this playlist on YouTube Music';
+    link.title = linked ? 'Kept the same on YouTube Music: check for changes' : 'Make this playlist on YouTube Music';
     link.setAttribute('aria-label', link.title);
     link.onclick = () => PlLink.openFrom({ id, name: item.title });
     Playlists.markPage();

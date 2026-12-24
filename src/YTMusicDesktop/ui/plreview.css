@@ -29,6 +29,36 @@
 .plr-way .btn { margin-top: auto; }
 .plr-way > p:last-of-type { margin-bottom: 8px; }
 
+.plr-wayhead { display: flex; align-items: center; gap: 12px; }
+.plr-sign { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 10px; }
+span.plr-sign { background: var(--panel); }
+.plr-sign .ic { width: 22px; height: 22px; fill: var(--text-2); }
+.plr-intro { font-size: 15px; font-weight: 700; line-height: 1.45; }
+.plr-intro + .plr-ways { margin-top: 16px; }
+.plr-own { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; width: 100%; margin-top: auto; }
+.plr-nameform { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; margin-top: auto; }
+.plr-nameform .text { width: 100%; background: var(--panel); }
+.plr-nameerror { font-size: 13px; color: var(--danger); }
+.plr-nameerror:empty { display: none; }
+
+/* ---------- the window is hidden, and telnes goes on ---------- */
+.plr-pill { position: fixed; right: 24px; bottom: 104px; z-index: 20; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 48px); min-height: 44px; padding: 0 18px; border-radius: 22px; font: inherit; font-size: 14px; font-weight: 700; color: var(--text); background: var(--raise); box-shadow: 0 16px 48px rgba(0, 0, 0, .55), inset 0 0 0 1px var(--line); cursor: pointer; animation: popin .2s cubic-bezier(.22, .8, .24, 1), fadein .15s ease; }
+.plr-pill[hidden], .plr-pill [hidden] { display: none; }
+.plr-pill:hover { background: color-mix(in srgb, var(--raise) 88%, white); }
+.plr-pill > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plr-pill > :nth-child(2) { flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.plr-pill > :nth-child(2):empty { display: none; }
+.plr-pilldots { flex: none; display: flex; align-items: center; gap: 4px; }
+.plr-pilldots i { width: 3px; height: 3px; border-radius: 50%; background: #5a5a5e; transition: background .18s ease; }
+.plr-pilldots i:nth-child(2) { width: 4px; height: 4px; }
+.plr-pilldots i:nth-child(3) { width: 5px; height: 5px; }
+.plr-pilldots i:nth-child(4) { width: 6px; height: 6px; }
+.plr-pilldots i:nth-child(5) { width: 7px; height: 7px; }
+.plr-pilldots i.on { background: var(--accent); }
+/* (A small window's bar is two rows high.) */
+@media (max-width: 860px) { .plr-pill { right: 16px; bottom: 144px; } }
+@media (prefers-reduced-motion: reduce) { .plr-pill { animation: none; } .plr-pilldots i { transition: none; } }
+
 /* ---------- before going to Tune My Music ---------- */
 .plr-tmm { display: flex; flex-direction: column; gap: 12px; margin: 0 0 16px; padding: 0; list-style: none; }
 .plr-tmm li { display: flex; gap: 12px; line-height: 1.45; }

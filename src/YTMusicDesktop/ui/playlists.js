@@ -180,7 +180,7 @@ else window.Playlists = (() => {
   function under(e) {
     const sub = make('span', 't2 libsub'), two = e.kind === 'mix' || !!e.twin;
     sub.append(...(e.kind === 'sp' ? ['sp', ...(two ? ['yt'] : [])] : ['yt', ...(two ? ['sp'] : [])]).map((s) => markOf[s]()));
-    const counted = e.auto ? 'Updates by itself' : e.dj ? 'Spotify picks the songs' : e.count ? songsText(e.count) + (e.twin ? ', linked' : '') : e.twin ? 'Linked' : '';
+    const counted = e.auto ? 'Updates by itself' : e.dj ? 'Spotify picks the songs' : e.count ? songsText(e.count) + (e.twin ? ', on both services' : '') : e.twin ? 'On both services' : '';
     const text = make('span', '', counted || (e.item && e.item.subtitle) || '');
     if (counted) text.dataset.tr = ''; // (the app's words; else it's YouTube's own line)
     sub.append(text);
@@ -439,7 +439,7 @@ else window.Playlists = (() => {
     const list = album ? listEntries(item).filter((x) => x !== '-' && forAlbum.test(x.label)) : [
       ...(item.notYours ? [] : [pinEntry(key)]),
       ...press('detailRename', 'edit', 'Rename'), ...press('detailCover', 'palette', 'Edit cover'),
-      ...(link ? [{ label: item.sp ? 'Unlink from YouTube Music' : 'Unlink from Spotify', icon: 'link', run: () => PlLink.askUnlink(link) }] : press('detailLink', 'link', item.sp ? 'Make it on YouTube Music' : 'Link with Spotify')),
+      ...(link ? [{ label: 'Stop keeping it the same', icon: 'link', run: () => PlLink.askUnlink(link) }] : press('detailLink', 'link', item.sp ? 'Make it on YouTube Music' : 'Keep the same as a Spotify playlist')),
       ...press('detailSpotify', 'open', 'Open in Spotify'),
       ...(known && !item.sp && !item.mix ? [hideEntry(item)] : []),
     ];
@@ -458,7 +458,7 @@ else window.Playlists = (() => {
     $('detailPair').hidden = !link;
     if (link) {
       const at = Math.max(link.checked || 0, link.synced || 0);
-      const other = item.sp ? `Linked with “${link.yt.name}” on YouTube Music` : `Linked with “${link.sp.name}” on Spotify`;
+      const other = item.sp ? `Kept the same as “${link.yt.name}” on YouTube Music` : `Kept the same as “${link.sp.name}” on Spotify`;
       $('detailPairText').textContent = other + (at ? `, checked ${M.when(at, Date.now(), locale())}` : ', not checked yet');
     }
     $('detailBack').textContent = visited.length && visited.at(-1).view === 'library' && tab === 'playlists' ? 'Playlists' : 'Back';

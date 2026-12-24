@@ -133,17 +133,22 @@ else window.PlReview = (() => {
     root.setAttribute('aria-live', 'off');
     const way = (id, title, lines, extra, button) => {
       const card = make('section', 'plr-way');
+      // (telnes' own logo beside a sign for "opens a website": Tune My Music's terms don't let others use its logo.)
+      const sign = make(id === 'plrOurs' ? 'img' : 'span', 'plr-sign');
+      if (id === 'plrOurs') { sign.src = 'icon.png'; sign.alt = ''; } else sign.append(svgIcon('open', 'ic'));
       const head = make('h3', 'plr-wayname', title);
       head.id = id;
       card.setAttribute('aria-labelledby', id);
-      card.append(head, ...lines.map((t) => make('p', 'plr-waytext', t)));
+      const line = make('div', 'plr-wayhead');
+      line.append(sign, head);
+      card.append(line, ...lines.map((t) => make('p', 'plr-waytext', t)));
       if (extra) card.append(make('p', 'plr-waytime', extra));
       card.append(button);
       return card;
     };
     const theirLines = ['Usually quicker for long lists, and free for up to 500 songs.', 'It’s another company’s website, and you sign in to both services there.'];
     root.append(
-      way('plrOurs', 'With telnes', ['Everything stays in telnes, and you check the songs it isn’t sure about.', 'Long lists take longer this way.'], howLongText(ms, count), btn('Use telnes', 'btn primary', ours)),
+      way('plrOurs', 'With telnes', [to === 'yt' ? 'Everything stays in telnes, and you check the songs it isn’t sure about.' : 'Pick one of your Spotify playlists, and check the songs telnes isn’t sure about.', ...(ms > 0 ? [] : ['Long lists take longer this way.'])], howLongText(ms, count), btn('Use telnes', 'btn primary', ours)),
       way('plrTheirs', 'With Tune My Music', theirLines, count > 500 ? `This list has ${count} songs.` : '', btn('Use Tune My Music', 'btn', theirs)),
     );
     body.replaceChildren(root);
@@ -155,8 +160,8 @@ else window.PlReview = (() => {
   function askTuneMyMusic(to) {
     tmmTo = to;
     document.getElementById('tmmAfter').textContent = to === 'yt'
-      ? 'When it’s done, open the new playlist in telnes and press “Link with Spotify” to keep both in step.'
-      : 'When it’s done, press “Link with Spotify” here again and pick the new playlist.';
+      ? 'When it’s done, open the new playlist in telnes and choose “Keep the same as a Spotify playlist” in its “…” menu. telnes then keeps the two the same for free, without Tune My Music, whenever you press “Check for changes”.'
+      : 'When it’s done, choose “Use telnes” here and pick the new playlist. telnes then keeps the two the same for free, without Tune My Music, whenever you press “Check for changes”.';
     tmm().showModal();
   }
   if (tmm()) {
@@ -164,7 +169,56 @@ else window.PlReview = (() => {
     document.getElementById('tmmYes').addEventListener('click', () => { send('openTuneMyMusic', 0, tmmTo); tmm().close(); });
   }
 
+  // ---------- a playlist with that name is there already ----------
+  function sameName(body, { title, lists, name: free, taken, use, make: makeNew }) {
+    const root = make('div', 'plr'), ways = make('div', 'plr-ways');
+    root.setAttribute('aria-live', 'off');
+    const intro = make('p', 'plr-intro', `You already have a playlist called “${title}” on YouTube Music.`);
+    intro.dataset.tr = '';
+    const card = (head, line) => { const c = make('section', 'plr-way'); c.append(make('h3', 'plr-wayname', head), make('p', 'plr-waytext', line)); ways.append(c); return c; };
+    if (lists.length) {
+      const c = card(lists.length === 1 ? 'Use that one' : 'Use one of those', 'telnes adds only the songs that are missing, and keeps the two the same.');
+      lists.forEach((l, i) => {
+        const row = make('div', 'plr-own'), n = l.count === 1 ? '1 song' : l.count + ' songs';
+        row.append(make('span', 'plr-waytime', n), btn('Use this playlist', i ? 'btn' : 'btn primary', () => use(l), `Use this playlist: ${title}, ${n}`));
+        c.append(row);
+      });
+    }
+    const c = card('Make a new one', 'Give it another name, so you can tell them apart.');
+    const form = make('form', 'plr-nameform'), input = make('input', 'text'), error = make('p', 'plr-nameerror'), go = make('button', lists.length ? 'btn' : 'btn primary', 'Make a new one');
+    input.type = 'text';
+    input.maxLength = 100;
+    input.value = free;
+    input.setAttribute('aria-label', 'Name of the new playlist');
+    error.setAttribute('role', 'alert');
+    go.type = 'submit';
+    form.append(input, error, go);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      error.textContent = !text ? 'Give it a name.' : taken(text) ? 'You have a playlist with that name too.' : '';
+      if (error.textContent) input.focus(); else makeNew(text);
+    });
+    c.append(form);
+    root.append(intro, ways);
+    body.replaceChildren(root);
+  }
+
   // ---------- while telnes works ----------
+  /** The small button above the player while the window is hidden: `p`: { what, done, total }, or null for none. */
+  function pill(p, open) {
+    const b = document.getElementById('plPill');
+    b.hidden = !p;
+    if (!p) return;
+    b.onclick = open;
+    const [what, count, dots] = b.children, put = (el, text) => { if (el.plr !== text) { el.plr = text; el.textContent = text; } };
+    put(what, p.what);
+    put(count, p.total ? `${Math.min(p.done, p.total)} of ${p.total}` : '');
+    dots.hidden = !p.total;
+    const on = p.total ? p.done / p.total * dots.children.length : 0;
+    [...dots.children].forEach((d, i) => d.classList.toggle('on', i < on));
+  }
+
   // Two staggered rows of dots (the telnes halftone): the done part swells toward its front, the rest is small and grey.
   const STEP = 6, SIZES = 8;
   function drawBar(p) {
@@ -490,5 +544,5 @@ else window.PlReview = (() => {
     refresh();
   }
 
-  return { choose, askTuneMyMusic, progress, show };
+  return { choose, askTuneMyMusic, sameName, pill, progress, show };
 })();

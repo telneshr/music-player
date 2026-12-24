@@ -41,7 +41,7 @@ function element(tag, cls = '', text = '') {
     tag, className: cls, own: text, kids: [], dataset: {}, attrs: {}, listeners: {}, hidden: false, disabled: false, open: false, checked: false,
     append(...k) { e.kids.push(...k); }, replaceChildren(...k) { e.own = ''; e.kids = k; }, get children() { return e.kids; },
     setAttribute(k, v) { e.attrs[k] = v; }, addEventListener(k, fn) { e.listeners[k] = fn; }, click() { return e.listeners.click && e.listeners.click(); },
-    showModal() { e.open = true; }, close() { e.open = false; }, classList: { toggle() {} }, querySelectorAll: () => [],
+    showModal() { e.open = true; }, close() { e.open = false; if (e.listeners.close) e.listeners.close(); }, classList: { toggle() {} }, querySelectorAll: () => [],
     get textContent() { return e.own + e.kids.map((k) => (k && k.textContent) || '').join(' '); }, set textContent(v) { e.kids = []; e.own = v; },
   };
   return e;
@@ -69,7 +69,7 @@ function database(disk) {
  * `playlists` (id -> [song ids], changed by the copy). `kept`, `disk`: what telnes keeps, shared by two pages to restart it.
  * `took`: how long each thing takes, ms. `code`: the scripts to run (else the ones here).
  */
-function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLists = [], testCopy = false, took = {}, code = null, refuse = () => null }) {
+function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLists = [], testCopy = false, took = {}, code = null, mine = [], refuse = () => null }) {
   const time = clock(), els = {}, log = [], toasts = [];
   const T = { search: 350, songs: 110, create: 530, act: 650, group: 750, ytRead: 600, spRead: 8000, spFind: 900, spChange: 950, ...took };
   const $ = (id) => els[id] || (els[id] = element('div'));
@@ -83,7 +83,7 @@ function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLi
   const context = {
     $, make: element, testCopy, console, setTimeout: time.set, clearTimeout: time.clear, performance: { now: time.now }, Date: VirtualDate, queueMicrotask, structuredClone,
     indexedDB: database(disk), stored: (k, f) => (k in kept ? JSON.parse(kept[k]) : f), store: (k, v) => { if (!testCopy) kept[k] = JSON.stringify(v); },
-    browseIdOf: (i) => i.browseId || (i.endpoint && i.endpoint.browseId) || (/^PL/.test(i.id) ? i.id : ''), isSpotifyDj: () => false, toast: (t) => toasts.push(t), askConfirm() {},
+    browseIdOf: (i) => i.browseId || (i.endpoint && i.endpoint.browseId) || (/^PL/.test(i.id) ? i.id : ''), isSpotifyDj: () => false, toast: (t) => toasts.push(t), askConfirm: (q) => { shown.confirm = q; }, railItems: mine.map((m) => ({ title: m.name, browseId: 'VL' + m.id })),
     Stats: { nameOf: names.nameOf, sameSong: names.sameSong, songs: () => heard },
     MainList: { keptSpotify: async () => spLists.map((songs) => ({ songs })), keep() {} },
     Lists: {
@@ -91,7 +91,7 @@ function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLi
       fetchWhole: async (q) => {
         const by = /^VLOLAK(.+)$/.exec(q.browseId);
         if (by) { log.push(['artist', by[1]]); await wait(T.ytRead); return { shelves: [{ items: world.yt.songs.filter((s) => s.artist === by[1]).map(item) }] }; }
-        log.push(['ytRead']); await wait(T.ytRead); const l = world.yt.playlists[q.browseId.slice(2)]; return l ? { shelves: [{ items: l.map((x) => item({ ...ytById.get(x.id), setVideoId: x.set })) }] } : null;
+        log.push(['ytRead']); await wait(T.ytRead); const l = (world.yt.stale && world.yt.stale(time.now())) || world.yt.playlists[q.browseId.slice(2)]; return l ? { shelves: [{ items: l.map((x) => item({ ...ytById.get(x.id), setVideoId: x.set })) }] } : null;
       },
     },
     libraryLoaded: true, loadRailLists() {}, loadLibrary() {}, current: 'library', openDetail() {},
@@ -108,6 +108,7 @@ function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLi
       const no = refuse(q), into = () => world.yt.playlists[q.playlistId];
       if (no) return no;
       const put = (id) => { const x = { id, set: 'S' + ++set }; into().push(x); return { id, setVideoId: x.set }; };
+      if (q.kind === 'deletePlaylist') { delete world.yt.playlists[q.playlistId]; return { ok: true }; }
       if (q.kind === 'create') { world.yt.playlists.PLnew = []; q.playlistId = 'PLnew'; put(q.videoId); return { ok: true, playlistId: 'PLnew' }; }
       if (q.kind === 'add') { put(q.videoId); return { ok: true }; }
       if (q.kind === 'addMany') return q.videoIds.some((id) => (ytById.get(id) || { bad: true }).bad) ? { ok: false, code: 400 } : { ok: true, added: q.videoIds.map(put) };
@@ -135,10 +136,11 @@ function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLi
     },
   };
   // What plreview.js draws, without the drawing: `shown` is what it was given last.
-  const shown = { choice: null, review: null, progress: null, asked: '' };
+  const shown = { choice: null, review: null, progress: null, asked: '', pill: null, open: null, same: null, confirm: null };
   const say = (text) => $('plLinkBody').replaceChildren(element('p', '', text));
   context.SpPage = { songsOf: () => null, refresh() {} };
   context.PlReview = {
+    pill: (p, open) => { shown.pill = p; shown.open = open; }, sameName: (body, o) => { shown.same = o; say('One with that name'); },
     choose: (body, o) => { shown.choice = o; say('Two ways'); }, askTuneMyMusic: (to) => { shown.asked = to; },
     progress: (body, o) => { shown.progress = o; say(`${o.what} ${o.done} of ${o.total}`); },
     show: (body, model, o) => { shown.review = { model, ...o }; say(o.failed ? o.failed + ' failed' : 'Review'); },

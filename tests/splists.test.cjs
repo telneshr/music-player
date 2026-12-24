@@ -52,7 +52,7 @@ function page({ testCopy = false, name = LIST.name, create = { ok: true, playlis
     browseIdOf: (i) => (/^vt/.test(i.id) ? '' : i.id), isSpotifyDj: (id) => id.startsWith('37i9dQZF1EYkqdzj'), lengthIn: Number, toast: (t) => toasts.push(t), askConfirm: (q) => confirm.push(q), Lists: { fetchWhole: async () => null, get: () => null, refresh() {} }, PlSync, PlCopy, PlReviewModel, performance,
     artistOfItem: (i) => i.artists.map((a) => a.name).join(', '), foldName: (s) => String(s).toLowerCase(), SpPage: { songsOf: () => null, refresh() {} },
     // (The two ways to copy: telnes is taken at once.)
-    PlReview: { choose: (b, o) => o.ours(), progress: (b, o) => b.replaceChildren(element('p', '', o.what)), show: (b) => b.replaceChildren(element('p', '', 'Review')) },
+    railItems: [], PlReview: { pill() {}, choose: (b, o) => o.ours(), progress: (b, o) => b.replaceChildren(element('p', '', o.what)), show: (b) => b.replaceChildren(element('p', '', 'Review')) },
     libraryLoaded: true, loadRailLists: () => asked.push('rail'), loadLibrary: () => asked.push('library'), current: 'library', openDetail: (i) => asked.push(['open', i.endpoint.browseEndpoint.browseId]),
     send: (cmd, n, body) => {
       const q = body ? JSON.parse(body) : {};
@@ -134,9 +134,12 @@ test('"Check for changes" goes straight to looking; unlinking asks first and tou
   await p.until(() => p.foot(/^Open playlist/));
   const before = p.acts().length;
   p.api.openFrom(p.from);
-  await p.until(() => p.foot(/^Unlink/));
+  await p.until(() => p.foot(/^Stop keeping/));
   p.api.openFrom(p.from, true);
-  await p.until(() => /Reading both playlists|went wrong|same songs/.test(p.body()));
+  await p.until(() => /Reading both playlists/.test(p.body()));
+  p.api.askUnlink(p.api.linkFor('PLnew')); // (not while it's being read)
+  assert.deepEqual([p.confirm.length, p.$('plLinkDialog').open], [0, true]);
+  await p.until(() => !/Reading both playlists/.test(p.body()));
   p.api.renamed('PLnew', 'telnes link test 2');
   assert.equal(p.api.linkFor('PLnew').yt.name, 'telnes link test 2');
   p.api.askUnlink(p.api.linkFor('PLnew'));

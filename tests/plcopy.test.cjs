@@ -59,7 +59,7 @@ test('groups: when nothing is taken at all it stops soon, and no song is called 
 test('groups: asked to slow down, it rests once, then leaves the rest for next time', async () => {
   const once = service([], { answer: (ids, list, n) => (n === 2 ? { state: 'busy' } : null) });
   assert.ok((await M.inGroups(songs(60), true, once)).every((x) => x === ''));
-  assert.deepEqual([once.list, once.waits.filter((ms) => ms > 10000).length], [all(60), 1]);
+  assert.deepEqual([once.list, once.waits.filter((ms) => ms === 1000).length], [all(60), 15]);
   const on = service([], { answer: (ids, list, n) => (n > 1 ? { state: 'busy' } : null) });
   const out = await M.inGroups(songs(60), true, on);
   assert.deepEqual([on.list, on.sent.length, out.slice(24, 27)], [all(25), 3, ['', 'busy', 'busy']]);
@@ -167,7 +167,8 @@ test('stopped while looking: the next one goes on from there, after a restart to
   const w = world(40), p = page({ world: w });
   await start(p);
   await p.time.run(() => p.count('search') === 25);
-  p.$('plLinkDialog').close();
+  p.foot(/^Stop/).click();
+  assert.match(p.body(), /Stopped\. \d+ of 40 songs are looked up/);
   await p.time.run(() => false);
   assert.equal(p.count('search'), 25);
   const again = page({ world: w, kept: p.kept, disk: p.disk });
@@ -226,7 +227,7 @@ test('searches keep their pace: 30 quick ones in half an hour, then slowly, what
   const from = p.time.now();
   await p.time.run(() => p.count('search') === 30);
   const quick = p.time.now() - from;
-  p.$('plLinkDialog').close();
+  p.foot(/^Stop/).click();
   await p.time.run(() => false);
   const back = p.time.now();
   await look(p);
@@ -373,4 +374,141 @@ test('how long: known songs cost nearly nothing, and a small list isn’t called
   assert.ok(min('yt', 470, 60) < 3, String(min('yt', 470, 60)));
   assert.ok(min('yt', 20, 20) < 1);
   assert.ok(min('sp', 470, 470) > 15 && min('sp', 470, 470, true) < 6);
+});
+
+test('hidden while looking and while adding: it goes on, says how far it is, and tells when it’s done', async () => {
+  const w = world(60), p = page({ world: w }), seen = [];
+  await start(p);
+  await p.time.run(() => p.count('search') === 5);
+  p.foot(/^Hide/).click();
+  assert.equal(p.$('plLinkDialog').open, false);
+  assert.match(p.shown.pill.what, /^Looking for/);
+  await p.time.run(() => p.shown.review);
+  assert.equal(p.shown.pill.what, 'The songs are ready to look at');
+  assert.equal(p.toasts.length, 1);
+  p.shown.open();
+  assert.deepEqual([p.$('plLinkDialog').open, p.shown.pill], [true, null]);
+  p.foot(/^Make playlist/).click();
+  p.foot(/^Hide/).click();
+  await p.time.run(() => { if (p.shown.pill && p.shown.pill.total) seen.push([p.shown.pill.done, p.shown.pill.ms]); return p.foot(/^Open playlist/); });
+  assert.deepEqual([...new Set(seen.map((x) => x[0]))].filter((n) => n), [1, 26, 51]);
+  assert.ok(seen[0][1] > 2000);
+  assert.deepEqual([p.shown.pill.what, p.toasts.at(-1)], ['Playlist made on YouTube Music', 'Playlist made on YouTube Music']);
+  assert.equal(w.yt.playlists.PLnew.length, 60);
+});
+
+test('one playlist at a time: another one asked for shows the one going on', async () => {
+  const w = world(30), p = page({ world: w });
+  await start(p);
+  await p.time.run(() => p.count('search') === 3);
+  p.foot(/^Hide/).click();
+  p.shown.choice = null;
+  p.api.openFrom({ id: 'other', name: 'telnes link test 2' });
+  assert.deepEqual([p.$('plLinkDialog').open, p.shown.choice, p.toasts.length], [true, null, 1]);
+  assert.match(p.body(), /Looking for/);
+});
+
+test('stopped while adding: what is in stays, and going on adds the rest, once each', async () => {
+  const w = world(80), p = page({ world: w });
+  await look(p);
+  p.foot(/^Make playlist/).click();
+  await p.time.run(() => p.count('addMany') === 2);
+  p.foot(/^Stop/).click();
+  assert.match(p.body(), /^Stopping/);
+  await p.time.run(() => p.foot(/^Go on/));
+  assert.equal(w.yt.playlists.PLnew.length, 51); // (the group being sent went in)
+  assert.match(p.body(), /has 51 of the 80 songs/);
+  const [link] = JSON.parse(p.kept.plLinks);
+  assert.deepEqual([link.mem.last.yt.length, link.mem.last.sp.length, link.mem.pairs.length], [51, 51, 51]);
+  p.foot(/^Go on/).click();
+  await p.time.run(() => p.foot(/^Sync/));
+  assert.equal(p.foot(/^Sync/).textContent, 'Sync 29 changes');
+  p.foot(/^Sync/).click();
+  await p.time.run(() => p.foot(/^Done/));
+  assert.deepEqual([ids(w.yt.playlists.PLnew), w.sp.playlists.L.length], [ids(w.yt.songs), 80]);
+});
+
+test('stopped, and YouTube still shows the playlist as it was: nothing looks taken away', async () => {
+  const w = world(80), p = page({ world: w });
+  await look(p);
+  p.foot(/^Make playlist/).click();
+  await p.time.run(() => p.count('addMany') === 2);
+  p.foot(/^Stop/).click();
+  await p.time.run(() => p.foot(/^Go on/));
+  const old = w.yt.playlists.PLnew.slice(0, 26), until = p.time.now() + 9000;
+  w.yt.stale = (now) => (now < until ? old : null);
+  p.foot(/^Go on/).click();
+  await p.time.run(() => p.foot(/^Sync/));
+  assert.deepEqual([p.shown.review.model.remove.length, p.shown.review.model.many.length, p.foot(/^Sync/).textContent], [0, 0, 'Sync 29 changes']);
+});
+
+test('a playlist just made and stopped can be deleted, after asking', async () => {
+  const w = world(80), p = page({ world: w });
+  await look(p);
+  p.foot(/^Make playlist/).click();
+  await p.time.run(() => p.count('addMany') === 1);
+  p.foot(/^Stop/).click();
+  await p.time.run(() => p.foot(/^Go on/));
+  p.foot(/^Delete this playlist/).click();
+  assert.ok(w.yt.playlists.PLnew);
+  assert.match(p.shown.confirm.text, /26 songs/);
+  let gone = null;
+  p.shown.confirm.run().then((r) => { gone = r; });
+  await p.time.run(() => gone);
+  p.shown.confirm.done();
+  assert.deepEqual([gone.ok, w.yt.playlists.PLnew, JSON.parse(p.kept.plLinks), w.sp.playlists.L.length], [true, undefined, [], 80]);
+});
+
+test('YouTube Music to Spotify, stopped and then telnes closed: the next check adds the rest and takes nothing away', async () => {
+  const w = world(20);
+  w.yt.playlists.PLold = w.yt.songs.map((s, i) => ({ id: s.id, set: 'O' + i }));
+  w.sp.playlists.L = [];
+  const link = { yt: { id: 'PLold', name: 'telnes link test' }, sp: { id: 'L', name: 'telnes link test' }, mem: { pairs: [], last: null, lonely: { yt: [], sp: [] } }, at: 1, synced: 0 };
+  const p = page({ world: w, kept: { plLinks: JSON.stringify([link]) } });
+  p.api.openFrom(FROM, true);
+  await p.time.run(() => p.foot(/^Sync/));
+  p.foot(/^Sync/).click();
+  await p.time.run(() => p.count('sp change') === 5);
+  p.foot(/^Stop/).click();
+  await p.time.run(() => p.foot(/^Go on/));
+  assert.match(p.body(), /5 of 20 changes are done/);
+  // (Going on, and telnes is gone in the middle of it.)
+  p.foot(/^Go on/).click();
+  await p.time.run(() => p.foot(/^Sync/));
+  p.foot(/^Sync/).click();
+  await p.time.run(() => p.count('sp change') === 9);
+  const had = w.sp.playlists.L.length, again = page({ world: w, kept: p.kept, disk: p.disk });
+  again.api.openFrom(FROM, true);
+  await again.time.run(() => again.foot(/^Sync/));
+  assert.equal(again.foot(/^Sync/).textContent, `Sync ${20 - had} changes`);
+  assert.deepEqual([again.shown.review.model.remove.length, again.shown.review.model.many.length], [0, 0]);
+  again.foot(/^Sync/).click();
+  await again.time.run(() => again.foot(/^Done/));
+  assert.deepEqual([[...w.sp.playlists.L].sort(), w.yt.playlists.PLold.length], [ids(w.sp.songs).sort(), 20]);
+});
+
+test('one with that name is there: it can be used, or the copy gets another name', async () => {
+  const w = world(10), mine = [{ id: 'PLhad', name: 'Telnes link test' }, { id: 'PLx', name: 'telnes link test (Spotify)' }];
+  w.yt.playlists.PLhad = w.yt.songs.slice(0, 7).map((s, i) => ({ id: s.id, set: 'O' + i }));
+  const p = page({ world: w, mine });
+  p.api.openFrom(FROM);
+  await p.time.run(() => p.shown.same);
+  assert.deepEqual([p.shown.same.lists.map((l) => [l.id, l.count]).join(), p.shown.same.name, p.shown.same.taken('TELNES link test')], ['PLhad,7', 'telnes link test (Spotify 2)', true]);
+  assert.equal(p.shown.choice, null);
+  p.shown.same.use(p.shown.same.lists[0]);
+  await p.time.run(() => p.foot(/^Sync/));
+  p.foot(/^Sync/).click();
+  await p.time.run(() => p.foot(/^Done/));
+  assert.deepEqual([ids(w.yt.playlists.PLhad), p.count('create')], [ids(w.yt.songs), 0]);
+
+  const w2 = world(10), q = page({ world: w2, mine: [mine[0]], kept: { plLinks: JSON.stringify([{ yt: { id: 'PLhad', name: 'x' }, sp: { id: 'Z', name: 'z' }, mem: { pairs: [] } }]) } });
+  q.api.openFrom(FROM);
+  await q.time.run(() => q.shown.same);
+  assert.equal(q.shown.same.lists.length, 0); // (it goes with another one already)
+  q.shown.same.make('telnes link test two');
+  await q.time.run(() => q.shown.choice);
+  q.shown.choice.ours();
+  await q.time.run(() => q.foot(/^Make playlist/));
+  await make(q);
+  assert.match(q.body(), /telnes link test two/);
 });

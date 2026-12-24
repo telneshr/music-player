@@ -21,8 +21,9 @@ const PlCopyModel = (() => {
    *                'busy' (slow down; none went through) or 'unknown' (no answer: some may have).
    *   read()       the ids there now (a Set), or null.
    *   settled(songs, count)  after each group: the ones that went through, and how many songs are dealt with.
+   *   stopped()    the person pressed Stop: nothing more is sent, and the rest answers 'stopped'.
    */
-  async function inGroups(songs, add, { send, read, wait, settled = () => {}, size = GROUP }) {
+  async function inGroups(songs, add, { send, read, wait, settled = () => {}, stopped = () => false, size = GROUP }) {
     const out = songs.map(() => null), todo = [];
     for (let i = 0; i < songs.length; i += size) todo.push(songs.slice(i, i + size).map((s, k) => i + k));
     let lone = [], silent = 0, rested = false, stop = '';
@@ -31,6 +32,7 @@ const PlCopyModel = (() => {
       settled(group.filter((i) => !out[i]).map((i) => songs[i]), out.filter((x) => x !== null).length);
     };
     while (todo.length && !stop) {
+      if (stopped()) { stop = 'stopped'; break; }
       const group = todo.shift(), r = await send(group.map((i) => songs[i]));
       if (r.state === 'done') {
         const there = r.in && r.in.slice();
@@ -44,7 +46,7 @@ const PlCopyModel = (() => {
           if (lone.length >= LONE_MAX) { stop = 'busy'; lone.forEach((i) => { out[i] = stop; }); }
         }
       } else if (r.state === 'busy') {
-        if (rested) { settle(group, () => 'busy'); stop = 'busy'; } else { rested = true; todo.unshift(group); await wait(REST); }
+        if (rested) { settle(group, () => 'busy'); stop = 'busy'; } else { rested = true; todo.unshift(group); for (let t = 0; t < REST && !stopped(); t += 1000) await wait(1000); }
       } else {
         await wait(SETTLE); // (just after a change the playlist may still be read as it was)
         const now = await read();
@@ -116,10 +118,12 @@ const PlCopyModel = (() => {
    */
   function howLong(side, count, unknown, quick = false) {
     const looks = unknown * 1.25; // (some need a second look)
-    if (side === 'yt') return count * 17 + Math.min(looks, 30) * 600 + Math.max(0, looks - 30) * 1850 + Math.ceil(count / GROUP) * 1150;
-    return quick ? looks * 500 + count * 20 : looks * 1500 + count * 1050;
+    if (side === 'yt') return count * 17 + Math.min(looks, 30) * 600 + Math.max(0, looks - 30) * 1850 + addTime('yt', count);
+    return quick ? looks * 500 + count * 20 : looks * 1500 + addTime('sp', count);
   }
-  return { howLong, inGroups, sameForSure, known, slim, worthKeeping, stillGood, left, leftText, GROUP, SURE_MS, OTHER_MS };
+  /** About how long adding or taking away `count` songs takes on `side`, before any of it is measured. */
+  const addTime = (side, count) => (side === 'yt' ? Math.ceil(count / GROUP) * 1150 : count * 1500);
+  return { howLong, addTime, inGroups, sameForSure, known, slim, worthKeeping, stillGood, left, leftText, GROUP, SURE_MS, OTHER_MS };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = PlCopyModel;

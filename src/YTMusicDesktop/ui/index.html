@@ -266,7 +266,7 @@
           <div id="detailRare" hidden>
             <button id="detailCover" type="button" title="Edit cover" hidden></button>
             <button id="detailRename" type="button" title="Rename" hidden></button>
-            <button id="detailLink" type="button" title="Link with Spotify" hidden></button>
+            <button id="detailLink" type="button" title="Keep the same as a Spotify playlist" hidden></button>
             <button id="detailSpotify" type="button" title="Open in Spotify" hidden></button>
             <button id="detailDelete" type="button" hidden></button>
           </div>
@@ -387,7 +387,7 @@
                 <input class="switch" id="spotifyCovers" type="checkbox">
               </label>
               <form id="spApiForm" class="setrow block" hidden>
-                <label class="settext" for="spApiId"><span class="setname">Spotify app for linking playlists</span><span class="setdesc">Your own Spotify developer app’s Client ID. Linking YouTube Music and Spotify playlists is faster and surer with it. Without it, telnes uses the Spotify page, more slowly.</span></label>
+                <label class="settext" for="spApiId"><span class="setname">Spotify app for changing playlists</span><span class="setdesc">Your own Spotify developer app’s Client ID. Copying playlists and keeping them the same is faster and surer with it. Without it, telnes uses the Spotify page, more slowly.</span></label>
                 <div class="setform">
                   <input id="spApiId" class="text" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="Client ID">
                   <button class="btn" type="submit">Save</button>
@@ -940,11 +940,12 @@
   <div class="editbtns"><span class="spacer"></span><button class="btn" id="linkCancel" type="button">Cancel</button><button class="btn primary" id="linkYes" type="button" disabled>Link</button></div>
 </dialog>
 <dialog id="plLinkDialog" class="editor small pllink" aria-labelledby="plLinkHead">
-  <h2 class="sec first" id="plLinkHead">Link with Spotify</h2>
+  <h2 class="sec first" id="plLinkHead">Keep the same as a Spotify playlist</h2>
   <p class="t2 wrap" id="plLinkWhat" data-tr></p>
   <div id="plLinkBody" class="plbody" aria-live="polite"></div>
   <div class="editbtns" id="plLinkFoot"></div>
 </dialog>
+<button class="plr-pill" id="plPill" type="button" hidden><span></span><span></span><span class="plr-pilldots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></button>
 <dialog id="tmmDialog" class="editor small" aria-labelledby="tmmHead">
   <h2 class="sec first" id="tmmHead">Go to Tune My Music?</h2>
   <ul class="plr-tmm">
