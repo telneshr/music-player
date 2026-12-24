@@ -23,6 +23,12 @@
   /* Up next, while a song is dragged through it (Motion.drag). */
   .makingroom > .queuerow { transition: translate .18s var(--ease); }
 
+  /* Paused: the big cover settles a little smaller, whole and as bright as ever (Spotify's too), and what's behind it
+     goes quieter. It waits a moment, as between two songs nothing plays either. */
+  :root:not(.nomotion) #view-playing.paused :is(img, video).npart { transform: scale(.97); transition-delay: .1s; }
+  .ambientveil::after { content: ''; position: absolute; inset: 0; background: var(--bg); opacity: 0; transition: opacity .4s ease; }
+  :root:not(.nomotion) .onplaying .ambient.quiet ~ .ambientveil::after { opacity: .3; transition-delay: .25s; }
+
   /* Menus, lists of choices and windows fade away. They are closed at once all the same: what fades can't be
      clicked or typed in, and the click goes to what's behind it. */
   .menu, .savepop, .choicelist, .sleeppop, .editor, .editor::backdrop {

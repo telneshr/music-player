@@ -741,9 +741,8 @@ img[src$="/sddefault.jpg"] { object-view-box: inset(12.5% 0); }
 .queuerow:has(> .ib) > .row, .rowwrap:has(> .ib) > .row { padding-right: 52px; }
 .queuerow.dragging { opacity: .4; }
 @media (prefers-reduced-motion: no-preference) {
-  /* Independent of the new-song scale animation. Leave plain Spotify covers untouched. */
+  /* Paused, the cover settles a little smaller (motion.css). Independent of the new-song scale animation. */
   #view-playing :is(img, video).npart { transition: transform .32s var(--ease); }
-  body:not([data-cover=plain]) #view-playing.paused :is(img, video).npart { transform: scale(.975); }
 }
 
 .detailmain { min-width: 0; }

@@ -1183,6 +1183,7 @@ function applyState(s) {
   }
 
   $('view-playing').classList.toggle('paused', !!s.title && !s.playing);
+  $('ambient').classList.toggle('quiet', !!s.title && !s.playing);
   all('[data-toggle]').forEach((e) => { e.setAttribute('aria-label', s.playing ? 'Pause' : 'Play'); e.classList.toggle('playing', s.playing); });
   // These are drawings, which have no "hidden" setting of their own: only the attribute works.
   all('[data-iplay]').forEach((e) => e.toggleAttribute('hidden', s.playing));
