@@ -3,7 +3,7 @@
 // Playlists kept ready. YouTube takes a while over long ones, so whole lists are fetched in the
 // background and kept on this PC: opening one shows it at once, and it's then checked for changes.
 const Lists = (() => {
-  const DB = 'telnes-lists', STORE = 'lists', PAUSE_MS = 300, ANSWER_MS = 30000;
+  const DB = 'telnes-lists', STORE = 'lists', PAUSE_MS = 300, RETRY_MS = 1500, ANSWER_MS = 30000;
   const MAX_SONGS = 5000, MAX_LISTS = 60;
   const STALE_ON_OPEN = 10 * 60000, STALE_AT_START = 60 * 60000;
   const memory = new Map();
@@ -63,7 +63,7 @@ const Lists = (() => {
     });
   }
 
-  // A whole list, batch by batch.
+  // A whole list, batch by batch. Null when any of it couldn't be read.
   async function fetchWhole(query) {
     const first = await ask(query);
     if (!first.ok) return null;
@@ -72,8 +72,12 @@ const Lists = (() => {
       let token = shelf.more;
       while (token && shelf.items.length < MAX_SONGS) {
         await wait(PAUSE_MS);
-        const m = await ask({ kind: 'more', token, path: '/browse' });
-        if (!m.ok) break;
+        const more = { kind: 'more', token, path: '/browse' };
+        let m = await ask(more);
+        if (!m.ok) { await wait(RETRY_MS); m = await ask(more); }
+        // Half a list is never handed on as the whole one: the songs missing from it would look taken out of the
+        // playlist, and "Check for changes" would take them out of the linked one on Spotify too.
+        if (!m.ok) return null;
         shelf.items.push(...m.shelves.flatMap((s) => s.items));
         token = (m.shelves.find((s) => s.more) || {}).more || '';
       }
