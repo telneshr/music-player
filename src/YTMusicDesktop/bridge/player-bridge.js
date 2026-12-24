@@ -411,7 +411,9 @@
   const waitForNetwork = async () => {
     for (let i = 0; i < 40; i++) {
       const app = $('ytmusic-app');
-      if (app && app.networkManager) return app.networkManager;
+      // (In English, whatever language Windows or the account has: "57 tracks", "Song" and "243M plays" are read from the
+      // answers. On a Croatian Windows a playlist said it had 0 songs. Only what's asked for changes, 2026-12-24.)
+      if (app && app.networkManager) { if (window.ytcfg && window.ytcfg.set) window.ytcfg.set('HL', 'en'); return app.networkManager; }
       await new Promise((r) => setTimeout(r, 250));
     }
     throw new Error('site not ready');
