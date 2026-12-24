@@ -102,6 +102,7 @@ else window.Welcome = (() => {
     const real = $(id), row = make('label', 'welrow'), sel = real.cloneNode(true);
     sel.removeAttribute('id');
     sel.value = real.value;
+    sel.follow = () => { sel.value = real.value; };
     sel.addEventListener('change', () => { pickIn(id, sel.value); WelcomeStage.update(); });
     row.append(words(name, sub), sel);
     return row;
@@ -285,6 +286,7 @@ else window.Welcome = (() => {
   function refresh() {
     if (box.hidden) return;
     box.querySelectorAll('.switch').forEach((sw) => { sw.checked = sw.isNow(); });
+    box.querySelectorAll('.welrow select').forEach((sel) => sel.follow()); // (Ctrl with + and - changes the size here too)
     WelcomeStage.update();
   }
 

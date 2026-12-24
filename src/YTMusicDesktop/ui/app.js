@@ -4549,7 +4549,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'state') { applyState(m); Eq.check(m.eq); }
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'volume') knowVolume(m.value);
-  else if (m.type === 'uiSize') Size.take(m);
+  else if (m.type === 'uiSize') { Size.take(m); Welcome.refresh(); }
   else if (m.type === 'account') Welcome.take(m); // (who is signed in, and whether the welcome is due)
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'spotifyPlayed') { if (m.ok && !m.why && m.list) Playlists.noteHeard('sp:' + m.list); SongRadio.onPlayed(m); if (!MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyDirectPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
