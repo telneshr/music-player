@@ -48,7 +48,12 @@ const telnesSleeper = (io) => {
     const rest = (at - t) / 1000;
     if (rest > TIME_FADE || !io.playing()) restore();
     if (rest > 0) { if (rest <= TIME_FADE && io.playing()) setFactor(gently(rest / TIME_FADE)); return; }
-    if (t > at + LINGER_MS) { mode = 'off'; return; }
+    if (t > at + LINGER_MS) {
+      // (Never looked at in all that time: the PC slept through it, and the music goes on as it wakes. 2026-12-24)
+      if (slept !== mode + ':' + at && io.playing()) stop();
+      mode = 'off';
+      return;
+    }
     slept = mode + ':' + at; // (also with nothing playing: a mixed playlist then doesn't go on)
     if (io.playing()) stop();
   }

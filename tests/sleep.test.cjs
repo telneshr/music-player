@@ -178,3 +178,15 @@ test('a fade cut short by the app closing is put right on the next start', () =>
   assert.equal(p.vol, 80);
   assert.equal(p.kept, null);
 });
+
+test('the PC slept through the end of the timer: the music that goes on as it wakes is paused', () => {
+  const p = player();
+  timed(p, 600);
+  p.run(5);
+  p.t += 3600 * 1000; // (asleep: nothing runs)
+  p.run(3);
+  assert.deepEqual([p.on, p.pauses, p.vol], [false, 1, 80]);
+  // Played again, it stays on.
+  p.on = true; p.s.asked(); p.run(60);
+  assert.deepEqual([p.on, p.pauses], [true, 1]);
+});
