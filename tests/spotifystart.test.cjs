@@ -140,3 +140,18 @@ test('Spotify switched off or not signed in: a Spotify song on Home or in the st
   await settle();
   assert.deepEqual([off.cmds(), off.c.toasts.length], [[], 1]);
 });
+
+test('a Spotify song waiting after a restart, Spotify switched off since: it goes on from YouTube Music at its place', async () => {
+  const wait = (pos) => { const t = telnes(); t.c.$ = () => ({ checked: false }); t.c.lastSong = { ...SONG, source: 'spotify', pos, dur: 200 }; return t; };
+  for (const [pos, from] of [[61.4, 61], [0, undefined], [198, undefined]]) {
+    const t = wait(pos);
+    t.resumeNow(); t.c.find(); await settle();
+    assert.deepEqual(t.cmds(), ['play']);
+    assert.deepEqual(JSON.parse(t.c.sent.at(-1).id), { watchEndpoint: { videoId: 'v1', ...(from ? { startTimeSeconds: from } : {}) } });
+    assert.equal(t.c.resumeTo, null);
+  }
+  const off = wait(61);
+  off.c.offline = true;
+  off.resumeNow(); await settle();
+  assert.deepEqual([off.cmds(), off.c.toasts], [[], ["You're offline, so Hello can't continue."]]);
+});

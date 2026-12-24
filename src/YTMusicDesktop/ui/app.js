@@ -803,7 +803,7 @@ async function playTwinInstead(m, off = false) {
   toast(off ? 'Spotify isn\'t on. Looking for this song on YouTube Music…' : 'Spotify couldn\'t start this song. Looking for it on YouTube Music…', true);
   const twin = await youTubeTwin({ ...m, source: 'spotify', id: m.id || 'stuck:' + m.title });
   if (turn !== twinTurn) return; // (something else was picked meanwhile)
-  if (off && twin && twin.endpoint && twin.endpoint.watchEndpoint) { toast('Spotify isn\'t on, so this song plays from YouTube Music.'); send('play', 0, JSON.stringify({ watchEndpoint: twin.endpoint.watchEndpoint })); return; }
+  if (off && twin && twin.endpoint && twin.endpoint.watchEndpoint) { toast('Spotify isn\'t on, so this song plays from YouTube Music.'); send('play', 0, JSON.stringify({ watchEndpoint: { ...twin.endpoint.watchEndpoint, ...(m.from ? { startTimeSeconds: m.from } : {}) } })); return; }
   if (off) { toast(twinSearchFailed ? 'Spotify isn\'t on, and YouTube Music didn\'t answer the search. Try playing it again.' : 'Spotify isn\'t on, and this song wasn\'t found on YouTube Music.'); return; }
   if (!twin || !twin.endpoint || !twin.endpoint.watchEndpoint) {
     toast(twinSearchFailed ? 'Spotify couldn\'t start this song, and YouTube Music didn\'t answer the search. Try playing it again.'
@@ -993,7 +993,9 @@ function resumeNow() {
   // A Spotify song starts again from its album's page (as a mixed playlist's do), then goes to its place.
   const sp = lastSong.source === 'spotify' && String(lastSong.id).match(/^sp:([A-Za-z0-9]{22}):(.+)$/);
   if (sp) {
-    if (!$('spotifyOn').checked || offline) { toast(noSpotify(lastSong.title + ' can\'t continue')); resumeStarted = false; resumeTo = null; return; }
+    if (offline) { toast(noSpotify(lastSong.title + ' can\'t continue')); resumeStarted = false; resumeTo = null; return; }
+    // (Spotify switched off since: it goes on from YouTube Music, at the same place.)
+    if (!$('spotifyOn').checked) { resumeTo = null; playWithoutSpotify({ ...lastSong, from: pos }); return; }
     if (spotifyHolds()) { send('spotifyResume'); return; }
     startOnSpotify(JSON.stringify({ album: sp[1], track: '', title: sp[2] }), lastSong);
     return;
