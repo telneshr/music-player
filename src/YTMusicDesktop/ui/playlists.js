@@ -55,6 +55,11 @@ const PlaylistsModel = {
     return need && places.length >= need ? places[need - 1] : Infinity;
   },
 
+  /** How many Spotify playlists have no known number of songs. (The DJ has none to know.) */
+  uncounted: (list) => list.filter((e) => e.kind === 'sp' && !e.count && !e.dj).length,
+  uncountedSays: (n) => (n === 1 ? 'Spotify doesn\'t say how many songs one of these has, so it comes last. Open it once and telnes remembers.'
+    : `Spotify doesn't say how many songs ${n} of these have, so they come last. Open one once and telnes remembers.`),
+
   /** "today", "yesterday", "5 days ago", or the date. */
   when(at, now = Date.now(), locale = undefined) {
     const day = (t) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
@@ -180,7 +185,8 @@ else window.Playlists = (() => {
   function under(e) {
     const sub = make('span', 't2 libsub'), two = e.kind === 'mix' || !!e.twin;
     sub.append(...(e.kind === 'sp' ? ['sp', ...(two ? ['yt'] : [])] : ['yt', ...(two ? ['sp'] : [])]).map((s) => markOf[s]()));
-    const counted = e.auto ? 'Updates by itself' : e.dj ? 'Spotify picks the songs' : e.count ? songsText(e.count) + (e.twin ? ', on both services' : '') : e.twin ? 'On both services' : '';
+    const nothing = e.kind === 'mix' ? 'No songs yet' : e.kind === 'sp' ? 'Playlist' : '';
+    const counted = e.auto ? 'Updates by itself' : e.dj ? 'Spotify picks the songs' : e.count ? songsText(e.count) + (e.twin ? ', on both services' : '') : e.twin ? 'On both services' : nothing;
     const text = make('span', '', counted || (e.item && e.item.subtitle) || '');
     if (counted) text.dataset.tr = ''; // (the app's words; else it's YouTube's own line)
     sub.append(text);
@@ -321,14 +327,16 @@ else window.Playlists = (() => {
     const spWhy = chip === 'all' && spotify && !words.length && !g.spotify.length && !there.some((e) => e.kind === 'sp') ? SpLists.why() : null;
     put($('libSpotify'), g.spotify.map((e) => node(e, 'card')));
     $('libSpotifyWrap').hidden = !g.spotify.length && !spWhy;
-    $('libSpotifyWhy').replaceChildren(...(spWhy ? [spWhy] : []));
+    // (Sorted by songs, those Spotify gave no number for stand last, and it's said why.)
+    const unsaid = sort === 'songs' ? M.uncounted([...g.pinned, ...g.rest, ...g.spotify]) : 0;
+    $('libSpotifyWhy').replaceChildren(...(spWhy ? [spWhy] : unsaid && g.spotify.length ? [make('p', 'note', M.uncountedSays(unsaid))] : []));
 
     const none = !waiting && !g.pinned.length && !g.rest.length && (words.length ? !g.spotify.length : true);
     const why = none ? whyNone(offline) : ytWhy && !railItems.length && chip !== 'mixed' && chip !== 'sp' ? whyNone(false) : null;
     $('libNone').hidden = !(none && words.length);
     $('libWhy').replaceChildren(...(why ? [why] : []));
     // (What's missing for "On repeat" to show, said where mixed playlists are looked for.)
-    const hint = chip === 'mixed' && !words.length && !Mixes.shown().some((m) => m.auto) ? OnRepeat.missing() : '';
+    const hint = chip === 'mixed' && !words.length && !Mixes.shown().some((m) => m.auto) ? OnRepeat.missing() : unsaid && !g.spotify.length ? M.uncountedSays(unsaid) : '';
     $('libHint').hidden = !hint;
     $('libHint').textContent = hint;
     $('libDownloads').hidden = chip !== 'downloaded' || none;

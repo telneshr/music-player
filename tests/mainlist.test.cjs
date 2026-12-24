@@ -129,7 +129,7 @@ async function page({ choice = { key: 'yt:PLmain', name: 'Main' }, saved = {}, l
     PlLink: { homeSongs: async (id) => { asked.push('sp:' + id); return { ok: false }; } },
     SpPageModel: require(path.join(ui, 'sppage.js')),
     spotifyHomeLists: () => (spotifyOn ? [{ id: DJ, name: 'DJ' }, { id: LIST, name: 'Road trip' }] : []), isSpotifyDj: (id) => id.startsWith('37i9dQZF1EYkqdzj'),
-    keptTwin: () => null, dropSpotifyAsk() { sent.push(['drop']); }, spotifyAsk: null,
+    noteSpotifyCounts() {}, keptTwin: () => null, dropSpotifyAsk() { sent.push(['drop']); }, spotifyAsk: null,
     current: screen, offline: false, state: {}, lastStateSeen: { signedIn: true }, toast: (t) => toasts.push(t),
   });
   context.window = context;

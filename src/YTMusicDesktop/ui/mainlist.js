@@ -132,7 +132,9 @@ else window.MainList = (() => {
   const write = (fn) => { if (db && !testCopy) try { fn(db.transaction(STORE, 'readwrite').objectStore(STORE)); } catch { /* only kept until telnes closes */ } };
   /** A Spotify playlist was read, for its page, a row on Home or from here (pllink.js: homeSongs). */
   function keep(id, songs) {
-    if (!choice || !Array.isArray(songs)) return;
+    if (!Array.isArray(songs)) return;
+    noteSpotifyCounts(new Map([[id, songs.filter((x) => x.id && x.title).length]]));
+    if (!choice) return;
     const entry = { at: Date.now(), songs: songs.filter((x) => x.id && x.title).map((x) => ({ id: x.id, title: x.title, artist: x.artist || '', albumId: x.albumId || '', dur: x.dur || 0 })) };
     spotify.set(id, entry);
     write((s) => s.put(entry, id));
@@ -448,8 +450,10 @@ else window.MainList = (() => {
   loaded.then(() => { showStatus(); setTimeout(warm, 5000); setTimeout(tidy, 5 * MIN); });
   setInterval(tick, TICK);
   /** Spotify's playlists as they're kept here, for a copy to find its songs in (plcopy.js). */
+  /** How many songs each of them has: playlist id -> number. */
+  const countsKept = async () => { await loaded; return new Map([...spotify].map(([id, l]) => [id, l.songs.length])); };
   const keptSpotify = async () => { await loaded; return [...spotify.values()]; };
   /** The songs of one of them, or null. */
   const songsKept = async (id) => { await loaded; const l = spotify.get(id); return l ? l.songs : null; };
-  return { takesItem, takesSpotify, single, fromSearch, asIs, onPlayed, onSend, keep, keptSpotify, songsKept, showSetting, get choice() { return choice; } };
+  return { takesItem, takesSpotify, single, fromSearch, asIs, onPlayed, onSend, keep, countsKept, keptSpotify, songsKept, showSetting, get choice() { return choice; } };
 })();

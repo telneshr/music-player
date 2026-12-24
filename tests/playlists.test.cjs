@@ -25,6 +25,28 @@ test('by name (numbers as numbers, any case), and by how many songs', () => {
   assert.equal(keys(M.order(list, { sort: 'songs' })), 'l:2 l:1 l:3');
 });
 
+test('by songs, a Spotify playlist with no known number comes last, and is counted for the line that says so', () => {
+  const list = [e('sp:x'), e('l:1', { count: 3 }), e('sp:y', { count: 40 }), e('sp:dj', { dj: true }), e('m:empty')];
+  assert.equal(keys(M.order(list, { sort: 'songs' })), 'sp:y l:1 sp:x sp:dj m:empty');
+  assert.equal(M.uncounted(list), 1);
+  assert.match(M.uncountedSays(1), /one of these has, so it comes last/);
+  assert.match(M.uncountedSays(4), /4 of these have, so they come last/);
+});
+
+test('how many songs a Spotify playlist has is remembered from a full reading, and kept until another number comes', () => {
+  const src = fs.readFileSync(path.join(root, 'ui/app.js'), 'utf8').replace(/\r\n/g, '\n');
+  const code = src.slice(src.indexOf('const hadCount ='), src.indexOf('function refreshHomeSpotify()'));
+  const saved = [], homeSpotify = { lists: [{ id: 'a', count: 0 }, { id: 'b', count: 7 }] };
+  let drawn = 0;
+  const { hadCount, noteSpotifyCounts } = new Function('homeSpotify', 'store', 'Playlists', code + ' return { hadCount, noteSpotifyCounts };')(homeSpotify, (k) => saved.push(k), { render: () => drawn++ });
+  noteSpotifyCounts(new Map([['a', 0], ['z', 9], ['b', 7]]));
+  assert.deepEqual([hadCount('a'), hadCount('b'), hadCount('z'), drawn, saved.length], [0, 7, 0, 0, 0]);
+  noteSpotifyCounts(new Map([['a', 12], ['b', 5]]), true); // (kept from an older reading: only where nothing is known)
+  assert.deepEqual([hadCount('a'), hadCount('b'), drawn, saved.length], [12, 7, 1, 1]);
+  noteSpotifyCounts(new Map([['b', 8]]));
+  assert.equal(hadCount('b'), 8);
+});
+
 test('back from a playlist nothing has moved; a new one goes first', () => {
   const list = [e('l:a'), e('l:b'), e('l:new')];
   assert.equal(keys(M.order(list, { heard: { 'l:b': 5 }, was: ['l:a', 'l:gone', 'l:b'] })), 'l:new l:a l:b');

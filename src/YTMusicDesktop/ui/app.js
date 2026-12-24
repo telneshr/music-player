@@ -3195,6 +3195,21 @@ const SP_HOME_V = 4; // (lists kept before 4 are short and have no covers: asked
 let homeSpotify = stored('homeSpotify', { at: 0, lists: [] });
 let spHomeAsking = false, spHomeTried = 0, spHomeEarly = 0, spHomeWhy = '';
 const spotifyHomeLists = () => ($('spotifyOn').checked && homeSpotify && Array.isArray(homeSpotify.lists) ? homeSpotify.lists : []);
+// How many songs one has: Spotify's page doesn't say in its list, so telnes remembers it from the last time the whole
+// playlist was read (its own page, a row on Home). 0: not known.
+const hadCount = (id) => ((homeSpotify.lists || []).find((p) => p.id === id) || {}).count || 0;
+function noteSpotifyCounts(counts, onlyMissing = false) {
+  let changed = false;
+  for (const p of homeSpotify.lists || []) {
+    const n = counts.get(p.id);
+    if (!n || n === p.count || (onlyMissing && p.count)) continue;
+    p.count = n;
+    changed = true;
+  }
+  if (!changed) return;
+  store('homeSpotify', homeSpotify);
+  Playlists.render();
+}
 function refreshHomeSpotify() {
   if (spHomeAsking || offline || typeof PlLink === 'undefined' || !$('spotifyOn').checked) return;
   const now = Date.now();
@@ -3209,11 +3224,12 @@ function refreshHomeSpotify() {
       return;
     }
     const lists = r.lists.filter((p) => /^[A-Za-z0-9]{22}$/.test(String(p.id)) && typeof p.name === 'string' && p.name && p.name.length <= 150).slice(0, 200)
-      .map((p) => ({ id: p.id, name: p.name, art: safeArt(p.art) || '', count: Number(p.count) || 0 }));
+      .map((p) => ({ id: p.id, name: p.name, art: safeArt(p.art) || '', count: Number(p.count) || hadCount(p.id) }));
     homeSpotify = { v: SP_HOME_V, at: Date.now(), lists };
     store('homeSpotify', homeSpotify);
     Playlists.drawBar();
     renderHomeLocal();
+    if (typeof MainList !== 'undefined') MainList.countsKept().then((counts) => noteSpotifyCounts(counts, true));
   }).catch(() => {}).finally(() => { spHomeAsking = false; SpLists.render(); });
 }
 // What the Playlists page says about them (splists.js).
