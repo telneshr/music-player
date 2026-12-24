@@ -764,6 +764,8 @@ img[src$="/sddefault.jpg"] { object-view-box: inset(12.5% 0); }
 #view-artist .rows .thumb { width: 60px; height: 60px; }
 
 /* ---------- full-screen lyrics ---------- */
+/* (Nothing is seen while the window changes: goFullScreen in app.js.) */
+.fullswap body, .fullswap dialog { opacity: 0; }
 .tabend { margin-left: auto; }
 .bigbar { display: none; }
 .biglyrics .topbar, .biglyrics .rail, .biglyrics .npl, .biglyrics .tabs, .biglyrics #lyricTools { display: none; }

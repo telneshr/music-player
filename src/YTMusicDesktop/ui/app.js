@@ -4549,6 +4549,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'state') { applyState(m); Eq.check(m.eq); }
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'volume') knowVolume(m.value);
+  else if (m.type === 'fullScreen') { if (fullSettled) fullSettled(m.on); }
   else if (m.type === 'uiSize') { Size.take(m); Welcome.refresh(); }
   else if (m.type === 'account') Welcome.take(m); // (who is signed in, and whether the welcome is due)
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
@@ -4880,18 +4881,48 @@ function setBigLyrics(on) {
     if (visTab === 'queue' || (bigBoth && !autoVis)) showTab('lyrics');
   } else if (bigBoth && tabBeforeBig === 'vis') showTab('vis');
   document.body.classList.toggle('biglyrics', on);
-  Motion.fade($('view-playing'), 320);
   lyricsOrVis();
   showBigMode();
-  send('fullscreen', on ? 1 : 0);
+  goFullScreen(on);
   const win = lyricsFrame.contentWindow, doc = lyricsFrame.contentDocument;
   if (doc && doc.documentElement) {
     doc.documentElement.style.setProperty('--scale', on ? BIG_SCALE : '1');
     doc.documentElement.classList.toggle('big', on);
   }
-  // The new sizes settle after the window has changed, and the lyrics measure their lines again then.
-  setTimeout(() => win && win.dispatchEvent(new Event('resize')), 350);
   wakeBigBar();
+}
+
+// The window goes full screen, or back, while nothing is drawn: the page would be seen at its old size in the new
+// window first, and its parts would jump to their places (2026-12-24). Then all of it fades in, in place.
+let fullTurn = 0, fullSettled = null;
+function goFullScreen(on) {
+  const turn = ++fullTurn, root = document.documentElement;
+  let sent = false;
+  const go = () => { if (!sent && turn === fullTurn) { sent = true; send('fullscreen', on ? 1 : 0); } };
+  const show = () => {
+    if (turn !== fullTurn || !fullSettled) return;
+    fullSettled = null;
+    // The lyrics measure their lines again at the size they have now.
+    if (lyricsFrame.contentWindow) lyricsFrame.contentWindow.dispatchEvent(new Event('resize'));
+    root.classList.remove('fullswap');
+    Motion.wake(document.body);
+  };
+  fullSettled = (now) => {
+    if (now !== on) return;
+    // (The new size reaches the page a moment after the window has it: until it stays the same for three pictures.)
+    let last = '', same = 0;
+    const look = () => {
+      const size = [innerWidth, innerHeight, devicePixelRatio].join();
+      same = size === last ? same + 1 : 0;
+      last = size;
+      if (same > 2) show(); else requestAnimationFrame(look);
+    };
+    look();
+  };
+  root.classList.add('fullswap');
+  // (Once the empty page has been drawn. A page nobody sees draws nothing, and never waits.)
+  if (document.hidden) go(); else requestAnimationFrame(() => requestAnimationFrame(go));
+  setTimeout(() => { go(); setTimeout(show, 600); }, 200);
 }
 
 // The controls step aside while the lyrics play, and come back when the mouse moves.

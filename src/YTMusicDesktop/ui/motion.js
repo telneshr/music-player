@@ -51,6 +51,8 @@ const Motion = (() => {
     return left.some((f) => Object.keys(f).some((k) => k !== 'offset')) ? left : null;
   }
   const fade = (el, duration = SOFT) => play(el, FADE, { duration, easing: 'ease' });
+  // The whole window, drawn again after going full screen or back (a whole screen: see `play`).
+  const wake = (el) => play(el, FADE, { duration: PAGE, easing: 'ease' }, null, true);
   // The same place with something else in it (a filter, another period): not from nothing, or the page would blink.
   const refresh = (el) => play(el, [{ opacity: .4 }, { opacity: 1 }], { duration: SOFT, easing: 'ease' });
 
@@ -419,7 +421,7 @@ const Motion = (() => {
 
   gate();
   return {
-    calm, get off() { return off(); }, screen, settle, inSight, snapshot, pressedCover, findCover, connect, list, leaving, drag, fade, refresh, reveal, cover, song, lit, glide, pop, turn, ripple, rise, room,
+    calm, get off() { return off(); }, screen, settle, inSight, snapshot, pressedCover, findCover, connect, list, leaving, drag, fade, wake, refresh, reveal, cover, song, lit, glide, pop, turn, ripple, rise, room,
     setOn(v) { on = !!v; gate(); },
     setLight(v) { light = !!v; gate(); },
   };

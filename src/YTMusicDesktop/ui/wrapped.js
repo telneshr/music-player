@@ -309,7 +309,7 @@ const Wrapped = (() => {
   function setFull(on) {
     if (on === full) return;
     full = on;
-    send('fullscreen', on ? 1 : 0);
+    goFullScreen(on);
     setIcon(fullB.querySelector('svg'), on ? 'fullscreen-exit' : 'fullscreen');
     fullB.title = on ? 'Leave full screen' : 'Full screen';
     fullB.setAttribute('aria-label', fullB.title);

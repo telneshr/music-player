@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 
 namespace YTMusicDesktop;
 
@@ -8,7 +10,8 @@ namespace YTMusicDesktop;
 // In one step each way, the window going straight from the place it has to the whole screen and back. (It used to be made
 // small, lose its border and be maximized again, as WPF only covers the taskbar then: with Windows' own title bar and its
 // minimize and maximize animations in between, that was seen as the window shrinking first. 2026-12-24)
-// Its frame is taken off and the window laid over the screen by hand, so for WPF it stays as large as it was: maximized or not.
+// The page shows nothing meanwhile (goFullScreen in app.js): it's told here when the window has its new size, and the
+// interface with it. Its frame is taken off and the window laid over the screen by hand, so for WPF it stays as large as it was: maximized or not.
 public partial class MainWindow
 {
     bool fullScreen, maximizedBeforeFullScreen;
@@ -19,11 +22,56 @@ public partial class MainWindow
     void SetFullScreen(bool on)
     {
 #if DEBUG
-        if (probeDir != null && !Environment.GetCommandLineArgs().Contains("--visible")) return; // the test copy stays off-screen
+        if (probeDir != null && !Environment.GetCommandLineArgs().Contains("--visible")) { TellFullScreen(on); return; } // the test copy stays off-screen
 #endif
-        if (on == fullScreen) return;
-        if (on) GoFullScreen(); else LeaveFullScreen();
-        UpdateOwnBar();
+        if (on != fullScreen)
+        {
+            if (on) GoFullScreen(); else LeaveFullScreen();
+            UpdateOwnBar();
+        }
+        // (After the layout this brings, and the interface's size for it: UiZoom.cs.)
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => TellFullScreen(on));
+    }
+
+    void TellFullScreen(bool on)
+    {
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "fullScreen", on }));
+    }
+
+    // Windows takes its taskbar away once it has noticed a full-screen window by itself, up to seconds later. It's told
+    // at once, and until it has listened the window lies over the taskbar: no longer than that, nor over a window the
+    // person goes to meanwhile.
+    ITaskbarList2? taskbar;
+    DispatcherTimer? overTaskbar;
+
+    void TellTaskbar(bool full)
+    {
+        try
+        {
+            if (taskbar == null) { taskbar = (ITaskbarList2)new TaskbarList(); taskbar.HrInit(); }
+            taskbar.MarkFullscreenWindow(Hwnd, full);
+        }
+        catch (Exception e) when (e is COMException or InvalidCastException) { taskbar = null; Log("taskbar not told " + e.GetType().Name); }
+    }
+
+    void OverTaskbar()
+    {
+        if (overTaskbar == null)
+        {
+            overTaskbar = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            overTaskbar.Tick += (_, _) => NotOverTaskbar();
+            Deactivated += (_, _) => NotOverTaskbar();
+        }
+        overTaskbar.Stop();
+        overTaskbar.Start();
+        SetWindowPos(Hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    void NotOverTaskbar()
+    {
+        if (overTaskbar is not { IsEnabled: true }) return;
+        overTaskbar.Stop();
+        SetWindowPos(Hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
     void GoFullScreen()
@@ -39,7 +87,9 @@ public partial class MainWindow
         ownBar = false; // (with the frame, in the one step below: UpdateOwnBar by itself would bring Windows' title bar first)
         SetWindowLongPtr(hwnd, GWL_STYLE, styleBeforeFullScreen & ~(nint)(WS_CAPTION | WS_THICKFRAME));
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, exStyleBeforeFullScreen & ~(nint)(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE));
+        TellTaskbar(true);
         CoverScreen();
+        OverTaskbar();
         StateChanged += CoverAgain;
         HwndSource.FromHwnd(hwnd)?.AddHook(OnFullScreenMessage);
     }
@@ -50,6 +100,8 @@ public partial class MainWindow
         StateChanged -= CoverAgain;
         HwndSource.FromHwnd(hwnd)?.RemoveHook(OnFullScreenMessage);
         fullScreen = false;
+        NotOverTaskbar();
+        TellTaskbar(false);
         ownBar = !(pageOpen && stateKnown); // (as UpdateOwnBar has it)
         // (Only what was taken off comes back: the window may have been maximized or minimized meanwhile.)
         const nint frame = WS_CAPTION | WS_THICKFRAME;
@@ -86,6 +138,19 @@ public partial class MainWindow
         return IntPtr.Zero;
     }
 
+    [ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090")] class TaskbarList { }
+    [ComImport, Guid("602D4995-B13A-429b-A66E-1935E44F4317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ITaskbarList2
+    {
+        void HrInit();
+        void AddTab(IntPtr hwnd);
+        void DeleteTab(IntPtr hwnd);
+        void ActivateTab(IntPtr hwnd);
+        void SetActiveAlt(IntPtr hwnd);
+        void MarkFullscreenWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool full);
+    }
+
+    static readonly IntPtr HWND_TOPMOST = -1, HWND_NOTOPMOST = -2;
     struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public int dwFlags; }
 
     const int GWL_STYLE = -16, GWL_EXSTYLE = -20, WM_DISPLAYCHANGE = 0x7E;
