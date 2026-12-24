@@ -162,7 +162,7 @@ else window.SpPage = (() => {
   function play(item, i, shuffle) {
     const kept = lists.get(item.sp), x = kept && kept.songs[i];
     if (!x) return;
-    if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so this song can\'t play.'); return; }
+    if (!$('spotifyOn').checked || offline) { toast(noSpotify('this song can\'t play')); return; }
     if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
     dropSpotifyAsk();
     asked = { id: item.sp, title: x.title };

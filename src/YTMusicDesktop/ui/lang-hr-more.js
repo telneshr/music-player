@@ -282,6 +282,14 @@
     // (a Spotify playlist's page in telnes: sppage.js)
     'Open in Spotify': 'Otvori na Spotifyju',
     'You\'re offline': 'Nema internetske veze',
+    'You\'re offline, so this song can\'t play.': 'Nema internetske veze pa se ova pjesma ne može pustiti.',
+    'You\'re offline, so this playlist can\'t open.': 'Nema internetske veze pa se ova playlista ne može otvoriti.',
+    'You\'re offline, so the playlist stops here.': 'Nema internetske veze pa playlista ovdje staje.',
+    'YouTube Music didn\'t answer the search, so the playlist stops here. Try again in a moment.': 'YouTube Music nije odgovorio na pretragu pa playlista ovdje staje. Pokušaj ponovno za koji trenutak.',
+    'Spotify couldn\'t start this song. Looking for it on YouTube Music…': 'Spotify nije mogao pokrenuti ovu pjesmu. Tražim je na YouTube Musicu…',
+    'Spotify couldn\'t start this song, and YouTube Music didn\'t answer the search. Try playing it again.': 'Spotify nije mogao pokrenuti ovu pjesmu, a YouTube Music nije odgovorio na pretragu. Pokušaj je ponovno pustiti.',
+    'Spotify couldn\'t start this song, and it wasn\'t found on YouTube Music. Try playing it again.': 'Spotify nije mogao pokrenuti ovu pjesmu, a na YouTube Musicu nije pronađena. Pokušaj je ponovno pustiti.',
+    'Spotify couldn\'t start this song, so it plays from YouTube Music.': 'Spotify nije mogao pokrenuti ovu pjesmu pa svira s YouTube Musica.',
     'Spotify isn\'t on, so this song can\'t play.': 'Spotify nije uključen, pa ova pjesma ne može svirati.',
     'Spotify playlist': 'Spotify playlista',
     'Songs you add to this playlist on Spotify show up here.': 'Ovdje se prikazuju pjesme koje dodaš u ovu playlistu na Spotifyju.',
@@ -470,7 +478,9 @@
     [/^Made ([\s\S]+) on YouTube Music\. Only you can see it\.$/, (m, n) => 'Napravljeno na YouTube Musicu: ' + n + '. Vidiš je samo ti.'],
     [/^Renamed to ([\s\S]+)$/, (m, n) => 'Novi naziv: ' + n],
     [/^· (\d+) plays? · (.+)$/, (m, n, t) => '· ' + count(n, 'slušanje', 'slušanja', 'slušanja') + ' · ' + t],
+    [/^Spotify isn't on, so (.+) can't continue\.$/, (m, t) => 'Spotify nije uključen pa se pjesma ' + t + ' ne može nastaviti.'],
+    [/^You're offline, so (.+) can't continue\.$/, (m, t) => 'Nema internetske veze pa se pjesma ' + t + ' ne može nastaviti.'],
     [/^(\d+) plays?$/, (m, n) => count(n, 'slušanje', 'slušanja', 'slušanja')],
-    [/^Your own plays, counted by telnes(?: since (.+))?$/, (m, day) => 'Tvoja slušanja, kako ih telnes broji' + (day ? ' od ' + day : '')],
+    [/^Your own plays, counted by telnes(?: since ([^.]+\.? ?[^.]*))?$/, (m, day) => 'Tvoja slušanja, kako ih telnes broji' + (day ? ' od ' + day : '')],
   );
 })();

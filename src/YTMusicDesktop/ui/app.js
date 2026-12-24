@@ -795,6 +795,8 @@ async function playTwinInstead(m) {
   toast('Spotify couldn\'t start this song, so it plays from YouTube Music.');
   send('play', 0, JSON.stringify({ watchEndpoint: twin.endpoint.watchEndpoint }));
 }
+// (Without internet "Spotify isn't on" sent people to a setting that was on.)
+const noSpotify = (what) => (offline ? `You're offline, so ${what}.` : `Spotify isn't on, so ${what}.`);
 // A song of Spotify's picked by itself (Home, the stats, Search, the one waiting to continue): when Spotify can't
 // start it, or never answers, the same song plays from YouTube Music. Nothing at all happened before (2026-12-24).
 let spotifyDirect = null, askingSpotify = false, twinTurn = 0;
@@ -965,7 +967,7 @@ function resumeNow() {
   // A Spotify song starts again from its album's page (as a mixed playlist's do), then goes to its place.
   const sp = lastSong.source === 'spotify' && String(lastSong.id).match(/^sp:([A-Za-z0-9]{22}):(.+)$/);
   if (sp) {
-    if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so ' + lastSong.title + ' can\'t continue.'); resumeStarted = false; resumeTo = null; return; }
+    if (!$('spotifyOn').checked || offline) { toast(noSpotify(lastSong.title + ' can\'t continue')); resumeStarted = false; resumeTo = null; return; }
     if (spotifyHolds()) { send('spotifyResume'); return; }
     startOnSpotify(JSON.stringify({ album: sp[1], track: '', title: sp[2] }), lastSong);
     return;
@@ -3126,7 +3128,7 @@ const songsText = (n) => (n === 1 ? '1 song' : `${n} songs`);
 function playSpotifyId(x) {
   const sp = /^sp:([A-Za-z0-9]{22}):(.+)$/.exec(String(x.id));
   if (!sp) return;
-  if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so this song can\'t play.'); return; }
+  if (!$('spotifyOn').checked || offline) { toast(noSpotify('this song can\'t play')); return; }
   if (MainList.takesSpotify({ albumId: sp[1], title: sp[2], artist: x.artist }, () => playSpotifyId(x))) return;
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   startOnSpotify(SongRadio.ask({ album: sp[1], track: '', title: sp[2] }, SongRadio.wanted()), { id: x.id, title: sp[2], artist: x.artist || '', dur: x.dur || 0 });
@@ -3346,11 +3348,11 @@ function askSpotifyListsAgain() {
 }
 // A Spotify playlist on Spotify's own page: the DJ, and "Open in Spotify". The others open in telnes (sppage.js).
 function openSpotifyList(id) {
-  if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so this playlist can\'t open.'); return; }
+  if (!$('spotifyOn').checked || offline) { toast(noSpotify('this playlist can\'t open')); return; }
   send('spotifyList', 0, JSON.stringify({ playlist: id }));
 }
 function playSpotifyTrack(x) {
-  if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so this song can\'t play.'); return; }
+  if (!$('spotifyOn').checked || offline) { toast(noSpotify('this song can\'t play')); return; }
   if (MainList.takesSpotify(x, () => playSpotifyTrack(x))) return;
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   startOnSpotify(SongRadio.ask({ album: x.albumId, track: x.id, title: x.title }, SongRadio.wanted(x)), { id: `sp:${x.albumId}:${x.title}`, title: x.title, artist: x.artist || '', dur: x.dur || 0 });
