@@ -168,6 +168,14 @@ public partial class MainWindow : Window
         player.NavigationCompleted += (_, e) => OnPageLoaded(player, e); // (Google may ask about cookies first)
         player.SourceChanged += (_, _) => ShowSignBar();
         await StartUi(moving);
+        // (If the interface never says it's there, a newer telnes still comes: it may be what puts that right.)
+        _ = Dispatcher.BeginInvoke(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(90));
+            if (updateTimerOn || quitting) return;
+            NoteProblem("the interface never said it was ready");
+            StartUpdateChecks();
+        });
         player.Navigate(Home);
         if (OwnScreensFirst) ShowPage(false);
         await StartSpotify(env);
@@ -607,7 +615,7 @@ public partial class MainWindow : Window
                 SendAdblock();
                 SendDevMode();
                 SendUpdate();
-                if (!updateTimerOn) { updateTimerOn = true; StartUpdateChecks(); }
+                StartUpdateChecks();
                 SendStartup();
                 SendSpotify();
                 SendAccount();
@@ -1751,6 +1759,8 @@ public partial class MainWindow : Window
 
     void StartUpdateChecks()
     {
+        if (updateTimerOn) return;
+        updateTimerOn = true;
 #if DEBUG
         if (UpdateFeed == null) return;
 #endif
