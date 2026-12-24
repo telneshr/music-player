@@ -10,7 +10,7 @@
   /* ---------- search ---------- */
   .searchlay { grid-template-columns: 400px minmax(0, 1fr); }
   /* (Two columns once there are enough songs to stand as high as the card beside them: search.js asks for more.) */
-  #view-search .tracks:has(> :nth-child(9)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; align-items: start; }
+  #view-search .tracks:has(> :nth-child(9)), #view-downloads .dlsongs:has(> :nth-child(3)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; align-items: start; }
 
   /* ---------- stats ---------- */
   .statgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
