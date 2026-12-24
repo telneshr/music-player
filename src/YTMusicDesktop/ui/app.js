@@ -2635,7 +2635,7 @@ function saveSection(ctx, kind) {
     // One muted line, with a way to try again when that makes sense.
     note(text, retry, ...before) {
       const p = make('p', 'spnote', text);
-      if (retry) { const t = make('button', 'textbtn', 'Try again'); t.type = 'button'; t.addEventListener('click', retry); p.append(t); }
+      if (retry) { const t = make('button', 'textbtn', retry.label || 'Try again'); t.type = 'button'; t.addEventListener('click', retry); p.append(t); }
       put(...before, p);
     },
   };
@@ -2645,6 +2645,7 @@ function saveSection(ctx, kind) {
 // song: { videoId, title, artist, own }; own: the song playing here, whose Liked Music is the player's own heart.
 async function loadYtSection(ctx, sec, song) {
   const { videoId, title, artist } = song;
+  if (Welcome.missing()) { sec.note('Sign in to YouTube Music to save songs there.', Object.assign(() => { closeSavePop(false); Welcome.signIn('youtube'); }, { label: 'Sign in' })); return; }
   let liked = null;
   if (song.own) {
     liked = saveRow(ctx, 'Liked Music', !!state.liked, async (want) => {

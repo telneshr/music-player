@@ -30,6 +30,9 @@
     'Welcome': 'Dobrodošlica',
     'The first steps again: your music services, signing in and a first song.': 'Prvi koraci ponovno: tvoje glazbene usluge, prijava i prva pjesma.',
     'Show it': 'Pokaži',
+    'Opens by the clock, without its window.': 'Otvara se pokraj sata, bez prozora.',
+    'Sign in to YouTube Music to save songs there.': 'Prijavi se na YouTube Music da tamo spremaš pjesme.',
+    'Sign in to YouTube Music first. A mixed playlist works without an account.': 'Prvo se prijavi na YouTube Music. Miješana playlista radi i bez računa.',
     // Empty screens
     'Search for a song, press it, and it plays.': 'Potraži pjesmu, klikni je i svira.',
     'Sign in to YouTube Music and yours show up here. You can also make one just in telnes.': 'Prijavi se na YouTube Music i tvoje će biti ovdje. Možeš je napraviti i samo u telnesu.',

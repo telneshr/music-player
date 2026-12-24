@@ -401,6 +401,7 @@ else window.Playlists = (() => {
   const refused = { ok: false };
   const mayChange = (name) => !testCopy || String(name).toLowerCase().startsWith('telnes link test'); // (a test copy changes no real playlist)
   function newYouTube() {
+    if (Welcome.missing()) { toast('Sign in to YouTube Music first. A mixed playlist works without an account.'); return; }
     Mixes.askName('New playlist on YouTube Music', '', async (name) => {
       const r = mayChange(name) ? await act({ kind: 'create', title: name }) : refused;
       if (!r.ok) { toast('YouTube didn\'t accept this, so nothing changed. Try again in a moment.'); return; }
