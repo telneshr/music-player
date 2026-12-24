@@ -28,8 +28,8 @@ const Theme = (() => {
     const doc = lyricsFrame.contentDocument;
     if (doc && doc.documentElement) doc.documentElement.style.setProperty('--fill', wordColour());
     SeekBar.refresh();
-    // (The mini player takes the seek bar's look with the colours.)
-    const message = JSON.stringify({ type: 'theme', bg: t.bg, panel: t.panel, raise: t.raise, accent, bar: stored('barStyle', 'line') });
+    // (The mini player takes the seek bar's look with the colours, and whether anything moves.)
+    const message = JSON.stringify({ type: 'theme', bg: t.bg, panel: t.panel, raise: t.raise, accent, bar: stored('barStyle', 'line'), still: Motion.off });
     if (message !== sent) { sent = message; send('setTheme', 0, message); }
   }
 

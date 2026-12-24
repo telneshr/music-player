@@ -1,0 +1,34 @@
+/* How telnes moves: a few durations and one curve for everything (the script's part, motion.js, has the same),
+   the calmer versions of what styles.css moves, and what goes away softly instead of at once.
+   Short, small, no bounce, no loops. This sheet comes last, so it has the last word on movement. */
+:root {
+  --quick: 140ms; /* a small answer: an icon, something going away */
+  --soft: 200ms; /* menus and rows */
+  --page: 240ms; /* a screen, a dialog */
+  /* What used to spring past its mark now settles on it. */
+  --spring-fast: var(--ease); --spring: var(--ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app { animation-duration: var(--page); }
+  .nav.on .ic { animation-duration: var(--soft); }
+  [data-iplay], [data-ipause], #iplay, #ipause, .addrow .t2 .ic { animation: settle var(--quick) ease; }
+  .saverow.flip .tick { animation: settle var(--soft) var(--ease); }
+  .menu { animation: menuin var(--soft) var(--ease), fadein var(--quick) ease; }
+  .editor[open] { animation: dialogin var(--page) var(--ease), fadein var(--soft) ease; }
+  .editor[open]::backdrop { animation: fadein var(--soft) ease; }
+  .statbar { animation-duration: var(--page); }
+  .ambient, .ambientveil { transition-duration: .4s; }
+
+  /* Menus, lists of choices and windows fade away. They are closed at once all the same: what fades can't be
+     clicked or typed in, and the click goes to what's behind it. */
+  .menu, .savepop, .choicelist, .sleeppop, .editor, .editor::backdrop {
+    transition: opacity var(--quick) ease, display var(--quick) allow-discrete, overlay var(--quick) allow-discrete;
+  }
+  :is(.menu, .savepop)[hidden], :is(.choicelist, .sleeppop):not(:popover-open), .editor:not([open]) { opacity: 0; pointer-events: none; interactivity: inert; }
+  .editor:not([open])::backdrop { opacity: 0; pointer-events: none; }
+}
+@keyframes settle { from { scale: .8; opacity: .4; } }
+
+/* Settings > Animations off, Windows' "Animation effects" off, or a game running (motion.js says which). */
+.nomotion, .nomotion *, .nomotion *::before, .nomotion *::after, .nomotion *::backdrop { animation: none !important; transition: none !important; }

@@ -247,7 +247,7 @@ const Wrapped = (() => {
   }
 
   // ---------- the window ----------
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const calm = Motion.calm;
   const win = make('dialog', 'wr');
   win.id = 'wrapped';
   win.tabIndex = -1;

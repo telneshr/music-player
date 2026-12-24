@@ -68,8 +68,10 @@ async function showNowCover(art) {
   all('[data-noart]').forEach((e) => { e.hidden = !!art; });
   if (!art) return;
   const paint = (src) => {
-    all('[data-art]').forEach((e) => { e.src = src; });
-    if (art !== coverMoved) { coverMoved = art; Motion.cover(all('[data-art]')); } // (not again when the big picture replaces the small one)
+    const imgs = all('[data-art]'), set = () => imgs.forEach((e) => { e.src = src; });
+    if (art === coverMoved) { set(); return; } // (not again when the big picture replaces the small one)
+    coverMoved = art;
+    Motion.cover(imgs, set, CrateModel.spotifyArt(art));
   };
   const big = nowCoverUrl(art), cover = fetchNowCover(big);
   cover.loaded.then(prepareNextCover);
@@ -208,7 +210,7 @@ const SpotifyCovers = {
 };
 
 // (aiFirst: 1.2.0 kept only whether Mistral goes first.)
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), homeCovers: stored('homeCovers', 'next'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), aiFirst: stored('aiFirst', stored('mistralFirst', false) === true ? 'mistral' : 'gemini'), checkStyle: stored('checkStyle', 'tile'), devMode: false };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), homeCovers: stored('homeCovers', 'next'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), animations: stored('animations', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), aiFirst: stored('aiFirst', stored('mistralFirst', false) === true ? 'mistral' : 'gemini'), checkStyle: stored('checkStyle', 'tile'), devMode: false };
 let telnesDeKeySet = false; // (whether telnes.de's write key is saved: it stays with the app too)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '';
@@ -3184,7 +3186,7 @@ function entryOfItem(item) {
 }
 
 // ---------- a row of square covers ----------
-const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const calmMotion = Motion.calm; // (Settings > Animations too, not only Windows' own setting)
 const SQ_GAP = 20;
 const rowWatch = new ResizeObserver((list) => list.forEach((x) => x.target.syncArrows && x.target.syncArrows()));
 
@@ -3924,6 +3926,15 @@ $('animatedCovers').addEventListener('change', () => {
   store('animatedCovers', settings.animatedCovers);
   MotionCovers.setOn(settings.animatedCovers);
 });
+// (Everything that moves in the app itself: motion.js.)
+$('animations').checked = settings.animations;
+Motion.setOn(settings.animations);
+$('animations').addEventListener('change', () => {
+  settings.animations = $('animations').checked;
+  store('animations', settings.animations);
+  Motion.setOn(settings.animations);
+  Theme.apply(); // (the mini player's too)
+});
 $('offset').value = settings.offsetMs;
 $('trLang').addEventListener('change', () => {
   settings.translateTo = $('trLang').value.trim() || 'English';
@@ -4103,7 +4114,7 @@ $('devMode').addEventListener('change', () => send('setDevMode', $('devMode').ch
 // into place in a wave from the top left, hold, then fade. Skipped when motion is reduced.
 function playDevDots() {
   return new Promise((done) => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { done(); return; }
+    if (calmMotion.matches) { done(); return; }
     const img = new Image();
     img.onerror = () => done();
     img.onload = () => {
@@ -4495,6 +4506,8 @@ window.chrome.webview.addEventListener('message', (e) => {
     // (The lyrics blur fewer lines while drawing lighter.)
     lightDrawing = !!m.light;
     MotionCovers.setLight(lightDrawing); // (no animated covers during games)
+    Motion.setLight(lightDrawing); // (nor anything else that only moves to look good)
+    Theme.apply();
     SeekBar.setSlow(lightDrawing); // (the seek bars move once a second then)
     const doc = lyricsFrame.contentDocument;
     if (doc && doc.documentElement) doc.documentElement.classList.toggle('light', lightDrawing);
@@ -4953,7 +4966,7 @@ setGo.forEach((b) => b.addEventListener('click', () => {
     setView.scrollTop = 0;
     return;
   }
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const calm = calmMotion.matches;
   // The last parts are short and can't reach the top, so the pressed one stays marked while it scrolls.
   setPinned = performance.now() + (calm ? 100 : 900);
   markSetPart(b);

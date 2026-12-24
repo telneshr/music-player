@@ -193,6 +193,8 @@
     'Off': 'Isključeno',
     'Animated covers': 'Animirane naslovnice',
     "Uses Apple Music's moving covers when there is one. Only played, never saved.": 'Koristi pokretne naslovnice iz Apple Music kad ih ima. Samo se reproduciraju, nikad ne spremaju.',
+    'Animations': 'Animacije',
+    "Pages, menus and lists move softly. Paused during games. Lyrics and visualizers aren't affected.": 'Stranice, izbornici i popisi pomiču se blago. Za vrijeme igara miruju. Na tekstove i vizualizatore ne utječe.',
     'Seek bar': 'Traka za premotavanje',
     'Line': 'Linija',
     'Wave': 'Val',

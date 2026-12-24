@@ -193,7 +193,7 @@ if (typeof module !== 'undefined') module.exports = CrateModel;
 // know it); the records behind are made here.
 const Crate = typeof document === 'undefined' ? null : (() => {
   const box = $('crate'), cap = $('crateCap'), back = $('crateBack'), front = $('heroOpen'), around = front.parentElement;
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const calm = Motion.calm;
   const sleeves = new Map(); // key → its record
   let shown = { mode: 'loading', next: '', front: null, back: [] };
   let sig = '', frontKey = '', pickArt = '', tilesAll = false, homeTimer = 0;

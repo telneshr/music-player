@@ -16,7 +16,7 @@ const safeArt = (url) => {
 };
 
 const state = { pos: 0, dur: 0, playing: false, at: 0, seeking: false, art: '' };
-let words = [], offset = 0, names = null;
+let words = [], offset = 0, names = null, still = false;
 
 function applyState(s) {
   // (When the page read the position: under load the report can arrive a moment later.)
@@ -33,7 +33,8 @@ function applyState(s) {
     $('noart').hidden = !!art;
     if (art) {
       $('art').src = art;
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('art').animate([{ opacity: .35 }, { opacity: 1 }], { duration: 420, easing: 'ease' });
+      // (A Spotify cover is never dimmed.)
+      if (!still && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches && !/scdn\.co\//.test(art)) $('art').animate([{ opacity: .35 }, { opacity: 1 }], { duration: 320, easing: 'ease' });
     }
   }
   $('toggle').setAttribute('aria-label', s.playing ? 'Pause' : 'Play');
@@ -103,6 +104,8 @@ window.chrome.webview.addEventListener('message', (e) => {
     ['bg', 'panel', 'raise', 'accent'].forEach((k) => root.setProperty('--' + k, m[k]));
     SeekBar.refresh();
     SeekBar.setStyle(m.bar);
+    still = !!m.still; // (animations are off, or a game runs: motion.js in the main window)
+    document.documentElement.classList.toggle('nomotion', still);
   }
 });
 

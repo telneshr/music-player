@@ -94,7 +94,7 @@ const WrappedDots = (() => {
   const css = (c) => `rgb(${c.map(Math.round).join(' ')})`;
 
   function engine(canvas) {
-    const g = canvas.getContext('2d'), calm = matchMedia('(prefers-reduced-motion: reduce)');
+    const g = canvas.getContext('2d'), calm = typeof Motion === 'undefined' ? matchMedia('(prefers-reduced-motion: reduce)') : Motion.calm;
     let w = 0, h = 0, dots = [], spots = [], room = null, move = null, frame = 0;
 
     const probe = document.createElement('canvas').getContext('2d');
