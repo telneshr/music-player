@@ -215,7 +215,8 @@
   /**
    * The plan for one sync.
    *   now:  { yt: [{id, setVideoId?, title, artist, album, dur}], sp: [{id, title, artist, album, dur}],
-   *           gone: [videoId] (still in the YouTube Music one, but it can't be played any more; '': one whose id isn't known) }
+   *           gone: [videoId] (still in the YouTube Music one, but it can't be played any more; '': one whose id isn't known),
+   *           nameless: how many entries of the Spotify one aren't songs telnes can name (own files, or songs Spotify took away) }
    *   link: { pairs: [[videoId, trackId]], last: { yt: [videoId], sp: [trackId] } | null,
    *           lonely: { yt: [videoId], sp: [trackId] } (looked for before, no twin), rules (which rules they were
    *           looked for with), skipped: { yt, sp } (the person said no to what was found), okayed: { remove: bool },
@@ -251,15 +252,17 @@
     if (last) {
       const ytNow = new Set([...yt.map((s) => s.id), ...gone]), spNow = new Set(sp.map((s) => s.id));
       const spById = new Map(sp.map((s) => [s.id, s])), ytById = new Map(yt.map((s) => [s.id, s]));
+      // (Another version of it is there instead: put there by the person, or YouTube Music gave the song a new id. Its twin stays.)
+      const has = { yt: new Set(pairs.map(([y]) => y)), sp: new Set(pairs.map(([, s]) => s)) };
       for (const y of last.yt || []) {
         if (ytNow.has(y)) continue;
         const twin = pairOf.yt.get(y);
-        if (twin && spById.has(twin)) removals.sp.push(spById.get(twin));
+        if (twin && spById.has(twin) && !has.sp.has(twin)) removals.sp.push(spById.get(twin));
       }
       for (const s of last.sp || []) {
         if (spNow.has(s)) continue;
         const twin = pairOf.sp.get(s);
-        if (twin && ytById.has(twin)) removals.yt.push(ytById.get(twin));
+        if (twin && ytById.has(twin) && !has.yt.has(twin)) removals.yt.push(ytById.get(twin));
       }
     }
     // (A song removed on one side is not added back from the other.)
@@ -267,8 +270,9 @@
     for (const side of ['yt', 'sp']) {
       const list = removals[side];
       // (A playlist that shows no songs at all may not have been read right, and a song that can't be played any more and
-      // has no id may be the one that looks taken away: then the person decides about each.)
-      const doubt = side === 'sp' ? !yt.length || gone.includes('') : !sp.length;
+      // has no id may be the one that looks taken away: then the person decides about each. The same with more entries on
+      // Spotify than last time that have no name.)
+      const doubt = side === 'sp' ? !yt.length || gone.includes('') : !sp.length || (now.nameless || 0) > ((last && last.nameless) || 0);
       const many = (list.length >= DELETE_GUARD || doubt) && !(link && link.okayed && link.okayed.remove);
       for (const song of list) {
         const step = { op: 'remove', side, song, because: 'removedOnOther' };
@@ -356,7 +360,7 @@
     const lonely = (side, map) => alone(side, map, p.lonely.filter((l) => l.side === side).map((l) => l.song.id)).filter((id) => !skipped[side].includes(id));
     return {
       pairs: keep,
-      last: { yt: [...new Set([...yt.keys(), ...(now.gone || []).filter((id) => id && pairs.has(id))])], sp: [...sp.keys()] },
+      last: { yt: [...new Set([...yt.keys(), ...(now.gone || []).filter((id) => id && pairs.has(id))])], sp: [...sp.keys()], ...(now.nameless ? { nameless: now.nameless } : {}) },
       lonely: { yt: lonely('yt', yt), sp: lonely('sp', sp) }, skipped, rules: RULES,
     };
   }

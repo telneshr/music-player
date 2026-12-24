@@ -341,21 +341,26 @@ public partial class MainWindow
     async Task<object> SpRead(string playlist)
     {
         var songs = new List<object>();
+        int rows = 0, total = 0;
         string? next = $"playlists/{playlist}/items?limit=100&additional_types=track";
         while (next != null && songs.Count < 5000)
         {
             using var page = await SpSend(HttpMethod.Get, next);
             if (page == null) break;
             var p = page.RootElement;
+            if (p.TryGetProperty("total", out var all) && all.ValueKind == JsonValueKind.Number) total = all.GetInt32();
             foreach (var x in p.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array ? items.EnumerateArray() : Enumerable.Empty<JsonElement>())
             {
+                rows++;
                 // (The song sits under "item" now, "track" before the 2026 changes.)
                 var t = x.TryGetProperty("item", out var it) && it.ValueKind == JsonValueKind.Object ? it : x.TryGetProperty("track", out var tr) ? tr : default;
                 if (SpSong(t) is { } s) songs.Add(s);
             }
             next = Str(p, "next") is { Length: > 0 } n && n.StartsWith(SpApiBase, StringComparison.Ordinal) ? n : null;
         }
-        return songs;
+        // (nameless: entries that aren't a song with an id and a name: files of the person's own, and songs Spotify took
+        // away. One of those mustn't look taken out of the playlist: plsync.js.)
+        return new { songs, nameless = Math.Max(rows, total) - songs.Count };
     }
 
     async Task<object> SpSearch(string q)
@@ -468,6 +473,7 @@ public partial class MainWindow
         var part = root.TryGetProperty("part", out var pt) && pt.ValueKind == JsonValueKind.True; // (a long playlist's first songs, ahead of the rest)
         var sure = root.TryGetProperty("sure", out var su) && su.ValueKind == JsonValueKind.True; // (a change Spotify showed)
         var tooLong = root.TryGetProperty("long", out var tl) && tl.ValueKind == JsonValueKind.True; // (a playlist with more rows than are read)
+        var nameless = root.TryGetProperty("nameless", out var nl) && nl.ValueKind == JsonValueKind.Number ? Math.Clamp(nl.GetInt32(), 0, 100000) : 0;
         var why = Str(root, "why"); if (why.Length > 20) why = "failed";
         if (op != "change" && !part && why != "replaced") SpRoom(false); // (a newer reading still needs the room)
         var lists = new List<object>(); var songs = new List<object>();
@@ -487,6 +493,6 @@ public partial class MainWindow
                 songs.Add(new { id, title, artist = artist.Length <= 600 ? artist : "", album = album.Length <= 300 ? album : "", albumId = SpotifyIdShape.IsMatch(albumId) ? albumId : "", dur, art = SpArt(Str(x, "art")) });
             }
         if (op == "change") Log("spotify page playlist change " + (ok ? "done" : why));
-        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spPage", op, rid, ok, part, sure, @long = tooLong, why, lists, songs }));
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spPage", op, rid, ok, part, sure, @long = tooLong, nameless, why, lists, songs }));
     }
 }

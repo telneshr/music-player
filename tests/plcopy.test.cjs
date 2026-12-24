@@ -622,7 +622,7 @@ test('a playlist too long to be read whole is said to be, and nothing is planned
 
 // Through the person's own Spotify app, which adds a hundred songs in one question.
 async function byApp(n, answer) {
-  const w = world(n), api = (q) => (q.op === 'read' ? { ok: true, data: w.sp.playlists.L.map((id) => w.sp.songs.find((s) => s.id === id)) } : q.op === 'search' ? { ok: true, data: w.sp.songs.filter((s) => q.q.startsWith(s.title)) } : answer(q, w));
+  const w = world(n), api = (q) => (q.op === 'read' ? { ok: true, data: { songs: w.sp.playlists.L.map((id) => w.sp.songs.find((s) => s.id === id)), nameless: 0 } } : q.op === 'search' ? { ok: true, data: w.sp.songs.filter((s) => q.q.startsWith(s.title)) } : answer(q, w));
   const p = await toSpotify(w, { api });
   return { w, p, link: JSON.parse(p.kept.plLinks)[0], adds: p.log.filter((x) => x[0] === 'api add').map((x) => x[1]) };
 }

@@ -250,3 +250,23 @@ test('a greyed-out song whose id isn’t known may be the one that looks taken a
   const p = P.plan({ yt: [A], sp: [A2, B2], gone: [''] }, AWAY);
   assert.deepEqual([away(p.steps), away(p.okay)], [[], ['tB']]);
 });
+
+test('another version of a song in its place, or a new id from YouTube Music: the twin isn’t taken away', () => {
+  const link = { pairs: [[A.id, A2.id], [B.id, B2.id]], last: { yt: [A.id, B.id], sp: [A2.id, B2.id] }, lonely: { yt: [], sp: [] }, rules: P.RULES };
+  for (const now of [{ yt: [{ ...A, id: 'vNew' }, B], sp: [A2, B2] }, { yt: [A, B], sp: [{ ...A2, id: 'tNew' }, B2] }]) {
+    const p = P.withTwins(P.plan(now, link), new Map());
+    assert.deepEqual([p.steps, p.okay], [[], []]);
+    // …and once it's really gone, its twin goes.
+    const later = { ...link, ...P.remember(now, p, []) }, gone = { yt: now.yt.filter((x) => x.id !== 'vNew'), sp: now.sp.filter((x) => x.id !== 'tNew') };
+    assert.deepEqual(P.plan(gone, later).steps.map((x) => [x.op, x.song.id]), [['remove', now.yt[0].id === 'vNew' ? A2.id : A.id]]);
+  }
+});
+
+test('Spotify has more entries without a name than last time: what looks taken away there waits, unticked', () => {
+  const link = { pairs: [[A.id, A2.id], [B.id, B2.id]], last: { yt: [A.id, B.id], sp: [A2.id, B2.id] }, lonely: { yt: [], sp: [] }, rules: P.RULES };
+  const p = P.plan({ yt: [A, B], sp: [B2], nameless: 1 }, link);
+  assert.deepEqual([p.steps, p.okay.map((x) => [x.op, x.side, x.song.id, x.why])], [[], [['remove', 'yt', A.id, 'manyRemoved']]]);
+  // (Files of the person's own were there last time too: they say nothing.)
+  const mem = P.remember({ yt: [A, B], sp: [A2, B2], nameless: 3 }, P.plan({ yt: [A, B], sp: [A2, B2], nameless: 3 }, link), []);
+  assert.deepEqual(P.plan({ yt: [A, B], sp: [B2], nameless: 3 }, mem).steps.map((x) => [x.op, x.side, x.song.id]), [['remove', 'yt', A.id]]);
+});

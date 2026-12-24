@@ -1063,7 +1063,7 @@
     if (box) box.scrollTop = 0;
     if (!still()) return no('replaced');
     if (missing() && songs.size < MOST) return no('slow');
-    post({ type: 'plRead', rid: c.rid, ok: true, ...(long ? { long } : {}), name: (document.querySelector('main h1') || {}).textContent || '', songs: [...songs.entries()].sort((a, b) => (a[0] > 0 && b[0] > 0 ? a[0] - b[0] : 0)).map(([, s]) => s) });
+    post({ type: 'plRead', rid: c.rid, ok: true, ...(long ? { long } : {}), nameless: Math.max(0, seen.size - songs.size), name: (document.querySelector('main h1') || {}).textContent || '', songs: [...songs.entries()].sort((a, b) => (a[0] > 0 && b[0] > 0 ? a[0] - b[0] : 0)).map(([, s]) => s) });
   };
   // The row of this very track on a page of Spotify's, as soon as it's there (and still the same a moment later: the
   // page before stays a while, and its rows go).

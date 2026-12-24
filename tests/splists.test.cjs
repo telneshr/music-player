@@ -57,7 +57,7 @@ function page({ testCopy = false, name = LIST.name, create = { ok: true, playlis
     send: (cmd, n, body) => {
       const q = body ? JSON.parse(body) : {};
       asked.push([cmd, q.op]);
-      const answer = q.op === 'status' ? { ok: true, data: { clientId: true, signedIn: true } } : q.op === 'read' ? { ok: true, data: songs } : { ok: false, why: 'failed' };
+      const answer = q.op === 'status' ? { ok: true, data: { clientId: true, signedIn: true } } : q.op === 'read' ? { ok: true, data: { songs, nameless: 0 } } : { ok: false, why: 'failed' };
       setTimeout(() => api.answer({ rid: q.rid, ...answer }), 0);
     },
     fetchData: async (q) => { const s = songs.find((x) => q.query.startsWith(x.title)); return { ok: true, shelves: [{ items: [{ id: 'v' + s.id, title: s.title, artists: [{ name: s.artist }], time: s.dur }] }] }; },

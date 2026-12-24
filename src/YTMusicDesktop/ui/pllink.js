@@ -72,11 +72,11 @@ const PlLink = (() => {
     async read(id, onPart = null) {
       if (viaApi()) {
         const m = await ask('spApi', { op: 'read', playlist: id });
-        if (m.ok) return { ok: true, songs: m.data.map(spSong), long: m.data.length >= LONGEST };
+        if (m.ok) return { ok: true, songs: m.data.songs.map(spSong), nameless: m.data.nameless || 0, long: m.data.songs.length >= LONGEST };
         if (m.why !== 'denied' && m.why !== 'signedOut') return { ok: false, why: m.why };
       }
       const m = await ask('spPage', { op: 'read', playlist: id }, 300000, onPart && ((p) => onPart(p.songs.map(spSong))));
-      return m.ok ? { ok: true, songs: m.songs.map(spSong), long: m.long === true || m.songs.length >= LONGEST } : { ok: false, why: m.why };
+      return m.ok ? { ok: true, songs: m.songs.map(spSong), nameless: m.nameless || 0, long: m.long === true || m.songs.length >= LONGEST } : { ok: false, why: m.why };
     },
     async search(q) {
       if (viaApi()) {
@@ -466,7 +466,7 @@ const PlLink = (() => {
       say(whyText(!yt.ok ? yt.why : sp.why)); foot(close()); return;
     }
     if (isNew && !sp.songs.length) { end(j, 'That playlist couldn’t be read'); say('No songs were found in this Spotify playlist.'); foot(close()); return; }
-    const now = { yt: yt.songs, sp: sp.songs, gone: yt.gone || [] };
+    const now = { yt: yt.songs, sp: sp.songs, gone: yt.gone || [], nameless: sp.nameless || 0 };
     let plan = PlSync.plan(now, again === true ? { ...l.mem, again: true } : l.mem);
     const answers = await findTwins(plan, live, again === true, (p) => tell(j, p));
     if (!live()) return;
