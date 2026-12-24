@@ -122,5 +122,12 @@ static class BackupFiles
         return n;
     }
 
+    /// <summary>True when the file is there and holds exactly this text.</summary>
+    public static bool Says(string path, string text)
+    {
+        try { return File.Exists(path) && File.ReadAllText(path) == text; }
+        catch (Exception e) when (Disk(e)) { return false; }
+    }
+
     public static bool Disk(Exception e) => e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or System.Security.SecurityException;
 }

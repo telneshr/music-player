@@ -176,7 +176,12 @@ public partial class MainWindow
         {
             if (!PcFiles.TryGetValue(f.Name, out var name)) continue;
             var path = Path.Combine(dataDir, name);
-            if (f.Value.ValueKind == JsonValueKind.String) ok &= BackupFiles.Write(path, f.Value.GetString()!) == null;
+            if (f.Value.ValueKind == JsonValueKind.String)
+            {
+                var text = f.Value.GetString()!;
+                // (One that already says this is left alone: in use, it can't be written, and nothing is wrong.)
+                ok &= BackupFiles.Says(path, text) || BackupFiles.Write(path, text) == null;
+            }
             else try { File.Delete(path); } catch (Exception e) when (BackupFiles.Disk(e)) { ok = false; }
             if (!reload) continue;
             if (f.Name == "discord") ReloadDiscord();
