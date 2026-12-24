@@ -252,7 +252,8 @@ function checkTitleShown(text) {
   if (now - titleCheckAt < 1000) return;
   titleCheckAt = now;
   for (const e of all('[data-title]')) {
-    if (e.closest('.view.off, .pane.off, [hidden]') || !e.isConnected) continue;
+    // (Home's caption is kept out of sight while Home loads, or has nothing in front: crate.css.)
+    if (e.closest('.view.off, .pane.off, [hidden], .cratecap.loading, .cratecap.bare') || !e.isConnected) continue;
     // (a place switched off on purpose, like the full-screen bar when it isn't showing)
     let off = false;
     for (let p = e.parentElement; p && !off; p = p.parentElement) off = getComputedStyle(p).display === 'none';
