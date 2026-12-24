@@ -269,3 +269,15 @@ test('every text on the pages has a Croatian one', () => {
   assert.equal(tr(Say.playsOfSongs(1204, '1.204', 312, '312')), '1.204 slušanja, 312 različitih pjesama.');
   global.I18N.setLang('en');
 });
+
+test('the pages only take a class from the rest of telnes on purpose', () => {
+  // (".back" of the shared style sheet once made every page 44 px high when going back.)
+  const shared = new Set(['btn', 'primary', 'chip', 'ib', 'round']);
+  const own = new Set((read('wrapped.css').match(/\.[a-z][\w-]*/g) || []).map((c) => c.slice(1)).filter((c) => c.startsWith('wr')));
+  const js = read('wrapped.js'), used = new Set();
+  for (const m of js.matchAll(/(?:box|make|text|name|button)\((?:'[a-z0-9]+', )?'([a-z][\w -]*)'/g)) m[1].split(' ').forEach((c) => used.add(c));
+  for (const m of js.matchAll(/classList\.(?:add|toggle)\('([\w-]+)'/g)) used.add(m[1]);
+  const elsewhere = new Set((read('styles.css').match(/(?:^|,)\s*\.[a-z][\w-]*(?=\s*[,{])/gm) || []).map((c) => c.replace(/^[,\s.]+/, '')));
+  assert.ok(own.size > 40 && used.size > 40 && elsewhere.has('back'), 'the classes were found');
+  assert.deepEqual([...used].filter((c) => !shared.has(c) && !own.has(c) && elsewhere.has(c)), []);
+});

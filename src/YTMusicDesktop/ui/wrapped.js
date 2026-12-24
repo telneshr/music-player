@@ -95,14 +95,17 @@ const Wrapped = (() => {
 
     artists(y) {
       const top = y.artists.slice(0, 5);
+      const sizes = top.map((a) => Math.max(0.42, Math.sqrt(a.secs / top[0].secs)));
       const discs = top.map((a, i) => {
         const disc = make('div', 'wrdisc');
-        disc.style.setProperty('--size', String(Math.max(0.42, Math.sqrt(a.secs / top[0].secs))));
+        disc.style.setProperty('--size', String(sizes[i]));
         disc.append(name('span', 'wrletter', [...a.name][0].toUpperCase()));
         showArtist(disc, a);
         return box('wrartist', box('wrdiscbox', disc), text('span', 'wrrank', String(i + 1)), name('span', 'wrt1', a.name), text('span', 'wrt2', time(a.secs)));
       });
       const node = box('wrpage wrartists', box('wrtext', text('h2', 'wrh', Say.topArtists), text('p', 'wrp', Say.artistsOf(num(y.artistCount)))), box('wrdiscs', ...discs));
+      // (A column as wide as its circle's share: a narrow window then makes them all smaller alike.)
+      node.querySelector('.wrdiscs').style.gridTemplateColumns = sizes.map((s) => `minmax(0, ${s}fr)`).join(' ');
       return { room: 'dark', node, artists: top, dots: (at) => discs.map((d) => { const r = at(d.querySelector('.wrdisc')); return { x: r.x + r.w / 2, y: r.y + r.h / 2, r: r.w / 2, tone: 'full' }; }) };
     },
 
@@ -262,14 +265,13 @@ const Wrapped = (() => {
 
   function show(i, still = false) {
     const to = Math.max(0, Math.min(pages.length - 1, i));
-    const old = page, back = to < at;
+    const old = page;
     at = to;
     // (Made anew each time, so its entrance runs again.)
     page = PAGES[pages[at]](made);
     win.dataset.room = page.room;
     win.dataset.page = pages[at];
     stage.replaceChildren(page.node);
-    page.node.classList.toggle('back', back);
     tip.hidden = true;
     dots.go(page.dots(placeOf), tonesOf(page.room), { still: still || !old });
     [...steps.children].forEach((b, k) => { b.classList.toggle('on', k === at); b.classList.toggle('past', k < at); if (k === at) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });

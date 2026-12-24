@@ -76,7 +76,7 @@ body.wropen:has(.wr[data-room=accent]) .winclose:hover { color: #fff; }
 .wrfind .wrt0 { margin-top: 4px; }
 
 .wrartists { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 24px; padding-top: 5vh; }
-.wrdiscs { display: grid; grid-template-columns: 1.35fr 1.15fr 1fr 1fr 1fr; align-items: center; gap: 16px; min-height: 0; }
+.wrdiscs { display: grid; align-content: center; align-items: start; gap: 16px; min-height: 0; }
 .wrartist { min-width: 0; text-align: center; container-type: inline-size; }
 .wrdiscbox { display: grid; place-items: center; height: min(40vh, 420px); }
 .wrdisc { position: relative; display: grid; place-items: center; width: calc(min(22vw, 40vh, 420px) * var(--size)); max-width: 100cqw; aspect-ratio: 1; border-radius: 50%; }
