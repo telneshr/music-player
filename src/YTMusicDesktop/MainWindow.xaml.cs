@@ -910,6 +910,9 @@ public partial class MainWindow : Window
         {
             var f = Path.Combine(dataDir, "ui-problems.txt");
             if (File.Exists(f) && new FileInfo(f).Length > 100_000) File.Delete(f);
+            // (An error about a file names it, and with it the person's name on this PC.)
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (home.Length > 3) line = line.Replace(home, "~", StringComparison.OrdinalIgnoreCase);
             if (line.Length > 1500) line = line[..1500];
             File.AppendAllText(f, DateTime.Now.ToString("MM-dd HH:mm:ss ") + line.Replace('\n', ' ') + Environment.NewLine);
         }

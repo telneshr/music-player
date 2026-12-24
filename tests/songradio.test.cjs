@@ -133,7 +133,7 @@ test('clicked again while its radio plays: it starts over', async () => {
 test('a radio that hangs isn’t told as a song that never starts while its album is still to come', async () => {
   let now = 0;
   const posts = [], context = { ms: { metadata: { title: 'Numb' } }, barTitle: () => '', bar: () => ({ value: 0 }), songId: () => 'sp:x:Numb', songLength: () => 0, playsElsewhere: () => true, playsHere: () => false, otherDevice: () => false, click() {}, setTimeout() {}, performance: { now: () => now }, post: (m) => posts.push(m.type) };
-  const b = vm.runInNewContext(`let starting = 0, gaveUp = -1e9;\n${cut(bridge, '  let stuck = ', '  // ---------- Up next')}\n({ watchStuck, radio: (v) => { radioTried = v; } })`, context);
+  const b = vm.runInNewContext(`let starting = 0, droppedAt = -1e9, gaveUp = -1e9;\n${cut(bridge, '  let stuck = ', '  // ---------- Up next')}\n({ watchStuck, radio: (v) => { radioTried = v; } })`, context);
   const run = (s) => { for (let i = 0; i < s; i++) { now += 1000; b.watchStuck(); } };
   b.radio(true); run(20);
   assert.deepEqual(posts, []);

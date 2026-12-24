@@ -164,6 +164,7 @@ const Backup = typeof document === 'undefined' ? null : (() => {
       if (!got.ok) { send('backupClose'); problem('This file can’t be used', BackupWords.notOpened(got.why), true); return; }
       if (typeof Stats !== 'undefined') Stats.save();
       const now = await BackupModel.stores().now(m.pc);
+      if (!dlg().open) { send('backupClose'); return; } // (closed while it was read)
       file = got; how = 'add';
       plans = Object.fromEntries(['add', 'back'].map((k) => { const p = BackupModel.plan(now, got, k); return [k, { said: p.said, fits: p.fits, changes: p.changes }]; }));
       look();

@@ -15,8 +15,8 @@
     'Copies telnes makes itself': 'Kopije koje telnes sam radi',
     'Once a week, on this PC. The last 5 stay. If the PC itself is lost they are too, so save one elsewhere now and then.':
       'Jednom tjedno, na ovom računalu. Čuva se zadnjih 5. Ako izgubiš računalo, izgubit ćeš i njih, zato povremeno spremi kopiju i negdje drugdje.',
-    'A backup never holds your sign-ins, API keys or other passwords, so you enter those again on a new PC. It does hold your listening stats and the lyrics you added, so don’t share it. telnes never uploads it.':
-      'U kopiji nikada nema tvojih prijava, API ključeva ni drugih lozinki, pa ih na novom računalu unosiš ponovno. U njoj su tvoja statistika slušanja i dodani tekstovi, zato je ne dijeli. telnes je nikada nikamo ne šalje.',
+    'A backup never holds your sign-ins, API keys or other passwords, so you enter those again on a new PC. It does hold your listening stats, the lyrics you added, the songs you sent to LRCLIB and the names of games telnes noticed, so don’t share it. telnes never uploads it.':
+      'U kopiji nikada nema tvojih prijava, API ključeva ni drugih lozinki, pa ih na novom računalu unosiš ponovno. U njoj su tvoja statistika slušanja, dodani tekstovi, pjesme poslane na LRCLIB i imena igara koje je telnes primijetio, zato je ne dijeli. telnes je nikada nikamo ne šalje.',
     'No copy yet. The first one is made soon.': 'Još nema kopije. Prva će uskoro biti napravljena.',
     'The last copy couldn’t be saved. The disk may be full.': 'Zadnju kopiju nije bilo moguće spremiti. Možda je disk pun.',
     'Backup saved': 'Kopija je spremljena',

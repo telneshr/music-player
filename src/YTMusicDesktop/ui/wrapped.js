@@ -345,6 +345,7 @@ const Wrapped = (() => {
     const y = source.years.includes(year) ? year : source.years.includes(WrappedCount.yearFor(source.from.today)) ? WrappedCount.yearFor(source.from.today) : source.years[0];
     if (!y) { toast('There isn\'t enough to show yet. Play some more music first.'); return; }
     await document.fonts.load('800 100px Manrope', String(y)).catch(() => {});
+    if (win.open) return; // (clicked twice)
     before = document.activeElement;
     document.body.classList.add('wropen');
     all('.app > :not(.topbar)').forEach((e) => { e.inert = true; });
