@@ -39,9 +39,11 @@ const Motion = (() => {
     return a;
   }
   const fade = (el, duration = SOFT) => play(el, FADE, { duration, easing: 'ease' });
+  // The same place with something else in it (a filter, another period): not from nothing, or the page would blink.
+  const refresh = (el) => play(el, [{ opacity: .4 }, { opacity: 1 }], { duration: SOFT, easing: 'ease' });
 
   // ---------- screens ----------
-  let stopFlight, entrance;
+  let stopFlight, entrance, landingOn;
   function enter(a) { entrance = a; }
   function screen(el) {
     stopFlight?.();
@@ -85,15 +87,19 @@ const Motion = (() => {
     if (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) !== target) return;
     const copy = copyOf(from.src, target, r, '100');
     document.body.append(copy);
-    const revealArt = play(target, [{ opacity: 0 }, { opacity: 0, offset: .78 }, { opacity: 1 }], { duration: COVER });
+    // (The page's own cover shows only when the copy has landed on it: these two go by the clock, not by the curve.)
+    landingOn = target;
+    const landing = { duration: COVER, easing: 'linear' };
+    const revealArt = play(target, [{ opacity: 0 }, { opacity: 0, offset: .8 }, { opacity: 1, offset: .86 }, { opacity: 1 }], landing);
+    const goneCopy = play(copy, [{ opacity: 1 }, { opacity: 1, offset: .86 }, { opacity: 0 }], landing);
     const flight = play(copy, [
-      { transform: `translate(${start.x - r.x}px, ${start.y - r.y}px) scale(${start.width / r.width}, ${start.height / r.height})`, opacity: 1 },
-      { opacity: 1, offset: .86 },
-      { transform: 'none', opacity: 0 }
+      { transform: `translate(${start.x - r.x}px, ${start.y - r.y}px) scale(${start.width / r.width}, ${start.height / r.height})` },
+      { transform: 'none' }
     ], { duration: COVER }, () => {
       copy.remove();
       revealArt?.end();
-      stopFlight = null;
+      goneCopy?.end();
+      stopFlight = landingOn = null;
     });
     stopFlight = flight && flight.end;
   }
@@ -220,12 +226,12 @@ const Motion = (() => {
     if (img.tagName !== 'IMG' || img.hasAttribute('data-art') || !img.matches(PICTURES) || seen.has(img.src)) return;
     if (seen.size > 4000) seen.clear();
     seen.add(img.src);
-    if (!isSpotifys(img.src)) fade(img);
+    if (!isSpotifys(img.src) && img !== landingOn) fade(img); // (a cover flying there shows it when it lands)
   }, true);
 
   gate();
   return {
-    calm, get off() { return off(); }, screen, inSight, snapshot, connect, list, reorder, fade, reveal, cover, song, pop, rise, room,
+    calm, get off() { return off(); }, screen, inSight, snapshot, connect, list, reorder, fade, refresh, reveal, cover, song, pop, rise, room,
     setOn(v) { on = !!v; gate(); },
     setLight(v) { light = !!v; gate(); },
   };
