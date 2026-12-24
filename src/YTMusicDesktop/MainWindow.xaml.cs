@@ -97,6 +97,9 @@ public partial class MainWindow : Window
             WindowState = WindowState.Normal;
             Width = 1200; Height = 800;
             Title = "telnes (test copy)";
+            // "--at <x>,<y>": there, and without taking the keyboard from what the person is doing.
+            if (Environment.GetCommandLineArgs().SkipWhile(a => a != "--at").Skip(1).FirstOrDefault()?.Split(',') is [var x, var y] && double.TryParse(x, out var left) && double.TryParse(y, out var top))
+                (ShowActivated, WindowStartupLocation, Left, Top) = (false, WindowStartupLocation.Manual, left, top);
         }
         else if (probeDir != null)
         {
@@ -1422,34 +1425,6 @@ public partial class MainWindow : Window
         thumbToggle.Description = Lang.T(playing ? "Pause" : "Play");
     }
 
-    // ---------- full-screen lyrics: over everything, the taskbar too ----------
-    bool fullScreen, maximizedBeforeFullScreen;
-
-    void SetFullScreen(bool on)
-    {
-#if DEBUG
-        if (probeDir != null) return; // the test copy stays off-screen
-#endif
-        if (on == fullScreen) return;
-        fullScreen = on;
-        UpdateOwnBar();
-        if (on)
-        {
-            maximizedBeforeFullScreen = WindowState == WindowState.Maximized;
-            // Windows only covers the taskbar if the window becomes maximized after losing its border.
-            WindowState = WindowState.Normal;
-            WindowStyle = WindowStyle.None;
-            ResizeMode = ResizeMode.NoResize;
-            WindowState = WindowState.Maximized;
-        }
-        else
-        {
-            WindowStyle = WindowStyle.SingleBorderWindow;
-            ResizeMode = ResizeMode.CanResize;
-            WindowState = maximizedBeforeFullScreen ? WindowState.Maximized : WindowState.Normal;
-        }
-    }
-
     // ---------- theme: the title bar and the mini player follow the interface ----------
     string lastTheme = "";
 
@@ -2018,7 +1993,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+            var r = fullScreen ? placeBeforeFullScreen : WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
             if (r.IsEmpty) return;
             var p = new WindowPlace(r.Left, r.Top, r.Width, r.Height, fullScreen ? maximizedBeforeFullScreen : WindowState == WindowState.Maximized);
             File.WriteAllText(placeFile, JsonSerializer.Serialize(p));
