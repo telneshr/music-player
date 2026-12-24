@@ -76,7 +76,7 @@ const PlLink = (() => {
         if (m.why !== 'denied' && m.why !== 'signedOut') return { ok: false, why: m.why };
       }
       const m = await ask('spPage', { op: 'read', playlist: id }, 300000, onPart && ((p) => onPart(p.songs.map(spSong))));
-      return m.ok ? { ok: true, songs: m.songs.map(spSong), long: m.songs.length >= LONGEST } : { ok: false, why: m.why };
+      return m.ok ? { ok: true, songs: m.songs.map(spSong), long: m.long === true || m.songs.length >= LONGEST } : { ok: false, why: m.why };
     },
     async search(q) {
       if (viaApi()) {

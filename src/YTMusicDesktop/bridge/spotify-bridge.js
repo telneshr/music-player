@@ -1017,9 +1017,12 @@
     const songs = new Map(), seen = new Set(), empty = new Map(), PATIENCE = 20000, MOST = 5000;
     // The page says how many rows the whole list has. Half a list is never handed on as the whole one: the songs missing
     // from it would look taken out of the playlist (2026-12-24: 75 of 489 came, as the page was slow to get the rest).
+    let long = false; // (more rows than are read: told, as with files of the person's own among them fewer songs come)
     const length = () => {
       const s = listSection(c.playlist), t = s && s.querySelector('[data-testid="playlist-tracklist"][aria-rowcount]');
-      return Math.min(MOST, t ? Number(t.getAttribute('aria-rowcount')) - 1 || 0 : 0);
+      const n = t ? Number(t.getAttribute('aria-rowcount')) - 1 || 0 : 0;
+      if (n > MOST) long = true;
+      return Math.min(MOST, n);
     };
     const missing = () => { for (let at = 2, n = length(); at < n + 2; at++) if (!seen.has(at)) return at; return 0; };
     const box = rows()[0] && scrollerOf(rows()[0]);
@@ -1060,7 +1063,7 @@
     if (box) box.scrollTop = 0;
     if (!still()) return no('replaced');
     if (missing() && songs.size < MOST) return no('slow');
-    post({ type: 'plRead', rid: c.rid, ok: true, name: (document.querySelector('main h1') || {}).textContent || '', songs: [...songs.entries()].sort((a, b) => (a[0] > 0 && b[0] > 0 ? a[0] - b[0] : 0)).map(([, s]) => s) });
+    post({ type: 'plRead', rid: c.rid, ok: true, ...(long ? { long } : {}), name: (document.querySelector('main h1') || {}).textContent || '', songs: [...songs.entries()].sort((a, b) => (a[0] > 0 && b[0] > 0 ? a[0] - b[0] : 0)).map(([, s]) => s) });
   };
   // The row of this very track on a page of Spotify's, as soon as it's there (and still the same a moment later: the
   // page before stays a while, and its rows go).

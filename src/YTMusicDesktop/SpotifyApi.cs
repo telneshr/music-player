@@ -467,6 +467,7 @@ public partial class MainWindow
         var ok = root.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
         var part = root.TryGetProperty("part", out var pt) && pt.ValueKind == JsonValueKind.True; // (a long playlist's first songs, ahead of the rest)
         var sure = root.TryGetProperty("sure", out var su) && su.ValueKind == JsonValueKind.True; // (a change Spotify showed)
+        var tooLong = root.TryGetProperty("long", out var tl) && tl.ValueKind == JsonValueKind.True; // (a playlist with more rows than are read)
         var why = Str(root, "why"); if (why.Length > 20) why = "failed";
         if (op != "change" && !part && why != "replaced") SpRoom(false); // (a newer reading still needs the room)
         var lists = new List<object>(); var songs = new List<object>();
@@ -486,6 +487,6 @@ public partial class MainWindow
                 songs.Add(new { id, title, artist = artist.Length <= 600 ? artist : "", album = album.Length <= 300 ? album : "", albumId = SpotifyIdShape.IsMatch(albumId) ? albumId : "", dur, art = SpArt(Str(x, "art")) });
             }
         if (op == "change") Log("spotify page playlist change " + (ok ? "done" : why));
-        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spPage", op, rid, ok, part, sure, why, lists, songs }));
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spPage", op, rid, ok, part, sure, @long = tooLong, why, lists, songs }));
     }
 }

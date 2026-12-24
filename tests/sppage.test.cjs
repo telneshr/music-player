@@ -11,6 +11,7 @@ const Model = require(path.join(root, 'ui/sppage.js'));
 const bridge = fs.readFileSync(path.join(root, 'bridge/spotify-bridge.js'), 'utf8').replace(/\r\n/g, '\n');
 const cut = (from, to) => { const a = bridge.indexOf(from), b = bridge.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return bridge.slice(a, b); };
 
+const source = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const LIST = 'A'.repeat(22), DJ = '37i9dQZF1EYkqdzj' + 'x'.repeat(6);
 const idOf = (i) => String(i).padStart(22, 'T');
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -179,4 +180,16 @@ test('a long list whose rest comes late is read to its end, or not at all: never
   const old = spotify({ count: 120, rowCount: false }); // (a page that doesn't say how many there are)
   await old.plRead({ playlist: LIST, rid: 'r' });
   assert.deepEqual([old.posts.at(-1).ok, old.posts.at(-1).songs.length], [true, 120]);
+});
+
+test('a playlist with more rows than are read says so, though some of them are files and fewer songs come', async () => {
+  const s = spotify({ count: 5200, bareRow: (i) => (i % 500 === 7 ? 'file' : false) });
+  await s.plRead({ playlist: LIST, rid: 'r' });
+  const last = s.posts.filter((p) => p.type === 'plRead').at(-1);
+  assert.deepEqual([last.ok, last.long, last.songs.length < 5000], [true, true, true]);
+  const short = spotify({ count: 120 });
+  await short.plRead({ playlist: LIST, rid: 'r' });
+  assert.equal(short.posts.at(-1).long, undefined);
+  assert.match(source('SpotifyApi.cs'), /@long = tooLong/); // (and the app hands it on)
+  assert.match(source('ui/pllink.js'), /long: m\.long === true \|\|/);
 });
