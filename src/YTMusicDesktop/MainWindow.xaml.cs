@@ -692,10 +692,11 @@ public partial class MainWindow : Window
                 _ = AskLrcRed(id ?? "");
                 return;
             case "savePicture":
-                SavePicture(id ?? "");
+                // (After this message is done with: a window to choose a file in would hold up the browser otherwise.)
+                Dispatcher.BeginInvoke(() => SavePicture(id ?? ""));
                 return;
             case "saveTiming":
-                SaveTimingFile(id ?? "");
+                Dispatcher.BeginInvoke(() => SaveTimingFile(id ?? "")); // (the same)
                 return;
             case "aiTime":
                 if (!AiDev) return;
