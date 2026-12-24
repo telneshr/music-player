@@ -37,8 +37,8 @@
     'Every single day': 'Baš svaki dan',
     'Where it played': 'Gdje je sviralo',
     'Each dot is one of every hundred minutes.': 'Svaka točka je jedna od svakih sto minuta.',
-    'One song you played on both.': 'Jedna pjesma svirala je na oba.',
-    'No song was played on both.': 'Nijedna pjesma nije svirala na oba.',
+    'One song you played on both.': 'Jedna pjesma svirala je na oba servisa.',
+    'No song was played on both.': 'Nijedna pjesma nije svirala na oba servisa.',
     'That much of your music was by one artist.': 'Toliko je tvoje glazbe od jednog izvođača.',
     'Save it as a picture, to keep or to send to someone. telnes doesn\'t send it anywhere.': 'Spremi je kao sliku, za sebe ili da je nekome pošalješ. telnes je nikamo ne šalje.',
     'The picture couldn\'t be saved. Try another folder.': 'Slika se nije mogla spremiti. Pokušaj u drugoj mapi.',
@@ -60,7 +60,7 @@
   with_('Your biggest day was (.+), with (.+)\\.', (m, d, t) => `Najviše glazbe: ${d}, ${time(t)}.`);
   with_('# plays?, (.+)', (m, n, t) => `${n} ${plays(n)}, ${time(t)}`);
   with_('# plays?', (m, n) => `${n} ${plays(n)}`);
-  with_('You played it on # different days\\.', (m, n) => `Svirala je u ${n} ${many(n, 'različitom danu', 'različita dana', 'različitih dana')}.`);
+  with_('You played it on # different days\\.', (m, n) => `Svirala je ${n} ${many(n, 'različiti dan', 'različita dana', 'različitih dana')}.`);
   with_('Out of # artists, by the time you listened to them\\.', (m, n) => `Od ${n} ${many(n, 'izvođača', 'izvođača', 'izvođača')}, po vremenu slušanja.`);
   with_('# new songs?', (m, n) => `${n} ${many(n, 'nova pjesma', 'nove pjesme', 'novih pjesama')}`);
   with_('# new artists are among them\\.', (m, n) => `Među njima ${many(n, 'je', 'su', 'je')} ${n} ${many(n, 'novi izvođač', 'nova izvođača', 'novih izvođača')}.`);
@@ -70,7 +70,8 @@
   with_('# days in a row', (m, n) => `${n} ${days(n)} zaredom`);
   with_('At least one song a day, from (.+) to (.+)\\.', (m, a, b) => `Barem jedna pjesma na dan, od ${a} do ${b}.`);
   with_('You played music on # of # days\\.', (m, n, of) => `Glazba je svirala ${n} od ${of} ${many(of, 'dana', 'dana', 'dana')}.`);
-  with_('# songs you played on both\\.', (m, n) => `${n} ${songs(n)} ${many(n, 'svirala je', 'svirale su', 'sviralo je')} na oba.`);
+  with_('# songs you played on both\\.', (m, n) => `${n} ${songs(n)} ${many(n, 'svirala je', 'svirale su', 'sviralo je')} na oba servisa.`);
+  with_('The first song from (Spotify|YouTube Music) was on (.+)\\.', (m, s, d) => `Prva pjesma sa ${s === 'Spotify' ? 'Spotifyja' : 'YouTube Musica'}: ${d}.`.replace('sa YouTube', 's YouTube').replace(/\.\.$/, '.'));
   with_('# times in one day', (m, n) => `${n} puta u jednom danu`);
   with_('That\'s how often you played this on (.+)\\.', (m, d) => `Toliko je puta ova pjesma svirala istog dana: ${d}.`.replace(/\.\.$/, '.'));
   with_('Gone for # days, then back', (m, n) => `Nije je bilo ${n} ${days(n)}, pa se vratila`);

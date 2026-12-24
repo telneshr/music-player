@@ -12,10 +12,11 @@ const Wrapped = (() => {
   const locale = () => (I18N.lang === 'hr' ? 'hr-HR' : 'en-GB');
   const num = (n) => Math.round(n).toLocaleString(locale());
   const noon = (day) => new Date(day + 'T12:00:00');
-  const dateText = (day, long = false) => new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long', ...(long ? { weekday: 'long' } : {}) }).format(noon(day));
+  // (A day stays beside its month, and an hour beside its minutes, where a line ends.)
+  const dateText = (day, long = false) => new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long', ...(long ? { weekday: 'long' } : {}) }).format(noon(day)).replace(/(\d\.?) /, '$1\u00a0');
   // (2024 began on a Monday.)
   const weekdayName = (i, width) => { const n = new Intl.DateTimeFormat(locale(), { weekday: width }).format(new Date(2024, 0, 1 + i, 12)); return n[0].toUpperCase() + n.slice(1); };
-  const time = (secs) => Stats.timeText(secs);
+  const time = (secs) => { const t = Stats.timeText(secs); return /\d/.test(t) ? t.replace(/ /g, '\u00a0') : t; };
   // The time of a whole year is said in hours; a short one to the minute.
   const longTime = (secs) => (secs >= 36000 ? Say.hours(Math.round(secs / 3600), num(secs / 3600)) : time(secs));
   const titleOf = (song) => ArtistNames.song(song.title, song.artist);
@@ -122,8 +123,8 @@ const Wrapped = (() => {
       const w = y.week;
       const top = w.best.average, spots = w.days.map(() => make('div', 'wrday7'));
       const node = box('wrpage wrweek', box('wrtext', text('h2', 'wrh', Say.weekday(weekdayName(w.best.weekday, 'long'))), text('p', 'wrlead', Say.weekdayText(time(w.best.average), weekdayName(w.least.weekday, 'long'), time(w.least.average)))),
-        box('wrseven', ...w.days.map((d, i) => box('wrone' + (d === w.best ? ' best' : ''), spots[i], name('span', 'wrt1', weekdayName(d.weekday, 'short')), text('span', 'wrt2', time(d.average))))));
-      return { room: 'accent', node, dots: (at) => w.days.map((d, i) => { const r = at(spots[i]); return { x: r.x + r.w / 2, y: r.y + r.h / 2, r: Math.max(2, WrappedDots.sizeOf(d.average, top, 0.08) * Math.min(r.w, r.h) * 0.48), tone: d === w.best ? 'full' : 'soft' }; }) };
+        box('wrseven', ...w.days.map((d, i) => box('wrone' + (d === w.best ? ' best' : ''), spots[i], box('wrlabel', name('span', 'wrt1', weekdayName(d.weekday, 'short')), text('span', 'wrt2', time(d.average)))))));
+      return { room: 'accent', node, dots: (at) => w.days.map((d, i) => { const r = at(spots[i]); return { x: r.x + r.w / 2, y: r.y + r.h / 2, r: Math.max(2, WrappedDots.sizeOf(d.average, top, 0.08) * Math.min(r.w, r.h) * 0.48), tone: 'full' }; }) };
     },
 
     streak(y) {
@@ -135,10 +136,12 @@ const Wrapped = (() => {
 
     split(y) {
       const s = y.split;
+      // (Heard here only from a later day on: said, or the parts would seem to be of the whole time.)
+      const late = [s.sp, s.yt].find((x) => WrappedCount.between(y.from, x.first) > 7);
       const yt = make('div', 'wrcluster'), sp = make('div', 'wrcluster');
       const logo = (id) => { const l = $(id).querySelector('svg').cloneNode(true); l.setAttribute('aria-hidden', 'true'); return l; };
-      const half = (art, id, service, part) => box('wrhalf', art, name('p', 'wrh', part.percent + ' %'), box('wrservice', logo(id), name('span', 'wrt1', service)), text('p', 'wrt2', time(part.secs)));
-      const node = box('wrpage wrsplit', box('wrtext', text('h2', 'wrh', Say.split), text('p', 'wrlead', Say.both(s.both, num(s.both))), text('p', 'wrp', Say.splitText)),
+      const half = (art, id, service, part) => box('wrhalf', art, name('p', 'wrh', (part.percent / 100).toLocaleString(locale(), { style: 'percent' })), box('wrservice', logo(id), name('span', 'wrt1', service)), text('p', 'wrt2', time(part.secs)));
+      const node = box('wrpage wrsplit', box('wrtext', text('h2', 'wrh', Say.split), text('p', 'wrlead', Say.both(s.both, num(s.both))), text('p', 'wrp', Say.splitText), late ? text('p', 'wrp', Say.firstOn(late === s.sp ? 'Spotify' : 'YouTube Music', dateText(late.first))) : null),
         box('wrhalves', half(yt, 'openPage', 'YouTube Music', s.yt), half(sp, 'openSpotify', 'Spotify', s.sp)));
       return { room: 'dark', node, dots: (at) => {
         const a = at(yt), b = at(sp), more = Math.max(s.yt.percent, s.sp.percent), step = Math.min(a.w, a.h) / (2 * (0.565 * Math.sqrt(more) + 0.2));
@@ -150,16 +153,16 @@ const Wrapped = (() => {
       const s = y.surprise;
       const art = make('div', 'wrart');
       const song = s.song && box('wrsong wrthis', cover(s.song, 240), box('wrsongtext', name('span', 'wrt0', titleOf(s.song)), name('span', 'wrt2', s.song.artist)));
-      const dot = (value, tone) => ({ value, tone });
+      const dot = (value) => ({ value });
       const kinds = {
         oneDay: () => ({ head: Say.oneDay(num(s.times)), body: Say.oneDayText(dateText(s.day, true)), dots: (r) => WrappedDots.rows(Array.from({ length: s.times }, () => dot(1)), r) }),
-        cameBack: () => ({ head: Say.cameBack(num(s.gap)), body: Say.cameBackText(dateText(s.left), dateText(s.back)), dots: (r) => WrappedDots.rows([dot(1), ...Array.from({ length: s.gap }, () => dot(0.09, 'soft')), dot(1)], r) }),
+        cameBack: () => ({ head: Say.cameBack(num(s.gap)), body: Say.cameBackText(dateText(s.left), dateText(s.back)), dots: (r) => WrappedDots.rows([dot(1), ...Array.from({ length: s.gap }, () => dot(0.09)), dot(1)], r) }),
         steady: () => {
           const lit = new Set(s.lit);
           return { head: Say.steady(num(s.count)), body: Say.steadyText(num(y.musicDays)), dots: (r) => WrappedDots.calendar(y.days.map((d) => ({ value: lit.has(d.day) ? 1 : 0, weekday: WrappedCount.weekday(d.day), label: lit.has(d.day) ? `${dateText(d.day)}: ${Say.plays(s.song.days.get(d.day).plays, num(s.song.days.get(d.day).plays))}` : '' })), r) };
         },
-        once: () => ({ head: Say.once(num(s.count)), body: Say.onceText(num(s.of)), dots: (r) => WrappedDots.rows(Array.from({ length: s.of }, (_, i) => dot(i < s.count ? 1 : 0.4, i < s.count ? 'full' : 'soft')), r) }),
-        oneArtist: () => ({ head: Say.oneArtist(num(s.percent)), body: Say.oneArtistText, dots: (r) => WrappedDots.rows(Array.from({ length: 100 }, (_, i) => dot(i < s.percent ? 1 : 0.3, i < s.percent ? 'full' : 'soft')), r) }),
+        once: () => ({ head: Say.once(num(s.count)), body: Say.onceText(num(s.of)), dots: (r) => WrappedDots.rows(Array.from({ length: s.of }, (_, i) => dot(i < s.count ? 1 : 0.09)), r) }),
+        oneArtist: () => ({ head: Say.oneArtist(num(s.percent)), body: Say.oneArtistText, dots: (r) => WrappedDots.rows(Array.from({ length: 100 }, (_, i) => dot(i < s.percent ? 1 : 0.09)), r) }),
       };
       const k = kinds[s.kind]();
       const node = box('wrpage wrsurprise', box('wrtext', text('h2', 'wrh', k.head), song || (s.artist ? name('p', 'wrt0', s.artist.name) : null), text('p', 'wrlead', k.body)), art);
@@ -252,8 +255,8 @@ const Wrapped = (() => {
   function tonesOf(room) {
     const look = getComputedStyle(document.documentElement), c = (v, or) => dots.colour(look.getPropertyValue(v) || or);
     const accent = c('--accent', '#ffd23f'), bg = c('--bg', '#121212'), white = c('--text', '#f4f4f5'), ink = c('--ink', '#111');
-    return room === 'accent' ? { room: accent, full: ink, soft: dots.mix(accent, ink, 0.34), track: dots.mix(accent, ink, 0.3), mark: ink }
-      : { room: bg, full: accent, soft: dots.mix(bg, accent, 0.4), track: dots.mix(bg, white, 0.24), mark: white };
+    return room === 'accent' ? { room: accent, full: ink, track: dots.mix(accent, ink, 0.3), mark: ink }
+      : { room: bg, full: accent, track: dots.mix(bg, white, 0.24), mark: white };
   }
   const placeOf = (el) => { const r = el.getBoundingClientRect(), b = win.getBoundingClientRect(); return { x: r.left - b.left, y: r.top - b.top, w: r.width, h: r.height }; };
 

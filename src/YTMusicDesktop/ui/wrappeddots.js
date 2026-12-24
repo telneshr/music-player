@@ -8,7 +8,7 @@ const WrappedDots = (() => {
   const ROOM_MS = 560, MOVE_MS = 760, LAG_MS = 240;
 
   // ---------- where the dots stand: each gives a list of { x, y, r, tone, label } ----------
-  // tone: 'full' (the page's dot colour), 'soft' (a paler one), 'track' (nothing happened there), 'mark' (this one).
+  // tone: 'full' (the page's dot colour), 'track' (nothing happened there), 'mark' (this one).
 
   /** A word or number made of dots, small at the top left and growing to the bottom right, as in print. */
   function letters(text, box, most = MOST, font = 'Manrope, "Segoe UI", sans-serif') {
@@ -28,7 +28,9 @@ const WrappedDots = (() => {
     const step = Math.max(3, Math.sqrt(area / (most * 0.95 * 0.866))), list = [];
     for (let row = 0, y = step / 2; y < h; y += step * 0.866, row++) {
       for (let x = (row % 2 ? step : step / 2); x < w; x += step) {
-        if (!on(x, y)) continue;
+        // (Most of the dot has to be on the letter: a round top would else end in a single one.)
+        const s = step * 0.32;
+        if ([[0, 0], [s, 0], [-s, 0], [0, s], [0, -s]].filter(([a, b]) => on(x + a, y + b)).length < 4) continue;
         const grow = Math.min(1, Math.max(0, 0.25 * (x / w) + 0.75 * (y / h)));
         list.push({ x: box.x + x, y: box.y + y, r: step * (0.24 + 0.34 * grow), tone: 'full' });
       }
@@ -69,7 +71,7 @@ const WrappedDots = (() => {
     }
     const lines = Math.ceil(n / cols), top = Math.max(...items.map((i) => i.value), 0);
     const x0 = box.x + (box.w - cell * cols) / 2, y0 = box.y + (box.h - cell * lines) / 2;
-    return items.map((it, i) => ({ x: x0 + (i % cols + 0.5) * cell, y: y0 + (Math.floor(i / cols) + 0.5) * cell, r: sizeOf(it.value, top, 0.3) * cell * fill, tone: it.tone || 'full', label: it.label }));
+    return items.map((it, i) => ({ x: x0 + (i % cols + 0.5) * cell, y: y0 + (Math.floor(i / cols) + 0.5) * cell, r: sizeOf(it.value, top, 0.3) * cell * fill, tone: 'full', label: it.label }));
   }
 
   /** `n` dots packed around a middle, as seeds in a sunflower. `step`: the room for each. */

@@ -276,6 +276,7 @@ const WrappedSay = (() => {
     split: 'Where it played',
     splitText: 'Each dot is one of every hundred minutes.',
     both: (count, n) => (count ? s(count, 'One song you played on both.', `${n} songs you played on both.`) : 'No song was played on both.'),
+    firstOn: (service, day) => `The first song from ${service} was on ${day}.`,
     oneDay: (n) => `${n} times in one day`,
     oneDayText: (day) => `That's how often you played this on ${day}.`,
     cameBack: (n) => `Gone for ${n} days, then back`,
