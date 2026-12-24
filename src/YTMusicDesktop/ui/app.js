@@ -962,8 +962,11 @@ function seekTo(seconds) {
 
 // The song on screen as an item, for its menu and links.
 let queueNow = [], lastStateSeen = {};
+// The song shown: the one waiting to continue after a restart, not the one YouTube Music's page has loaded meanwhile.
+// (The heart saved, liked and added that other one, 2026-12-24.)
+const shownSong = () => (resuming && lastSong ? { ...lastSong, source: lastSong.source || 'youtube' } : lastStateSeen || {});
 function currentItem() {
-  if (state.source === 'spotify') {
+  if (state.source === 'spotify' || isSpotifyId(state.id)) {
     const t = spotifyTwin.id === state.id ? spotifyTwin.item : null;
     return { id: t ? t.id : '', title: state.title, subtitle: state.artist, artists: (t && t.artists) || [], album: (t && t.album) || null, explicit: !!(t && t.explicit) };
   }
@@ -1039,6 +1042,7 @@ function applyState(s) {
     if (!resuming) announceResume(s);
     resuming = true;
     checkSpotifyWaits();
+    lookForTwin(shownSong());
     s = resumeState(s);
   }
   if (parkedAt != null) s = { ...s, pos: parkedAt };
@@ -2778,9 +2782,8 @@ function loadMixSection(ctx, sec, entry) {
 
 // anchor: the button it opens over (the heart, or the bar's "Save to playlists" button); else the heart in view.
 function openSavePop(anchor) {
-  const spotify = state.source === 'spotify';
   const heart = anchor || visibleHeart();
-  const seen = lastStateSeen || {};
+  const seen = shownSong(), spotify = seen.source === 'spotify', waiting = resuming ? /^sp:([A-Za-z0-9]{22}):(.+)$/.exec(seen.id) : null;
   const title = state.title || document.querySelector('[data-title]').textContent, artist = state.artist || '';
   const ctx = savePop = { turn: ++savePopTurn, id: state.id, heart, opener: document.activeElement, spChain: Promise.resolve(), side: 'above', onLiked: null };
   const pop = $('savePop');
@@ -2800,11 +2803,11 @@ function openSavePop(anchor) {
   const song = { title, artist, album: seen.album || '', dur: state.dur || 0 };
   if (!spotify) {
     $('savePopBody').append(yt.el);
-    loadYtSection(ctx, yt, { videoId: state.id, title, artist, own: true });
+    loadYtSection(ctx, yt, { videoId: state.id, title, artist, own: !resuming }); // (its own heart is that of the song in the page)
     if ($('spotifyOn').checked) { $('savePopBody').append(sp.el); spotifyForSong(ctx, sp, song); }
   } else {
     $('savePopBody').append(sp.el, yt.el);
-    loadSpotifySection(ctx, sp, null);
+    loadSpotifySection(ctx, sp, waiting ? { album: waiting[1], track: '', title: waiting[2] } : null);
     yt.loading();
     youTubeTwin(seen).then((twin) => {
       if (savePop !== ctx) return;

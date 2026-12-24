@@ -38,8 +38,8 @@ const Mixes = (() => {
   // ---------- the songs, as kept ----------
   // The song playing: from Spotify by its album and title (with its twin on YouTube Music, once found).
   function entryOfNow() {
-    const s = lastStateSeen;
-    if (!s || !s.title || !s.id) return null;
+    const s = shownSong();
+    if (!s.title || !s.id) return null;
     const base = { title: s.title, artist: s.artist || '', dur: Math.round(s.dur || 0), art: safeArt(s.art) || '' };
     if (s.source === 'spotify') {
       const m = /^sp:([A-Za-z0-9]{22}):/.exec(s.id);
