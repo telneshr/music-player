@@ -157,6 +157,7 @@ public partial class MainWindow : Window
         player.NewWindowRequested += OnPlayerNewWindowRequested;
         player.PermissionRequested += OnPermissionRequested;
         player.WebMessageReceived += OnPlayerMessage;
+        player.DOMContentLoaded += (_, _) => TellShown();
         await player.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript("player-bridge.js"));
 
         LoadDrawMode();
@@ -194,10 +195,11 @@ public partial class MainWindow : Window
         catch (Exception e) { Log("media sessions failed " + e.GetType().Name); }
     }
 
-    // A player page's script, with the sleep timer's and the volume's parts (bridge/sleeper.js, volume.js) in
-    // front of it, in a block of their own so nothing is added to the page's names.
+    // A player page's script, with the sleep timer's, the volume's and the resting animations' parts
+    // (bridge/sleeper.js, volume.js, still.js) in front of it, in a block of their own so nothing is added to the page's names.
     static string BridgeScript(string bridge) => "{\n" + File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "bridge", "sleeper.js"))
         + "\n" + File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "bridge", "volume.js"))
+        + "\n" + File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "bridge", "still.js"))
         + "\n" + File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "bridge", bridge)) + "\n}";
 
     // ---------- Windows media controls: the overlay, headphones and other apps reading the song ----------
@@ -403,12 +405,22 @@ public partial class MainWindow : Window
         // The pages move off-screen rather than being hidden, so they keep running like visible pages.
         Place(Player, open && !spotifyPage);
         if (spotifyOn) Place(Spotify, spotifyPage);
+        TellShown();
         // (While the interface starts again, it stays hidden until it's ready: see LightDrawing.cs.)
         Ui.Visibility = open || switching ? Visibility.Hidden : Visibility.Visible;
         // Keys must reach what's on screen, not the page that just moved away. Only if the app is
         // what you're using: starting up in the background must not take the keyboard from anything.
         if (!open && IsActive) Ui.Focus();
         UpdateOwnBar();
+    }
+
+    // Each player page hears whether it's on screen: off it, its endless animations stand still (bridge/still.js).
+    void TellShown()
+    {
+        Tell(Player.CoreWebView2, pageOpen && !spotifyPage);
+        Tell(Spotify.CoreWebView2, spotifyPage);
+        static void Tell(CoreWebView2? page, bool shown) =>
+            page?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "shown", value = shown ? 1 : 0 }));
     }
 
     void OnBackClick(object sender, RoutedEventArgs e) => LeavePage();

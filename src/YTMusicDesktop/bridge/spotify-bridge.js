@@ -1143,8 +1143,10 @@
     reply(true, '', sure && itself);
   };
 
+  const still = telnesStill(document);
   window.chrome.webview.addEventListener('message', (e) => {
     const c = e.data;
+    if (c && c.cmd === 'shown') { still.shown(c.value === 1); return; }
     // (The sleep timer is set even while Spotify plays on another device: here nothing is pressed.)
     if (c && c.cmd === 'sleep') { sleeper.set(c.id, c.value); return; }
     if (c && ASKED.includes(c.cmd)) sleeper.asked();

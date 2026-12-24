@@ -1046,7 +1046,9 @@
   setInterval(() => sleeper.tick(), 100);
   const ASKED = ['toggle', 'play', 'next', 'prev', 'seek', 'jump', 'jumpAuto', 'resume'];
 
+  const still = telnesStill(document);
   const commands = {
+    shown: (c) => still.shown(c.value === 1),
     sleep: (c) => sleeper.set(c.id, c.value),
     audio: (c) => { audio.on = !!c.value && connectAudio(); },
     vis: (c) => { vis.fps = c.value > 0 && connectAudio() ? c.value : 0; setMeter(vis.fps > 0); },

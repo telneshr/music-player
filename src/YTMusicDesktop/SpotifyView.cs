@@ -57,6 +57,7 @@ public partial class MainWindow
             core.NewWindowRequested += OnSpotifyNewWindowRequested;
             core.PermissionRequested += OnPermissionRequested;
             core.WebMessageReceived += OnSpotifyMessage;
+            core.DOMContentLoaded += (_, _) => TellShown();
             await core.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript("spotify-bridge.js"));
         }
         Place(Spotify, false);
