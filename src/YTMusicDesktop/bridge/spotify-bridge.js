@@ -708,7 +708,10 @@
       await wait(600);
     }
     let rows = [];
-    for (let i = 0; i < 40 && turn === findTurn; i++) {
+    // (A search that finds nothing shows no rows at all: for a song clicked it's told within the 7 s the app waits, so
+    // the song's second name is still looked for. app.js, spotifyFirst)
+    const tries = /^sf\d/.test(c.id || '') ? 22 : 40;
+    for (let i = 0; i < tries && turn === findTurn; i++) {
       rows = location.pathname === path ? listed() : [];
       if (rows.length && (!old || sign(rows) !== old)) break;
       rows = [];

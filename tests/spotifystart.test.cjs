@@ -28,3 +28,16 @@ test('a song that never starts is told about once', async () => {
   assert.deepEqual(posts.map((m) => [m.type, m.why]), [['played', 'notStarted']]);
   assert.ok(clicks.length); // (and the page doesn't go on pretending)
 });
+
+// Spotify's search page with nothing found, by the app's clock.
+test('a search that finds nothing is told before the app gives up, so the second name is tried', async () => {
+  const LIMIT = Number(/spotifyAsk\.timer = setTimeout\(\(\) => spotifyFallBack\(id\), (\d+)\)/.exec(app)[1]);
+  const run = async (id) => {
+    let now = 0, at = null;
+    const context = { wait: async (ms) => { now += ms; }, post: () => { at = now; }, document: { querySelectorAll: () => [] }, location: { pathname: '/' }, history: { pushState: (a, b, p) => { context.location.pathname = p; } }, dispatchEvent: () => {}, PopStateEvent: class {}, timeIn: () => '', coverIn: () => '' };
+    await vm.runInNewContext(`${cut(bridge, '  let findTurn = 0;', '  // A row')}\nfindTrack({ q: 'x', id: '${id}' })`, vm.createContext(context));
+    return at;
+  };
+  assert.ok(await run('sf1') < LIMIT - 500);
+  assert.ok(await run('sq1') > 9000); // (adding to the queue waits longer, so it may take its time)
+});
