@@ -71,6 +71,8 @@ html, body {
   text-wrap: balance;
   will-change: opacity, transform;
 }
+/* Back in sight, the lines are put where the song is now, without moving there (see placeAnew). */
+.placing, .placing * { transition: none !important; }
 .line.active { opacity: 1; transform: scale(1); color: var(--fill, var(--hi)); }
 .line.long { font-size: calc(min(6vw, 7.2vh, 56px) * var(--scale) * 0.84); } /* very long lines stay at two lines */
 .line.far { visibility: hidden; }

@@ -12160,6 +12160,7 @@ ${JSON.stringify(lines)}` }] }],
     }
     barsFrame = (now) => {
       this.barsQueued = false;
+      if (this.resting) return;
       const m = this.engine.model, i = this.barsOf, gap = i >= 0 && m.kind === "synced" ? m.items[i] : null, node = this.nodes[i];
       if (!gap || !gap.gap || !node) {
         this.showBars(-1);
@@ -12307,6 +12308,16 @@ ${JSON.stringify(lines)}` }] }],
     start() {
       const frame = (now) => {
         this.frameQueued = false;
+        if (!this.inSight()) {
+          this.resting = true;
+          this.frameQueued = true;
+          this.restTimer = setTimeout(() => frame(performance.now()), 500);
+          return;
+        }
+        if (this.resting) {
+          this.resting = false;
+          this.placeAnew();
+        }
         const playing = !!this.engine.key && this.engine.clock.playing;
         const step = 1e3 / (playing ? 30 : 10);
         if (now - this.lastWork < step - 4) {
@@ -12322,6 +12333,44 @@ ${JSON.stringify(lines)}` }] }],
         }
       };
       this.queue(0, frame);
+      const look = () => {
+        if (!this.resting || !this.inSight()) return;
+        clearTimeout(this.restTimer);
+        frame(performance.now());
+      };
+      const seen = typeof MutationObserver === "undefined" ? null : new MutationObserver(look);
+      for (let e = this.frameEl(); e && seen; e = e.parentElement) seen.observe(e, { attributes: true, attributeFilter: ["class", "style", "hidden"] });
+    }
+    /* ---------- out of sight ---------- */
+    // The app keeps the lyrics laid out behind its other screens (they measure their lines). Drawing them
+    // there cost as much as in front, for as long as a song played, so nothing moves while they can't be
+    // seen. Back in sight, they stand where the song is now before anything is painted.
+    resting = false;
+    restTimer;
+    frameEl() {
+      try {
+        return window.frameElement;
+      } catch {
+        return null;
+      }
+    }
+    inSight() {
+      const f = this.frameEl();
+      return !f || !f.checkVisibility || f.checkVisibility({ visibilityProperty: true });
+    }
+    placeAnew() {
+      const m = this.engine.model;
+      if (m.kind !== "synced" || !m.items.length || !this.engine.key || this.jumping) return;
+      const t = this.engine.lyricTime(), idx = this.engine.indexAt(t + LINE_LEAD);
+      this.fadeNext = false;
+      this.leavingGap = m.items[idx - 1]?.gap ? idx - 1 : -1;
+      this.barsDrawnAt = 0;
+      if (this.levels) for (let i = 0; i < GAP_BARS; i++) this.barNear[i] = this.barShown[i] = this.levels[i] || 0;
+      this.root.classList.add("placing");
+      this.layoutTo(idx);
+      this.tick(t);
+      void this.track.offsetHeight;
+      this.root.classList.remove("placing");
     }
     queue(delay, frame) {
       if (this.frameQueued) return;
