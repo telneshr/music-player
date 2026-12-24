@@ -35,7 +35,8 @@
     'What’s in this backup': 'Što je u ovoj kopiji', 'What changes': 'Što se mijenja', 'Only small details.': 'Samo sitnice.',
     'How to restore': 'Kako vratiti',
     'Add what’s missing': 'Dodaj što nedostaje',
-    'What you have here stays. Only what’s missing comes from the backup.': 'Sve što imaš ovdje ostaje. Iz kopije dolazi samo ono što nedostaje.',
+    'What you have here stays. The backup adds what’s missing, and lyrics timings that are newer or marked as right.':
+      'Sve što imaš ovdje ostaje. Iz kopije dolazi što nedostaje te sinkronizacije koje su novije ili označene kao točne.',
     'Go back to how it was': 'Vrati kako je bilo',
     'Lyrics, playlists, stats and settings become what they were then. What you made since then goes.':
       'Tekstovi, playliste, statistika i postavke bit će kao tada. Sve novije od toga nestaje.',

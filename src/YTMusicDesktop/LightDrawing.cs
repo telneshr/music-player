@@ -165,7 +165,13 @@ public partial class MainWindow
         ui.NewWindowRequested += (_, e) => e.Handled = true;
         ui.WebMessageReceived += OnUiMessage;
         if (moving != null && await WriteUiData(moving)) MarkMoved();
-        await FinishRestore();
+        if (await FinishRestore())
+        {
+            var written = await CloseUiBrowser();
+            await StartUi();
+            ForgetUndoLater(written);
+            return;
+        }
         ui.Navigate($"https://{UiHost}/index.html");
     }
 

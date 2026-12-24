@@ -170,7 +170,7 @@ const Backup = typeof document === 'undefined' ? null : (() => {
   }
 
   const WAYS = [
-    ['add', 'Add what’s missing', 'What you have here stays. Only what’s missing comes from the backup.'],
+    ['add', 'Add what’s missing', 'What you have here stays. The backup adds what’s missing, and lyrics timings that are newer or marked as right.'],
     ['back', 'Go back to how it was', 'Lyrics, playlists, stats and settings become what they were then. What you made since then goes.'],
   ];
   function look() {

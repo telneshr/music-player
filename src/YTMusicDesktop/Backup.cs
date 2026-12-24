@@ -14,7 +14,8 @@ namespace YTMusicDesktop;
 //   1. it reads what's here now, and sends a backup of that and the undo: each thing it's about to change, as it is;
 //   2. both are written to the disk here (and the app's own files), and only then may it start;
 //   3. it writes, reads back, and says how it went; what failed it has put back itself;
-//   4. the interface starts again.
+//   4. the interface's browser is closed and opened again: it writes its storage to the disk minutes late, but always
+//      when it closes. Only then is the undo deleted.
 // If telnes is stopped in between, the undo is still there at the next start, and is carried out before anything
 // else reads the data: so a restore is done whole, or not at all.
 public partial class MainWindow
@@ -273,12 +274,25 @@ public partial class MainWindow
         }
         Log($"restore {how}: ok={ok} settled={settled} {(ok ? "" : why)}");
         if (!ok && settled && File.Exists(UndoFile) && !UndoFiles(true)) why = "stuck";
-        if (ok || settled) ForgetUndoLater();
+        if (ok || settled) undoOld = true;
         else if (!await UndoRestore()) why = "stuck";
         restoreSaid = new { type = "restored", ok, why = ok ? "" : why, said };
+        try
+        {
+            if (BackupTest) Ui.CoreWebView2.Navigate($"https://{UiHost}/index.html"); // (it shares its browser with the real telnes, and wrote nothing)
+            else
+            {
+                var miniShown = mini?.IsVisible == true;
+                mini?.CloseForGood();
+                mini = null;
+                var written = await CloseUiBrowser();
+                await StartUi();
+                ForgetUndoLater(written);
+                if (miniShown) OpenMini(quietly: true);
+            }
+        }
+        catch (Exception e) { Log("restore: interface not back, " + e.GetType().Name); }
         restoring = false;
-        try { Ui.CoreWebView2.Navigate($"https://{UiHost}/index.html"); }
-        catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException) { Log("restore: interface not back, " + e.GetType().Name); }
     }
 
     // The interface is there again after a restore: what the player last said, and how it went.
@@ -293,17 +307,29 @@ public partial class MainWindow
         restoreSaid = null;
     }
 
+    // Closes the interface's browser, which writes all of its storage to the disk. True when it's known to be done.
+    async Task<bool> CloseUiBrowser()
+    {
+        var closed = new TaskCompletionSource();
+        if (uiEnvironment != null) uiEnvironment.BrowserProcessExited += (_, _) => closed.TrySetResult();
+        uiEnvironment = null;
+        ReplaceUiView(Ui.Visibility);
+        await Task.WhenAny(closed.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        return closed.Task.IsCompleted;
+    }
+
     // ---------- the undo ----------
-    // The browser writes to the disk a few seconds after the page did, new things and things put back alike: the undo
-    // stays a little longer than that. (Until it's really gone it's tried again: at the next start it would be carried out.)
-    async void ForgetUndoLater()
+    // written: what was changed is on the disk, so the undo can go. Else it stays a good while longer than the browser
+    // can take. (Until it's really gone it's tried again: at the next start it would be carried out.)
+    async void ForgetUndoLater(bool written)
     {
         undoOld = true;
         var turn = ++undoTurn;
+        if (!written) await Task.Delay(TimeSpan.FromMinutes(15));
         for (var i = 0; i < 30 && undoOld && turn == undoTurn; i++)
         {
-            await Task.Delay(TimeSpan.FromSeconds(20));
-            if (turn == undoTurn) ForgetUndo();
+            ForgetUndo();
+            if (undoOld) await Task.Delay(TimeSpan.FromSeconds(20));
         }
     }
 
@@ -347,19 +373,22 @@ public partial class MainWindow
         Log($"restore: undone={ok} files={files}");
         // (One that can't be carried out isn't tried at every start, over what was made since. The backup from
         // before the restore is in the list.)
-        if (ok && files) { ForgetUndoLater(); return true; }
+        undoOld = true; // (it isn't tried over and over)
+        if (ok && files) return true;
         try { File.Move(UndoFile, Path.ChangeExtension(UndoFile, ".failed.json"), true); }
         catch (Exception e) when (BackupFiles.Disk(e)) { Log("restore: undo not put away, " + e.GetType().Name); }
         return false;
     }
 
     // Before the interface starts: a restore that telnes didn't get to finish is undone.
-    async Task FinishRestore()
+    // True when there was one: the interface's browser then has to be opened again (see 4. above).
+    async Task<bool> FinishRestore()
     {
-        if (undoOld || restoring || !File.Exists(UndoFile)) return;
+        if (undoOld || restoring || !File.Exists(UndoFile)) return false;
         restoring = true;
         var ok = false;
         try { ok = await UndoRestore(); } finally { restoring = false; }
         restoreSaid = new { type = "restored", ok = false, why = ok ? "cut" : "stuck", said = "" };
+        return true;
     }
 }
