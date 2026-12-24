@@ -163,7 +163,8 @@ test('what a backup holds and changes: only what there is', () => {
   assert.deepEqual(W.changes({ mixes: 1, gone: 0 }), [['Mixed playlists added', 1]]);
   // Every count the model makes has its line (one that's new there would go unsaid here).
   const file = { data: B.collect({ local: {} }).data, head: {} }, said = B.plan({ local: {}, days: {} }, file).said;
-  const { guarded, ...lines } = said;
+  const { guarded, unpicked, ...lines } = said; // (these two have a sentence of their own under the lines)
+  for (const k of ['guarded', 'unpicked']) assert.match(read('backup.js'), new RegExp(`p\\.said\\.${k}\\) said\\.append\\(make\\('p', 'bknote'`), k);
   assert.equal(W.changes(some(Object.keys(lines))).length, Object.keys(lines).length);
   const { days, picks, ...counts } = B.count(file.data);
   assert.equal(W.holds(some(Object.keys(counts)), String).length, Object.keys(counts).length);

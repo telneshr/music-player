@@ -43,6 +43,7 @@
     'Everything in this backup is already here.': 'Sve iz ove kopije već je ovdje.',
     'Everything is already as it was in this backup.': 'Sve je već isto kao u ovoj kopiji.',
     'Songs whose timing you marked as right here stay as they are.': 'Pjesme čija je sinkronizacija ovdje označena kao točna ostaju kakve jesu.',
+    'Where you marked a timing as right in the backup, it shows instead of the lyrics you chose here.': 'Gdje je u kopiji sinkronizacija označena kao točna, prikazuje se ona umjesto teksta koji je odabran ovdje.',
     'telnes first saves a copy of how things are now, then its window reloads. The music keeps playing.': 'telnes prvo sprema kopiju sadašnjeg stanja, a zatim ponovno učitava svoj prozor. Glazba svira dalje.',
     'The mixed playlist that’s playing stops after this song.': 'Miješana playlista koja svira staje nakon ove pjesme.',
     'Some of this backup can’t be read and is left out.': 'Dio ove kopije ne može se pročitati i bit će izostavljen.',

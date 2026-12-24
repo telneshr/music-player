@@ -193,6 +193,7 @@ const Backup = typeof document === 'undefined' ? null : (() => {
       said.append(make('h3', 'bkh', 'What changes'), rows.length ? list(rows) : make('p', 'bktext', 'Only small details.'));
     }
     if (p.fits && p.said.guarded) said.append(make('p', 'bknote', 'Songs whose timing you marked as right here stay as they are.'));
+    if (p.fits && p.said.unpicked) said.append(make('p', 'bknote', 'Where you marked a timing as right in the backup, it shows instead of the lyrics you chose here.'));
     const notes = [make('p', 'bknote', 'telnes first saves a copy of how things are now, then its window reloads. The music keeps playing.')];
     if (typeof Mixes !== 'undefined' && Mixes.handOver()) notes.push(make('p', 'bknote', 'The mixed playlist that’s playing stops after this song.'));
     if (file.skipped) notes.unshift(make('p', 'bknote', 'Some of this backup can’t be read and is left out.'));

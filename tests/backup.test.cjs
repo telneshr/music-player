@@ -136,6 +136,12 @@ test('a confirmed timing in the backup wins over an unconfirmed one here, and sh
   const r = await restore(here({ lyrics: { ['mytiming:' + S]: timing(10, { checked: true }) } }), here({ lyrics: { ['mytiming:' + S]: timing(999, { ai: true }), ['pick|' + S]: pick(1000) } }));
   assert.equal(r.get('mytiming:' + S).at, 10);
   assert.equal(r.get('pick|' + S), undefined);
+  assert.equal(r.p.said.unpicked, 1, 'and that the lyrics chosen here give way is said before');
+});
+test('lyrics chosen here that stay are not said to give way', async () => {
+  const r = await restore(here({ lyrics: { ['mytiming:' + S]: timing(10) } }), here({ lyrics: { ['pick|' + S]: pick(1000) } }));
+  assert.equal(r.get('pick|' + S).at, 1000);
+  assert.equal(r.p.said.unpicked, 0);
 });
 test('every pairing of a song here and in the backup: a t-sync here always stays, or gives way to a newer t-sync', async () => {
   const kinds = { 'mytiming:': [null, timing(50, { ai: true }), timing(50), timing(50, { checked: true }), timing(80, { checked: true })], 'yourwords:': [null, own(50, 'w'), own(60, 'w', { checked: true })], 'pick|': [null, pick(70)], 'aioff:': [null, { at: 65 }] };

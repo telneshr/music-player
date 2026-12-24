@@ -446,7 +446,7 @@ const BackupModel = (() => {
   function plan(now, file, how = 'add', today = Date.now()) {
     const back = how === 'back', here = collect(now, true).data, there = file.data, knows = there.knows || { things: new Set(), lyrics: new Set(), pc: new Set() };
     const local = {}, days = {}, pc = {};
-    const said = { timings: 0, renewed: 0, scores: 0, marks: 0, translations: 0, mixes: 0, mixSongs: 0, links: 0, covers: 0, days: 0, settings: 0, gone: 0, guarded: 0, uploads: 0 };
+    const said = { timings: 0, renewed: 0, scores: 0, marks: 0, translations: 0, mixes: 0, mixSongs: 0, links: 0, covers: 0, days: 0, settings: 0, gone: 0, guarded: 0, uploads: 0, unpicked: 0 };
     const put = (key, v, text = JSON.stringify(v)) => { if (now.local[key] !== text) local[key] = text; };
 
     // (Something here in a shape this telnes doesn't know isn't missing: "add" leaves it alone.)
@@ -464,6 +464,8 @@ const BackupModel = (() => {
       else if (kind === 'tr:' || kind === 'ex:') said.translations++;
       else said.marks++;
     }
+    // (Lyrics chosen here that would hide a timing marked as right in the backup: mergeSong.)
+    if (!back) said.unpicked = Object.keys(here.lyrics).filter((k) => lyricOf(k).kind === 'pick|' && !same(here.lyrics[k], ly.lyrics[k])).length;
     for (const k of Object.keys(here.lyrics)) if (!ly.lyrics[k]) {
       local[LYRICS_PREFIX + k] = null;
       if (WORK.includes(lyricOf(k).kind)) said.gone++;
