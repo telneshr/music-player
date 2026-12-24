@@ -11,7 +11,8 @@ const read = (f) => fs.readFileSync(ui(f), 'utf8');
 const Model = require(ui('splists.js'));
 const PlSync = require(ui('plsync.js')), Copy = require(ui('plcopy.js'));
 // (Nothing known, nothing kept: plcopy.test.cjs has those.)
-const PlCopy = { ...Copy, Found: { ready: null, get: () => null, keep() {}, refused() {}, isRefused: () => false }, seen: async () => ({ add() {}, find: () => null }), heard: async () => [] };
+const PlCopy = { ...Copy, Found: { ready: null, get: () => null, keep() {}, refused() {}, isRefused: () => false }, seen: async () => ({ add() {}, find: () => null }), heard: async () => [], guess: async () => 60000 };
+const PlReviewModel = require(ui('plreview.js'));
 const DJ = '37i9dQZF1EYkqdzj48dyYq', LIST = { id: '3t3Mg06VIqMZ6pe2jKBhlM', name: 'telnes link test', art: '', count: 3 };
 
 test('what the group shows: kept lists first, then why there are none', () => {
@@ -48,7 +49,10 @@ function page({ testCopy = false, name = LIST.name, create = { ok: true, playlis
   const context = {
     $, make: element, testCopy, console, setTimeout: (fn, ms) => (ms > 5000 ? 0 : setTimeout(fn, 0)), clearTimeout,
     stored: (k, f) => (k in kept ? JSON.parse(kept[k]) : f), store: (k, v) => { kept[k] = JSON.stringify(v); },
-    browseIdOf: (i) => i.id, isSpotifyDj: (id) => id.startsWith('37i9dQZF1EYkqdzj'), lengthIn: Number, toast: (t) => toasts.push(t), askConfirm: (q) => confirm.push(q), Lists: { fetchWhole: async () => null, get: () => null, refresh() {} }, PlSync, PlCopy, performance,
+    browseIdOf: (i) => (/^vt/.test(i.id) ? '' : i.id), isSpotifyDj: (id) => id.startsWith('37i9dQZF1EYkqdzj'), lengthIn: Number, toast: (t) => toasts.push(t), askConfirm: (q) => confirm.push(q), Lists: { fetchWhole: async () => null, get: () => null, refresh() {} }, PlSync, PlCopy, PlReviewModel, performance,
+    artistOfItem: (i) => i.artists.map((a) => a.name).join(', '), foldName: (s) => String(s).toLowerCase(), SpPage: { songsOf: () => null, refresh() {} },
+    // (The two ways to copy: telnes is taken at once.)
+    PlReview: { choose: (b, o) => o.ours(), progress: (b, o) => b.replaceChildren(element('p', '', o.what)), show: (b) => b.replaceChildren(element('p', '', 'Review')) },
     libraryLoaded: true, loadRailLists: () => asked.push('rail'), loadLibrary: () => asked.push('library'), current: 'library', openDetail: (i) => asked.push(['open', i.endpoint.browseEndpoint.browseId]),
     send: (cmd, n, body) => {
       const q = body ? JSON.parse(body) : {};

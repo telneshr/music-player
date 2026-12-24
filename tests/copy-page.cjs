@@ -1,4 +1,4 @@
-// A made-up telnes for copying playlists (ui/pllink.js, plcopy.js and plsync.js as they are), with made-up services and a
+// A made-up telnes for copying playlists (ui/pllink.js, plcopy.js, plsync.js and plreview.js's model as they are), with made-up services and a
 // clock of its own: a copy that takes a quarter of an hour runs in a moment, and says how long it took.
 // Used by plcopy.test.cjs; nothing is reached.
 const fs = require('node:fs');
@@ -75,7 +75,7 @@ function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLi
   const $ = (id) => els[id] || (els[id] = element('div'));
   $('spotifyOn').checked = true;
   const find = (side, q) => { const words = names.nameOf({ t: q, a: '' }).core; return world[side].songs.filter((s) => words.includes(names.nameOf({ t: s.title, a: '' }).core.slice(0, 60)) || (world.wide && words.includes(names.nameOf({ t: s.artist, a: '' }).core))); };
-  const item = (s) => ({ id: s.id, setVideoId: s.setVideoId, title: s.title, artists: s.artist.split(', ').map((name) => ({ name })), album: s.album ? { name: s.album } : null, time: `${Math.floor(s.dur / 60)}:${String(s.dur % 60).padStart(2, '0')}`, isVideo: !!s.video });
+  const item = (s) => ({ id: s.id, setVideoId: s.setVideoId, title: s.title, artists: s.artist.split(', ').map((name) => ({ name, browseId: (world.yt.artists || {})[name] })), album: s.album ? { name: s.album } : null, time: `${Math.floor(s.dur / 60)}:${String(s.dur % 60).padStart(2, '0')}`, isVideo: !!s.video });
   const ytById = new Map(world.yt.songs.map((s) => [s.id, s])), spById = new Map(world.sp.songs.map((s) => [s.id, s]));
   const wait = (ms) => new Promise((r) => time.set(r, ms));
   let set = 0;
@@ -83,15 +83,20 @@ function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLi
   const context = {
     $, make: element, testCopy, console, setTimeout: time.set, clearTimeout: time.clear, performance: { now: time.now }, Date: VirtualDate, queueMicrotask, structuredClone,
     indexedDB: database(disk), stored: (k, f) => (k in kept ? JSON.parse(kept[k]) : f), store: (k, v) => { if (!testCopy) kept[k] = JSON.stringify(v); },
-    browseIdOf: (i) => i.browseId || (/^PL/.test(i.id) ? i.id : ''), isSpotifyDj: () => false, toast: (t) => toasts.push(t), askConfirm() {},
+    browseIdOf: (i) => i.browseId || (i.endpoint && i.endpoint.browseId) || (/^PL/.test(i.id) ? i.id : ''), isSpotifyDj: () => false, toast: (t) => toasts.push(t), askConfirm() {},
     Stats: { nameOf: names.nameOf, sameSong: names.sameSong, songs: () => heard },
     MainList: { keptSpotify: async () => spLists.map((songs) => ({ songs })), keep() {} },
     Lists: {
       ready: Promise.resolve(), entries: () => lists.map((songs, i) => ['l' + i, { shelves: [{ items: songs.map(item) }] }]), refresh: (key) => log.push(['refresh', key]), get: () => null,
-      fetchWhole: async (q) => { log.push(['ytRead']); await wait(T.ytRead); const l = world.yt.playlists[q.browseId.slice(2)]; return l ? { shelves: [{ items: l.map((x) => item({ ...ytById.get(x.id), setVideoId: x.set })) }] } : null; },
+      fetchWhole: async (q) => {
+        const by = /^VLOLAK(.+)$/.exec(q.browseId);
+        if (by) { log.push(['artist', by[1]]); await wait(T.ytRead); return { shelves: [{ items: world.yt.songs.filter((s) => s.artist === by[1]).map(item) }] }; }
+        log.push(['ytRead']); await wait(T.ytRead); const l = world.yt.playlists[q.browseId.slice(2)]; return l ? { shelves: [{ items: l.map((x) => item({ ...ytById.get(x.id), setVideoId: x.set })) }] } : null;
+      },
     },
     libraryLoaded: true, loadRailLists() {}, loadLibrary() {}, current: 'library', openDetail() {},
     fetchData: async (q) => {
+      if (q.kind === 'browse') { await wait(T.search); const by = Object.entries(world.yt.artists || {}).find(([, id]) => id === q.browseId); return { ok: true, shelves: [{ title: 'Top songs', items: [], seeAll: { browseId: 'VLOLAK' + by[0] } }] }; }
       log.push([q.kind, q.query || q.videoIds.length]);
       await wait(q.kind === 'search' ? T.search : T.songs);
       const no = refuse(q); if (no) return no;
@@ -129,9 +134,18 @@ function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLi
       }, q.op === 'read' ? T.spRead : T.spChange);
     },
   };
+  // What plreview.js draws, without the drawing: `shown` is what it was given last.
+  const shown = { choice: null, review: null, progress: null, asked: '' };
+  const say = (text) => $('plLinkBody').replaceChildren(element('p', '', text));
+  context.SpPage = { songsOf: () => null, refresh() {} };
+  context.PlReview = {
+    choose: (body, o) => { shown.choice = o; say('Two ways'); }, askTuneMyMusic: (to) => { shown.asked = to; },
+    progress: (body, o) => { shown.progress = o; say(`${o.what} ${o.done} of ${o.total}`); },
+    show: (body, model, o) => { shown.review = { model, ...o }; say(o.failed ? o.failed + ' failed' : 'Review'); },
+  };
   context.window = context;
-  const api = vm.runInNewContext(`${HELPERS}\n${(code || ['plsync.js', 'plcopy.js', 'pllink.js'].map(read)).map((s) => s.replace("'use strict';", '')).join('\n')}\n;PlLink`, context);
+  const api = vm.runInNewContext(`${HELPERS}\n${(code || [...['plsync.js', 'plcopy.js'].map(read), read('plreview.js').split("if (typeof module !== 'undefined'")[0], read('pllink.js')]).map((s) => s.replace("'use strict';", '')).join('\n')}\n;PlLink`, context);
   const foot = (re) => every($('plLinkFoot'), (e) => e.tag === 'button' && re.test(e.textContent))[0];
-  return { api, $, time, log, toasts, kept, disk, foot, body: () => $('plLinkBody').textContent, count: (kind) => log.filter((x) => x[0] === kind).length };
+  return { api, $, time, log, toasts, kept, disk, foot, shown, body: () => $('plLinkBody').textContent, count: (kind) => log.filter((x) => x[0] === kind).length };
 }
 module.exports = { page, names, clock };

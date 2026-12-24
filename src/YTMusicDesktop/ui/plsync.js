@@ -11,13 +11,13 @@
 // - The first sync only adds: nothing is ever taken away before there is a last sync to compare with.
 // - A song with no twin on the other service gets an "only on YouTube Music / only on Spotify" badge and is
 //   never deleted because of that.
-// - An unsure twin (same name and artist but a different length, or the same name and length but no artist
-//   in common, or a guest named on one side only) goes to "Needs your okay" instead of being added.
+// - An unsure twin (`compare` says why: another length, a guest named on one side only, only a video…) waits for
+//   the person's okay instead of being added. Someone else's recording of the song isn't even offered.
 // - Taking away 5 or more songs on one side in one sync waits for the person's okay too.
 // - Every applied step can be undone: undoSteps gives the steps that reverse them.
 (function (root) {
   const DELETE_GUARD = 5;
-  const SURE_SECONDS = 3, UNSURE_SECONDS = 20;
+  const SURE_SECONDS = 3;
 
   // Names compared the way telnes compares them elsewhere (app.js: foldName, coreTitle, artistsOf).
   const foldName = (s) => String(s || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -26,7 +26,7 @@
   // Does a found song have a guest this one doesn't? (As app.js: hasOtherGuest, which says how it decides.)
   const TITLE_GUEST = /[([]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^)\]]+)|[\s-](?:feat\.|ft\.|featuring)\s+([^()[\]|]+)|\s-\s+with\s+([^()[\]|]+)/gi;
   const FROM_WORDS = /(?:\s[-–—]\s+|[([]\s*)from\s+[^()[\]]*/i;
-  const JOINING = /^(?:and|und|et|the|feat|ft|featuring|with|topic|music)$/;
+  const JOINING = /^(?:and|und|et|the|feat|ft|featuring|with|topic|music|official|video|vevo|channel)$/;
   function hasOtherGuest(s, artist, title) {
     const known = foldName((s.artist || '') + ' ' + (s.title || '')), from = foldName((FROM_WORDS.exec(title) || [''])[0]);
     const guests = [...String(title || '').matchAll(TITLE_GUEST)].map((m) => (m[1] || m[2] || m[3]).split(/\s+-\s+/)[0])
@@ -38,30 +38,165 @@
   // Either side may be the one with the guest: there's no song playing here.
   const guestDiffers = (a, b) => hasOtherGuest(a, b.artist, b.title) || hasOtherGuest(b, a.artist, a.title);
 
-  /** How sure it is that `cand` (on the other service) is the same song as `song`: 'sure', 'unsure' or null. */
-  function likeness(song, cand) {
-    if (!song || !cand || coreTitle(song.title) !== coreTitle(cand.title) || !coreTitle(song.title)) return null;
-    const mine = artistsOf(song.artist), theirs = artistsOf(cand.artist);
-    const shared = mine.some((a) => theirs.includes(a));
-    const known = song.dur > 0 && cand.dur > 0, off = known ? Math.abs(song.dur - cand.dur) : 0;
-    if (shared && off <= SURE_SECONDS) return guestDiffers(song, cand) ? 'unsure' : 'sure'; // (same name, other words)
-    if (shared && off <= UNSURE_SECONDS) return 'unsure';
-    if (!shared && known && off <= SURE_SECONDS) return 'unsure';
-    return null;
+  // ---------- is it the same song? ----------
+  // The rules a song's twin is found by. A higher number: songs that had no twin by older rules are looked for once
+  // more (plan), and answers kept from older rules aren't used (plcopy.js).
+  const RULES = 2;
+  // Names without accents, in Latin letters: "Đorđe" is "Djordje" or "Dorde" elsewhere, "Луда за тобом" "Luda za tobom".
+  const LETTERS = { đ: 'd', ð: 'd', ø: 'o', ł: 'l', ß: 'ss', æ: 'ae', œ: 'oe', ı: 'i', þ: 'th', λ: '',
+    а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', ђ: 'd', е: 'e', ж: 'z', з: 'z', и: 'i', ј: 'j', й: 'j', к: 'k', л: 'l', љ: 'lj', м: 'm', н: 'n', њ: 'nj', о: 'o',
+    п: 'p', р: 'r', с: 's', т: 't', ћ: 'c', у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'c', џ: 'dz', ш: 's', щ: 'sc', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'ju', я: 'ja' };
+  // (Two lists of 500 songs are 250000 comparisons: what's made of a name is kept.)
+  const memo = (fn) => { const had = new Map(); return (s) => { let v = had.get(s); if (v === undefined) { if (had.size > 20000) had.clear(); v = fn(s); had.set(s, v); } return v; }; };
+  const latin = (s) => String(s || '').normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[^\x00-\x7f]/g, (c) => (c in LETTERS ? LETTERS[c] : c));
+  const flat = (s) => latin(s).replace(/(^|\s)(?:and|&|\+)(?=\s)/g, '$1').replace(/[^\p{L}\p{N}]/gu, '').replace(/dj/g, 'd');
+  // "The Black Eyed Peas" and "Black Eyed Peas", "Roomie Video Music" and "Roomie".
+  const nameOf = (a) => flat(latin(a).trim().replace(/^the\s+/, '').replace(/(?:\s+(?:official|video|music|vevo|channel|tv|topic)|\s+-\s+topic)+$/, '').replace(/(?<=\w)vevo$/, '')) || flat(a);
+  const namesIn = memo((a) => String(a || '').split(/\s*(?:,|&|\+|\bx\b|\bfeat\.?|\bft\.?|\bwith\b|\band\b)\s*/i).map(nameOf).filter(Boolean));
+  const whole = memo((a) => String(a || '').split(/\s*,\s*/).map(nameOf).filter(Boolean)); // ("Earth, Wind & Fire" in both ways)
+  const guestsIn = (t) => [...String(t || '').matchAll(TITLE_GUEST)].map((m) => (m[1] || m[2] || m[3]).split(/\s+-\s+/)[0])
+    .filter((g) => !/\b(?:lyrics?|subtitles?|video|audio|translation|prevod(?:om)?|tekst(?:om)?)\b/i.test(g));
+
+  // What a title says beside the name itself: in brackets, or after " - ".
+  const beside = (t) => [...String(t || '').replace(TITLE_GUEST, ' ').matchAll(/[([]([^)\]]*)[)\]]|\s[-–—]\s+([^([]*)/g)].map((m) => m[1] || m[2] || '').join(' ');
+  // Words there that say nothing about which recording it is.
+  const PLAIN = /^(?:official|video|audio|lyrics?|lyric|music|visuali[sz]er|remaster(?:ed)?|version|versao|single|album|original|radio|main|edit|mix|explicit|clean|mono|stereo|hd|hq|4k|\d{4}|from|the|of|and|a|series|with)$/;
+  const wordsOf = (t) => latin(t).replace(/[’'`]/g, '').split(/[^\p{L}\p{N}]+/u).filter((w) => w && !PLAIN.test(w));
+  // Other recordings of a song: never taken for it, nor offered. "Radio edit" and the like aren't: only their length differs.
+  const OTHER = [['remix', /\b(?:remix(?:es|ed)?|rmx|bootleg|mash-?up|rework(?:ed)?|flip|re-?edit|hardstyle|hardcore|techno|reggaeton|drill|phonk|vip)\b/i],
+    ['live', /\blive\b|\bunplugged\b|\bin concert\b/i], ['acoustic', /\bacoustic\b/i], ['instrumental', /\binstrumentals?\b/i], ['karaoke', /\bkaraoke\b|\bplayback\b/i],
+    ['slowed', /\bslowed\b|\breverb\b/i], ['sped', /\bsped\b|\bspeed(?:ed)?\b/i], ['nightcore', /\bnightcore\b/i], ['cover', /\bcover(?:ed)?\b|\btribute\b/i], ['lofi', /\blo-?fi\b/i], ['8bit', /\b8-?bit\b/i]];
+  // A mix with a name of its own ("ARTBAT x David Guetta Mix") is a remix; "Original Mix", "Radio Mix" aren't.
+  const NAMED_MIX = /([\p{L}\p{N}.’'-]+)\s+mix\b/iu, OWN_MIX = /^(?:original|radio|single|album|main|video|extended|full|long|short|club|7|12|stereo|mono)$/i;
+  // Still the song, but another take of it: offered, never taken by itself.
+  const TAKES = [['extended', /\bextended\b|\bclub mix\b/i], ['demo', /\bdemo\b/i], ['stripped', /\bstripped\b|\bpiano\b|\borchestral\b|\bsymphonic\b|\ba ?cap+ella\b/i], ['size', /\b(?:anime|tv) size\b/i],
+    ['again', /\bre-?record(?:ed|ing)\b/i],
+    // ("Spanish Version", "Taylor's Version", "Eurovision Version": any that isn't just how it came out.)
+    ['version', /(?<![\p{L}\p{N}’'-])(?!(?:single|album|radio|original|main|video|full|short|long|studio|explicit|clean|lyrics?|international|deluxe|remaster(?:ed)?|cd|lp|ep|mono|stereo|7|12)\b)[\p{L}\p{N}’'-]+\s+(?:version|verzija)\b|\bversi[oó]n en\b/iu]];
+  const LIVE_ALBUM = /^live$|\blive (?:at|from)\b|^live (?:in|on)\b|[([:–—-]\s*live\b|\bunplugged\b|\bin concert\b/i;
+  // Copies made to sing to, to study to or to sell under the song's name, by who made them or where they are.
+  const COPY = /karaoke|tribute|\blo-?fi\b|nightcore|\b8-?bit\b|(?:made famous|originally performed|made popular) by|in the style of|\bcovers?\b|music box/i;
+  function recording(s) {
+    const said = beside(s.title), mix = NAMED_MIX.exec(said), others = new Set(OTHER.filter(([, re]) => re.test(said)).map(([k]) => k));
+    if (mix && !OWN_MIX.test(mix[1])) others.add('remix');
+    if (LIVE_ALBUM.test(s.album || '')) others.add('live');
+    if (COPY.test(`${s.artist || ''} ${s.album || ''}`)) others.add('copy');
+    return { others, takes: new Set(TAKES.filter(([, re]) => re.test(said)).map(([k]) => k)), said: new Set(wordsOf(said)) };
+  }
+  const equal = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
+
+  // Another name the song has, in brackets: not a guest, what it's from, or which recording it is. (As app.js: secondNames.)
+  const NOT_A_NAME = /^(?:feat|ft|featuring|with|w|from|by|prod|produced|inspired|theme)\b|\b(?:live|version|edit|mix|video|audio|visuali[sz]er|lyrics?|remaster(?:ed)?|soundtrack|ost|part|pt|vol|bonus|explicit|clean|mono|stereo)\b/i;
+  const secondNames = (t) => [...String(t || '').matchAll(/[([]([^)\]]*)[)\]]/g)].map((m) => m[1].trim())
+    .filter((n) => flat(n).length > 2 && wordsOf(n).length && !NOT_A_NAME.test(n) && !OTHER.some(([, re]) => re.test(n)) && !TAKES.some(([, re]) => re.test(n))).slice(0, 2);
+  const bare = (t) => String(t || '').replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+[-–—]\s+.*$/, '').trim();
+  // A video is often called "Artist - Song": the name is what comes after.
+  function titleIn(s, other) {
+    const m = /^([^()[\]]{2,60}?)\s+[-–—|]\s+(.+)$/.exec(String(s.title || ''));
+    const who = m && [...namesIn(m[1]), ...whole(m[1])], known = who && [...namesIn(s.artist), ...whole(s.artist), ...namesIn(other.artist), ...whole(other.artist)];
+    return who && who.length && known.includes(who[0]) ? { title: m[2], by: m[1] } : { title: String(s.title || ''), by: '' };
+  }
+  const starred = (a, b) => new RegExp('^' + a.split(/\*+/).map(flat).join('\\p{L}{1,5}') + '$', 'u').test(flat(b)); // ("F**k")
+  /** 'same', 'second' (one is the other's second name), 'script' (written in other letters, so nobody knows) or ''. */
+  const nameParts = memo((t) => ({
+    x: flat(bare(t)), all: flat(wordsOf(t.replace(TITLE_GUEST, ' ')).join(' ')), second: secondNames(t).map(flat), stars: /\p{L}\*+/u.test(bare(t)),
+    other: /[^\x00-\x7f]/.test(bare(t).normalize('NFKD').replace(/[\p{M}\p{P}\p{S}]/gu, '')) && !/\p{Script=Latin}/u.test(bare(t)),
+  }));
+  function sameTitle(a, b) {
+    const A = nameParts(a), B = nameParts(b), x = A.x, y = B.x;
+    if ((x && x === y) || (A.all && A.all === B.all) || (A.stars && starred(bare(a), bare(b))) || (B.stars && starred(bare(b), bare(a)))) return 'same';
+    if (!x && !y && flat(a) && flat(a) === flat(b)) return 'same';
+    if (A.second.includes(y) || B.second.includes(x)) return 'second';
+    return A.other !== B.other ? 'script' : '';
   }
 
-  /** The best twin among candidates: { kind: 'sure'|'unsure'|'none', song }. A sure one on the same album wins. */
-  function judge(song, cands) {
-    let best = null, kind = 'none';
-    for (const c of cands || []) {
-      const k = likeness(song, c);
-      if (!k) continue;
-      const off = song.dur > 0 && c.dur > 0 ? Math.abs(song.dur - c.dur) : 1.5;
-      const sameAlbum = song.album && c.album && foldName(song.album) === foldName(c.album);
-      const score = (k === 'sure' ? 100 : 0) + (sameAlbum ? 10 : 0) - (guestDiffers(song, c) ? 30 : 0) - off;
-      if (!best || score > best.score) { best = { score, c }; kind = k; }
+  const SECOND_NAME_LONGER = 30; // (uploads named that way often have something spoken before or after the song)
+  /**
+   * How `cand` (on the other service) compares to `song`: null (another song), or { kind: 'sure' | 'unsure', why, score }.
+   * `why` it isn't sure: 'video' (only the artist's video), 'take' (an extended one, another language…), 'length' (or it isn't known), 'guest',
+   * 'artist' (someone else's, but it names the artist), 'name' (its name is written in other letters).
+   */
+  function compare(song, cand) {
+    if (!song || !cand) return null;
+    const A = titleIn(song, cand), B = titleIn(cand, song), name = sameTitle(A.title, B.title);
+    if (!name) return null;
+    const a = { ...song, title: A.title }, b = { ...cand, title: B.title };
+    // Whose it is: the first artist of each has to be named by the other.
+    // (A video's title says it: "Artist - Song" on a label's channel.)
+    const whose = (s, by) => [...namesIn(by), ...whole(by), ...namesIn(s.artist), ...whole(s.artist)];
+    const mine = whose(song, song.video ? A.by : ''), theirs = whose(cand, '');
+    const said = (s, by) => [...namesIn(by), ...guestsIn(s.title).flatMap(namesIn)];
+    const shared = mine.some((n) => theirs.includes(n)) || (!!A.by && namesIn(A.by).some((n) => theirs.includes(n)));
+    const inAll = (n, list, s, by) => list.includes(n) || said(s, by).includes(n);
+    const sameMain = shared && inAll(mine[0], theirs, b, B.by) && (inAll(theirs[0], mine, a, A.by));
+    // ("TALI" and "Tali Golergant".)
+    const part = (x, y) => { const n = latin(x).split(/[^\p{L}\p{N}]+/u).filter(Boolean), all = latin(y).split(/[^\p{L}\p{N}]+/u); return n.join('').length >= 4 && n.every((w) => all.includes(w)); };
+    const one = (s) => String(s.artist || '').split(/\s*,\s*/)[0], alike = !shared && (part(one(song), one(cand)) || part(one(cand), one(song)));
+    const named = shared || alike || inAll(mine[0], theirs, b, B.by) || inAll(theirs[0], mine, a, A.by);
+    // A video has to be on a channel with the artist's name ("CharliePuthVEVO", "Baka Prase pesme"): anyone calls theirs official.
+    const main = whole(song.artist)[0] || '', titled = !!B.by && [...namesIn(B.by), ...whole(B.by)].some((n) => mine.includes(n));
+    const own = shared || (titled && main.length > 4 && theirs.some((n) => n.startsWith(main)));
+    if (!named || (cand.video && !own)) return null;
+
+    const known = song.dur > 0 && cand.dur > 0, off = known ? Math.abs(song.dur - cand.dur) : 0, near = known && off <= SURE_SECONDS;
+    const sameAlbum = !!song.album && !!cand.album && flat(bare(song.album)) === flat(bare(cand.album));
+    const otherAlbum = !OTHER.some(([, re]) => re.test(song.album || '')) && OTHER.some(([, re]) => re.test(cand.album || '')); // ("Happier (Slowed + Reverb)" has the song too)
+    const r = recording(a), q = recording(b);
+    if (!equal(r.others, q.others)) {
+      // (One service leaves "Remix" out where the album has only that one: "Light It Up" on "Peace Is the Mission: Extended".)
+      const apart = [...r.others, ...q.others].filter((x) => !(r.others.has(x) && q.others.has(x)));
+      if (!(known && near && sameAlbum && sameMain && apart.every((x) => x === 'remix'))) return null;
     }
-    return best ? { kind, song: best.c } : { kind: 'none', song: null };
+    // Each says something the other doesn't: two remixes, "Creative Ending" and "Destructive Ending".
+    const onlyMine = [...r.said].filter((w) => !q.said.has(w)).length, onlyTheirs = [...q.said].filter((w) => !r.said.has(w)).length;
+    const differ = onlyMine > 0 && onlyTheirs > 0 && name !== 'second';
+    if (differ && r.others.has('remix') && q.others.has('remix')) return null;
+    const nums = (s) => (beside(s.title).match(/\b(?:part|pt\.?|vol\.?|no\.?|#)\s*(\d+|[ivx]+)\b/i) || [])[1] || '';
+    if (nums(a) && nums(b) && nums(a).toLowerCase() !== nums(b).toLowerCase()) return null;
+
+    let why = '';
+    if (cand.video) why = 'video';
+    else if (!shared || !sameMain) why = shared && !hasOtherMain(mine, theirs) ? 'guest' : 'artist';
+    else if (name === 'script') why = 'name';
+    else if (!equal(r.takes, q.takes)) why = 'take';
+    else if (!near) why = 'length';
+    else if (guestDiffers(a, b)) why = 'guest';
+    else if (differ) why = 'take';
+    if (why === 'artist' && !(known && near)) return null;
+    if (name === 'script' && !(known && off <= 2 && shared)) return null;
+    // (A song isn't twice as long as itself. A second name's upload may be a little longer than the song.)
+    if (off > 60 && Math.min(song.dur, cand.dur) * 2 < Math.max(song.dur, cand.dur)) return null;
+    if (name === 'second' && !near && off > SECOND_NAME_LONGER) return null;
+    const score = (why ? 0 : 200) + (sameMain ? 60 : alike ? 45 : 0) + (sameAlbum ? (flat(song.album) === flat(cand.album) ? 10 : 7) : 0) - (cand.video ? 45 : 0) - (why === 'guest' ? 15 : 0) - (why === 'take' ? 20 : 0)
+      - (name === 'same' ? 0 : name === 'second' ? 15 : 50) - Math.min(onlyMine + onlyTheirs, 5) - (otherAlbum ? 4 : 0) - (known ? Math.min(off, 60) : 12) - (cand.video && !shared ? 8 : 0);
+    return { kind: why ? 'unsure' : 'sure', why, score };
+  }
+  // The first artist of one isn't among the other's at all, while the other's first is: a guest left out, or someone else's song?
+  const hasOtherMain = (mine, theirs) => !mine.includes(theirs[0]);
+
+  /** How sure it is that `cand` is the same song as `song`: 'sure', 'unsure' or null. */
+  function likeness(song, cand) {
+    const c = compare(song, cand);
+    return c && c.kind;
+  }
+
+  /** The best twin among candidates: { kind: 'sure'|'unsure'|'none', song, why, others } (others: what else could be it, the likeliest first). */
+  function judge(song, cands) {
+    const all = (cands || []).map((c, i) => ({ c, i, how: compare(song, c) })).filter((x) => x.how).sort((a, b) => b.how.score - a.how.score || a.i - b.i);
+    if (!all.length) return { kind: 'none', song: null, why: '', others: [] };
+    return { kind: all[0].how.kind, song: all[0].c, why: all[0].how.why, others: all.slice(1).map((x) => ({ ...x.c, why: x.how.why })) };
+  }
+
+  /**
+   * What to look for, one after the other until it's found: the song's name without "Radio Edit", its guests and
+   * the like (these bring other songs up), then a second name in brackets, or the bare name.
+   */
+  function wordsFor(song) {
+    const first = String(song.artist || '').split(/\s*,\s*/)[0], { title, by } = titleIn(song, song);
+    const r = recording({ title }), keep = r.others.size || r.takes.size;
+    const name = title.replace(TITLE_GUEST, (m) => (/^\s-/.test(m) ? ' ' : ' ')).replace(/[([]\s*[)\]]|\s[)\]](?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+    const main = keep ? name : bare(title) || title;
+    return [...new Set([main, ...secondNames(title), keep ? bare(title) : name].filter(Boolean).map((n) => `${n} ${by || first}`.trim().slice(0, 200)))].slice(0, 3);
   }
 
   /** Songs already on both sides, paired: first the pairs the link remembers, then sure look-alikes. */
@@ -81,12 +216,15 @@
    * The plan for one sync.
    *   now:  { yt: [{id, setVideoId?, title, artist, album, dur}], sp: [{id, title, artist, album, dur}] }
    *   link: { pairs: [[videoId, trackId]], last: { yt: [videoId], sp: [trackId] } | null,
-   *           lonely: { yt: [videoId], sp: [trackId] } (looked for before, no twin), okayed: { remove: bool } }
+   *           lonely: { yt: [videoId], sp: [trackId] } (looked for before, no twin), rules (which rules they were
+   *           looked for with), skipped: { yt, sp } (the person said no to what was found), okayed: { remove: bool },
+   *           again: true (look for all of those once more) }
    * Answers { steps, needTwin, okay, lonely, pairs }:
    *   steps:    sure steps to do now: {op: 'add'|'remove', side: 'yt'|'sp', song, because}
    *   needTwin: songs to look up on the other service before their add can be planned ({side, song}:
    *             side is where the twin is wanted); give the answers to withTwins.
-   *   okay:     steps waiting for the person: {op, side, song, twin?, why: 'unsure'|'manyRemoved'}
+   *   okay:     steps waiting for the person: {op, side, song, twinOf?, why: 'unsure'|'manyRemoved', about, others}
+   *             (op 'pair': both are there already, only that they are the same song is to be remembered)
    *   lonely:   songs only on one service ({side, song}: side is where the song is).
    */
   function plan(now, link) {
@@ -94,7 +232,10 @@
     const last = link && link.last ? link.last : null;
     const { pairs, ytOnly, spOnly } = pairUp(yt, sp, link && link.pairs);
     const steps = [], okay = [], needTwin = [], lonely = [];
-    const lonelyBefore = { yt: new Set((link && link.lonely && link.lonely.yt) || []), sp: new Set((link && link.lonely && link.lonely.sp) || []) };
+    // (Songs without a twin by older rules are looked for once more; an older link has no `skipped` either, so
+    // what was said no to then is offered again too.)
+    const before = (side) => (link && !link.again ? [...(link.rules === RULES ? (link.lonely || {})[side] || [] : []), ...((link.skipped || {})[side] || [])] : []);
+    const lonelyBefore = { yt: new Set(before('yt')), sp: new Set(before('sp')) };
     const pairOf = { yt: new Map(), sp: new Map() };
     for (const [y, s] of (link && link.pairs) || []) { pairOf.yt.set(y, s); pairOf.sp.set(s, y); }
     for (const [y, s] of pairs) { pairOf.yt.set(y, s); pairOf.sp.set(s, y); }
@@ -139,8 +280,17 @@
         needTwin.push({ side: other, song });
       }
     }
+    // Neither is surely the other, but they look alike (the album's one here, the radio edit there): asked about,
+    // so the other side doesn't get the song a second time.
+    for (const n of needTwin.filter((x) => x.side === 'yt')) {
+      const theirs = needTwin.filter((x) => x.side === 'sp').map((x) => x.song), j = judge(n.song, theirs);
+      if (!j.song || j.why === 'artist') continue;
+      okay.push({ op: 'pair', side: 'yt', song: j.song, twinOf: n.song, why: 'unsure', about: j.why, others: [] });
+      needTwin.splice(needTwin.indexOf(n), 1);
+      needTwin.splice(needTwin.findIndex((x) => x.song === j.song), 1);
+    }
     const have = { yt: new Set(yt.map((s) => s.id)), sp: new Set(sp.map((s) => s.id)) };
-    return { steps, needTwin, okay, lonely, pairs, have };
+    return { steps, needTwin, okay, lonely, pairs, have, skipped: (link && link.skipped) || { yt: [], sp: [] } };
   }
 
   /**
@@ -166,38 +316,48 @@
       const { side, song } = n, j = surely.get(n) || look(n);
       const from = side === 'yt' ? 'sp' : 'yt';
       if (j.kind === 'sure') steps.push({ op: 'add', side, song: j.song, twinOf: song, because: 'addedOnOther' });
-      else if (j.kind === 'unsure') okay.push({ op: 'add', side, song: j.song, twinOf: song, because: 'addedOnOther', why: 'unsure' });
+      else if (j.kind === 'unsure') okay.push({ op: 'add', side, song: j.song, twinOf: song, because: 'addedOnOther', why: 'unsure', about: j.why, others: j.others });
       else lonely.push({ side: from, song });
     }
     return { ...p, steps, okay, lonely, needTwin: [] };
   }
 
-  /** The link's memory after the steps done: what both sides hold now, the pairs and the lonely songs. */
-  function remember(now, p, done) {
+  /**
+   * The link's memory after the steps done: what both sides hold now, the pairs and the lonely songs. `declined`:
+   * the unsure ones the person didn't want; they aren't offered again unless asked for.
+   */
+  function remember(now, p, done, declined = []) {
     const yt = new Map((now.yt || []).map((s) => [s.id, s])), sp = new Map((now.sp || []).map((s) => [s.id, s]));
     const pairs = new Map(p.pairs.map(([y, s]) => [y, s]));
     for (const st of done) {
       const map = st.side === 'yt' ? yt : sp;
-      if (st.op === 'add') {
+      if (st.op === 'pair') pairs.set(st.song.id, st.twinOf.id);
+      else if (st.op === 'add') {
         map.set(st.song.id, st.song);
         if (st.twinOf) { if (st.side === 'yt') pairs.set(st.song.id, st.twinOf.id); else pairs.set(st.twinOf.id, st.song.id); }
       } else map.delete(st.song.id);
     }
     // (Pairs are kept for songs on either side, so a removal later still finds its twin.)
     const keep = [...pairs].filter(([y, s]) => yt.has(y) || sp.has(s));
+    // (One the person found a twin for by hand isn't alone any more, nor skipped.)
+    const paired = { yt: new Set(keep.map(([y]) => y)), sp: new Set(keep.map(([, s]) => s)) };
+    const alone = (side, map, ids) => [...new Set(ids)].filter((id) => map.has(id) && !paired[side].has(id));
+    const no = (side) => declined.filter((d) => d.why === 'unsure' && d.twinOf).flatMap((d) => (d.side !== side ? [d.twinOf.id] : d.op === 'pair' ? [d.song.id] : []));
+    const skipped = { yt: alone('yt', yt, [...((p.skipped || {}).yt || []), ...no('yt')]), sp: alone('sp', sp, [...((p.skipped || {}).sp || []), ...no('sp')]) };
+    const lonely = (side, map) => alone(side, map, p.lonely.filter((l) => l.side === side).map((l) => l.song.id)).filter((id) => !skipped[side].includes(id));
     return {
       pairs: keep,
       last: { yt: [...yt.keys()], sp: [...sp.keys()] },
-      lonely: { yt: p.lonely.filter((l) => l.side === 'yt').map((l) => l.song.id), sp: p.lonely.filter((l) => l.side === 'sp').map((l) => l.song.id) },
+      lonely: { yt: lonely('yt', yt), sp: lonely('sp', sp) }, skipped, rules: RULES,
     };
   }
 
   /** The steps that reverse the ones done, last first. */
   function undoSteps(done) {
-    return done.slice().reverse().map((st) => ({ ...st, op: st.op === 'add' ? 'remove' : 'add', because: 'undo' }));
+    return done.filter((st) => st.op !== 'pair').reverse().map((st) => ({ ...st, op: st.op === 'add' ? 'remove' : 'add', because: 'undo' }));
   }
 
-  const api = { plan, withTwins, remember, undoSteps, judge, likeness, pairUp, coreTitle, artistsOf, hasOtherGuest, DELETE_GUARD };
+  const api = { plan, withTwins, remember, undoSteps, judge, likeness, compare, wordsFor, secondNames, bare, pairUp, RULES, coreTitle, artistsOf, hasOtherGuest, DELETE_GUARD };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PlSync = api;
 })(typeof window !== 'undefined' ? window : globalThis);

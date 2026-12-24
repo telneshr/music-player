@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { page, names } = require('./copy-page.cjs');
+const { page } = require('./copy-page.cjs');
 const ui = path.join(__dirname, '../src/YTMusicDesktop/ui');
 const M = require(path.join(ui, 'plcopy.js')), PlSync = require(path.join(ui, 'plsync.js'));
 
@@ -87,7 +87,7 @@ test('groups: taking away works the same, and one that is gone already doesn’t
 
 // ---------- known on both services ----------
 const song = (id, title, artist, dur, album = '') => ({ id, title, artist, dur, album });
-const finds = (asked, ...there) => { const k = M.known(PlSync, names); k.add(there); const x = k.find(asked); return x && x.id; };
+const finds = (asked, ...there) => { const k = M.known(PlSync); k.add(there); const x = k.find(asked); return x && x.id; };
 
 test('known songs: the same recording under both services’ names', () => {
   assert.equal(finds(song('t', 'Numb', 'Linkin Park', 187), song('v', 'Numb', 'Linkin Park', 186)), 'v');
@@ -108,8 +108,9 @@ test('what was found is kept: a sure one for long, the rest for a day', () => {
   const asked = song('t', 'Numb', 'Linkin Park', 187), sure = song('v', 'Numb', 'Linkin Park', 187), maybe = song('u', 'Numb', 'Linkin Park', 199), other = song('x', 'Faint', 'Linkin Park', 162);
   const kept = M.worthKeeping(asked, [other, maybe, sure], PlSync), day = 86400000;
   assert.deepEqual(kept.map((s) => s.id), ['v', 'u']);
-  const good = (found, age) => M.stillGood(asked, { at: 0, found }, PlSync, age);
+  const good = (found, age) => M.stillGood(asked, { at: 0, rules: PlSync.RULES, found }, PlSync, age), older = (found) => M.stillGood(asked, { at: 0, found }, PlSync, 1);
   assert.deepEqual([good(kept, 100 * day), good(kept, 200 * day), good([maybe], day / 2), good([maybe], 2 * day), good([], day / 2), good([], 2 * day), M.stillGood(asked, undefined, PlSync, 0)], [true, false, true, false, true, false, false]);
+  assert.deepEqual([older(kept), older([maybe]), older([])], [true, false, false]); // (kept by older rules: only a sure one is)
 });
 
 test('time left: said once three are done, in round words', () => {
@@ -127,7 +128,9 @@ function world(n) {
 }
 const FROM = { id: 'L', name: 'telnes link test' };
 const ids = (list) => list.map((x) => x.id);
-async function look(p) { p.api.openFrom(FROM); assert.ok(await p.time.run(() => p.foot(/^Make playlist/)), p.body()); }
+// (The first choice, copying with telnes, is made at once.)
+async function start(p) { p.shown.choice = null; p.api.openFrom(FROM); await p.time.run(() => p.shown.choice); p.shown.choice.ours(); }
+async function look(p) { await start(p); assert.ok(await p.time.run(() => p.foot(/^Make playlist/)), p.body()); }
 async function make(p) { p.foot(/^Make playlist/).click(); assert.ok(await p.time.run(() => p.foot(/^Open playlist/)), p.body()); }
 
 test('Spotify to YouTube Music: every song in, in order, in a few questions', async () => {
@@ -162,7 +165,7 @@ test('a video listened to is not taken for the song', async () => {
 
 test('stopped while looking: the next one goes on from there, after a restart too', async () => {
   const w = world(40), p = page({ world: w });
-  p.api.openFrom(FROM);
+  await start(p);
   await p.time.run(() => p.count('search') === 25);
   p.$('plLinkDialog').close();
   await p.time.run(() => false);
@@ -214,12 +217,13 @@ test('YouTube refuses searches: what is known goes on, the rest isn’t asked ag
   await look(p);
   assert.equal(p.count('search'), 1);
   assert.equal(p.foot(/^Make playlist/).textContent, 'Make playlist with 20 songs');
-  assert.match(p.body(), /30 songs couldn’t be looked up/);
+  assert.equal(p.shown.review.failed, 30);
 });
 
 test('searches keep their pace: 30 quick ones in half an hour, then slowly, whatever is opened again', async () => {
-  const w = world(60), p = page({ world: w }), from = p.time.now();
-  p.api.openFrom(FROM);
+  const w = world(60), p = page({ world: w });
+  await start(p);
+  const from = p.time.now();
   await p.time.run(() => p.count('search') === 30);
   const quick = p.time.now() - from;
   p.$('plLinkDialog').close();
@@ -262,4 +266,111 @@ test('one song is never added for two', () => {
   const v = song('v', 'Numb', 'Linkin Park', 187), a = song('ta', 'Numb', 'Linkin Park', 190), b = song('tb', 'Numb', 'Linkin Park', 187);
   const plan = PlSync.withTwins(PlSync.plan({ yt: [], sp: [a, b] }, { pairs: [], last: null }), new Map([['ta', [v]], ['tb', [v]]]));
   assert.deepEqual([plan.steps.map((s) => s.song.id), plan.okay.length, plan.lonely.length], [['v'], 0, 1]);
+});
+
+// ---------- the review and looking again ----------
+const plain = (x) => JSON.parse(JSON.stringify(x)); // (what comes from the page is of another world: compared by what it holds)
+const LISTS = (w, yt) => { w.yt.playlists.PLa = yt.map((s, i) => ({ id: s.id, set: 'x' + i })); };
+const linked = (mem) => ({ plLinks: JSON.stringify([{ ...LINK, mem }]) });
+async function check(p) { p.api.openFrom(FROM, true); await p.time.run(() => p.foot(/^(Sync|Save)/)); return p.shown.review; }
+
+test('an older link: songs found nowhere then are looked for with today’s rules, once', async () => {
+  const w = world(3), [a, b, c] = w.sp.songs;
+  Object.assign(b, { title: 'Rasputin - Single Version', artist: 'Boney M.', dur: 265 });
+  Object.assign(w.yt.songs[1], { title: 'Rasputin', artist: 'Boney M.', dur: 267 });
+  Object.assign(c, { title: 'Fallen Kingdom', artist: 'Captainsparklez, Tryhardninja', dur: 250 });
+  Object.assign(w.yt.songs[2], { title: 'Fallen Kingdom (Official Music Video)', artist: 'CaptainSparklez', dur: 251, video: true });
+  LISTS(w, [w.yt.songs[0]]);
+  const old = { pairs: [[w.yt.songs[0].id, a.id]], last: { yt: [w.yt.songs[0].id], sp: ids(w.sp.songs) }, lonely: { yt: [], sp: [b.id, c.id] } };
+  const p = page({ world: w, kept: linked(old) }), { model } = await check(p);
+  assert.deepEqual(plain(model.ready.map((x) => x.item.song.title)), ['Rasputin']);
+  assert.deepEqual(plain(model.review.map((x) => [x.song.title, x.options[0].why, x.options[0].id])), [['Fallen Kingdom', 'video', w.yt.songs[2].id]]);
+  model.review[0].no = true;
+  p.foot(/^Sync/).click();
+  await p.time.run(() => p.foot(/^Done/));
+  assert.deepEqual(w.yt.playlists.PLa.map((x) => x.id), ids(w.yt.songs.slice(0, 2)));
+  // The next check asks nothing about it any more; "Look again" does.
+  const before = p.count('search'), next = await check(p);
+  assert.deepEqual([p.count('search') - before, next.model.review.length, next.model.missing.length], [0, 0, 1]);
+  next.again();
+  await p.time.run(() => p.shown.review !== next);
+  assert.deepEqual(plain(p.shown.review.model.review.map((x) => x.song.title)), ['Fallen Kingdom']);
+  assert.ok(p.count('search') > before);
+});
+
+test('several songs of one artist: its song list is read once instead of searching for each', async () => {
+  const w = world(12);
+  for (const list of [w.sp.songs, w.yt.songs]) list.forEach((s, i) => { if (i < 8) s.artist = 'Band One'; });
+  w.yt.artists = { 'Band One': 'UCone' };
+  w.yt.songs.push({ ...w.yt.songs[3], id: 'vlive', title: w.yt.songs[3].title + ' (Live)' });
+  const p = page({ world: w });
+  await look(p);
+  assert.deepEqual([p.count('search'), p.count('artist')], [5, 1]);
+  await make(p);
+  assert.deepEqual(ids(w.yt.playlists.PLnew), ids(w.sp.songs).map((x, i) => w.yt.songs[i].id));
+});
+
+test('one not looked at yet is asked about again next time, without a search', async () => {
+  const w = world(2);
+  w.yt.songs[1].dur += 40;
+  LISTS(w, [w.yt.songs[0]]);
+  const p = page({ world: w, kept: linked({ pairs: [], last: null, lonely: { yt: [], sp: [] } }) });
+  assert.equal((await check(p)).model.review.length, 1);
+  p.foot(/^Save/).click();
+  await p.time.run(() => p.foot(/^Done/));
+  const before = p.count('search');
+  assert.equal((await check(p)).model.review.length, 1);
+  assert.equal(p.count('search'), before);
+});
+
+test('a playlist made elsewhere: linking it finds the songs that belong together and copies nothing', async () => {
+  const w = world(40);
+  w.yt.songs[7].dur += 25; // (the other company took another version)
+  LISTS(w, w.yt.songs);
+  const p = page({ world: w, kept: linked({ pairs: [], last: null, lonely: { yt: [], sp: [] } }) }), { model } = await check(p);
+  assert.deepEqual([model.both, model.ready.length, model.review.length, model.missing.length, p.count('search'), p.count('spFind')], [39, 0, 1, 0, 0, 0]);
+  model.review[0].pick = model.review[0].options[0];
+  p.foot(/^(Sync|Save)/).click();
+  await p.time.run(() => p.foot(/^Done/));
+  assert.equal(w.yt.playlists.PLa.length, 40);
+  assert.equal(JSON.parse(p.kept.plLinks)[0].mem.pairs.length, 40);
+});
+
+test('a search by hand, and a song picked from it goes in', async () => {
+  const w = world(2);
+  Object.assign(w.sp.songs[1], { title: 'Song under another name' });
+  const p = page({ world: w });
+  await look(p);
+  const { model, search } = p.shown.review;
+  assert.equal(model.missing.length, 1);
+  const got = search('yt', w.yt.songs[1].title);
+  let songs = null; got.then((x) => { songs = x; });
+  await p.time.run(() => songs);
+  assert.deepEqual(plain(ids(songs)), [w.yt.songs[1].id]);
+  model.missing[0].pick = songs[0];
+  await make(p);
+  assert.deepEqual(ids(w.yt.playlists.PLnew), ids(w.yt.songs));
+  assert.deepEqual(JSON.parse(p.kept.plLinks)[0].mem.lonely.sp, []);
+});
+
+test('Tune My Music is offered first for a new copy, never for a linked playlist', async () => {
+  const p = page({ world: world(3) });
+  p.api.openFrom({ ...FROM, count: 489 });
+  await p.time.run(() => p.shown.choice);
+  assert.deepEqual([p.shown.choice.to, p.shown.choice.count, p.shown.choice.ms > 60000], ['yt', 489, true]);
+  p.shown.choice.theirs();
+  assert.equal(p.shown.asked, 'yt');
+  assert.equal(p.count('search') + p.count('sp read'), 0);
+  const w = world(2); LISTS(w, w.yt.songs);
+  const q = page({ world: w, kept: linked({ pairs: [], last: null, lonely: { yt: [], sp: [] } }) });
+  await check(q);
+  assert.equal(q.shown.choice, null);
+});
+
+test('how long: known songs cost nearly nothing, and a small list isn’t called long', () => {
+  const min = (...a) => Math.round(M.howLong(...a) / 6000) / 10;
+  assert.ok(min('yt', 470, 470) > 14 && min('yt', 470, 470) < 20, String(min('yt', 470, 470)));
+  assert.ok(min('yt', 470, 60) < 3, String(min('yt', 470, 60)));
+  assert.ok(min('yt', 20, 20) < 1);
+  assert.ok(min('sp', 470, 470) > 15 && min('sp', 470, 470, true) < 6);
 });

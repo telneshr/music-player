@@ -191,5 +191,7 @@ else window.SpPage = (() => {
     if (!kept || !kept.whole) read(detailItem.sp);
     draw();
   }
-  return { open, fill, onPlayed, refresh };
+  /** The songs of a Spotify playlist, when they were read already (else null). */
+  const songsOf = (id) => { const l = lists.get(id); return l && l.whole ? l.songs : null; };
+  return { open, fill, onPlayed, refresh, songsOf };
 })();

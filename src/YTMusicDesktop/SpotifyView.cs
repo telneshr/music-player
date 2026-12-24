@@ -294,7 +294,7 @@ public partial class MainWindow
         Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "findTrack", q, id }));
     }
 
-    // What the page found, checked: names, ids of Spotify's shape, and lengths only.
+    // What the page found, checked: names, ids of Spotify’s shape, lengths, and covers from Spotify’s own places.
     void SpotifyFound(JsonElement root)
     {
         var id = root.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.String ? i.GetString() ?? "" : "";
@@ -309,7 +309,7 @@ public partial class MainWindow
                     ? ar.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.String).Select(a => a.GetString() ?? "").Where(a => a.Length is > 0 and <= 200).Take(6).ToArray() : [];
                 var dur = x.TryGetProperty("dur", out var d) && d.ValueKind == JsonValueKind.Number ? Math.Clamp(d.GetDouble(), 0, 7200) : 0;
                 var albumName = S("albumName");
-                found.Add(new { title, album, albumName = albumName.Length <= 300 ? albumName : "", track = SpotifyIdShape.IsMatch(track) ? track : "", artists, dur });
+                found.Add(new { title, album, albumName = albumName.Length <= 300 ? albumName : "", track = SpotifyIdShape.IsMatch(track) ? track : "", artists, dur, art = SpArt(S("art")) });
             }
         if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyFound", id = id.Length <= 40 ? id : "", found }));
     }

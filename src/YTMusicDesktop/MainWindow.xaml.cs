@@ -604,6 +604,12 @@ public partial class MainWindow : Window
             case "openSpotifyDashboard": // where the person makes their own Spotify app (for linking playlists)
                 Process.Start(new ProcessStartInfo("https://developer.spotify.com/dashboard") { UseShellExecute = true });
                 return;
+            // Another company's website that copies playlists: its public page for that direction, in the person's own browser.
+            // Nothing of theirs is in the address.
+            case "openTuneMyMusic":
+                Process.Start(new ProcessStartInfo(id == "yt" ? "https://www.tunemymusic.com/transfer/spotify-to-youtube-music"
+                    : "https://www.tunemymusic.com/transfer/youtube-music-to-spotify") { UseShellExecute = true });
+                return;
             case "openDiscordPortal":
                 Process.Start(new ProcessStartInfo("https://discord.com/developers/applications") { UseShellExecute = true });
                 return;

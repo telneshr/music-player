@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="crate.css">
 <link rel="stylesheet" href="playing.css">
 <link rel="stylesheet" href="playlists.css">
+<link rel="stylesheet" href="plreview.css">
 <link rel="stylesheet" href="playsort.css">
 <link rel="stylesheet" href="sleeptimer.css">
 <link rel="stylesheet" href="homecustom.css">
@@ -940,9 +941,22 @@
 </dialog>
 <dialog id="plLinkDialog" class="editor small pllink" aria-labelledby="plLinkHead">
   <h2 class="sec first" id="plLinkHead">Link with Spotify</h2>
-  <p class="t2 wrap" id="plLinkWhat"></p>
-  <div id="plLinkBody" class="plbody" role="status" aria-live="polite"></div>
+  <p class="t2 wrap" id="plLinkWhat" data-tr></p>
+  <div id="plLinkBody" class="plbody" aria-live="polite"></div>
   <div class="editbtns" id="plLinkFoot"></div>
+</dialog>
+<dialog id="tmmDialog" class="editor small" aria-labelledby="tmmHead">
+  <h2 class="sec first" id="tmmHead">Go to Tune My Music?</h2>
+  <ul class="plr-tmm">
+    <li><svg class="ic" aria-hidden="true"><use href="#i-open"/></svg><span>It opens in your browser.</span></li>
+    <li><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><span>You sign in to Spotify and YouTube Music there.</span></li>
+    <li><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span>It can pick a wrong version now and then, so look through the songs afterwards.</span></li>
+  </ul>
+  <p id="tmmAfter"></p>
+  <div class="editbtns">
+    <button class="btn primary" id="tmmYes" type="button">Open Tune My Music</button>
+    <button class="btn" id="tmmNo" type="button" autofocus>Cancel</button>
+  </div>
 </dialog>
 <dialog id="mixNameDialog" class="editor small" aria-labelledby="mixNameHead">
   <h2 class="sec first" id="mixNameHead">New mixed playlist</h2>
@@ -1048,6 +1062,7 @@
 <script src="i18n.js"></script>
 <script src="lang-hr-app.js"></script>
 <script src="lang-hr-more.js"></script>
+<script src="lang-hr-link.js"></script>
 <script src="lang-hr-lyrics.js"></script>
 <script src="lang-hr-common.js"></script>
 <script src="motion.js"></script>
@@ -1064,6 +1079,7 @@
 <script src="mixes.js"></script>
 <script src="plsync.js"></script>
 <script src="plcopy.js"></script>
+<script src="plreview.js"></script>
 <script src="pllink.js"></script>
 <script src="splists.js"></script>
 <script src="sppage.js"></script>

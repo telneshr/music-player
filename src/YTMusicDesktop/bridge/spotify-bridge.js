@@ -714,7 +714,7 @@
     if (turn !== findTurn) return;
     const found = rows.slice(0, 8).map((r) => {
       const t = r.querySelector('a[href*="/track/"]'), al = r.querySelector('a[href*="/album/"]');
-      const time = [...r.querySelectorAll('div, span')].map((x) => x.childElementCount ? '' : x.textContent.trim()).find((x) => /^\d{1,2}:\d{2}$/.test(x)) || '';
+      const time = timeIn(r);
       const [m, sec] = time.split(':').map(Number);
       return {
         title: t ? t.textContent : '',
@@ -722,11 +722,14 @@
         album: al ? ((al.getAttribute('href').match(/album\/([A-Za-z0-9]{22})/) || [])[1] || '') : '',
         albumName: al ? al.textContent.slice(0, 300) : '',
         artists: [...r.querySelectorAll('a[href*="/artist/"]')].map((a) => a.textContent),
-        dur: time ? m * 60 + sec : 0,
+        dur: time ? m * 60 + sec : 0, art: coverIn(r),
       };
     }).filter((x) => x.title && x.album);
     post({ type: 'found', id: c.id || '', found });
   };
+
+  // A row's length: the last thing in it that looks like one. A song can be called "10:35", and was taken for that long.
+  const timeIn = (r) => [...r.querySelectorAll('div, span')].map((x) => (x.childElementCount || x.closest('a') ? '' : x.textContent.trim())).filter((x) => /^\d{1,2}:\d{2}$/.test(x)).pop() || '';
 
   // ---------- the heart: Spotify's own "Add to playlist" list for a song ----------
   // Its tick opens a list of Liked Songs and your playlists, ticked where the song is. telnes reads it and
@@ -923,7 +926,7 @@
   };
   const rowSong = (r) => {
     const t = r.querySelector('a[href*="/track/"]'), al = r.querySelector('a[href*="/album/"]');
-    const time = [...r.querySelectorAll('div, span')].map((x) => x.childElementCount ? '' : x.textContent.trim()).find((x) => /^\d{1,2}:\d{2}$/.test(x)) || '';
+    const time = timeIn(r);
     const [m, sec] = time.split(':').map(Number);
     return {
       id: idIn(t, 'track'), title: t ? t.textContent.slice(0, 300) : '',

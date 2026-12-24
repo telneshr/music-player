@@ -59,16 +59,10 @@ const PlCopyModel = (() => {
   }
 
   // ---------- songs known on both services ----------
-  // Surer than a search's answer has to be: PlSync's own rule (title, an artist in common, no other guest), and
-  // both lengths known, within 3 s, and the same recording: "Live", "Remix" and the like keep songs apart.
-  // `names`: { nameOf, sameSong, isLive, plain } (stats.js, app.js, mainlist.js).
-  function sameForSure(a, b, sync, names) {
-    if (!(a.dur > 0) || !(b.dur > 0) || Math.abs(a.dur - b.dur) > 3 || sync.likeness(a, b) !== 'sure') return false;
-    const nameOf = (s) => names.nameOf({ t: names.plain(s.title), a: s.artist });
-    return names.isLive(a.title, a.album) === names.isLive(b.title, b.album) && names.sameSong(nameOf(a), nameOf(b));
-  }
+  // PlSync's own rule for a sure one, and both lengths known.
+  const sameForSure = (a, b, sync) => a.dur > 0 && b.dur > 0 && sync.likeness(a, b) === 'sure';
   /** Songs of one service, to look for the other's in: { add(songs), find(song, not) }. `not(id)`: not that one. */
-  function known(sync, names) {
+  function known(sync) {
     const byName = new Map(), ids = new Set();
     return {
       add(songs) {
@@ -80,7 +74,7 @@ const PlCopyModel = (() => {
         }
       },
       find(song, not = () => false) {
-        const same = (byName.get(sync.coreTitle(song.title)) || []).filter((c) => !not(c.id) && sameForSure(song, c, sync, names));
+        const same = (byName.get(sync.coreTitle(song.title)) || []).filter((c) => !not(c.id) && sameForSure(song, c, sync));
         return same.length ? sync.judge(song, same).song : null;
       },
     };
@@ -90,13 +84,14 @@ const PlCopyModel = (() => {
   // The answers that could be the song (none: it wasn't there). One that's sure stays long; the rest is asked
   // again after a day, as a song can come at any time.
   const SURE_MS = 180 * 86400000, OTHER_MS = 86400000, KEEP_MOST = 5;
-  const slim = ({ id, title, artist, album, albumId, dur }) => ({ id, title, artist, album: album || '', ...(albumId ? { albumId } : {}), dur: dur || 0 });
+  const slim = ({ id, title, artist, album, albumId, dur, art, video }) => ({ id, title, artist, album: album || '', ...(albumId ? { albumId } : {}), dur: dur || 0, ...(art ? { art } : {}), ...(video ? { video: true } : {}) });
   function worthKeeping(song, found, sync) {
     const of = (kind) => found.filter((c) => sync.likeness(song, c) === kind);
     const best = sync.judge(song, found).song;
     return [...new Set([best, ...of('sure'), ...of('unsure')].filter(Boolean))].slice(0, KEEP_MOST).map(slim);
   }
-  const stillGood = (song, kept, sync, now) => !!kept && Array.isArray(kept.found)
+  // (Answers kept from older rules are asked for again, unless one of them is sure by today's.)
+  const stillGood = (song, kept, sync, now) => !!kept && Array.isArray(kept.found) && (kept.rules === sync.RULES || kept.found.some((c) => sync.likeness(song, c) === 'sure'))
     && now - kept.at < (kept.found.some((c) => sync.likeness(song, c) === 'sure') ? SURE_MS : OTHER_MS);
 
   // ---------- how long the rest takes ----------
@@ -115,7 +110,16 @@ const PlCopyModel = (() => {
     const m = Math.max(1, Math.round(ms / 60000));
     return m === 1 ? 'About a minute left' : `About ${m} minutes left`;
   }
-  return { inGroups, sameForSure, known, slim, worthKeeping, stillGood, left, leftText, GROUP, SURE_MS, OTHER_MS };
+  /**
+   * About how long a whole copy takes, before it starts (measured 2026-12-24): `side` is where the songs go, `unknown` how
+   * many of the `count` have to be searched for, `quick`: through the person's own Spotify app.
+   */
+  function howLong(side, count, unknown, quick = false) {
+    const looks = unknown * 1.25; // (some need a second look)
+    if (side === 'yt') return count * 17 + Math.min(looks, 30) * 600 + Math.max(0, looks - 30) * 1850 + Math.ceil(count / GROUP) * 1150;
+    return quick ? looks * 500 + count * 20 : looks * 1500 + count * 1050;
+  }
+  return { howLong, inGroups, sameForSure, known, slim, worthKeeping, stillGood, left, leftText, GROUP, SURE_MS, OTHER_MS };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = PlCopyModel;
@@ -157,7 +161,7 @@ else window.PlCopy = (() => {
   const Found = {
     ready,
     get(side, song) { const k = kept.get(side + ':' + song.id); return M.stillGood(song, k, PlSync, Date.now()) ? k.found : null; },
-    keep(side, song, found) { put(side + ':' + song.id, { at: Date.now(), song: M.slim(song), found: M.worthKeeping(song, found, PlSync) }); tidy(); },
+    keep(side, song, found) { put(side + ':' + song.id, { at: Date.now(), rules: PlSync.RULES, song: M.slim(song), found: M.worthKeeping(song, found, PlSync) }); tidy(); },
     /** YouTube Music didn't take this one: the song it stood for is looked for again, without it. */
     refused(song, twinOf) { put('no:' + song.id, { at: Date.now() }); if (twinOf) drop('yt:' + twinOf.id); },
     /** The songs of this service that were looked for on the other one. */
@@ -166,13 +170,12 @@ else window.PlCopy = (() => {
   };
 
   // ---------- where telnes has seen songs of either service ----------
-  const names = () => ({ nameOf: Stats.nameOf, sameSong: Stats.sameSong, isLive: isLiveOne, plain: MainListModel.plainTitle });
   const ytSongOf = (i) => ({ id: i.id, title: i.title, artist: artistOfItem(i), album: (i.album && i.album.name) || '', dur: lengthIn(i.time) || lengthIn(i.subtitle) });
   const songsIn = (items) => items.filter((i) => i && i.id && !i.isVideo && !browseIdOf(i)).map(ytSongOf);
   /** The songs of a service kept on this PC: its playlists, the twins found for songs that were played, and copies made before. */
   async function seen(side) {
     await ready;
-    const all = M.known(PlSync, names());
+    const all = M.known(PlSync);
     all.add(Found.askedFrom(side).filter((s) => side === 'yt' || s.albumId));
     if (side === 'yt') {
       await Lists.ready;
@@ -188,7 +191,7 @@ else window.PlCopy = (() => {
    */
   const ASK = 50, EACH = 3, ASK_MOST = 1000;
   async function heard(songs, wait, go) {
-    const { nameOf, sameSong, plain } = names(), byName = new Map();
+    const { nameOf, sameSong } = Stats, plain = MainListModel.plainTitle, byName = new Map();
     for (const [id, song] of Object.entries(Stats.songs())) {
       if (isSpotifyId(id) || !/^[\w-]{11}$/.test(id) || !song.t) continue;
       const x = { id, name: nameOf(song), s: song.s || 0 };
@@ -208,5 +211,11 @@ else window.PlCopy = (() => {
     }
     return out;
   }
-  return { ...M, Found, seen, heard };
+  /** `songs`: the ones to copy when they're known here; else `count` of them, taken as all unknown. */
+  async function guess(side, songs, count, quick) {
+    if (!songs || !songs.length) return M.howLong(side, count, count, quick);
+    const there = await seen(side);
+    return M.howLong(side, songs.length, songs.filter((s) => !there.find(s)).length, quick);
+  }
+  return { ...M, Found, seen, heard, guess };
 })();

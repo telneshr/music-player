@@ -11,11 +11,12 @@ const B = y('vB', 'Stone River', 'Demo Band', 180), B2 = s('tB', 'Stone River', 
 const C = y('vC', 'Glass House (Live)', 'Other Act', 240), C2 = s('tC', 'Glass House', 'Other Act', 239);
 const ids = (list) => list.map((x) => x.song.id).sort();
 
-test('likeness: same title core, an artist in common, length within 3 s is sure; 3-20 s off is unsure', () => {
+test('likeness: same title core, an artist in common, length within 3 s is sure; another length is unsure', () => {
   assert.equal(P.likeness(A, A2), 'sure');
   assert.equal(P.likeness(A, { ...A2, dur: 212 }), 'unsure');
-  assert.equal(P.likeness(A, { ...A2, dur: 260 }), null);
-  assert.equal(P.likeness(A, { ...A2, artist: 'Someone Else' }), 'unsure'); // (same length, no artist in common)
+  assert.equal(P.likeness(A, { ...A2, dur: 260 }), 'unsure'); // (a radio edit and the album's: offered with its length)
+  assert.equal(P.likeness(A, { ...A2, dur: 660 }), null);
+  assert.equal(P.likeness(A, { ...A2, artist: 'Someone Else' }), null); // (someone else's, however long it is)
   assert.equal(P.likeness(A, { ...A2, artist: 'Someone Else', dur: 230 }), null);
   assert.equal(P.likeness(A, { ...B2 }), null);
 });
@@ -36,16 +37,21 @@ test('likeness: a guest on one side only is unsure, not sure; the version withou
 test('a song already in the other playlist is not offered to be added again', () => {
   const plain = y('vF', 'Paper Boats', 'Demo Band', 200), feat = s('tF', 'Paper Boats (feat. Other)', 'Demo Band, Other', 200);
   const done = P.withTwins(P.plan({ yt: [plain], sp: [feat] }, { pairs: [], last: null }), new Map([['vF', [feat]], ['tF', [plain]]]));
-  assert.deepEqual([done.steps, done.okay], [[], []]);
-  assert.deepEqual(ids(done.lonely), ['tF', 'vF']);
+  assert.deepEqual([done.steps, done.lonely], [[], []]);
+  assert.deepEqual(done.okay.map((o) => [o.op, o.song.id, o.twinOf.id, o.about]), [['pair', 'vF', 'tF', 'guest']]); // (only asked whether they're the same)
+  const now = { yt: [plain], sp: [feat] }, yes = P.remember(now, done, done.okay), no = P.remember(now, done, [], done.okay);
+  assert.deepEqual(yes.pairs, [['vF', 'tF']]);
+  assert.deepEqual([no.pairs, no.skipped], [[], { yt: ['vF'], sp: ['tF'] }]);
+  for (const mem of [yes, no]) { const next = P.plan(now, mem); assert.deepEqual([next.needTwin, next.okay, next.steps], [[], [], []]); }
+  assert.deepEqual(P.undoSteps(done.okay), []);
 });
 
 test('judge: the sure twin wins over an unsure one; the same album wins among sure ones', () => {
-  const far = { ...A2, id: 'far', dur: 212 }, other = { ...A2, id: 'oth', album: 'Live' }, same = { ...A2, id: 'same', album: 'Seven' };
+  const far = { ...A2, id: 'far', dur: 212 }, other = { ...A2, id: 'oth', album: 'Hits' }, same = { ...A2, id: 'same', album: 'Seven' };
   assert.equal(P.judge(A, [far, A2]).song.id, 'tA');
   assert.equal(P.judge({ ...A, album: 'Seven' }, [other, same]).song.id, 'same');
   assert.equal(P.judge(A, [far]).kind, 'unsure');
-  assert.deepEqual(P.judge(A, []), { kind: 'none', song: null });
+  assert.deepEqual(P.judge(A, []), { kind: 'none', song: null, why: '', others: [] });
 });
 
 test('first sync: songs on both sides pair up; the rest are looked up; nothing is ever removed', () => {
@@ -63,6 +69,7 @@ test('remember, then a later sync: added on Spotify → added on YouTube Music; 
   let mem = P.remember({ yt: [A, B, C], sp: [B2] }, p, p.steps);
   assert.deepEqual(mem.last.sp.sort(), ['tA', 'tB']);
   assert.deepEqual(mem.lonely, { yt: ['vC'], sp: [] });
+  assert.equal(mem.rules, P.RULES);
   const D2 = s('tD', 'New Song', 'Demo Band', 150), D = y('vD', 'New Song', 'Demo Band', 151);
   p = P.plan({ yt: [A, B, C], sp: [A2, B2, D2] }, mem);
   assert.equal(p.steps.length, 0);
@@ -104,7 +111,7 @@ test('an unsure twin waits for an okay instead of being added', () => {
 });
 
 test('songs on one side only are never removed for being lonely', () => {
-  const mem = { pairs: [], last: { yt: ['vC'], sp: [] }, lonely: { yt: ['vC'], sp: [] } };
+  const mem = { pairs: [], last: { yt: ['vC'], sp: [] }, lonely: { yt: ['vC'], sp: [] }, rules: P.RULES };
   const p = P.plan({ yt: [C], sp: [] }, mem);
   assert.equal(p.steps.length + p.okay.length + p.needTwin.length, 0);
   assert.deepEqual(ids(p.lonely), ['vC']);
@@ -118,5 +125,103 @@ test('undo reverses the steps done, last first', () => {
 test('names: brackets and " - " tails are ignored; artists split on feat, &, x, commas', () => {
   assert.equal(P.coreTitle('Glass House (Live) - 2020 Remaster'), P.coreTitle('glass house'));
   assert.deepEqual(P.artistsOf('A feat. B & C x D, E'), ['a', 'b', 'c', 'd', 'e']);
-  assert.equal(P.likeness(C, C2), 'sure');
+  assert.equal(P.likeness(C, C2), null); // (a concert's recording isn't the song)
+});
+
+// ---------- songs that were missed or got the wrong twin in a real copy (2026-12-24) ----------
+const why = (a, list) => { const j = P.judge(a, list); return [j.kind, j.song && j.song.id, j.why]; };
+
+test('real cases: the same song under a slightly different name is sure', () => {
+  const same = [
+    [['Rasputin - Single Version', 'Boney M.', 265], ['Rasputin', 'Boney M.', 267]],
+    [['Rock That Body', 'Black Eyed Peas', 268], ['Rock That Body', 'The Black Eyed Peas', 269]],
+    [['Congratulations', 'pewdiepie, Roomie, Boyinaband', 248], ['Congratulations', 'Pewdiepie, Roomie Video Music, Boyinaband', 249]],
+    [['10:35', 'Tiësto, Tate McRae', 172], ['10:35', 'Tiësto, Tate McRae', 173]],
+    [['I Am From Bosnia - Take Me To America', 'Dubioza kolektiv', 118], ['I Am From Bosnia Take Me To America', 'Dubioza kolektiv', 119]],
+    [['Friday (feat. Mufasa & Hypeman) - Dopamine Re-Edit', 'Riton, Nightcrawlers, Mufasa & Hypeman, Mufasa, Dopamine', 169], ['Friday (Dopamine Re-Edit) (feat. Mufasa  & Hypeman)', 'Riton, Nightcrawlers', 170]],
+    [['Old Town Road (feat. Billy Ray Cyrus) - Remix', 'Lil Nas X, Billy Ray Cyrus', 157], ['Old Town Road (Remix) (feat. Billy Ray Cyrus)', 'Lil Nas X', 158]],
+    [['More Than You Know', 'Axwell /\\ Ingrosso, Axwell, Sebastian Ingrosso', 203], ['More Than You Know', 'Axwell Λ Ingrosso, Sebastian Ingrosso', 203]],
+    [['Enderman Rap', 'Dan Bull, Rockit Music', 198], ['Enderman Rap (feat. Dan Bull)', 'Rockit Music', 199]],
+    [['Luda za tobom', 'Lepa Brena', 191], ['Луда за тобом', 'Lepa Brena', 192]],
+    [['Slovenska', 'Đorđe Balašević', 291], ['Slovenska', 'Djordje Balasevic', 291]],
+  ];
+  for (const [a, b] of same) {
+    const x = y('a', a[0], a[1], a[2]), z = y('b', b[0], b[1], b[2]);
+    assert.equal(P.likeness(x, z), 'sure', a[0]);
+    assert.equal(P.likeness(z, x), 'sure', a[0] + ' (the other way)');
+  }
+  // (One service leaves "Remix" out on the same album; anywhere else it's another recording.)
+  const lit = y('a', 'Light It Up', 'Major Lazer, Nyla, Fuse ODG', 166, 'Peace Is The Mission : Extended');
+  assert.equal(P.likeness(lit, y('b', 'Light It Up (feat. Nyla & Fuse ODG) [Remix]', 'Major Lazer', 167, 'Peace Is The Mission : Extended')), 'sure');
+  assert.equal(P.likeness(lit, y('b', 'Light It Up (feat. Nyla & Fuse ODG) [Remix]', 'Major Lazer', 167, 'Remixes')), null);
+});
+
+test('real cases: never someone else\'s, a karaoke, live, slowed or remixed one, whatever its length', () => {
+  const gotye = y('g', 'Somebody That I Used To Know', 'Gotye, Kimbra', 244, 'Making Mirrors');
+  const wrong = [
+    y('1', 'Somebody That I Used to Know', 'Lofi Fruits Music, Chill Fruits Music', 242), y('2', 'Somebody That I Used to Know', 'Mac Glocky', 244, 'Fantasy Covers, Vol. 5'),
+    y('3', 'Somebody That I Used To Know (ARTBAT x David Guetta Mix) (feat. Gotye & Kimbra)', 'ARTBAT, David Guetta', 244), y('4', 'Somebody That I Used To Know (Live)', 'Gotye', 244),
+    y('5', 'Somebody That I Used To Know', 'Gotye', 244, 'Live at the Venue'), y('6', 'Somebody That I Used To Know - slowed + reverb', 'Gotye', 244),
+    y('7', 'Somebody That I Used To Know (Karaoke Version)', 'Gotye', 244), y('8', 'Somebody That I Used To Know', 'Gotye Tribute Band', 244),
+    y('9', 'Somebody That I Used To Know (Tiësto Remix)', 'Gotye, Tiësto', 244), y('10', 'Somebody That I Used To Know (Instrumental)', 'Gotye, Kimbra', 244),
+  ];
+  assert.deepEqual(why(gotye, wrong), ['none', null, '']);
+  const own = y('own', 'Somebody That I Used to Know (feat. Kimbra)', 'Gotye', 245);
+  assert.deepEqual(why(gotye, [...wrong, own]), ['sure', 'own', '']);
+  // Two endings of one song are two recordings, on the same album and as long.
+  const ending = (id, which) => y(id, `Minecraft Vs Lego (${which} Ending)`, 'The Stupendium, Dan Bull', 220, 'Minecraft Vs Lego');
+  assert.deepEqual(why(ending('d', 'Destructive'), [ending('c', 'Creative')]), ['unsure', 'c', 'take']);
+  assert.deepEqual(why(ending('d', 'Destructive'), [ending('c', 'Creative'), ending('e', 'Destructive')]), ['sure', 'e', '']);
+  assert.equal(P.likeness(y('a', 'Fighter - Eurovision Version', 'TALI', 179), y('b', 'Fighter (Eurovision 2024 - Luxembourg / Karaoke)', 'TALI', 180)), null);
+  // Two remixes of one song are two recordings.
+  assert.equal(P.likeness(y('a', 'Faded - Tiësto Remix', 'Alan Walker', 200), y('b', 'Faded (Hardwell Remix)', 'Alan Walker', 200)), null);
+  assert.equal(P.likeness(y('a', 'Night Song, (Pt. 1)', 'Demo Band', 200), y('b', 'Night Song, (Pt. 2)', 'Demo Band', 200)), null);
+  assert.deepEqual(why(y('a', 'Attention', 'Charlie Puth', 208), [y('k', 'Attention (Karaoke Version)', 'JMKaraoke', 207), y('p', 'Attention', 'Charles Poot', 209), y('own', 'Attention', 'Charlie Puth', 212)]), ['unsure', 'own', 'length']);
+});
+
+test('real cases: the artist\'s own one is offered when it differs, and says how', () => {
+  const toca = y('t', 'Toca Toca - Radio Edit', 'Fly Project', 165);
+  assert.deepEqual(why(toca, [y('x', 'Toca Toca', 'Robbe, Thomas Deil', 166), y('own', 'Toca Toca', 'Fly Project', 197)]), ['unsure', 'own', 'length']);
+  const get = y('g', 'Get Out', 'Dagames', 243);
+  assert.deepEqual(why(get, [y('c', 'Get Out (feat. Dagames)', 'Caleb Hyles', 242), y('own', 'Hello Neighbor Song (Get Out)', 'DAGames', 262)]), ['unsure', 'own', 'length']);
+  assert.deepEqual(P.judge(get, [y('c', 'Get Out (feat. Dagames)', 'Caleb Hyles', 242), y('own', 'Hello Neighbor Song (Get Out)', 'DAGames', 262)]).others.map((o) => [o.id, o.why]), [['c', 'artist']]);
+  // Its channel's video comes after any song version, and never by itself.
+  const fallen = y('f', 'Fallen Kingdom', 'Captainsparklez, Tryhardninja', 250);
+  const video = { ...y('v', 'CaptainSparklez - Fallen Kingdom (Official Music Video)', 'CaptainSparklez', 250), video: true };
+  assert.deepEqual(why(fallen, [y('cover', 'Fallen Kingdom', 'CG5', 250), { ...video, id: 'copy', artist: 'Some Channel' }, video]), ['unsure', 'v', 'video']);
+  assert.deepEqual(why(fallen, [video, y('song', 'Fallen Kingdom', 'CaptainSparklez', 251)]), ['sure', 'song', '']);
+  assert.deepEqual(why(y('t', '10:35', 'Tiësto, Tate McRae', 172), [{ ...y('x', 'Tiësto - 10:35 (feat. Tate McRae) (Official Music Video)', 'Bad Bot Edd', 173), video: true }]), ['none', null, '']);
+  assert.deepEqual(why(y('o', 'Obi', 'BakaPrase', 197), [{ ...y('v', 'BAKAPRASE - OBI (Official Music Video)', 'Baka Prase pesme', 198), video: true }]), ['unsure', 'v', 'video']);
+  assert.deepEqual(why(y('l', 'Love Story', 'Taylor Swift', 235), [y('v', 'Love Story (Taylor’s Version)', 'Taylor Swift', 236)]), ['unsure', 'v', 'take']);
+  assert.deepEqual(why(y('l', 'Небеса Европы', 'Alexander Rybak', 224), [y('v', 'Europe`s Skies', 'Alexander Rybak', 225), y('w', 'Kotik', 'Alexander Rybak', 218)]), ['unsure', 'v', 'name']);
+});
+
+test('what to look for: without "Radio Edit" and guests, then other names; a remix keeps its name', () => {
+  assert.deepEqual(P.wordsFor(y('', 'Rasputin - Single Version', 'Boney M.', 1)).slice(0, 1), ['Rasputin Boney M.']);
+  assert.deepEqual(P.wordsFor(y('', 'Havana (feat. Young Thug)', 'Camila Cabello, Young Thug', 1)), ['Havana Camila Cabello']);
+  assert.deepEqual(P.wordsFor(y('', 'Hello Neighbor Song (Get Out)', 'DAGames', 1)).slice(0, 2), ['Hello Neighbor Song DAGames', 'Get Out DAGames']);
+  assert.equal(P.wordsFor(y('', 'Old Town Road (feat. Billy Ray Cyrus) - Remix', 'Lil Nas X, Billy Ray Cyrus', 1))[0], 'Old Town Road - Remix Lil Nas X');
+  assert.equal(P.wordsFor(y('', '10:35', 'Tiësto, Tate McRae', 1))[0], '10:35 Tiësto');
+});
+
+test('songs an older version found no twin for are looked for once more, then stay quiet; also when asked', () => {
+  const ras = s('tR', 'Rasputin - Single Version', 'Boney M.', 265), tt = s('tT', '10:35', 'Tiësto, Tate McRae', 172), now = { yt: [B], sp: [B2, ras, tt] };
+  const old = { pairs: [['vB', 'tB']], last: { yt: ['vB'], sp: ['tB', 'tR', 'tT'] }, lonely: { yt: [], sp: ['tR', 'tT'] } }; // (as 1.2 kept it)
+  const p = P.plan(now, old);
+  assert.deepEqual(p.needTwin.map((n) => [n.side, n.song.id]), [['yt', 'tR'], ['yt', 'tT']]);
+  assert.equal(p.steps.length + p.okay.length, 0);
+  const done = P.withTwins(p, new Map([['tR', [y('vR', 'Rasputin', 'Boney M.', 267)]], ['tT', [{ ...y('vT', '10:35', 'Tiësto', 180), video: true }]]]));
+  assert.deepEqual(ids(done.steps), ['vR']);
+  assert.deepEqual(done.okay.map((o) => [o.song.id, o.about]), [['vT', 'video']]);
+  const mem = P.remember(now, done, done.steps, done.okay); // (the video wasn't wanted)
+  assert.deepEqual([mem.lonely.sp, mem.skipped.sp], [[], ['tT']]);
+  const next = { yt: [B, y('vR', 'Rasputin', 'Boney M.', 267)], sp: now.sp };
+  assert.equal(P.plan(next, mem).needTwin.length, 0);
+  assert.deepEqual(ids(P.plan(next, mem).lonely), ['tT']);
+  assert.equal(P.plan(next, { ...mem, rules: 1 }).needTwin.length, 0); // (the person's own no outlives new rules)
+  assert.deepEqual(P.plan(next, { ...mem, again: true }).needTwin.map((n) => n.song.id), ['tT']);
+  // Found by hand: from then on they belong together, though no rule would say so.
+  const byHand = { op: 'add', side: 'yt', song: y('vH', 'Something else', 'Nobody', 99), twinOf: tt };
+  const later = P.remember(next, P.plan(next, mem), [byHand]);
+  assert.deepEqual([later.lonely.sp, later.skipped.sp, later.pairs.some(([a, b]) => a === 'vH' && b === 'tT')], [[], [], true]);
 });
