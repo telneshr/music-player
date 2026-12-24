@@ -880,7 +880,10 @@ function onSpotifyDirectPlayed(m) {
 // one picked after it (2026-12-24).
 const NEW_CHOICE = ['play', 'spotifyPlay', 'spotifyPlayList', 'jump', 'jumpAuto', 'next', 'prev'];
 function onNewerChoice(cmd) {
-  if (askingSpotify || !NEW_CHOICE.includes(cmd)) return;
+  if (!askingSpotify && NEW_CHOICE.includes(cmd)) dropStarting();
+}
+// (Paused by the person too, from anywhere, or Spotify switched off: nothing starts by itself seconds later.)
+function dropStarting() {
   twinTurn++;
   dropSpotifyAsk();
   dropSpotifyDirect();
@@ -1756,7 +1759,7 @@ function spotifyFirst(item, e, always = false) {
   if (!video || !item.title || item.isVideo || !artist) return false;
   // (The same song clicked again before the answer to the first click.)
   const tries = spotifyAsk && spotifyAsk.item.title === item.title ? spotifyAsk.tries + 1 : 1;
-  if (spotifyAsk) clearTimeout(spotifyAsk.timer);
+  dropStarting();
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   const id = 'sf' + (++spotifyAskTurn);
   const [q, ...more] = spotifyWords(item.title, artist);
@@ -4559,7 +4562,8 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'motionCover') MotionCovers.answer(m);
   else if (m.type === 'startup') $('startup').checked = m.on;
-  else if (m.type === 'spotify') { $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = $('spotifyAutoLikeRow').hidden = $('spotifyCoversRow').hidden = !m.on; PlLink.showSetting(); MainList.showSetting(); SpLists.render(); SpPage.refresh(); if (m.on) setTimeout(refreshHomeSpotify, 3000); }
+  else if (m.type === 'paused') dropStarting();
+  else if (m.type === 'spotify') { if (!m.on) dropStarting(); $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = $('spotifyAutoLikeRow').hidden = $('spotifyCoversRow').hidden = !m.on; PlLink.showSetting(); MainList.showSetting(); SpLists.render(); SpPage.refresh(); if (m.on) setTimeout(refreshHomeSpotify, 3000); }
   else if (m.type === 'devMode') {
     const was = settings.devMode;
     settings.devMode = !!m.on;

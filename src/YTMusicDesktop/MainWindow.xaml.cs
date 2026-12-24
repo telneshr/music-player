@@ -886,7 +886,9 @@ public partial class MainWindow : Window
                 Log("cmd " + cmd);
                 if (MixTakes(cmd)) return;
                 // Only these fields ever reach the page; about the song playing, so to the page it plays on.
+                var pauses = Pauses(cmd);
                 SendToSource(JsonSerializer.Serialize(new { cmd, value, id }));
+                if (pauses) DropStarting();
                 return;
             case "jump" or "fetch" or "play" or "audio" or "vis" or "act" or "jumpAuto" or "autoplay" or "eq":
                 Log("cmd " + cmd);
@@ -1899,7 +1901,13 @@ public partial class MainWindow : Window
         return icon;
     }
 
-    void SendToPlayer(string cmd) { if (!MixTakes(cmd)) SendToSource(JsonSerializer.Serialize(new { cmd })); }
+    void SendToPlayer(string cmd)
+    {
+        if (MixTakes(cmd)) return;
+        var pauses = Pauses(cmd);
+        SendToSource(JsonSerializer.Serialize(new { cmd }));
+        if (pauses) DropStarting();
+    }
 
     public void ShowFromTray()
     {

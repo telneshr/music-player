@@ -18,12 +18,14 @@ function telnes({ twin = { endpoint: { watchEndpoint: { videoId: 'v1' } } } } = 
     $: () => ({ checked: true }), toast: (t) => c.toasts.push(t), coreTitle: (t) => String(t).toLowerCase(), twinSearchFailed: false,
     MainList: { onSend: () => {}, takesSpotify: () => false }, Mixes: { onPlayAsked: () => {} }, SongRadio: { ask: (hit) => JSON.stringify(hit), wanted: () => false },
     find: null, youTubeTwin: (s) => new Promise((r) => { c.find = () => r(s.source === 'spotify' && s.id && s.title && s.artist ? twin : null); }), resuming: false, spotifyHolds: () => false, lastSong: null, resumeStarted: false, resumeTo: null, Downloads: {},
+    stored: () => true, artistOfItem: () => 'Adele', lengthIn: () => 200, secondNames: () => [],
   };
   const code = [cut(app, 'const send = (cmd', '\n};') + '\n};', cut(app, "// Spotify's page got stuck", '// The twin of the Spotify song playing, once'),
     'let spotifyAsk = null, spotifyAskTurn = 0;', cut(app, 'function dropSpotifyAsk', '\n}') + '\n}',
+    cut(app, 'const coreTitleWords', '// (Something else was asked for'), cut(app, 'function spotifyFirst', '\n}') + '\n}',
     cut(app, 'function playSpotifyId', '\n}') + '\n}', cut(app, 'function playSpotifyTrack', '\n}') + '\n}', cut(app, 'function resumeNow', '\n}') + '\n}',
     `({ playSpotifyId, playSpotifyTrack, resumeNow, send, stuck: onSpotifyStuck,
-      played: (m) => (typeof onSpotifyDirectPlayed === 'function' ? onSpotifyDirectPlayed(m) : false), looking: (a) => { spotifyAsk = a; }, asked: () => spotifyAsk })`].join('\n');
+      played: (m) => (typeof onSpotifyDirectPlayed === 'function' ? onSpotifyDirectPlayed(m) : false), looking: (a) => { spotifyAsk = a; }, asked: () => spotifyAsk, first: spotifyFirst, message: (m) => { ${/m\.type === 'paused'\) .*?;/.exec(app)[0].replace(/^/, 'if (')} if (m.type === 'spotify') { ${/m\.type === 'spotify'\) \{ (.*?;)/.exec(app)[1]} } } })`].join('\n');
   return Object.assign(vm.runInNewContext(code, vm.createContext(c)), { c, cmds: () => c.sent.map((m) => m.cmd).filter((x) => x !== 'uiProblem') });
 }
 const ALBUM = 'a'.repeat(22), SONG = { id: `sp:${ALBUM}:Hello`, title: 'Hello', artist: 'Adele' };
@@ -84,7 +86,72 @@ test('a song still looked for on Spotify does not start over one picked after it
 });
 test('the page is told that something else plays, and stops starting its song', () => {
   assert.match(read('MainWindow.xaml.cs'), /cmd is "play" or "jump" or "jumpAuto"\) Spotify\.CoreWebView2\?\.PostWebMessageAsJson\(JsonSerializer\.Serialize\(new \{ cmd = "playDrop" \}\)\)/);
-  assert.match(bridge, /c\.cmd === 'playDrop' \|\| c\.cmd === 'jump'\)\) playTurn\+\+/);
+  assert.match(bridge, /c\.cmd === 'playDrop'\) \{ dropStart\(\); return; \}/);
+});
+
+test('paused, or Spotify switched off, while a song is still being started: nothing starts by itself later', async () => {
+  for (const m of [{ type: 'paused' }, { type: 'spotify', on: false }]) {
+    let t = telnes();
+    t.playSpotifyId(SONG);
+    t.message(m);
+    assert.equal([...t.c.timers.values()].filter((x) => x.ms >= 25000).length, 0);
+    t = telnes();
+    t.looking({ id: 'sf1', timer: 0 });
+    t.message(m);
+    assert.equal(t.asked(), null);
+    t = telnes(); // (its twin is being looked for)
+    t.playSpotifyId(SONG);
+    t.played({ ok: false, why: 'unavailable' });
+    t.message(m);
+    t.c.find(); await settle();
+    assert.deepEqual(t.cmds(), ['spotifyPlay']);
+  }
+  const on = telnes();
+  on.looking({ id: 'sf1', timer: 0 });
+  on.message({ type: 'spotify', on: true });
+  assert.ok(on.asked());
+});
+test('a song looked for on Spotify first takes the place of the one picked before it', async () => {
+  const other = { title: 'Skyfall', time: '4:46' }, e = { watchEndpoint: { videoId: 'v2' } };
+  let t = telnes();
+  t.playSpotifyId(SONG);
+  assert.equal(t.first(other, e), true);
+  assert.equal([...t.c.timers.values()].filter((x) => x.ms >= 25000).length, 0);
+  assert.ok(t.asked());
+  t = telnes();
+  t.playSpotifyId(SONG);
+  t.played({ ok: false, why: 'unavailable' });
+  t.first(other, e);
+  t.c.find(); await settle();
+  assert.deepEqual(t.cmds(), ['spotifyPlay', 'spotifyFind']);
+});
+test('every way to pause tells both the interface and Spotify\'s page', () => {
+  const main = read('MainWindow.xaml.cs'), view = read('SpotifyView.cs');
+  assert.equal(main.split('if (pauses) DropStarting();').length, 3);
+  assert.match(view, /cmd = "playDrop"[\s\S]{0,120}type = "paused"/);
+});
+
+// Spotify's page: the row is pressed, something else is picked, and the song sounds only then.
+test('a song whose row was pressed already is paused as it starts, and never told as playing', async () => {
+  const run = async ({ drop, again }) => {
+    let now = 0, sounds = false, paused = 0;
+    const button = { getAttribute: () => 'Play Hello', click: () => {} };
+    const row = { querySelectorAll: () => [button], getAttribute: () => null, isConnected: true };
+    const c = { post: () => {}, performance: { now: () => now }, setTimeout: () => {}, otherDevice: () => false, playsHere: () => sounds, playsElsewhere: () => false, claimHere: async () => false,
+      commands: { pause: () => { sounds = false; paused++; } }, navigator: { mediaSession: { metadata: { title: 'Hello' } } }, wait: async (ms) => { now += ms; c.tick(); }, tick: () => {} };
+    const b = vm.runInNewContext(`${cut(bridge, '  const core = (t)', '\n')}\n${cut(bridge, '  let starting = 0', '  // ---------- a song of a playlist, played')}\n${cut(bridge, '  let playTurn = 0;', '\n')}\n({ startRow, dropStart, askedAgain, hush, hushed })`, vm.createContext(c));
+    let on = true;
+    c.tick = () => { if (now === 500 && drop) { on = false; b.dropStart(); } };
+    await b.startRow({ r: row, t: 'Hello' }, () => on && now < 1000);
+    if (again) b.askedAgain();
+    now += 1500; sounds = true;
+    const told = sounds && !b.hushed();
+    b.hush();
+    return { sounds, paused, told };
+  };
+  assert.deepEqual(await run({ drop: true }), { sounds: false, paused: 1, told: false });
+  assert.deepEqual(await run({ drop: false }), { sounds: true, paused: 0, told: true });
+  assert.deepEqual(await run({ drop: true, again: true }), { sounds: true, paused: 0, told: true }); // (played again by the person)
 });
 
 // Spotify's page with a song that says it plays while nothing comes, from its row being pressed on.
@@ -105,6 +172,18 @@ test('a song that never starts is told about once', async () => {
   for (let i = 0; i < 30; i++) { now += 1000; b.watchStuck(); }
   assert.deepEqual(posts.map((m) => [m.type, m.why]), [['played', 'notStarted']]);
   assert.ok(clicks.length); // (and the page doesn't go on pretending)
+});
+
+test('a song that never starts, with another one picked since: not pressed on again, and not told', () => {
+  let now = 0;
+  const posts = [], clicks = [];
+  const c = { post: (m) => posts.push(m), performance: { now: () => now }, setTimeout: (f) => f(), playsHere: () => false, playsElsewhere: () => true, otherDevice: () => false, click: (id) => clicks.push(id),
+    songLength: () => 200, songId: (x) => 'sp:' + x, ms: { metadata: { title: 'Hello' } }, barTitle: () => 'Hello', bar: () => ({ value: 0 }), wait: async () => {}, commands: {}, navigator: {} };
+  const b = vm.runInNewContext(`${cut(bridge, '  let stuck = ', '  // ---------- Up next')}\n${cut(bridge, '  let starting = 0', '  // ---------- a song of a playlist, played')}\n${cut(bridge, '  let playTurn = 0;', '\n')}\n({ watchStuck, dropStart })`, vm.createContext(c));
+  b.watchStuck();
+  now = 2000; b.dropStart();
+  for (; now < 60000; now += 1000) b.watchStuck();
+  assert.deepEqual([clicks.length, posts.length], [1, 0]);
 });
 
 // Spotify's search page with nothing found, by the app's clock.

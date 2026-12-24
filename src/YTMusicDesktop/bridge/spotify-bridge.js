@@ -210,7 +210,7 @@
       title: m ? m.title : '', artist: m ? m.artist : '', album: m ? m.album : '',
       art: big ? big.src : '',
       pos: songTime(), dur: songLength(),
-      playing: playsHere(),
+      playing: playsHere() && !hushed(),
       elsewhere: playsElsewhere(),
       playerState: null,
       mediaReady: media ? media.readyState : null,
@@ -246,6 +246,11 @@
       return;
     }
     const hung = now - stuck.since;
+    // (Something else was picked since: the button isn't pressed on again, nor is the app told. It would start over that.)
+    if (now - droppedAt < 30000) {
+      if (hung > 5000 && !stuck.told) { stuck.tried = stuck.told = true; click('control-button-playpause'); }
+      return;
+    }
     if (hung > 5000 && !stuck.tried) {
       stuck.tried = true;
       // (Spotify's own button, off and on: the sound element kept may still be the song before's.)
@@ -497,7 +502,7 @@
   };
   // (While a song is being started its own answer says how it went, and the app plays it from YouTube Music on that: told
   // by watchStuck as well, it began twice there and ended a mixed playlist. 2026-12-24)
-  let starting = 0, gaveUp = -1e9;
+  let starting = 0, gaveUp = -1e9, droppedAt = -1e9, hushTill = -1e9;
   // Presses a row's own Play and waits to hear the song: '' once it plays, else why not (null: another ask came).
   const startRow = async (hit, still) => {
     starting++;
@@ -507,6 +512,16 @@
       return why;
     } finally { starting--; }
   };
+  // Something else is played, or the music is paused: a song still being started here doesn't come after all. With its row
+  // pressed already it can still sound seconds later, and took over from the song picked after it: it's paused as it does.
+  const dropStart = () => {
+    playTurn++;
+    droppedAt = performance.now();
+    if (starting) hushTill = droppedAt + 8000;
+  };
+  const askedAgain = () => { droppedAt = hushTill = -1e9; };
+  const hushed = () => performance.now() < hushTill;
+  const hush = () => { if (hushed() && playsHere()) commands.pause(); };
   const pressRow = async (hit, still) => {
     const button = (what) => [...hit.r.querySelectorAll('button')].find((b) => what.test(b.getAttribute('aria-label') || ''));
     const play = button(/^play\b/i);
@@ -1155,10 +1170,10 @@
     if (c && c.cmd === 'shown') { still.shown(c.value === 1); return; }
     // (The sleep timer is set even while Spotify plays on another device: here nothing is pressed.)
     if (c && c.cmd === 'sleep') { sleeper.set(c.id, c.value); return; }
-    if (c && ASKED.includes(c.cmd)) sleeper.asked();
+    if (c && ASKED.includes(c.cmd)) { sleeper.asked(); askedAgain(); }
     if (c && c.cmd === 'volume') sleeper.userVolume(c.value);
-    // Something else is played: a song still being started here doesn't come after all.
-    if (c && (c.cmd === 'playDrop' || c.cmd === 'jump')) playTurn++;
+    if (c && c.cmd === 'playDrop') { dropStart(); return; }
+    if (c && c.cmd === 'jump') playTurn++;
     // Home: a playlist of the person's is opened on this page (only its page; nothing is played).
     if (c && c.cmd === 'openPlaylist' && /^[A-Za-z0-9]{22}$/.test(c.playlist || '')) { go('/playlist/' + c.playlist, () => true, () => true).catch(() => {}); return; }
     if (c && c.cmd === 'plLists') { plLists(String(c.rid || '').slice(0, 40)).catch(() => post({ type: 'plLists', rid: c.rid, ok: false, lists: [] })); return; }
@@ -1207,6 +1222,7 @@
   });
 
   setInterval(sendState, 500);
+  setInterval(hush, 100);
   setInterval(sendQueue, 1000);
   setInterval(watchStuck, 1000);
 })();

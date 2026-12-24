@@ -469,6 +469,16 @@ public partial class MainWindow
         if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(json);
     }
 
+    // The person pauses the music (telnes, the small player, a media key, the tray): a song picked before and still being
+    // looked for or started doesn't come after all, into the quiet. (A mixed playlist sees to its own songs.)
+    bool Pauses(string cmd) => cmd == "toggle" && !mixOn && (SpotifyPlays ? spotifyPlayed : youTubePlayed);
+
+    void DropStarting()
+    {
+        Spotify.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "playDrop" }));
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "paused" }));
+    }
+
     void SendToSource(string json)
     {
         if (SpotifyPlays) Spotify.CoreWebView2?.PostWebMessageAsJson(json);
