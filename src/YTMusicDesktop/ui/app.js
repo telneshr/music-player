@@ -1370,8 +1370,12 @@ function drawQueue(items, at) {
 
 async function queueAct(query, failure, success) {
   const r = await act(query);
-  if (!r.ok) toast(failure);
-  else if (success) toast(success);
+  if (r.ok) { if (success) toast(success); return; }
+  toast(failure);
+  // (The row was moved or taken out at once. The queue is as it was, so the player doesn't send it again: it's
+  // drawn as the player last told it.)
+  if (queueDragging) queueWaiting = queueWaiting || { items: queueNow, autoplay: autoNow };
+  else applyQueue(queueNow);
 }
 
 // What a row is known by when the queue is drawn again: the song. (A Spotify row's id is only its place.)

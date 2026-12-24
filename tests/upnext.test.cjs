@@ -77,3 +77,38 @@ test('songs before: what was heard since the list started', () => {
   assert.deepStrictEqual(titles(UpNext.trail(heard, song(2), song(9), [])), ['Song 2', 'Song 1', 'Song 0'], 'list not known: kept');
   assert.deepStrictEqual(titles(UpNext.trail([], song(1), song(9), true)), ['Song 1']);
 });
+
+// ---------- a change the queue didn't take (app.js) ----------
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'YTMusicDesktop', f), 'utf8');
+function queuePage(ok) {
+  const src = read('ui/app.js'), start = src.indexOf('async function queueAct('), end = src.indexOf('\n}', start) + 2;
+  const p = { said: [], drawn: [], act: async () => ({ ok }), toast: (t) => p.said.push(t), applyQueue: (items) => p.drawn.push(items), queueNow: ['a', 'b'], autoNow: {}, queueDragging: null, queueWaiting: null };
+  vm.createContext(p);
+  vm.runInContext(src.slice(start, end), p);
+  return p;
+}
+test("a song that couldn't be moved or taken out is back in its place", async () => {
+  const p = queuePage(false);
+  await p.queueAct({ kind: 'queueRemove' }, 'No');
+  assert.deepStrictEqual([p.said, p.drawn], [['No'], [['a', 'b']]]);
+});
+test('while another is being dragged it comes back after that, and never over a newer queue', async () => {
+  const p = queuePage(false);
+  p.queueDragging = {};
+  await p.queueAct({}, 'No');
+  assert.deepStrictEqual([p.drawn, p.queueWaiting.items], [[], ['a', 'b']]);
+  p.queueWaiting = { items: ['c'] };
+  await p.queueAct({}, 'No');
+  assert.deepStrictEqual(p.queueWaiting.items, ['c']);
+});
+test('one that worked is left to the player, which sends its queue', async () => {
+  const p = queuePage(true);
+  await p.queueAct({}, 'No', 'Yes');
+  assert.deepStrictEqual([p.said, p.drawn], [['Yes'], []]);
+});
+
+test("a window for saving a file never opens inside the page's own message", () => {
+  const src = read('MainWindow.xaml.cs');
+  for (const f of ['SavePicture', 'SaveTimingFile']) assert.match(src, new RegExp('Dispatcher\\.BeginInvoke\\(\\(\\) => ' + f + '\\(id'), f);
+});
