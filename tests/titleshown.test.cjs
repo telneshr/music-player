@@ -18,11 +18,11 @@ function page() {
     closest: (list) => list.split(',').some((s) => { const c = s.trim().split('.').filter(Boolean); return s.trim()[0] === '.' && c.every((x) => cap.has(x)); }) || null,
   };
   const c = vm.createContext({
-    performance: { now: () => now }, all: () => [title], state: { source: 'youtube', id: 'n' }, current: 'home', lightDrawing: false, document: { body: null },
+    performance: { now: () => now }, all: () => [title], state: { source: 'youtube', id: 'n' }, current: 'home', lightDrawing: false, document: { body: null, getAnimations: () => [] },
     getComputedStyle: () => ({ display: 'block', visibility: 'hidden', opacity: '1', color: '', fontFamily: '', fontWeight: '' }), titleRules: () => 'none',
     send: (cmd, n, text) => notes.push(text),
   });
-  vm.runInContext(`var titleCheckAt = 0, titleNoted = '';\n${code}`, c);
+  vm.runInContext(`var titleCheckAt = 0, titleNoted = new Set();\n${code}`, c);
   return { notes, cap, check: () => { now += 2000; c.checkTitleShown('Numb'); } };
 }
 

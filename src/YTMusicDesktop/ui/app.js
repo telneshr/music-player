@@ -239,7 +239,7 @@ const setText = (e, text) => { if (e.textContent !== text) e.textContent = text;
 // Spotify, 2026-12-12), with its place kept and the text there: nothing found in the code hides it. Once
 // a second, the name on screen is checked; if it can't be seen it's noted (how it looked, never the name)
 // and put back: its movements stopped, its own style cleared, the text written anew.
-let titleCheckAt = 0, titleNoted = '';
+let titleCheckAt = 0, titleNoted = new Set();
 // Which style rules that match the name set how it shows (selectors only), to find what hides it.
 function titleRules(e) {
   const out = [];
@@ -269,6 +269,9 @@ function checkTitleShown(text) {
     const anims = e.getAnimations({ subtree: true });
     // (a song change fades it in for a third of a second: only what is still going on after that counts)
     if (anims.some((a) => a.playState === 'running' && (Number(a.currentTime) || 0) < 1000)) continue;
+    // (So does what stands around it, and in a minimized window that waits at its first, see-through moment until the
+    // window is opened: it was noted every second, which pushed real problems out of the notes. 2026-12-24)
+    if (document.getAnimations().some((a) => a.playState === 'running' && (Number(a.currentTime) || 0) < 1000 && a.effect && a.effect.target && a.effect.target !== e && a.effect.target.contains(e))) continue;
     const cs = getComputedStyle(e), r = e.getBoundingClientRect();
     const seen = typeof e.checkVisibility === 'function' ? e.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) : true;
     const bad = !seen || r.width < 2 || r.height < 2 || e.textContent !== text || Number(cs.opacity) < 0.5;
@@ -286,7 +289,7 @@ function checkTitleShown(text) {
       'attrs=' + [...e.attributes].map((a) => a.name).join(','), 'rules=' + titleRules(e),
     ].join(' ');
     const key = String(state.id) + ':' + up[0];
-    if (titleNoted !== key) { titleNoted = key; send('uiProblem', 0, note); }
+    if (!titleNoted.has(key)) { if (titleNoted.size > 200) titleNoted.clear(); titleNoted.add(key); send('uiProblem', 0, note); }
     anims.forEach((a) => a.cancel());
     e.removeAttribute('style');
     e.textContent = '';
