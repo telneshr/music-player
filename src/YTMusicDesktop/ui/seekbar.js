@@ -40,7 +40,7 @@ const SeekBar = (() => {
     if (!canvas) return;
     const bar = { input, canvas, ctx: canvas.getContext('2d'), w: 0, h: 0, dpr: 1, hover: false, focus: false, held: false, shown: 0, width: HANDLE_W, sig: '' };
     bars.push(bar);
-    new ResizeObserver(() => { size(bar); kick(); }).observe(canvas);
+    new ResizeObserver(() => { size(bar); kick(); }).observe(canvas, { box: 'device-pixel-content-box' }); // (also when telnes is drawn larger: size.js)
     const set = (key, value) => () => { bar[key] = value; kick(); };
     input.addEventListener('pointerenter', set('hover', true));
     input.addEventListener('pointerleave', set('hover', false));

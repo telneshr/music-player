@@ -15,7 +15,7 @@ namespace YTMusicDesktop;
 // to do things; closing it only hides it, and the music keeps playing.
 public sealed class MiniWindow : Window
 {
-    record Place(double Left, double Top, double Width, double Height);
+    record Place(double Left, double Top, double Width, double Height, double Size = 1);
 
     readonly WebView2 web = new();
     readonly CoreWebView2Environment environment;
@@ -39,8 +39,8 @@ public sealed class MiniWindow : Window
         web.Margin = new Thickness(5);
         Topmost = true;
         ShowInTaskbar = false;
-        MinWidth = 280;
-        MinHeight = 190;
+        MinWidth = LeastWidth;
+        MinHeight = LeastHeight;
         Width = 360;
         Height = 240;
         Background = new SolidColorBrush(Color.FromRgb(0x12, 0x12, 0x12));
@@ -69,6 +69,27 @@ public sealed class MiniWindow : Window
         SendMessage(new WindowInteropHelper(this).Handle, WM_NCLBUTTONDOWN, HTCAPTION, IntPtr.Zero);
     }
 
+    const double LeastWidth = 280, LeastHeight = 190;
+    double size = 1;
+
+    /// <summary>Drawn as large as the interface (UiZoom.cs): the page by the browser's zoom, and the window with it,
+    /// from its corner nearest the screen's.</summary>
+    public void SetSize(double to)
+    {
+        web.ZoomFactor = to;
+        if (to == size) return;
+        double was = size, w = Width * to / was, h = Height * to / was;
+        var area = SystemParameters.WorkArea;
+        // (On another screen than the main one there's nothing to measure the corner by: it stays where it is.)
+        var onMain = area.Contains(new Point(Left + Width / 2, Top + Height / 2));
+        if (onMain && Left + Width / 2 > area.Left + area.Width / 2) Left += Width - w;
+        if (onMain && Top + Height / 2 > area.Top + area.Height / 2) Top += Height - h;
+        size = to;
+        MinWidth = 0; MinHeight = 0;
+        Width = w; Height = h;
+        MinWidth = LeastWidth * to; MinHeight = LeastHeight * to;
+    }
+
     bool closingForGood;
     public void CloseForGood() { closingForGood = true; web.Dispose(); Close(); }
 
@@ -80,6 +101,7 @@ public sealed class MiniWindow : Window
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        core.Settings.IsZoomControlEnabled = false; // (its size goes with the interface: SetSize)
         core.Settings.IsPasswordAutosaveEnabled = false;
         core.Settings.IsGeneralAutofillEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
@@ -114,7 +136,10 @@ public sealed class MiniWindow : Window
         try
         {
             var p = JsonSerializer.Deserialize<Place>(File.ReadAllText(placeFile));
-            if (p == null || p.Width < MinWidth || p.Height < MinHeight) return;
+            if (p == null) return;
+            if (p.Size is > .5 and < 10) size = p.Size; // (the size it was drawn at then)
+            MinWidth = LeastWidth * size; MinHeight = LeastHeight * size;
+            if (p.Width < MinWidth || p.Height < MinHeight) { Width = 360 * size; Height = 240 * size; return; }
             Width = p.Width;
             Height = p.Height;
             // Ignore a saved spot that is off every screen (a monitor was unplugged).
@@ -131,7 +156,7 @@ public sealed class MiniWindow : Window
 
     void SavePlace()
     {
-        try { File.WriteAllText(placeFile, JsonSerializer.Serialize(new Place(Left, Top, Width, Height))); }
+        try { File.WriteAllText(placeFile, JsonSerializer.Serialize(new Place(Left, Top, Width, Height, size))); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }

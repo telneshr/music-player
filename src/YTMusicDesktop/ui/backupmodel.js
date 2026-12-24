@@ -23,6 +23,7 @@
 //    - WebView2          YouTube's and Spotify's pages with their sign-in cookies: SECRET, never in a backup
 //    - lang              the language, set by setup or in Settings (the "lang" above says the same)
 //    - welcome-waiting, without-account, tray-told   how this PC's telnes was started first, and what it was told
+//    - size.txt          the size telnes is drawn at, known before the page is ("uiSize" above says the same)
 //    - window.json, mini.json, volume.txt, dev-mode, ai-dev.txt, *-off files, discord-worked.txt,
 //      ui-data-moved.txt, continue.json   about this PC, or about this very moment
 //    - ai, extensions, updates, motion-covers.json   downloaded again
@@ -49,7 +50,7 @@ const BackupModel = (() => {
     ...Object.fromEntries(['theme', 'followCover', 'wordColour', 'room', 'barStyle', 'playingScreen', 'bigBoth', 'visStyle', 'videoVis',
       'blobPlace', 'smallVis', 'eq', 'animatedCovers', 'homeCovers', 'homeRows', 'ownMix', 'newSongs', 'listSort', 'plSort',
       'checkStyle', 'letterEffect', 'latinLetters', 'lineByLine', 'speakerColours', 'showTranslations', 'translateTo', 'offsetMs',
-      'aiAuto', 'aiModel', 'aiFirst', 'spotifyFirst', 'spotifyAutoLike', 'spotifyCovers', 'statsOn', 'stopTimeOn', 'wrappedOnHome', 'animations', 'mistralFirst', 'setLayout',
+      'aiAuto', 'aiModel', 'aiFirst', 'spotifyFirst', 'spotifyAutoLike', 'spotifyCovers', 'statsOn', 'stopTimeOn', 'wrappedOnHome', 'animations', 'uiSize', 'mistralFirst', 'setLayout',
       'setLayoutsFound', 'setPreviewHidden', 'mainList'].map((k) => [k, 'set'])),
     hiddenPlaylists: 'list', homeHidden: 'list', pinnedLists: 'list',
     // made here
@@ -138,7 +139,7 @@ const BackupModel = (() => {
   // (Settings that are one of two or a number: never the wrong kind, which some screens wouldn't survive.)
   const NUMBERS = new Set(['offsetMs']);
   const OBJECTS = new Set(['eq', 'homeRows', 'listSort', 'mainList']);
-  const TEXTS = new Set(['theme', 'wordColour', 'room', 'barStyle', 'playingScreen', 'visStyle', 'blobPlace', 'homeCovers', 'ownMix', 'plSort', 'checkStyle', 'letterEffect', 'translateTo', 'aiModel', 'aiFirst', 'setLayout']);
+  const TEXTS = new Set(['theme', 'uiSize', 'wordColour', 'room', 'barStyle', 'playingScreen', 'visStyle', 'blobPlace', 'homeCovers', 'ownMix', 'plSort', 'checkStyle', 'letterEffect', 'translateTo', 'aiModel', 'aiFirst', 'setLayout']);
   function setOk(key, v) {
     if (NUMBERS.has(key)) return Number.isFinite(v);
     if (OBJECTS.has(key)) return v === null || isObj(v);

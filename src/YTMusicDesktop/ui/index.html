@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="wrapped.css">
 <link rel="stylesheet" href="welcome.css">
 <link rel="stylesheet" href="backup.css">
+<link rel="stylesheet" href="big.css">
 <link rel="stylesheet" href="motion.css">
 </head>
 <body>
@@ -415,6 +416,16 @@
               <div class="setrow block">
                 <span class="settext"><span class="setname">Theme</span></span>
                 <div class="themegrid" id="themeGrid"></div>
+              </div>
+              <div class="setrow">
+                <label class="settext" for="uiSize"><span class="setname">Size</span><span class="setdesc">Text, covers and buttons. Automatic grows with the window, for large monitors.</span><span class="setdesc" id="uiSizeNow"></span></label>
+                <select id="uiSize" class="text">
+                  <option value="auto">Automatic</option>
+                  <option value="smaller">Smaller</option>
+                  <option value="normal">Normal</option>
+                  <option value="larger">Larger</option>
+                  <option value="largest">Largest</option>
+                </select>
               </div>
               <div class="setrow" data-finds="#hcOpts :is(.hch, .setname, .setdesc, option):not([data-notr])">
                 <span class="settext"><span class="setname">Customize Home</span><span class="setdesc">The covers at the top, which rows Home shows, and in what order. With a preview.</span></span>
@@ -1147,6 +1158,7 @@
 <script src="shapes.js"></script>
 <script src="vis.js"></script>
 <script src="eq.js"></script>
+<script src="size.js"></script>
 <script src="choice.js"></script>
 <script src="upnext.js"></script>
 <script src="playing.js"></script>

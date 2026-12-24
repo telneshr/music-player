@@ -1,0 +1,39 @@
+/* Large windows only (2000 px and wider, in telnes' own units: after the size in Settings > Appearance has been taken off).
+   A 1920x1080 screen never gets here. Everything is a rule from the other files, given the room there is: nothing has
+   another look. Loaded after them and before motion.css. */
+@media (min-width: 2000px) {
+  /* ---------- a playlist or an album ----------
+     Its cover, name and buttons stand beside the songs and stay while they scroll; the songs' rows then aren't
+     so wide that a name and its length are far apart. */
+  #view-detail { padding-left: max(12px, (100% - 2240px) / 2); padding-right: max(28px, (100% - 2240px) / 2); }
+
+  /* ---------- search ---------- */
+  .searchlay { grid-template-columns: 400px minmax(0, 1fr); }
+  /* (Two columns once there are enough songs to stand as high as the card beside them: search.js asks for more.) */
+  #view-search .tracks:has(> :nth-child(9)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; align-items: start; }
+
+  /* ---------- stats ---------- */
+  .statgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .statbars { height: 260px; }
+  .statgrid .statlist:has(> :nth-child(5)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 20px; }
+
+  /* ---------- settings: in the middle, with a little more room for each part ---------- */
+  .setpage { margin-inline: auto; }
+  .setpage.lay-a { grid-template-columns: 240px minmax(0, 1fr) 420px; max-width: 1640px; }
+  .setpage.lay-a.noprev { grid-template-columns: 240px minmax(0, 960px); max-width: 1232px; }
+
+  /* ---------- the Playing screens ---------- */
+  /* Big cover: its side as wide as the cover, not a share of the window, so the name stays under it. */
+  body[data-playing=cover]:not(.biglyrics) #view-playing { grid-template-columns: min(44%, 100vh - 260px) minmax(0, 1fr); }
+  /* Shelf: its covers a little larger. */
+  body[data-playing=shelf]:not(.biglyrics) #view-playing { --disc: clamp(140px, 32vh, 420px); }
+}
+@media (min-width: 2000px) and (min-height: 860px) {
+  .detailgrid { display: grid; grid-template-columns: 440px minmax(0, 1fr); gap: 48px; align-items: start; }
+  .detailgrid .head { position: sticky; top: 8px; flex-direction: column; align-items: stretch; gap: 20px; margin: 4px 0 0; }
+  .detailgrid .headart { width: 100%; height: auto; aspect-ratio: 1; }
+  .detailgrid .headtxt { flex: none; }
+  /* (All in one row of their own, so "..." follows the last button wherever the row breaks.) */
+  .detailgrid .headrow .headbtns:not([hidden]) { display: contents; }
+  .detailgrid .headrow { gap: 8px; } /* (four of them fit beside each other in Croatian too) */
+}

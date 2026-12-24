@@ -29,16 +29,22 @@ const safeArt = (url) => {
 // When neither arrives, a quiet square with a note shows instead of the browser's broken-picture mark.
 const NO_COVER = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="-720 -1680 2400 2400"><path fill="#222226" d="M-720-1680h2400v2400H-720z"/><path fill="#b4b4ba" opacity=".55" d="M287-167q-47-47-47-113t47-113q47-47 113-47 23 0 42.5 5.5T480-418v-382q0-17 11.5-28.5T520-840h160q17 0 28.5 11.5T720-800v80q0 17-11.5 28.5T680-680H560v400q0 66-47 113t-113 47q-66 0-113-47Z"/></svg>');
 // (While "Customize Home" draws its small Home, `setCover.gate` shows covers from what's already here instead: homecustom.js.)
+// `size` is what looks sharp on an ordinary screen; where telnes is drawn larger (size.js), or the screen has finer
+// points, a picture with as many more is asked for. (Spotify has 640 px above its 300.)
 function setCover(img, url, size, videoId) {
-  const small = safeArt(url);
+  const small = safeArt(url), finer = Math.max(1, globalThis.devicePixelRatio || 1);
   if (!small) return;
+  if (finer > 1) size = Math.min(1200, Math.ceil(size * finer / 20) * 20);
   let big = small.replace(/=w\d+-h\d+/, `=w${size}-h${size}`).replace(/=s\d+/, `=s${size}`);
   if (videoId && /(^|\.)ytimg\.com$/.test(new URL(small).hostname)) big = `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/sddefault.jpg`;
   if (size > 100) big = big.replace(/^(https:\/\/i\.scdn\.co\/image\/ab67616d0000)(?:4851|11eb)(?=[0-9a-f]{24}$)/, (_, a) => a + '1e02').replace(/^(https:\/\/mosaic\.scdn\.co\/)60(?=\/)/, (_, a) => a + '300');
+  if (size > 680 || (finer > 1 && size > 400)) big = largestOfSpotify(big);
   if (setCover.gate) { setCover.gate(img, big, small); return; }
   img.onerror = () => { img.onerror = () => { img.onerror = null; img.src = NO_COVER; }; img.src = small; };
   img.src = big;
 }
+
+const largestOfSpotify = (url) => url.replace(/^(https:\/\/i\.scdn\.co\/image\/ab67616d0000)(?:4851|11eb|1e02)(?=[0-9a-f]{24}$)/, (_, a) => a + 'b273').replace(/^(https:\/\/mosaic\.scdn\.co\/)(?:60|300)(?=\/)/, (_, a) => a + '640');
 
 // The same picture, in whatever size each address asks for it. (Spotify's name theirs in the middle, and the song
 // playing comes in another size than the ones in lists.)
@@ -53,7 +59,13 @@ const nowCovers = new Map();
 let nowCoverTurn = 0, coverMoved = '', nowMotionKey = '';
 
 const isVideoStill = (url) => /(^|\.)ytimg\.com$/.test(new URL(url).hostname);
-const nowCoverUrl = (url, size = NOW_COVER_SIZE) => (isVideoStill(url) ? url : url.replace(/=w\d+-h\d+/, `=w${size}-h${size}`).replace(/=s\d+/, `=s${size}`));
+// (The Playing screen draws it at a little over half the window's height: 544 px do up to about 1200 px of window, and a
+// taller one gets a larger picture. In steps, so a window pulled larger doesn't fetch one each time.)
+const nowCoverSize = () => {
+  const drawn = .58 * (globalThis.innerHeight || 0) * (globalThis.devicePixelRatio || 1);
+  return drawn > 700 ? Math.min(1400, Math.ceil(drawn / 200) * 200) : NOW_COVER_SIZE;
+};
+const nowCoverUrl = (url, size = nowCoverSize()) => (isVideoStill(url) ? url : (size > NOW_COVER_SIZE ? largestOfSpotify(url) : url).replace(/=w\d+-h\d+/, `=w${size}-h${size}`).replace(/=s\d+/, `=s${size}`));
 
 function fetchNowCover(url) {
   const known = nowCovers.get(url);
@@ -94,6 +106,13 @@ async function showNowCover(art, from) {
   }
   paint(big);
 }
+
+// (The window became much larger: the song playing gets the larger picture now, not with the next song.)
+let coverGrew = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(coverGrew);
+  coverGrew = setTimeout(() => { const art = safeArt(state.art); if (art && coverMoved === art && !nowCovers.has(nowCoverUrl(art)) && nowCoverSize() > NOW_COVER_SIZE) showNowCover(art); }, 400);
+});
 
 // One picture, and only once the current song's has arrived, so it never competes with it. A song
 // with a saved copy shows that instantly anyway, and video stills' big addresses can't be worked out.
@@ -4526,6 +4545,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'state') { applyState(m); Eq.check(m.eq); }
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'volume') knowVolume(m.value);
+  else if (m.type === 'uiSize') Size.take(m);
   else if (m.type === 'account') Welcome.take(m); // (who is signed in, and whether the welcome is due)
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'spotifyPlayed') { if (m.ok && !m.why && m.list) Playlists.noteHeard('sp:' + m.list); SongRadio.onPlayed(m); if (!MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyDirectPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
@@ -4928,7 +4948,7 @@ const SHORTCUTS = [
   [['← →'], 'Back or ahead 5 seconds'], [['Shift + ← →'], 'Back or ahead 30 seconds'],
   [['Ctrl + ↑ ↓'], 'Volume'], [['M'], 'Mute'], [['L'], 'Save to playlists'], [['D'], 'Download the current song'],
   [['S'], 'Shuffle queue'], [['R'], 'Repeat'], [['F'], 'Full screen, for lyrics or the visualizer'],
-  [['Ctrl + K', 'Ctrl + F', '/'], 'Search'], [['Esc', '(mouse back button)'], 'Go back'],
+  [['Ctrl + K', 'Ctrl + F', '/'], 'Search'], [['Ctrl + + −'], 'Larger or smaller'], [['Ctrl + 0'], 'Automatic size'], [['Esc', '(mouse back button)'], 'Go back'],
 ];
 const KEY_SAYS = { '←': 'Left', '→': 'Right', '↑': 'Up', '↓': 'Down' };
 function keyWay(way) {
@@ -5148,6 +5168,7 @@ new MutationObserver(() => { if (!setView.classList.contains('off')) drawSetPrev
 showSetLayout();
 
 function onKey(e) {
+  if (Size.key(e)) { e.preventDefault(); return; } // (whatever is open)
   // While the lyrics' word timing is open, its keys (arrows, comma, period, Esc) are its own, wherever the focus is.
   const lyr = lyricsFrame.getClientRects().length ? lyricsApi() : null;
   if (lyr && lyr.view.timingKey && !document.querySelector('dialog[open]') && !(e.target.closest && e.target.closest('input, select, textarea')) && lyr.view.timingKey(e)) { e.preventDefault(); return; }

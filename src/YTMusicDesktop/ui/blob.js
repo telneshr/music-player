@@ -266,7 +266,7 @@ const VisBlob = (() => {
       canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
       if (active && uniforms) paint(0);
       run();
-    }).observe(canvas);
+    }).observe(canvas, { box: 'device-pixel-content-box' }); // (also when telnes is drawn larger: size.js)
 
     // A graphics driver can reset: the drawing comes back by itself when it does.
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); uniforms = null; });

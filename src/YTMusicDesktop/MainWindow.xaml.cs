@@ -599,6 +599,7 @@ public partial class MainWindow : Window
                 MotionCovers.Init(dataDir);
                 if (switching) AfterSwitch();
                 UpdateOwnBar();
+                SendSize(always: true); // (the page chose before it was ready, when nothing could be sent back)
                 SendGeminiKey();
                 foreach (var ai in ChatAis) SendChatKey(ai);
                 Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "telnesDeKey", has = TelnesDe.ReadKey(dataDir, Log) != null }));
@@ -619,6 +620,9 @@ public partial class MainWindow : Window
                 TellSleep();
                 SendContinue();
                 AfterRestore();
+                return;
+            case "setSize":
+                SetSize(id);
                 return;
             case "setDrawMode":
                 SetDrawMode(id);
@@ -1303,6 +1307,7 @@ public partial class MainWindow : Window
     {
         if (uiEnvironment == null) return;
         mini ??= new MiniWindow(uiEnvironment, dataDir, UiHost, OnMiniMessage);
+        mini.SetSize(uiSize);
         // Back after the interface started again: it mustn't take the keyboard from a game.
         if (quietly) { mini.ShowQuietly(); return; }
         mini.Open();

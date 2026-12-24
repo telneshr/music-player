@@ -73,7 +73,7 @@ const VisShapes = (() => {
       canvas.height = Math.max(1, Math.round(canvas.clientHeight * scale));
       if (active) paint();
       run();
-    }).observe(canvas);
+    }).observe(canvas, { box: 'device-pixel-content-box' }); // (also when telnes is drawn larger: size.js)
 
     return {
       show(on) {

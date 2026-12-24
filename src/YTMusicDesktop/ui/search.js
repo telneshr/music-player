@@ -301,7 +301,8 @@ const Search = (() => {
   const FILTERS = { all: ['all', 'songs'], songs: ['songs', 'all'], artists: ['artists'], albums: ['albums'], playlists: ['featured', 'playlists'], videos: ['videos'] };
   // The second answer is waited for this long after the first; then what's here shows.
   const SECOND_WAIT_MS = 700, ARTIST_WAIT_MS = 2500;
-  const SONG_ROWS = 7, MINE_TILES = 4;
+  const MINE_TILES = 4;
+  const songRows = () => (matchMedia('(min-width: 2000px)').matches ? 14 : 7); // (beside the best match, in two columns on a large window: big.css)
   let filter = 'all', turn = 0;
   const body = $('searchBody');
 
@@ -414,7 +415,7 @@ const Search = (() => {
   function drawEarly(slot, r) {
     if (!r.songs.length) return null;
     const layout = make('div', 'searchlay'), side = make('div', 'searchlist'), list = make('div', 'tracks'), shown = new Set();
-    const good = r.songs.filter((g) => g.related), use = (good.length >= 4 ? good : r.songs).slice(0, SONG_ROWS);
+    const good = r.songs.filter((g) => g.related), use = (good.length >= 4 ? good : r.songs).slice(0, songRows());
     use.forEach((g) => { shown.add(g.item.id); list.append(songGroup(g)); });
     side.append(rowHead('Songs', false, () => run(lastQuery, { filter: 'songs' })), list);
     layout.append(skeletonCard(), side);
@@ -439,7 +440,7 @@ const Search = (() => {
     const topOwn = r.topVersions.length && r.topIsSong ? versionsOf(r.topVersions, 'More versions of this song') : null;
     const rest = () => {
       const good = r.songs.filter((g) => g.related), use = good.length >= 4 ? good : r.songs;
-      const add = (groups) => { const free = SONG_ROWS - list.children.length; if (free > 0) list.append(...songs(groups.filter((g) => g.item !== top && !shown.has(g.item.id)).slice(0, free))); };
+      const add = (groups) => { const free = songRows() - list.children.length; if (free > 0) list.append(...songs(groups.filter((g) => g.item !== top && !shown.has(g.item.id)).slice(0, free))); };
       // (Rows already on screen stay where they are; there's only more under them.)
       if (!early) { side.replaceChildren(head('Songs', allSongs), list); list.replaceChildren(...(topOwn ? [topOwn] : [])); }
       add(use);
@@ -470,7 +471,7 @@ const Search = (() => {
         side.replaceChildren(head('Top songs', () => openItem(r.top)), list);
         const its = best.items.filter((i) => i.id);
         its.forEach((i) => shown.add(i.id));
-        list.replaceChildren(...its.map((i) => trackRow(i, null)), ...songs(r.songs.filter((g) => g.related && !its.some((i) => plainWords(i.title).join() === plainWords(g.item.title).join()))).slice(0, Math.max(0, SONG_ROWS - its.length)));
+        list.replaceChildren(...its.map((i) => trackRow(i, null)), ...songs(r.songs.filter((g) => g.related && !its.some((i) => plainWords(i.title).join() === plainWords(g.item.title).join()))).slice(0, Math.max(0, songRows() - its.length)));
       } else rest();
       const seeAll = (s) => (s.seeAll ? () => openDetail({ title: s.title, subtitle: r.top.title, art: '', endpoint: s.seeAll, notYours: true }) : () => openItem(r.top));
       const theirs = albumShelves.map((s) => homeRow(s.title || 'Albums', s.items.slice(0, 20).map(entryOfItem), { seeAll: seeAll(s) }));
@@ -599,7 +600,7 @@ const Search = (() => {
   function skeleton() {
     const layout = make('div', 'searchlay'), top = skeletonCard();
     const side = make('div', 'searchlist');
-    side.append(rowHead('Songs'), skeletonRows(SONG_ROWS));
+    side.append(rowHead('Songs'), skeletonRows(songRows()));
     layout.append(top, side);
     return layout;
   }

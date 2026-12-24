@@ -158,6 +158,7 @@ public partial class MainWindow
         SetUpCore(ui);
         ui.Settings.AreDefaultContextMenusEnabled = false;
         ui.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        ui.Settings.IsZoomControlEnabled = false; // (the size is a setting, and Ctrl + and Ctrl - are the page's: UiZoom.cs)
         // The interface's top bar stands in for the title bar: see TopBar.cs.
         ui.Settings.IsNonClientRegionSupportEnabled = true;
         ui.SetVirtualHostNameToFolderMapping(UiHost, UiFolder, CoreWebView2HostResourceAccessKind.DenyCors);
@@ -198,6 +199,7 @@ public partial class MainWindow
         Grid.SetColumnSpan(fresh, 2);
         grid.Children.Insert(index, fresh);
         Ui = fresh;
+        ApplySize();
     }
 
     // ---------- switching ----------

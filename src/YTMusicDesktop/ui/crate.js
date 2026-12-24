@@ -16,7 +16,7 @@ const CrateModel = (() => {
   const spotifyArt = (url) => !(typeof SpotifyCovers !== 'undefined' && SpotifyCovers.free) && /^https:\/\/[^/]*(\.scdn\.co|\.spotifycdn\.com)\//.test(String(url || ''));
 
   // The front sleeve's side, from the width of Home and the height of the view.
-  const frontSize = (width, height) => (width <= 760 ? Math.min(280, width) : clamp(Math.round(height * .49), 248, 460));
+  const frontSize = (width, height) => (width <= 760 ? Math.min(280, width) : clamp(Math.round(height * .49), 248, width > 2000 ? 600 : 460));
 
   // Where the records behind the front one go: each shows a strip past the one in front of it, all standing on
   // one floor. `raise` says whether one may come forward over the others when pointed at: not if that would
@@ -412,7 +412,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   // The records from place `from` up to `to` of the list, made or brought up to date; the others go.
   function sleevesFor(from, to) {
     const f = space.f, want = [];
-    const size = Math.min(720, Math.ceil(f * .95 * (window.devicePixelRatio || 1) / 40) * 40);
+    const size = Math.ceil(f * .95 / 40) * 40; // (setCover asks for more where the screen shows more)
     const spotify = (i) => !!shown.back[i] && CrateModel.spotifyArt(shown.back[i].art);
     for (let i = from; i < to; i++) {
       const x = shown.back[i], key = keys[i], p = CrateModel.spot(track, i - pos);

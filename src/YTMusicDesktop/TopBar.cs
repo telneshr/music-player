@@ -7,7 +7,7 @@ namespace YTMusicDesktop;
 
 // ---------- the window's own top bar ----------
 // The interface draws the title bar itself, with minimize, maximize and close at its right end
-// (46 by 40 each, the same as .winbtn in styles.css). Windows still does the rest: the page marks its
+// (46 by 40 each, the same as .winbtn in styles.css, times the interface's size). Windows still does the rest: the page marks its
 // bar as somewhere to drag the window by, double-click or right-click, and the edges resize as usual.
 // Windows 11 shows its snap layouts while the pointer rests on a maximize button, which it finds out
 // by asking the window under the pointer what's there. The interface is a browser window that can't
@@ -27,7 +27,7 @@ public partial class MainWindow
     {
         HwndSource.FromHwnd(Hwnd)?.AddHook(OnBarMessage);
         StateChanged += (_, _) => { PlaceMaxSpot(); PostBar(); };
-        SizeChanged += (_, _) => PlaceMaxSpot();
+        StartSize(); // (places it again whenever the window's size changes)
         DpiChanged += (_, _) => PlaceMaxSpot();
         Activated += (_, _) => PostBar();
         Deactivated += (_, _) => PostBar();
@@ -95,7 +95,7 @@ public partial class MainWindow
             return;
         }
         GetClientRect(Hwnd, out var client);
-        var scale = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var scale = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX * uiSize; // (the page's buttons grow with it: UiZoom.cs)
         int x = client.Right - (int)Math.Round(2 * BarButtonWidth * scale);
         int width = client.Right - (int)Math.Round(BarButtonWidth * scale) - x;
         int height = (int)Math.Round(BarButtonHeight * scale);

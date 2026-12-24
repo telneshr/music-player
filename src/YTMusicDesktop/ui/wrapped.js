@@ -409,7 +409,7 @@ const Wrapped = (() => {
     if (!win.open || !page) return;
     cancelAnimationFrame(sized);
     sized = requestAnimationFrame(() => { if (!win.open || !page) return; dots.fit(); dots.go(page.dots(placeOf), tonesOf(page.room), { still: true }); });
-  }).observe(win);
+  }).observe(win, { box: 'device-pixel-content-box' }); // (also when telnes is drawn larger: size.js)
 
   window.chrome.webview.addEventListener('message', (e) => {
     const m = e.data;
