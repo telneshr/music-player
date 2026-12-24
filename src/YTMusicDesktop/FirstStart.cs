@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Windows;
+using Microsoft.Web.WebView2.Core;
 
 namespace YTMusicDesktop;
 
@@ -21,13 +22,15 @@ public partial class MainWindow
     const bool KeepsNothing = false, TestCopy = false;
 #endif
 
-    /// <summary>There from the first start until the welcome is finished or closed, so one cut short comes back.</summary>
+    /// <summary>There from the first start until the setup is finished or closed, so one cut short comes back.
+    /// In it: the step it was at ("" before it began), so it goes on there, also after restoring a backup.</summary>
     string WelcomeFile => Path.Combine(dataDir, "welcome-waiting");
     /// <summary>The person goes without a YouTube account: telnes' own screens show although nobody is signed in.</summary>
     string NoAccountFile => Path.Combine(dataDir, "without-account");
     string TrayToldFile => Path.Combine(dataDir, "tray-told");
 
     bool welcomeWaits, withoutAccount, accountKnown;
+    string welcomeStep = "";
     /// <summary>The page brought up to sign in or to answer Google's question about cookies ("youtube", "consent",
     /// "spotify"), or "". telnes comes back by itself once that's done.</summary>
     string askedPage = "";
@@ -39,14 +42,26 @@ public partial class MainWindow
     {
         if (!hadData) Mark(WelcomeFile, true);
         welcomeWaits = File.Exists(WelcomeFile);
+        try { if (welcomeWaits) welcomeStep = StepName(File.ReadAllText(WelcomeFile)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         withoutAccount = File.Exists(NoAccountFile);
         pageComing = OwnScreensFirst;
     }
 
-    void Mark(string file, bool on)
+    static string StepName(string? step) => step is { Length: > 0 and < 20 } && step.All(char.IsAsciiLetterLower) ? step : "";
+
+    /// <summary>The setup came to this step. Opened from Settings it isn't kept: there's nothing to go on with.</summary>
+    void SetupStep(string? step)
+    {
+        if (!welcomeWaits) return;
+        welcomeStep = StepName(step);
+        Mark(WelcomeFile, true, welcomeStep);
+    }
+
+    void Mark(string file, bool on, string text = "")
     {
         if (KeepsNothing) return;
-        try { if (on) File.WriteAllText(file, ""); else File.Delete(file); }
+        try { if (on) File.WriteAllText(file, text); else File.Delete(file); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("first start " + e.GetType().Name); }
     }
 
@@ -61,7 +76,7 @@ public partial class MainWindow
         Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
         {
             type = "account", welcome = welcomeWaits, without = withoutAccount, known = accountKnown, signedIn, consent = AtConsent,
-            spotifyOn, spotifySignedIn = spotifyOn && spotifySignedIn,
+            spotifyOn, spotifySignedIn = spotifyOn && spotifySignedIn, step = welcomeStep, asking = askedPage, failed = pageFailed,
         }));
     }
 
@@ -87,6 +102,8 @@ public partial class MainWindow
         if (which == "spotify")
         {
             askedPage = which;
+            pageFailed = false;
+            spotifyByAsking |= !spotifyOn; // (a second try finds it on already)
             if (!spotifyOn) await SetSpotify(true); // (turns it on and shows its page)
             else ShowPage(true, true);
             if (askedPage == which && spotifySignedIn) askedPage = "";
@@ -96,6 +113,7 @@ public partial class MainWindow
         else if (which is "youtube" or "consent" && Player.CoreWebView2 is { } p)
         {
             askedPage = which;
+            pageFailed = false;
             if (which == "youtube" && !signedIn) p.Navigate(YouTubeSignIn);
             else if (which == "consent" && !AtConsent && !AtMusic) p.Navigate(Home);
             ShowPage(true);
@@ -122,6 +140,10 @@ public partial class MainWindow
     /// does the searching and playing, so that one comes back.</summary>
     void LeaveSignIn()
     {
+        // (Spotify was only turned on to sign in: without that it's off again, as it was.)
+        // (On its own page after signing in, its first word may still be on the way: then it stays.)
+        if (askedPage == "spotify" && spotifyByAsking && !spotifySignedIn && HostOf(Spotify.CoreWebView2?.Source ?? "") != "open.spotify.com") _ = SetSpotify(false);
+        spotifyByAsking = false;
         if (signedIn && AtMusic) return;
         if (askedPage == "youtube" || (!AtMusic && !AtConsent)) { pageComing = true; Player.CoreWebView2?.Navigate(Home); }
     }
@@ -142,25 +164,53 @@ public partial class MainWindow
 
     void OnSpotifyAccount()
     {
+        if (spotifySignedIn) spotifyByAsking = false;
         if (askedPage == "spotify" && spotifySignedIn) { askedPage = ""; if (spotifyPage) ShowPage(false); }
         SendAccount();
     }
 
-    // The line above a page brought up to sign in: what to do there, and that telnes comes back by itself.
+    // ---------- the header above a page brought up to sign in ----------
+    // Whose page it is, its address, what to do there and what telnes sees of it, and the one way back. It takes the
+    // place of the strip beside the page.
+    bool pageFailed, spotifyByAsking;
+
     void ShowSignBar()
     {
         if (!pageOpen) askedPage = "";
-        var text = !pageOpen ? "" : askedPage switch
-        {
-            "youtube" => "Sign in line: youtube",
-            "spotify" => "Sign in line: spotify",
-            "consent" => "Sign in line: consent",
+        var what = !pageOpen ? "" : askedPage.Length > 0 ? askedPage
             // (Somebody whose sign-in ended, with a page nobody asked for in front of them.)
-            _ => !spotifyPage && accountKnown && !signedIn ? "Sign in line: again" : "",
-        };
-        SignBar.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        SignLine.Text = text.Length > 0 ? Lang.T(text) : "";
+            : !spotifyPage && accountKnown && !signedIn ? "again" : "";
+        var on = what.Length > 0;
+        SignBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        PageBack.Visibility = pageOpen && BackWorks && !on ? Visibility.Visible : Visibility.Collapsed;
         PageBackButton.Content = Lang.T("Go back");
+        if (!on) return;
+        var failed = pageFailed && askedPage.Length > 0;
+        SignHead.Text = Lang.T(failed ? "Sign in head: failed" : "Sign in head: " + what);
+        SignLine.Text = Lang.T(failed ? "Sign in line: failed" : "Sign in line: " + what);
+        SignHost.Text = (spotifyPage ? Spotify : Player).CoreWebView2 is { } page && HostOf(page.Source) is { Length: > 1 } host ? host : "";
+        SignPlace.Visibility = !failed && SignHost.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SignAgain.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
+        SignAgain.Content = Lang.T("Try again");
+        SignBack.Content = Lang.T("Back to telnes");
+        SignBack.Visibility = BackWorks ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>A page of the two services came, or didn't (no internet, for one): its header says so.</summary>
+    void OnPageLoaded(CoreWebView2 page, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        // (One page giving way to the next is no failure.)
+        if (e.WebErrorStatus is CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted) return;
+        if (askedPage.Length > 0 && (askedPage == "spotify") == (page == Spotify.CoreWebView2)) pageFailed = !e.IsSuccess && e.HttpStatusCode == 0;
+        ShowSignBar();
+        SendAccount();
+    }
+
+    void OnSignAgain(object sender, RoutedEventArgs e)
+    {
+        var which = askedPage;
+        if (which == "consent") { pageFailed = false; Player.CoreWebView2?.Navigate(Home); ShowSignBar(); }
+        else _ = AskOnPage(which);
     }
 
     // ---------- the X leaves telnes running by the clock: said once ----------

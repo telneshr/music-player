@@ -165,7 +165,8 @@ public partial class MainWindow : Window
         if (!hadData) MarkMoved();
         ReadFirstStart(hadData);
         var moving = File.Exists(MovedFile) ? null : await ReadOldUiData(env);
-        player.NavigationCompleted += (_, _) => SendAccount(); // (Google may ask about cookies first)
+        player.NavigationCompleted += (_, e) => OnPageLoaded(player, e); // (Google may ask about cookies first)
+        player.SourceChanged += (_, _) => ShowSignBar();
         await StartUi(moving);
         player.Navigate(Home);
         if (OwnScreensFirst) ShowPage(false);
@@ -398,8 +399,7 @@ public partial class MainWindow : Window
         pageOpen = open;
         spotifyPage = open && spotify && spotifyOn;
         if (open && uiReady) stateKnown = true; // (a page asked for has Windows' own title bar: see UpdateOwnBar)
-        PageBack.Visibility = open && BackWorks ? Visibility.Visible : Visibility.Collapsed;
-        ShowSignBar();
+        ShowSignBar(); // (and which way back there is)
         YouTubeMark.Visibility = spotifyPage ? Visibility.Collapsed : Visibility.Visible;
         SpotifyMark.Visibility = spotifyPage ? Visibility.Visible : Visibility.Collapsed;
         // The pages move off-screen rather than being hidden, so they keep running like visible pages.
@@ -737,6 +737,10 @@ public partial class MainWindow : Window
                 SendAiDev();
                 return;
             case "setStartup":
+#if DEBUG
+                // (A test copy only answers: the real switch is the PC's own, and would start the test copy with Windows.)
+                if (probeDir != null) { Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "startup", on = value != 0 })); return; }
+#endif
                 SetStartup(value != 0);
                 SendStartup();
                 return;
@@ -777,6 +781,9 @@ public partial class MainWindow : Window
                 return;
             case "signIn": // on the service's own page: "youtube", "spotify", or "consent" (see FirstStart.cs)
                 _ = AskOnPage(id);
+                return;
+            case "setupStep":
+                SetupStep(id);
                 return;
             case "welcomeDone":
                 EndWelcome();
@@ -831,7 +838,7 @@ public partial class MainWindow : Window
                 return;
             case "setLang":
 #if DEBUG
-                if (probeDir != null) return; // (a test copy shares the real data folder: it never changes the language there)
+                if (KeepsNothing) return; // (a test copy shares the real data folder: it never changes the language there)
 #endif
                 Lang.Save(dataDir, id);
                 return;

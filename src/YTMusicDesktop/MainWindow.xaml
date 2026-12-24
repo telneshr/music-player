@@ -4,9 +4,53 @@
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="telnes" Width="1200" Height="800" Background="#121212">
     <DockPanel>
-    <!-- Above a page brought up to sign in: what to do there (FirstStart.cs). -->
-    <Border x:Name="SignBar" DockPanel.Dock="Top" Background="#1d1d1f" BorderBrush="#2b2b2e" BorderThickness="0,0,0,1" Padding="24,14" Visibility="Collapsed">
-        <TextBlock x:Name="SignLine" Foreground="#f4f4f5" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+    <!-- Above a page brought up to sign in: whose page it is, what to do there, and the way back (FirstStart.cs). -->
+    <Border x:Name="SignBar" DockPanel.Dock="Top" Background="#1d1d1f" Padding="24,16" Visibility="Collapsed">
+        <Border.Resources>
+            <Style x:Key="Pill" TargetType="Button">
+                <Setter Property="Height" Value="40" />
+                <Setter Property="Margin" Value="8,0,0,0" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontWeight" Value="Bold" />
+                <Setter Property="Background" Value="#333336" />
+                <Setter Property="Foreground" Value="#f4f4f5" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid>
+                                <Border x:Name="Ring" CornerRadius="23" BorderThickness="2" BorderBrush="Transparent" Margin="-4" />
+                                <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="20">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="18,0" />
+                                </Border>
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".88" /></Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="#f4f4f5" /></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            </Style>
+        </Border.Resources>
+        <DockPanel>
+            <Image DockPanel.Dock="Left" Source="{Binding Icon, RelativeSource={RelativeSource AncestorType=Window}}" Width="40" Height="40" Margin="0,0,16,0" VerticalAlignment="Center" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="24,0,0,0">
+                <Border x:Name="SignPlace" CornerRadius="20" Height="40" Padding="16,0" Background="#121212" ToolTip="{Binding Text, ElementName=SignHost}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="&#xE72E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="#b4b4ba" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBlock x:Name="SignHost" FontSize="14" FontWeight="SemiBold" Foreground="#b4b4ba" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+                <Button x:Name="SignAgain" Style="{StaticResource Pill}" Background="#ffd23f" Foreground="#111111" Click="OnSignAgain" Visibility="Collapsed" />
+                <Button x:Name="SignBack" Style="{StaticResource Pill}" Click="OnBackClick" />
+            </StackPanel>
+            <StackPanel VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite">
+                <TextBlock x:Name="SignHead" Foreground="#f4f4f5" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" />
+                <TextBlock x:Name="SignLine" Foreground="#b4b4ba" FontSize="14" LineHeight="20" TextWrapping="Wrap" Margin="0,4,0,0" />
+            </StackPanel>
+        </DockPanel>
     </Border>
     <Grid>
         <Grid.ColumnDefinitions>

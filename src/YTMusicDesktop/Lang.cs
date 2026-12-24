@@ -21,10 +21,18 @@ static class Lang
         ["Repeat: off"] = "Ponavljanje: isključeno",
         ["Quit"] = "Zatvori telnes",
         ["Go back"] = "Natrag",
-        ["Sign in line: youtube"] = "Prijavi se svojim Google računom. telnes se vraća sam čim to napraviš, a lozinku ne vidi.",
-        ["Sign in line: spotify"] = "Prijavi se na Spotify. telnes se vraća sam čim to napraviš, a lozinku ne vidi.",
+        ["Back to telnes"] = "Natrag u telnes",
+        ["Try again"] = "Pokušaj ponovno",
+        ["Sign in head: youtube"] = "Prijava na YouTube Music",
+        ["Sign in line: youtube"] = "Ovo je Googleova stranica. telnes ne vidi tvoju lozinku i vraća se sam čim se prijaviš.",
+        ["Sign in head: spotify"] = "Prijava na Spotify",
+        ["Sign in line: spotify"] = "Ovo je Spotifyjeva stranica. telnes ne vidi tvoju lozinku i vraća se sam čim se prijaviš.",
+        ["Sign in head: consent"] = "Jedno pitanje od Googlea",
         ["Sign in line: consent"] = "Google prije YouTube Musica pita za kolačiće. Odaberi što želiš i telnes se vraća sam.",
-        ["Sign in line: again"] = "Na YouTube Musicu nema prijave. Prijavi se ovdje ili se vrati u telnes i slušaj bez računa.",
+        ["Sign in head: again"] = "Nema prijave na YouTube Music",
+        ["Sign in line: again"] = "Prijavi se ovdje ili se vrati u telnes i slušaj bez računa.",
+        ["Sign in head: failed"] = "Stranica se nije otvorila",
+        ["Sign in line: failed"] = "Provjeri internetsku vezu pa pokušaj ponovno. U telnesu se ništa nije promijenilo.",
         ["telnes is still on"] = "telnes i dalje radi",
         ["Your music keeps playing."] = "Glazba svira dalje.",
         ["It waits by the clock, ready to play."] = "Čeka pokraj sata, spreman za slušanje.",
@@ -49,10 +57,16 @@ static class Lang
 
     static readonly Dictionary<string, string> En = new()
     {
-        ["Sign in line: youtube"] = "Sign in with your Google account. telnes comes back by itself when you're done, and never sees your password.",
-        ["Sign in line: spotify"] = "Sign in to Spotify. telnes comes back by itself when you're done, and never sees your password.",
-        ["Sign in line: consent"] = "Google asks about cookies before YouTube Music opens. Choose what you like and telnes comes back by itself.",
-        ["Sign in line: again"] = "You're not signed in to YouTube Music. Sign in here, or go back to telnes and listen without an account.",
+        ["Sign in head: youtube"] = "Sign in to YouTube Music",
+        ["Sign in line: youtube"] = "This is Google's own page. telnes never sees your password, and comes back by itself once you're signed in.",
+        ["Sign in head: spotify"] = "Sign in to Spotify",
+        ["Sign in line: spotify"] = "This is Spotify's own page. telnes never sees your password, and comes back by itself once you're signed in.",
+        ["Sign in head: consent"] = "One question from Google",
+        ["Sign in line: consent"] = "Google asks about cookies before YouTube Music opens. Choose what you like, and telnes comes back by itself.",
+        ["Sign in head: again"] = "You're not signed in to YouTube Music",
+        ["Sign in line: again"] = "Sign in here, or go back to telnes and listen without an account.",
+        ["Sign in head: failed"] = "The page didn't open",
+        ["Sign in line: failed"] = "Check the internet connection, then try again. Nothing in telnes has changed.",
         ["WebView2 missing"] =
             "telnes can't start because Microsoft's WebView2 Runtime is missing from this PC. telnes uses it to show YouTube Music and its own screens. "
             + "It sometimes gets removed together with apps like Microsoft Teams.\n\n"
