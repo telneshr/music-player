@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\src\YTMusicDesktop\BackupFiles.cs" />
+    <Compile Include="..\..\src\YTMusicDesktop\LrclibUploads.cs" />
   </ItemGroup>
 </Project>

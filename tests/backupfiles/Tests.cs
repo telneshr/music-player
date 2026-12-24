@@ -69,7 +69,30 @@ try
     Check(list.Count == 3 && list.Single(c => c.Name == auto).Head == Head && list.Count(c => c.Head == "") == 1, "the list has each copy with its first line");
     Check(BackupFiles.Drop(dir, [auto, hand, BackupFiles.UndoName, "..\\a.telnes-backup", "telnes copy 2020-01-01 000000.telnes-backup"]) == 1, "only its own copies are deleted");
     Check(!File.Exists(Path.Combine(dir, auto)) && File.Exists(Path.Combine(dir, hand)) && File.Exists(Path.Combine(dir, BackupFiles.UndoName)) && File.Exists(At("a.telnes-backup")), "everything else is still there");
+
+    // the list of lyrics sent to LRCLIB (LrclibUploads.cs; nothing goes online here)
+    var sent = At("lrclib-uploads.json");
+    string Song(string name) => "{\"trackName\":\"" + name + "\",\"artistName\":\"Demo\",\"albumName\":\"\",\"duration\":100}";
+    int InFile() { using var d = System.Text.Json.JsonDocument.Parse(File.ReadAllText(sent)); return d.RootElement.GetArrayLength(); }
+    File.WriteAllText(sent, "[{\"Track\":\"One\",\"Artist\":\"Demo\",\"Duration\":100,\"At\":\"2026-12-01T10:00:00\",\"Id\":5},{\"Track\":\"Two\",\"Artist\":\"Demo\",\"Duration\":100,\"At\":\"2026-12-02T10:00:00\"}]");
+    using (new FileStream(sent, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        LrclibUploads.Init(root, new HttpClient(new Nobody()), _ => { }, () => { });
+    LrclibUploads.Uploaded(Song("Three"));
+    Check(InFile() == 3 && LrclibUploads.ForPage().Length == 3, "a list in use at the start isn't replaced by the next upload");
+    using (new FileStream(sent, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) LrclibUploads.Reload();
+    using (new FileStream(sent, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) LrclibUploads.Uploaded(Song("Four"));
+    LrclibUploads.Uploaded(Song("One"));
+    Check(InFile() == 4, "still in use at the upload: it waits for the next one, and a song sent again is listed once");
+    File.WriteAllText(sent, "[{\"Track\":\"One\"");
+    LrclibUploads.Reload();
+    LrclibUploads.Uploaded(Song("Five"));
+    Check(InFile() == 1 && File.ReadAllText(At("lrclib-uploads.damaged.json")) == "[{\"Track\":\"One\"", "a damaged list is put aside");
 }
 finally { Directory.Delete(root, true); }
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
+
+class Nobody : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c) => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+}

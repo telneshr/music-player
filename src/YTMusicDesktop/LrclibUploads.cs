@@ -55,6 +55,7 @@ static class LrclibUploads
             await Task.Delay(TimeSpan.FromSeconds(20));
             while (true)
             {
+                if (unread && TakeUnread()) changed();
                 foreach (var u in Open()) await Find(u);
                 await Task.Delay(Every);
             }
@@ -65,8 +66,37 @@ static class LrclibUploads
     {
         lock (lk)
         {
-            try { list = File.Exists(file) ? JsonSerializer.Deserialize<List<Upload>>(File.ReadAllText(file)) ?? [] : []; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { log("lrclib uploads: not read, " + ex.GetType().Name); list = []; }
+            list = [];
+            unread = true;
+            TakeUnread();
+        }
+    }
+
+    // The file couldn't be read yet (in use for a moment, by a virus scanner say): what's in it isn't known, so it's
+    // never written over. (Before, the next upload replaced the whole list. 2026-12-24)
+    static bool unread;
+
+    /// <summary>Reads the file if that's still to be done, and puts what's in it with what came since. False: not yet.</summary>
+    static bool TakeUnread()
+    {
+        lock (lk)
+        {
+            if (!unread) return true;
+            try
+            {
+                var had = File.Exists(file) ? JsonSerializer.Deserialize<List<Upload>>(File.ReadAllText(file)) ?? [] : [];
+                list = had.Where(h => h != null && !list.Any(u => Same(h, u))).Concat(list).OrderByDescending(u => u.At).Take(Keep).Reverse().ToList();
+            }
+            catch (JsonException)
+            {
+                // (Damaged: put aside, so nothing in it is lost for good.)
+                log("lrclib uploads: damaged, put aside");
+                try { File.Copy(file, Path.ChangeExtension(file, ".damaged.json"), true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log("lrclib uploads: not put aside, " + ex.GetType().Name); return false; }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log("lrclib uploads: not read, " + ex.GetType().Name); return false; }
+            unread = false;
+            return true;
         }
     }
 
@@ -210,6 +240,7 @@ static class LrclibUploads
 
     static void Save()
     {
+        if (!TakeUnread()) return; // (saved with the next one)
         try
         {
             string json; lock (lk) json = JsonSerializer.Serialize(list);
