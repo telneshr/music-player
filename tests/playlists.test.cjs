@@ -150,6 +150,7 @@ test('the playlists on the bar today become the pins once YouTube Music has answ
 
 test('something pinned before YouTube Music has answered the first time: its playlists still come to the bar', () => {
   const p = page({ items: [], mixes: [{ id: 'mine', name: 'Mine', songs: [{ src: 'yt', id: 'x' }] }] });
+  p.context.offline = true; // (started without internet)
   p.P.render();
   p.card('libAll', 'm:mine').children[1].click();
   p.menus[0].find((x) => x.label === 'Pin to the left bar').run();
