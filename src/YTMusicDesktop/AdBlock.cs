@@ -75,8 +75,8 @@ static class AdBlock
         var have = Newest(data);
         if (have != null && File.Exists(stamp) && DateTime.UtcNow - File.GetLastWriteTimeUtc(stamp) < TimeSpan.FromDays(1)) return false;
         Directory.CreateDirectory(Dir(data));
-        File.WriteAllText(stamp, "");
         using var doc = JsonDocument.Parse(await Http.GetStringAsync(Latest));
+        File.WriteAllText(stamp, ""); // (only once it answered: a day without internet at the start counted as looked)
         var tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
         if (!Version.TryParse(tag, out var v) || (have != null && v <= have.Value.v)) return false;
         var url = doc.RootElement.GetProperty("assets").EnumerateArray()

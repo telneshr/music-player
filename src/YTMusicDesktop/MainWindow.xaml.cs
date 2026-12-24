@@ -135,7 +135,12 @@ public partial class MainWindow : Window
             env = environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "WebView2"), new CoreWebView2EnvironmentOptions(baseArgs) { AreBrowserExtensionsEnabled = true });
             await Player.EnsureCoreWebView2Async(env);
             await ApplyAdblock();
-            _ = Dispatcher.BeginInvoke(async () => { await Task.Delay(TimeSpan.FromSeconds(20)); await UpdateAdblock(); });
+            // (Until it answers: started without internet, as with Windows, there was no ad blocker until the next start. 2026-12-24)
+            _ = Dispatcher.BeginInvoke(async () =>
+            {
+                int[] waits = [20, 60, 300, 1800]; // seconds
+                for (var i = 0; !quitting; i++) { await Task.Delay(TimeSpan.FromSeconds(waits[Math.Min(i, 3)])); if (await UpdateAdblock()) return; }
+            });
         }
         catch (WebView2RuntimeNotFoundException)
         {
@@ -1712,7 +1717,7 @@ public partial class MainWindow : Window
             ready = updateReady?.Version.ToString(),
         }));
     Version? adblockVersion;
-    bool adblockFetching;
+    bool adblockFetching, adblockNoted;
 
     async Task ApplyAdblock()
     {
@@ -1725,15 +1730,20 @@ public partial class MainWindow : Window
         catch (Exception e) { adblockVersion = null; Log("ad blocker failed " + e.GetType().Name); }
     }
 
-    /// <summary>Fetches uBlock Origin Lite the first time, and a newer release once a day; a new one goes in at once.</summary>
-    async Task UpdateAdblock()
+    /// <summary>Fetches uBlock Origin Lite the first time, and a newer release once a day; a new one goes in at once.
+    /// False: it couldn't, so it's worth another try.</summary>
+    async Task<bool> UpdateAdblock()
     {
-        if (File.Exists(AdblockOffFile) || adblockFetching) return;
+        if (File.Exists(AdblockOffFile) || adblockFetching) return true;
         adblockFetching = true;
         SendAdblock();
-        try { if (await AdBlock.Update(dataDir, Log)) await ApplyAdblock(); }
+        try { if (await AdBlock.Update(dataDir, Log)) await ApplyAdblock(); return true; }
         catch (Exception e) when (e is HttpRequestException or IOException or JsonException or TaskCanceledException or InvalidDataException or UnauthorizedAccessException or KeyNotFoundException or InvalidOperationException)
-        { Log("ad blocker update failed " + e.GetType().Name); }
+        {
+            Log("ad blocker update failed " + e.GetType().Name);
+            if (!NoInternet(e) && !adblockNoted) { adblockNoted = true; NoteProblem("ad blocker not fetched: " + e.GetType().Name); }
+            return false;
+        }
         finally { adblockFetching = false; SendAdblock(); }
     }
 

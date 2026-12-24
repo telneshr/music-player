@@ -76,7 +76,7 @@ public partial class MainWindow
             if (rid.Length > 40) rid = "";
             string S(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
             string[] Ids(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Array
-                ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").Where(x => SpotifyIdShape.IsMatch(x)).Distinct().Take(500).ToArray() : [];
+                ? v.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").Where(x => SpotifyIdShape.IsMatch(x)).Distinct().Take(10000).ToArray() : []; // (all of them: past 500 they were left out, and counted as done)
             switch (op)
             {
                 case "status":
