@@ -1034,9 +1034,10 @@
         const at = Number((r.closest('[aria-rowindex]') || r).getAttribute('aria-rowindex')) || 0;
         const s = rowSong(r);
         if (s.id && s.title) songs.set(at || s.id, s);
-        // (A row without a song may still be filled in. After 3 s it has none: a file of the person's own, a podcast.)
+        // (A row without a song may still be filled in. One that has a name but after 3 s no song is a file of the person's
+        // own or a podcast; one that stays blank was never read.)
         if (at && !empty.has(at)) empty.set(at, performance.now());
-        if (at && !seen.has(at) && ((s.id && s.title) || performance.now() - empty.get(at) > 3000)) { seen.add(at); moved = performance.now(); }
+        if (at && !seen.has(at) && ((s.id && s.title) || (performance.now() - empty.get(at) > 3000 && /\p{L}/u.test(r.textContent || '')))) { seen.add(at); moved = performance.now(); }
       }
       same = songs.size === before ? same + 1 : 0;
       if (said ? !missing() : !box) break;

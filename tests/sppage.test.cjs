@@ -44,7 +44,7 @@ function spotify({ count = 300, name = 'Road trip', shuffle = false, context = n
   const box = { scrollHeight: ids.length * HIGH + 300, clientHeight: VIEW, parentElement: null, at: 0, getBoundingClientRect: () => ({ top: 0 }) };
   Object.defineProperty(box, 'scrollTop', { get: () => box.at, set: (v) => { box.at = Math.max(0, Math.min(v, box.scrollHeight - VIEW)); } });
   const row = (i) => ({
-    isConnected: true, parentElement: box, closest: () => ({ getAttribute: () => String(i + 2) }),
+    isConnected: true, parentElement: box, textContent: (i + 1) + (bareRow(i, clock) === 'file' ? 'My own recording' : ''), closest: () => ({ getAttribute: () => String(i + 2) }),
     getAttribute: (n) => (n === 'aria-disabled' && dead.includes(i) ? 'true' : null),
     getBoundingClientRect: () => ({ height: HIGH, top: 300 + i * HIGH - box.at }),
     querySelector: () => bareRow(i, clock) ? null : ({ textContent: 'Song ' + i, getAttribute: () => '/track/' + ids[i] }),
@@ -167,10 +167,13 @@ test('a long list whose rest comes late is read to its end, or not at all: never
   const stuck = spotify({ count: 489, here: () => 75 });
   await stuck.plRead({ playlist: LIST, rid: 'r' });
   assert.deepEqual([stuck.posts.at(-1).ok, stuck.posts.at(-1).why, stuck.posts.at(-1).songs.length], [false, 'slow', 0]);
-  const filling = spotify({ count: 100, bareRow: (i, now) => i === 60 && now < 4000 }); // (a row that gets its song a little later)
+  const filling = spotify({ count: 100, bareRow: (i, now) => i > 55 && now < 12000 }); // (rows that stay blank for long, then get their songs)
   await filling.plRead({ playlist: LIST, rid: 'r' });
   assert.deepEqual([filling.posts.at(-1).songs.length, filling.posts.at(-1).songs[60].id], [100, idOf(60)]);
-  const file = spotify({ count: 100, bareRow: (i) => i === 60 }); // (one that is no song of Spotify's)
+  const blank = spotify({ count: 100, bareRow: (i) => i === 60 });
+  await blank.plRead({ playlist: LIST, rid: 'r' });
+  assert.deepEqual([blank.posts.at(-1).ok, blank.posts.at(-1).why], [false, 'slow']);
+  const file = spotify({ count: 100, bareRow: (i) => i === 60 && 'file' }); // (one that is no song of Spotify's)
   await file.plRead({ playlist: LIST, rid: 'r' });
   assert.deepEqual([file.posts.at(-1).ok, file.posts.at(-1).songs.length], [true, 99]);
   const old = spotify({ count: 120, rowCount: false }); // (a page that doesn't say how many there are)
