@@ -7,7 +7,7 @@ import { Amll } from './amll.ts';
 import { FIRST_AMLL, FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics, rankOf } from './unison.ts';
 import { asLineTimed } from './timing.ts';
 import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming, type WordTime } from './owntiming.ts';
-import { readReview, readShift, readSpeakers, sharedTiming, siteSong, SHIFT_MAX_MS, type SiteReview, type SiteShift, type SiteSpeakers } from './telnesde.ts';
+import { readReview, readShift, readSpeakers, sharedTiming, sharedUpload, type SharedTiming, siteSong, SHIFT_MAX_MS, type SiteReview, type SiteShift, type SiteSpeakers } from './telnesde.ts';
 import { toLyricsfile } from './unison.ts';
 import { parseLRC, parseLyricsfile } from './parse.ts';
 import type { UploadDraft } from './publish.ts';
@@ -262,6 +262,9 @@ const OFFER_MAX = 10;
 const lengthText = (s: number | undefined) => (s && s > 0 ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : '');
 // Tells apart the same upload timed by word and by line.
 export const choiceKeyOf = (r: LrcRecord) => String(r.id) + (hasWordTiming(r) ? ':w' : hasSynced(r) ? ':l' : ':p');
+// How far apart (seconds) the length of the song timed on telnes.de and of the one playing may be, when it was
+// found by its name: more, and it's another edit, where the times don't fit.
+const SHARED_LENGTH_S = 3;
 // The sources telnes.de knows (as sourceOf names them); the person's own words and timings aren't among them.
 const SITE_SOURCES = ['LRCLIB', 'Better Lyrics', 'Unison', 'lrc.red', 'AMLL TTML DB'];
 const sourceOf = (r: LrcRecord) => (r.yourWords ? 'Your lyrics' : r.aiWritten ? 'The AI’s words' : r.mine ? 'Your timing' : !r.unison ? 'LRCLIB' : r.unison.lrcred ? 'lrc.red' : r.unison.amll != null ? 'AMLL TTML DB' : r.unison.api ? 'Better Lyrics' : 'Unison');
@@ -1042,7 +1045,7 @@ export class LyricsEngine implements LyricsHost {
     const src = this.shownSource();
     return src && SITE_SOURCES.includes(src) ? { key: cacheKeyOf(asked.artist, asked.title), timingType: timingTypeOf(s) } : null;
   }
-  // Songs whose timing telnes.de was asked for this session (asked once each).
+  // Songs whose timing telnes.de was asked for this session (once each; once more when LRCLIB's upload comes later).
   private sharedTried = new Set<string>();
   /** Quietly uses telnes.de's timing (approved there, so it shows as telnes sync) for a song with no timing
    *  or words of the person's own on this PC, and no source picked by them: on another PC, or after a new
@@ -1050,25 +1053,43 @@ export class LyricsEngine implements LyricsHost {
   autoSharedTiming(): void {
     const key = this.key, s = this.showing;
     // (plain lyrics too: a song LRCLIB has only untimed words for is where a timing from the site helps most)
-    if (!key || !s || this.sharedTried.has(key) || (this.model.kind !== 'synced' && this.model.kind !== 'plain') || s.mine || s.yourWords || s.aiWritten) return;
-    if (this.ownTimingMade(key) !== null || this.store.get(this.yourKey(key)) || this.store.get(this.pickKey(key)) || !this.canGetSharedTiming()) return;
-    this.sharedTried.add(key);
-    this.getSharedTiming().catch(() => {});
+    if (!key || !s || (this.model.kind !== 'synced' && this.model.kind !== 'plain') || s.mine || s.yourWords || s.aiWritten) return;
+    if (this.ownTimingMade(key) !== null || this.store.get(this.yourKey(key)) || this.store.get(this.pickKey(key)) || this.timing) return;
+    const base = this.timingBase(), byName = this.media.duration > 0 && !this.sharedTried.has(key), byId = !!base && !this.sharedTried.has(key + '|' + base.id);
+    if (!byName && !byId) return;
+    if (byName) this.sharedTried.add(key);
+    if (base) this.sharedTried.add(key + '|' + base.id);
+    this.getSharedTiming(byName).catch(() => {});
   }
-  /** Can a timing be fetched from telnes.de (LRCLIB has the song's text, and there's no timing by hand)? */
+  /** Can a timing be fetched from telnes.de for LRCLIB's upload at hand (and there's no timing by hand)? */
   canGetSharedTiming(): boolean { return !!this.key && !this.timing && !!this.timingBase() && this.ownTimingMade(this.key) !== 'hand'; }
   /** Fetches telnes.de's timing for the LRCLIB upload, and keeps and shows it as this song's own timing,
-   *  only if it was made for exactly the words LRCLIB has. */
-  async getSharedTiming(): Promise<'ok' | 'none' | 'mismatch' | 'failed'> {
-    const key = this.key, base = this.timingBase();
-    if (!key || !base || !this.canGetSharedTiming()) return 'none';
-    const got = await sharedTiming(this.fetchFn, base);
-    if (typeof got === 'string') return got;
+   *  only if it was made for exactly the words LRCLIB has. With "byName", when there's none for the upload at
+   *  hand (or none at hand): the one telnes.de has for this song, with the upload it was made on, if the song
+   *  it was timed for is as long as this one. */
+  async getSharedTiming(byName = false): Promise<'ok' | 'none' | 'mismatch' | 'failed'> {
+    const key = this.key, { title, artist, duration } = this.media;
+    let base = this.timingBase();
+    if (!key || this.timing || this.ownTimingMade(key) === 'hand' || (!base && !byName)) return 'none';
+    const made = this.ownTimingMade(key), picked = this.store.get(this.pickKey(key));
+    let got: SharedTiming = base ? await sharedTiming(this.fetchFn, base) : 'none';
+    if (byName && (got === 'none' || got === 'mismatch') && this.key === key) {
+      const id = await sharedUpload(this.fetchFn, title, artist);
+      if (id && !(base && Number(base.id) === id) && this.key === key) {
+        const other = await this.uploadById(id, new AbortController().signal);
+        const its: SharedTiming = other ? await sharedTiming(this.fetchFn, other) : 'none';
+        if (other && typeof its !== 'string' && its.f.length > 0 && duration > 0 && Math.abs(its.f.length - duration) <= SHARED_LENGTH_S) { base = other; got = its; }
+      }
+    }
+    if (typeof got === 'string' || !base) return typeof got === 'string' ? got : 'none';
     if (this.key !== key || this.timing) return 'failed';
+    // (Made or picked here while telnes.de was being asked: that stays.)
+    if (this.ownTimingMade(key) !== made || (!picked && this.store.get(this.pickKey(key)))) return 'none';
     const r = applyTiming(base, got.f);
     if (!r) return 'mismatch';
     // (checked: it was approved on telnes.de, so it's telnes sync here too)
     this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(got.f), r, checked: true } satisfies OwnTimingEntry);
+    this.timedUpload = { key, r: base }; // (its words stay at hand: the upload found for the song can be another)
     this.store.remove(this.pickKey(key)); // (a pick made before would hide it)
     this.ownPick = false;
     this.reoffer();

@@ -271,17 +271,17 @@
     });
   }
   function greekToLatin(s) {
-    const plain = s.normalize("NFD").replace(/[̀-ͯ]/g, "");
+    const plain2 = s.normalize("NFD").replace(/[̀-ͯ]/g, "");
     let out = "";
-    for (let i = 0; i < plain.length; i++) {
-      const ch = plain[i], lo = ch.toLowerCase();
-      const pair = lo + (plain[i + 1] || "").toLowerCase();
+    for (let i = 0; i < plain2.length; i++) {
+      const ch = plain2[i], lo = ch.toLowerCase();
+      const pair = lo + (plain2[i + 1] || "").toLowerCase();
       let m, len = 1;
       if (GRK2[pair]) {
         m = GRK2[pair];
         len = 2;
       } else if (pair === "μπ" || pair === "ντ") {
-        const start = i === 0 || !/[Ͱ-Ͽ]/.test(plain[i - 1]);
+        const start = i === 0 || !/[Ͱ-Ͽ]/.test(plain2[i - 1]);
         m = start ? pair === "μπ" ? "b" : "d" : pair === "μπ" ? "mp" : "nt";
         len = 2;
       } else m = GRK[lo];
@@ -290,7 +290,7 @@
         continue;
       }
       const cap = ch !== lo;
-      const allCaps = cap && (plain[i + len] || "") !== (plain[i + len] || "").toLowerCase();
+      const allCaps = cap && (plain2[i + len] || "") !== (plain2[i + len] || "").toLowerCase();
       out += !cap ? m : allCaps ? m.toUpperCase() : m[0].toUpperCase() + m.slice(1);
       i += len - 1;
     }
@@ -3117,8 +3117,8 @@ ${exception.mark.snippet}`;
       out.push({ t, end, text, words: words2, ...typeof ln.agent === "string" && /^v\d{1,4}$/.test(ln.agent) ? { agent: ln.agent } : {} });
     }
     out.sort((a, b) => a.t - b.t);
-    const plain = typeof doc.plain === "string" ? doc.plain : null;
-    return { lines: out, plain };
+    const plain2 = typeof doc.plain === "string" ? doc.plain : null;
+    return { lines: out, plain: plain2 };
   }
   var PAIR_PAREN = /^\((.+)\)\s*[\/|]\s*\((.+)\)$/;
   var PAIR_PLAIN = /^(.+?)\s+[\/|]\s+(.+)$/;
@@ -4854,6 +4854,39 @@ ${exception.mark.snippet}`;
     }
     return checkShared(base, text);
   }
+  async function sharedUpload(fetchFn, title, artist, signal) {
+    const want = candidates(title, artist).map((c) => norm(c.t));
+    const q4 = want.filter(Boolean).sort((a, b) => a.length - b.length)[0];
+    if (!q4) return null;
+    const ctl = new AbortController();
+    const stop = () => ctl.abort();
+    const t = setTimeout(stop, TIMEOUT_MS4);
+    if (signal) signal.addEventListener("abort", stop, { once: true });
+    try {
+      const res = await fetchFn(`${TELNES_DE}/api/search?q=${encodeURIComponent(q4)}`, { signal: ctl.signal });
+      const list = res.ok ? await res.json() : null;
+      if (!Array.isArray(list)) return null;
+      const hit = list.find((x) => x && x.timed === true && Number(x.lrclib) > 0 && sameSong(title, artist, String(x.title || ""), String(x.artists || "")));
+      return hit ? Number(hit.lrclib) : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(t);
+      if (signal) signal.removeEventListener("abort", stop);
+    }
+  }
+  var plain = (s) => norm(s).replace(/đ|dj/g, "d");
+  var artistsOf = (s) => s.split(/\s*(?:,|;|&|\/|•|\s+x\s+|\bfeat\.?|\bft\.?|\bfeaturing\b|\band\b)\s*/i).map((a) => plain(a.replace(/\s*-\s*topic$/i, ""))).filter(Boolean);
+  var OTHER_VERSION = /\b(remix|live|acoustic|instrumental|karaoke|cover|sped|slowed|nightcore|extended)\b/g;
+  var versionOf = (s) => [...new Set(norm(s).match(OTHER_VERSION) || [])].sort().join(" ");
+  function sameSong(title, artist, title2, artist2) {
+    if (versionOf(title) !== versionOf(title2)) return false;
+    const mine = candidates(title, artist), theirs = candidates(title2, artist2);
+    const names = (list) => new Set(list.map((c) => plain(c.t)).filter(Boolean));
+    const people = (list) => new Set(list.flatMap((c) => artistsOf(c.a)));
+    const a = names(mine), b = names(theirs), p = people(mine), q4 = people(theirs);
+    return [...a].some((x) => b.has(x)) && [...p].some((x) => q4.has(x));
+  }
   function readSpeakers(song) {
     if (!song || typeof song !== "object") return null;
     const s = song;
@@ -6508,9 +6541,9 @@ ${JSON.stringify(lines)}` }] }],
         return lyr;
       }
     }
-    const plain = r.plainLyrics || lfPlain;
-    if (plain) {
-      lyr.plain = splitTranslations(String(plain).split(/\r?\n/).flatMap((t) => {
+    const plain2 = r.plainLyrics || lfPlain;
+    if (plain2) {
+      lyr.plain = splitTranslations(String(plain2).split(/\r?\n/).flatMap((t) => {
         const s = sungPart(cleanText(t));
         return s == null ? [] : [{ text: s }];
       }), false);
@@ -6948,6 +6981,7 @@ ${JSON.stringify(lines)}` }] }],
   var OFFER_MAX = 10;
   var lengthText = (s) => s && s > 0 ? Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0") : "";
   var choiceKeyOf = (r) => String(r.id) + (hasWordTiming(r) ? ":w" : hasSynced(r) ? ":l" : ":p");
+  var SHARED_LENGTH_S = 3;
   var SITE_SOURCES = ["LRCLIB", "Better Lyrics", "Unison", "lrc.red", "AMLL TTML DB"];
   var sourceOf = (r) => r.yourWords ? "Your lyrics" : r.aiWritten ? "The AI’s words" : r.mine ? "Your timing" : !r.unison ? "LRCLIB" : r.unison.lrcred ? "lrc.red" : r.unison.amll != null ? "AMLL TTML DB" : r.unison.api ? "Better Lyrics" : "Unison";
   function timingTypeOf(r) {
@@ -7727,34 +7761,54 @@ ${JSON.stringify(lines)}` }] }],
       const src = this.shownSource();
       return src && SITE_SOURCES.includes(src) ? { key: cacheKeyOf(asked.artist, asked.title), timingType: timingTypeOf(s) } : null;
     }
-    // Songs whose timing telnes.de was asked for this session (asked once each).
+    // Songs whose timing telnes.de was asked for this session (once each; once more when LRCLIB's upload comes later).
     sharedTried = /* @__PURE__ */ new Set();
     /** Quietly uses telnes.de's timing (approved there, so it shows as telnes sync) for a song with no timing
      *  or words of the person's own on this PC, and no source picked by them: on another PC, or after a new
      *  install, the songs timed here come back by themselves. Never replaces anything made or chosen here. */
     autoSharedTiming() {
       const key = this.key, s = this.showing;
-      if (!key || !s || this.sharedTried.has(key) || this.model.kind !== "synced" && this.model.kind !== "plain" || s.mine || s.yourWords || s.aiWritten) return;
-      if (this.ownTimingMade(key) !== null || this.store.get(this.yourKey(key)) || this.store.get(this.pickKey(key)) || !this.canGetSharedTiming()) return;
-      this.sharedTried.add(key);
-      this.getSharedTiming().catch(() => {
+      if (!key || !s || this.model.kind !== "synced" && this.model.kind !== "plain" || s.mine || s.yourWords || s.aiWritten) return;
+      if (this.ownTimingMade(key) !== null || this.store.get(this.yourKey(key)) || this.store.get(this.pickKey(key)) || this.timing) return;
+      const base = this.timingBase(), byName = this.media.duration > 0 && !this.sharedTried.has(key), byId = !!base && !this.sharedTried.has(key + "|" + base.id);
+      if (!byName && !byId) return;
+      if (byName) this.sharedTried.add(key);
+      if (base) this.sharedTried.add(key + "|" + base.id);
+      this.getSharedTiming(byName).catch(() => {
       });
     }
-    /** Can a timing be fetched from telnes.de (LRCLIB has the song's text, and there's no timing by hand)? */
+    /** Can a timing be fetched from telnes.de for LRCLIB's upload at hand (and there's no timing by hand)? */
     canGetSharedTiming() {
       return !!this.key && !this.timing && !!this.timingBase() && this.ownTimingMade(this.key) !== "hand";
     }
     /** Fetches telnes.de's timing for the LRCLIB upload, and keeps and shows it as this song's own timing,
-     *  only if it was made for exactly the words LRCLIB has. */
-    async getSharedTiming() {
-      const key = this.key, base = this.timingBase();
-      if (!key || !base || !this.canGetSharedTiming()) return "none";
-      const got = await sharedTiming(this.fetchFn, base);
-      if (typeof got === "string") return got;
+     *  only if it was made for exactly the words LRCLIB has. With "byName", when there's none for the upload at
+     *  hand (or none at hand): the one telnes.de has for this song, with the upload it was made on, if the song
+     *  it was timed for is as long as this one. */
+    async getSharedTiming(byName = false) {
+      const key = this.key, { title, artist, duration } = this.media;
+      let base = this.timingBase();
+      if (!key || this.timing || this.ownTimingMade(key) === "hand" || !base && !byName) return "none";
+      const made = this.ownTimingMade(key), picked = this.store.get(this.pickKey(key));
+      let got = base ? await sharedTiming(this.fetchFn, base) : "none";
+      if (byName && (got === "none" || got === "mismatch") && this.key === key) {
+        const id = await sharedUpload(this.fetchFn, title, artist);
+        if (id && !(base && Number(base.id) === id) && this.key === key) {
+          const other = await this.uploadById(id, new AbortController().signal);
+          const its = other ? await sharedTiming(this.fetchFn, other) : "none";
+          if (other && typeof its !== "string" && its.f.length > 0 && duration > 0 && Math.abs(its.f.length - duration) <= SHARED_LENGTH_S) {
+            base = other;
+            got = its;
+          }
+        }
+      }
+      if (typeof got === "string" || !base) return typeof got === "string" ? got : "none";
       if (this.key !== key || this.timing) return "failed";
+      if (this.ownTimingMade(key) !== made || !picked && this.store.get(this.pickKey(key))) return "none";
       const r = applyTiming(base, got.f);
       if (!r) return "mismatch";
       this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(got.f), r, checked: true });
+      this.timedUpload = { key, r: base };
       this.store.remove(this.pickKey(key));
       this.ownPick = false;
       this.reoffer();
@@ -9030,10 +9084,10 @@ ${JSON.stringify(lines)}` }] }],
     unsync() {
       const m = this.model;
       if (m.kind !== "synced") return;
-      const plain = m.items.filter((it) => !it.gap && it.text).map((it) => ({ text: it.text, tr: it.tr, aiTr: it.aiTr, aiOver: it.aiOver }));
-      if (!plain.length) return;
+      const plain2 = m.items.filter((it) => !it.gap && it.text).map((it) => ({ text: it.text, tr: it.tr, aiTr: it.aiTr, aiOver: it.aiOver }));
+      if (!plain2.length) return;
       this.picker.stop();
-      this.model = { ...emptyModel2("plain"), plain, source: m.source, trackId: m.trackId, matchDuration: m.matchDuration };
+      this.model = { ...emptyModel2("plain"), plain: plain2, source: m.source, trackId: m.trackId, matchDuration: m.matchDuration };
       this.onChange("lyrics");
     }
     /* ---------- lookup ---------- */
@@ -9597,7 +9651,7 @@ ${JSON.stringify(lines)}` }] }],
     if (last && last.end != null) out.push(stamp(last.end));
     return out.join("\n");
   }
-  function lyricsfileOf(m, lines, plain) {
+  function lyricsfileOf(m, lines, plain2) {
     const out = ['version: "1.0"', "metadata:", "  title: " + q(m.title), "  artist: " + q(m.artist)];
     if (m.album) out.push("  album: " + q(m.album));
     if (m.duration > 0) out.push("  duration_ms: " + ms2(m.duration));
@@ -9614,7 +9668,7 @@ ${JSON.stringify(lines)}` }] }],
       out.push("    start_ms: " + ms2(l.t));
       if (l.end != null) out.push("    end_ms: " + ms2(l.end));
     }
-    out.push("plain: " + q(plain));
+    out.push("plain: " + q(plain2));
     return out.join("\n") + "\n";
   }
   function uploadBody(d, names, timed2 = true) {
@@ -10339,10 +10393,10 @@ ${JSON.stringify(lines)}` }] }],
               host.appendChild(whole);
             }
             if (mm[2]) {
-              const plain = w.bg && !w.under;
-              const s = el("span", plain ? "bgv" : w.bg || w.bgTimed ? "w bgs" : "w", mm[2]);
+              const plain2 = w.bg && !w.under;
+              const s = el("span", plain2 ? "bgv" : w.bg || w.bgTimed ? "w bgs" : "w", mm[2]);
               (whole || host).appendChild(s);
-              if (!plain) w.el = s;
+              if (!plain2) w.el = s;
               shownText[j] = mm[2];
               groups[j] = whole;
             }

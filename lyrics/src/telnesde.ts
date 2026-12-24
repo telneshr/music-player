@@ -3,6 +3,8 @@
    lyrics: the words come from LRCLIB here. A timing is used only when it was made for exactly the
    words LRCLIB has now (the same upload and the same text check). */
 import { parseTiming, textCheck, textLines, type OwnTiming } from './owntiming.ts';
+import { candidates } from './match.ts';
+import { norm } from './text.ts';
 import type { FetchLike } from './lrclib.ts';
 import type { LrcRecord } from './types.ts';
 
@@ -35,6 +37,46 @@ export async function sharedTiming(fetchFn: FetchLike, base: LrcRecord, signal?:
     if (signal) signal.removeEventListener('abort', stop);
   }
   return checkShared(base, text);
+}
+
+/** The names of telnes.de's songs that match one playing, with its LRCLIB upload: for when LRCLIB gave this
+ *  PC another upload of the song than the one timed there (it often holds several, 2026-12-24). The same
+ *  title (without "feat." and the like), an artist in common, and the same version (a remix or a live one
+ *  isn't the song). Its length is checked by whoever uses the timing. Null: none, or no answer. */
+export async function sharedUpload(fetchFn: FetchLike, title: string, artist: string, signal?: AbortSignal): Promise<number | null> {
+  const want = candidates(title, artist).map((c) => norm(c.t));
+  // (The shortest of the names, so that one with fewer words is found as well.)
+  const q = want.filter(Boolean).sort((a, b) => a.length - b.length)[0];
+  if (!q) return null;
+  const ctl = new AbortController();
+  const stop = () => ctl.abort();
+  const t = setTimeout(stop, TIMEOUT_MS);
+  if (signal) signal.addEventListener('abort', stop, { once: true });
+  try {
+    const res = await fetchFn(`${TELNES_DE}/api/search?q=${encodeURIComponent(q)}`, { signal: ctl.signal });
+    const list: unknown = res.ok ? await res.json() : null;
+    if (!Array.isArray(list)) return null;
+    const hit = list.find((x) => x && x.timed === true && Number(x.lrclib) > 0 && sameSong(title, artist, String(x.title || ''), String(x.artists || '')));
+    return hit ? Number(hit.lrclib) : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+    if (signal) signal.removeEventListener('abort', stop);
+  }
+}
+// Names as compared: no accents, and one way to write "đ" (d, dj).
+const plain = (s: string) => norm(s).replace(/đ|dj/g, 'd');
+const artistsOf = (s: string) => s.split(/\s*(?:,|;|&|\/|•|\s+x\s+|\bfeat\.?|\bft\.?|\bfeaturing\b|\band\b)\s*/i).map((a) => plain(a.replace(/\s*-\s*topic$/i, ''))).filter(Boolean);
+const OTHER_VERSION = /\b(remix|live|acoustic|instrumental|karaoke|cover|sped|slowed|nightcore|extended)\b/g;
+const versionOf = (s: string) => [...new Set(norm(s).match(OTHER_VERSION) || [])].sort().join(' ');
+export function sameSong(title: string, artist: string, title2: string, artist2: string): boolean {
+  if (versionOf(title) !== versionOf(title2)) return false;
+  const mine = candidates(title, artist), theirs = candidates(title2, artist2);
+  const names = (list: typeof mine) => new Set(list.map((c) => plain(c.t)).filter(Boolean));
+  const people = (list: typeof mine) => new Set(list.flatMap((c) => artistsOf(c.a)));
+  const a = names(mine), b = names(theirs), p = people(mine), q = people(theirs);
+  return [...a].some((x) => b.has(x)) && [...p].some((x) => q.has(x));
 }
 
 /** The score telnes.de has for a song's lyrics: for which source, out of 10, notes, explicit. */

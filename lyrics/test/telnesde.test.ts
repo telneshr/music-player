@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatTiming, textCheck, textLines, type OwnTiming } from '../src/owntiming.ts';
-import { checkShared, TELNES_DE } from '../src/telnesde.ts';
+import { checkShared, sameSong, TELNES_DE } from '../src/telnesde.ts';
 import { MemoryStorage } from '../src/cache.ts';
 import { LyricsEngine } from '../src/engine.ts';
 import { fakeResponse } from '../demo/fake-lrclib.ts';
@@ -101,7 +101,8 @@ test('telnes.de is asked by itself, once a song, only when nothing of the person
   n.autoSharedTiming();
   n.autoSharedTiming();
   await new Promise((r) => setTimeout(r, 30));
-  assert.equal(none.length, 1);
+  // (Once by LRCLIB's upload, and once by the song's name.)
+  assert.deepEqual(none.map((x) => x.url.slice(TELNES_DE.length)), ['/api/timing/123456', '/api/search?q=paper%20boats']);
   assert.equal(n.model.mine, undefined);
 });
 
@@ -287,4 +288,60 @@ test('Send to telnes.de: a checked instrumental goes too, marked instrumental', 
   assert.equal(d.timingType, 'instrumental');
   assert.equal(d.review.score, 10);
   assert.equal(e.siteFacts()!.timingType, 'instrumental');
+});
+
+// LRCLIB gives this PC another upload (222) than the one timed on telnes.de (123456).
+function otherUpload(o: { title?: string; artists?: string; length?: number; found?: LrcRecord[]; timed?: boolean } = {}) {
+  const asked: string[] = [];
+  const another: LrcRecord = { ...upload, id: 222, syncedLyrics: '[00:02.00]Paper boats on a river\n[00:09.00]', plainLyrics: 'Paper boats on a river' };
+  const fetch = (async (url: string) => {
+    const say = (status: number, body: unknown) => ({ status, ok: status === 200, headers: { get: () => null }, json: async () => body, text: async () => String(body) });
+    if (url.startsWith(TELNES_DE)) {
+      asked.push(url.slice(TELNES_DE.length));
+      if (url.includes('/api/search')) return say(200, [{ title: o.title ?? 'Paper Boats', artists: o.artists ?? 'Demo Band, Guest', lrclib: 123456, timed: o.timed ?? true }]);
+      return url.endsWith('/123456') ? say(200, formatTiming(timing({ length: o.length ?? 30 }))) : say(404, 'none');
+    }
+    if (/lrclib\.net\/api\/get\/123456/.test(url)) return fakeResponse({ status: 200, body: upload });
+    const found = o.found ?? [another];
+    if (url.includes('lrclib')) return url.includes('/search') ? fakeResponse({ status: 200, body: found }) : fakeResponse(found.length ? { status: 200, body: found[0] } : { status: 404, body: {} });
+    return fakeResponse({ status: 404, body: {} });
+  }) as unknown as FetchLike;
+  return { asked, e: new LyricsEngine({ fetch, storage: new MemoryStorage(), debounceMs: 0, durationWaitMs: 0 }) };
+}
+const pause = () => new Promise((r) => setTimeout(r, 120));
+
+test('another upload here than the one timed on telnes.de: found by the song\'s name, with its own words', async () => {
+  const { e, asked } = otherUpload();
+  e.setTrack({ ...song, title: 'Paper Boats (feat. Guest)' });
+  await until(() => e.model.kind === 'synced');
+  e.autoSharedTiming();
+  await until(() => e.model.mine === 123456);
+  assert.deepEqual(asked, ['/api/timing/222', '/api/search?q=paper%20boats', '/api/timing/123456']);
+  assert.deepEqual(e.localSync(), { checked: true });
+  // Its words stay at hand (another upload was found for the song), and it isn't asked for again.
+  assert.equal(e.canTimeWords(), true);
+  assert.notEqual(e.lineTiming(e.model.items.findIndex((x) => !x.gap && !!x.text)), null);
+  e.autoSharedTiming();
+  await pause();
+  assert.equal(asked.length, 3);
+});
+
+test('found by name only for the same song: not another length, version, artist or title, nor one without a timing', async () => {
+  for (const o of [{ length: 34 }, { title: 'Paper Boats (Remix)' }, { artists: 'Somebody Else' }, { title: 'Paper Planes' }, { timed: false }]) {
+    const { e } = otherUpload(o);
+    e.setTrack(song);
+    await until(() => e.model.kind === 'synced');
+    e.autoSharedTiming();
+    await pause();
+    assert.equal(e.model.mine, undefined, JSON.stringify(o));
+    assert.equal(e.ownTimingMade(e.key), null);
+  }
+});
+
+test('the same song under another spelling', () => {
+  assert.ok(sameSong('Nadi Novu Ljubav', 'Saša Matić', 'Nađi Novu Ljubav', 'Sasa Matic'));
+  assert.ok(sameSong("Don't Worry (feat. Ray Dalton)", 'Madcon', "Don't Worry (with Ray Dalton) - Radio Edit", 'Madcon, Ray Dalton'));
+  assert.ok(sameSong('Alexander Rybak - Fairytale (Official Video)', 'Alexander Rybak - Topic', 'Fairytale', 'Alexander Rybak'));
+  assert.ok(!sameSong('Fairytale (Live)', 'Alexander Rybak', 'Fairytale', 'Alexander Rybak'));
+  assert.ok(!sameSong('Fairytale', 'Milky Chance', 'Fairytale', 'Alexander Rybak'));
 });
