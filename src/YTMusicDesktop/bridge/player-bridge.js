@@ -344,6 +344,18 @@
     return e && e.browseEndpoint ? e : null;
   };
 
+  // A song still in a playlist that can't be played any more: greyed out, with nothing to open. It gets no row in telnes, but
+  // keeping a playlist the same as one on Spotify mustn't take it for taken away. Its id, '' when it isn't said, or null
+  // when this isn't a playlist's song.
+  const goneSong = (o) => {
+    const row = o.musicResponsiveListItemRenderer, d = row && row.playlistItemData;
+    const items = (row && row.menu && row.menu.menuRenderer && row.menu.menuRenderer.items) || [];
+    const edit = items.map((x) => x.menuServiceItemRenderer && x.menuServiceItemRenderer.serviceEndpoint && x.menuServiceItemRenderer.serviceEndpoint.playlistEditEndpoint)
+      .map((e) => e && (e.actions || [])[0]).find((a) => a && a.setVideoId);
+    if (!edit && !(d && d.playlistSetVideoId) && !(row && row.musicItemRendererDisplayPolicy)) return null;
+    return (d && d.videoId) || (edit && edit.removedVideoId) || '';
+  };
+
   // YouTube arranges pages differently from screen to screen, so any list holding music items counts.
   const toShelves = (root, withLess) => {
     const shelves = [], seen = new Set();
@@ -353,7 +365,8 @@
       if (Array.isArray(o)) {
         if (o.some(isItem)) {
           const items = o.map((x) => toItem(x, withLess)).filter(Boolean);
-          if (items.length) shelves.push({ title: titleOf(parent), items, more: moreToken(parent, o), seeAll: seeAllOf(parent) });
+          const gone = o.filter((x) => isItem(x) && !toItem(x)).map(goneSong).filter((id) => id !== null);
+          if (items.length) shelves.push({ title: titleOf(parent), items, more: moreToken(parent, o), seeAll: seeAllOf(parent), ...(gone.length ? { gone } : {}) });
           return;
         }
         o.forEach((x) => walk(x, parent));
@@ -481,6 +494,9 @@
       const res = signedOut ? await askSignedOut(req[0], req[1], q.typed === true) : await (await waitForNetwork()).fetch(req[0], req[1]);
       const shelves = q.kind === 'songs' ? [{ title: '', items: ((res && res.queueDatas) || []).map((d) => panelItem(renderer(d.content))).filter(Boolean), more: '', seeAll: null }]
         : toShelves(res, q.kind === 'home' || q.kind === 'history');
+      // (With nothing found YouTube says so, in words. No songs and no words: an answer telnes can't read, as when YouTube
+      // changed something, and saying "No results" would be wrong.)
+      if (q.kind === 'search' && !shelves.length && !text((findAll(res, 'messageRenderer').find((x) => x && x.text) || {}).text)) throw new Error('unknown answer');
       post({ ...reply, ok: true, editable: hasKey(res, 'musicEditablePlaylistDetailHeaderRenderer'), shelves, header: headerOf(res), listDownload: listDownloadOf(res),
         ...(q.kind === 'suggest' ? { suggestions: suggestionsOf(res) } : {}), ...(signedOut ? { signedIn: answeredSignedIn(res) } : {}) });
     } catch (err) {
@@ -496,6 +512,11 @@
     const c = button && button.command && button.command.offlinePlaylistEndpoint;
     const able = c && c.offlineability && c.offlineability.offlineabilityRenderer;
     return c && isId(c.playlistId) && (!able || able.offlineable !== false) ? c.playlistId : '';
+  };
+
+  const findAll = (root, key, out = []) => {
+    if (root && typeof root === 'object') for (const k of Object.keys(root)) { if (k === key) out.push(root[k]); findAll(root[k], key, out); }
+    return out;
   };
 
   const hasKey = (root, key) => findKey(root, key) !== undefined;
