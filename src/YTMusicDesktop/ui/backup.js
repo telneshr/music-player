@@ -29,6 +29,7 @@ const BackupWords = (() => {
     full: 'There isn’t enough room in telnes for everything in this backup. Everything is as it was.',
     write: 'telnes first saves a copy of how things are now, and that didn’t work. The disk may be full. Everything is as it was.',
     secret: 'telnes first saves a copy of how things are now, and that didn’t work. Everything is as it was.',
+    inuse: 'A file telnes needs for this is in use by another program. Try again in a minute. Everything is as it was.',
     cut: 'telnes was closed in the middle of a restore, so it was undone. Everything is as it was before.',
     stuck: 'The restore failed, and not everything could be put back. Restore the newest copy called “Before a restore”, and choose “Go back to how it was”.',
     other: 'The restore didn’t work. Everything is as it was.',

@@ -66,6 +66,7 @@
     'telnes first saves a copy of how things are now, and that didn’t work. The disk may be full. Everything is as it was.':
       'telnes prvo sprema kopiju sadašnjeg stanja, a to nije uspjelo. Možda je disk pun. Sve je ostalo kako je bilo.',
     'telnes first saves a copy of how things are now, and that didn’t work. Everything is as it was.': 'telnes prvo sprema kopiju sadašnjeg stanja, a to nije uspjelo. Sve je ostalo kako je bilo.',
+    'A file telnes needs for this is in use by another program. Try again in a minute. Everything is as it was.': 'Drugi program upravo koristi datoteku koja telnesu treba za ovo. Pokušaj ponovno za minutu. Sve je ostalo kako je bilo.',
     'telnes was closed in the middle of a restore, so it was undone. Everything is as it was before.': 'telnes je zatvoren usred vraćanja pa je ono poništeno. Sve je kako je bilo prije.',
     'The restore failed, and not everything could be put back. Restore the newest copy called “Before a restore”, and choose “Go back to how it was”.':
       'Vraćanje nije uspjelo i nije se sve moglo vratiti na staro. Vrati najnoviju kopiju s oznakom „Prije vraćanja“ i odaberi „Vrati kako je bilo“.',

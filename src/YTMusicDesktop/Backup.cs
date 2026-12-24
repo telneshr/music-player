@@ -255,7 +255,7 @@ public partial class MainWindow
                         if (why == "")
                         {
                             using var files = JsonDocument.Parse(a.id);
-                            if (!WritePcFiles(files.RootElement)) why = "write";
+                            if (!WritePcFiles(files.RootElement)) why = "inuse";
                         }
                         TellBackup(new { type = "restoreOn", ok = why == "" });
                     }
@@ -284,7 +284,11 @@ public partial class MainWindow
         restoreSaid = new { type = "restored", ok, why = ok ? "" : why, said };
         try
         {
-            if (BackupTest) Ui.CoreWebView2.Navigate($"https://{UiHost}/index.html"); // (it shares its browser with the real telnes, and wrote nothing)
+            if (BackupTest) // (it shares its browser with the real telnes, and wrote nothing)
+            {
+                ForgetUndo();
+                Ui.CoreWebView2.Navigate($"https://{UiHost}/index.html");
+            }
             else
             {
                 var miniShown = mini?.IsVisible == true;
@@ -318,6 +322,9 @@ public partial class MainWindow
         var closed = new TaskCompletionSource();
         if (uiEnvironment != null) uiEnvironment.BrowserProcessExited += (_, _) => closed.TrySetResult();
         uiEnvironment = null;
+        // (The new view takes the focus as it's made: handed back when telnes isn't in front, see GiveFocusBack.)
+        quietFront = IsActive ? IntPtr.Zero : GetForegroundWindow();
+        quietMinimized = WindowState == System.Windows.WindowState.Minimized;
         ReplaceUiView(Ui.Visibility);
         await Task.WhenAny(closed.Task, Task.Delay(TimeSpan.FromSeconds(10)));
         return closed.Task.IsCompleted;
@@ -328,6 +335,7 @@ public partial class MainWindow
     // can take. (Until it's really gone it's tried again: at the next start it would be carried out.)
     async void ForgetUndoLater(bool written)
     {
+        _ = EndQuietSoon();
         undoOld = true;
         var turn = ++undoTurn;
         if (!written) await Task.Delay(TimeSpan.FromMinutes(15));

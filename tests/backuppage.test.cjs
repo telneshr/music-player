@@ -170,7 +170,7 @@ test('what a backup holds and changes: only what there is', () => {
 });
 test('every reason has its words, and an unknown one some too', () => {
   for (const w of ['foreign', 'big', 'newer', 'damaged', 'open', 'what']) assert.ok(W.notOpened(w).length > 20);
-  for (const w of ['full', 'write', 'secret', 'cut', 'stuck', 'storage', 'page', 'toString']) assert.ok(W.notRestored(w).length > 20);
+  for (const w of ['full', 'write', 'inuse', 'secret', 'cut', 'stuck', 'storage', 'page', 'toString']) assert.ok(W.notRestored(w).length > 20);
   for (const w of ['write', 'secret', undefined]) assert.ok(W.notSaved(w).length > 20);
 });
 test('every text of Settings › Backup has its Croatian one', () => {
