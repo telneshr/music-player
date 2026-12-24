@@ -1,0 +1,161 @@
+/* "Your 2026 in music" (wrapped.js): the one place in telnes meant to be loud. Whole pages in the accent colour, and
+   the dots of the logo as the picture. The big words here are larger than the type scale on purpose; everything else
+   keeps to it. The dots and the page's colour are drawn on the canvas behind. */
+.wr { position: fixed; inset: 0; z-index: 50; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden;
+  --fg: var(--text); --fg2: var(--text-2); color: var(--fg); background: var(--bg); }
+.wr:focus-visible, .wr:focus { outline: none; }
+.wr[data-room=accent] { --fg: var(--ink); --fg2: color-mix(in srgb, var(--ink) 84%, var(--accent)); }
+.wrcanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wrstage { position: absolute; inset: 0; cursor: default; user-select: none; }
+
+/* The window's own bar stays: it's dragged by the empty strip on top, and minimize, maximize and close stay in reach. */
+.wropen .topbar { z-index: 60; pointer-events: none; }
+.wropen .topbar > :not(.winbtns) { visibility: hidden; }
+.wropen .winbtns { pointer-events: auto; }
+body.wropen:has(.wr[data-room=accent]) .winbtn { color: var(--ink); }
+body.wropen:has(.wr[data-room=accent]) .winclose:hover { color: #fff; }
+.wropen .toast { z-index: 70; }
+
+.wrpage { position: absolute; inset: 56px 0 84px; width: min(1480px, 100%); margin: 0 auto; padding: 0 clamp(32px, 6vw, 96px); }
+.wrtext { min-width: 0; }
+.wrh { margin: 0; font-size: clamp(36px, min(5vw, 8vh), 76px); font-weight: 800; letter-spacing: -.025em; line-height: 1.05; text-wrap: balance; }
+.wrbig { font-size: clamp(56px, min(9.5vw, 17vh), 150px); letter-spacing: -.04em; line-height: 1; font-variant-numeric: tabular-nums; }
+.wrsub { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -.01em; }
+.wrlead { margin: 16px 0 0; font-size: 21px; font-weight: 700; letter-spacing: -.01em; line-height: 1.35; }
+.wrp { margin: 8px 0 0; max-width: 64ch; font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--fg2); }
+.wrsmall { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.wrt0 { font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
+.wrt1 { font-size: 15px; font-weight: 700; }
+.wrt2, .wrcount { font-size: 13px; font-weight: 600; color: var(--fg2); font-variant-numeric: tabular-nums; }
+.wrt0, .wrt1, .wrt2 { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wracts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 24px; }
+.wryears { display: flex; gap: 8px; }
+.wr[data-room=accent] .btn { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); --slc: 17 17 17; }
+.wr[data-room=accent] .wrgo { color: var(--accent); background: var(--ink); --slc: 255 255 255; }
+.wr[data-room=accent] .chip { color: var(--ink); background: color-mix(in srgb, var(--ink) 12%, transparent); --slc: 17 17 17; }
+.wr[data-room=accent] .chip.on { color: var(--accent); background: var(--ink); }
+.wr[data-room=accent] :is(button):focus-visible { outline-color: var(--ink); }
+
+/* covers: whole, with nothing over them (Spotify's rules) */
+.wrcover { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: var(--raise); box-shadow: 0 14px 40px rgba(0, 0, 0, .45); }
+.wrcover.sp { object-fit: contain; border-radius: 8px; background: none; }
+.wrsong { display: grid; grid-template-columns: 20px 52px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 60px; }
+.wrsong .wrcover { width: 52px; border-radius: 6px; box-shadow: none; }
+.wrsong .wrcover.sp { border-radius: 4px; }
+.wrsongtext { min-width: 0; }
+.wrrank { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--fg2); }
+.wrlist { margin-top: 20px; }
+
+/* a line of dots with its first and last day */
+.wrline { height: clamp(20px, 4vh, 36px); }
+.wrends { display: flex; justify-content: space-between; gap: 16px; margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.wrkey { text-align: center; }
+.wrtip { position: absolute; z-index: 2; translate: -50% -100%; padding: 6px 10px; border-radius: 10px; font-size: 12px; font-weight: 700; white-space: nowrap; color: var(--ink); background: var(--text); pointer-events: none; }
+.wr[data-room=accent] .wrtip { color: var(--text); background: var(--ink); }
+
+/* ---------- the pages ---------- */
+.wrintro { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 24px; padding-bottom: 12px; }
+
+.wrtime { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center; gap: 48px; }
+.wrtime .wrside { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: min(62vh, 560px); }
+.wrtime.wide { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); align-items: stretch; gap: 32px; padding-top: 5vh; }
+.wrtime.wide .wrside { height: auto; max-height: 340px; }
+.wrlegend { display: flex; align-items: baseline; gap: 10px; margin-top: 24px; font-size: 15px; font-weight: 700; line-height: 1.45; }
+.wrdot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--text); }
+
+.wrtop { display: grid; grid-template-columns: min(40%, 58vh) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; align-items: center; gap: 24px clamp(32px, 4vw, 64px); }
+.wrtop > .wrstrip { grid-column: 1 / -1; }
+.wrtop > .wrsmall { grid-column: 1 / -1; margin-top: -12px; text-align: center; }
+.wrname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 12px; padding-bottom: .12em; font-size: clamp(36px, min(4.4vw, 7vh), 64px); }
+.wrtop .wrlead { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wrfinds .wrtext { order: -1; }
+.wrfinds { grid-template-columns: minmax(0, 1fr) min(40%, 54vh); }
+.wrfind { margin-top: clamp(16px, 3.5vh, 32px); }
+.wrfind .wrt0 { margin-top: 4px; }
+
+.wrartists { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 24px; padding-top: 5vh; }
+.wrdiscs { display: grid; grid-template-columns: 1.35fr 1.15fr 1fr 1fr 1fr; align-items: center; gap: 16px; min-height: 0; }
+.wrartist { min-width: 0; text-align: center; container-type: inline-size; }
+.wrdiscbox { display: grid; place-items: center; height: min(46vh, 340px); }
+.wrdisc { position: relative; display: grid; place-items: center; width: calc(min(22vw, 42vh, 320px) * var(--size)); max-width: 100cqw; aspect-ratio: 1; border-radius: 50%; }
+.wrletter { font-size: clamp(36px, 5vw, 64px); font-weight: 800; color: var(--ink); }
+.wrface { position: absolute; inset: 5px; width: calc(100% - 10px); height: calc(100% - 10px); border-radius: 50%; object-fit: cover; opacity: 0; transition: opacity .24s ease; }
+.wrdisc.has .wrface { opacity: 1; }
+.wrdisc.has .wrletter { visibility: hidden; }
+.wrartist .wrrank { display: block; margin-bottom: 2px; }
+
+.wrweek { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 24px; padding-top: 6vh; }
+.wrseven { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; min-height: 0; max-height: 420px; }
+.wrone { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; min-width: 0; text-align: center; }
+.wrone.best .wrt1 { font-weight: 800; }
+.wrone .wrt2 { white-space: normal; }
+
+.wrstreak, .wrsurprise { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 48px; }
+.wrstreak .wrbig { font-size: clamp(56px, min(7.6vw, 15vh), 124px); }
+.wrstreak .wrart, .wrsurprise .wrart { height: min(60vh, 560px); }
+.wrthis { grid-template-columns: 84px minmax(0, 1fr); gap: 16px; margin-top: 28px; }
+.wrsong.wrthis .wrcover { width: 84px; border-radius: 10px; }
+.wrsong.wrthis .wrcover.sp { border-radius: 8px; }
+.wrsurprise .wrtext > .wrt0 { margin-top: 24px; }
+
+.wrsplit { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 16px; padding-top: 5vh; }
+.wrhalves { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; min-height: 0; max-height: 560px; }
+.wrhalf { display: grid; grid-template-rows: minmax(0, 1fr) auto auto auto; justify-items: center; min-height: 0; }
+.wrcluster { width: 100%; }
+.wrhalf .wrh { margin-top: 12px; font-size: clamp(36px, 4vw, 56px); }
+.wrservice { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+
+.wrsummary { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: clamp(32px, 5vw, 80px); }
+.wrposter { height: min(100%, 860px, 58vw); aspect-ratio: 1080 / 1440; border-radius: 16px; box-shadow: 0 24px 70px rgba(0, 0, 0, .5); }
+
+/* ---------- the bar at the bottom ---------- */
+.wrbar { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 84px; padding: 0 28px; }
+.wrclose { justify-self: start; }
+.wrnav { display: flex; justify-self: end; gap: 8px; }
+.wrnav .ib { color: var(--fg); background: var(--hover-2); }
+.wr[data-room=accent] .wrnav .ib { background: color-mix(in srgb, var(--ink) 12%, transparent); --slc: 17 17 17; }
+.wrnav .ib:disabled { opacity: .5; cursor: default; }
+.wrprev .ic { rotate: 90deg; }
+.wrnext .ic { rotate: -90deg; }
+/* the pages, as a row of dots: seen, this one, to come */
+.wrsteps { display: flex; align-items: center; }
+.wrstep { display: grid; place-items: center; width: 28px; height: 44px; border-radius: 14px; }
+.wrstep::before { content: ''; width: 16px; height: 16px; border-radius: 50%; background: var(--fg); opacity: .34; scale: .4; transition: scale .24s var(--ease), opacity .16s ease; }
+.wrstep.past::before { opacity: 1; scale: .5; }
+.wrstep.on::before { opacity: 1; scale: 1; }
+.wrstep:hover::before { opacity: 1; }
+
+/* ---------- arriving: words rise after the dots set off, covers grow like a dot ---------- */
+.wrtext > *, .wrstrip .wrends, .wrside .wrends, .wrartist > :not(.wrdiscbox), .wrone > :not(.wrday7), .wrhalf > :not(.wrcluster), .wrletter, .wrpage > .wrsmall { animation: wrrise .42s var(--ease) .26s backwards; }
+.wrtext > :nth-child(2) { animation-delay: .32s; }
+.wrtext > :nth-child(3) { animation-delay: .38s; }
+.wrtext > :nth-child(n+4) { animation-delay: .44s; }
+.wrtop > .wrcover { animation: wrgrow .5s var(--ease) .2s backwards; }
+.wrposter { animation: wrrise .5s var(--ease) .1s backwards; }
+@keyframes wrrise { from { opacity: 0; translate: 0 12px; } }
+@keyframes wrgrow { from { scale: 0; } }
+
+/* ---------- the ways in ---------- */
+.statshead .wrfromstats { margin-right: auto; }
+.wrinvite { display: flex; align-items: center; gap: 4px; max-width: 560px; margin: 20px 0 0; }
+.wrinvitego { display: flex; align-items: center; gap: 16px; min-width: 0; min-height: 56px; padding: 8px 16px 8px 12px; border-radius: 16px; transition: background-color .16s ease; }
+.wrinvitego:hover { background: var(--hover); }
+.wrinvitedots { flex: none; width: 44px; height: 32px; background: var(--accent);
+  -webkit-mask: radial-gradient(circle at 6px 26px, #000 1.6px, transparent 2.2px), radial-gradient(circle at 14px 22px, #000 2.6px, transparent 3.2px), radial-gradient(circle at 24px 17px, #000 4px, transparent 4.6px), radial-gradient(circle at 36px 10px, #000 6px, transparent 6.6px); }
+.wrinvitetext { min-width: 0; }
+.wrinvitename { display: block; font-size: 15px; font-weight: 700; }
+.wrinvitesub { display: block; font-size: 13px; font-weight: 600; color: var(--muted); }
+
+@media (max-height: 780px) {
+  .wrtop .wrlist { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; margin-top: 12px; }
+  .wrtop:not(.wrfinds) .wrcount { display: none; }
+  .wrtop:not(.wrfinds) .wrsong { grid-template-columns: 16px 44px minmax(0, 1fr); gap: 10px; min-height: 52px; }
+  .wrtop:not(.wrfinds) .wrsong .wrcover { width: 44px; }
+  .wrfinds .wrlist { display: none; }
+}
+@media (max-width: 1040px) {
+  .wrtime, .wrstreak, .wrsurprise { gap: 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr *, .wr *::before { animation: none !important; transition: none !important; }
+}

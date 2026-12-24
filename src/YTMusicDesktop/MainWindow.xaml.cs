@@ -658,6 +658,9 @@ public partial class MainWindow : Window
             case "lrcRed":
                 _ = AskLrcRed(id ?? "");
                 return;
+            case "savePicture":
+                SavePicture(id ?? "");
+                return;
             case "saveTiming":
                 SaveTimingFile(id ?? "");
                 return;

@@ -1471,6 +1471,7 @@ function switchView(name) {
   }
   if (name === 'settings') { showHiddenStatus(); MainList.showSetting(); }
   if (name === 'stats') Stats.render();
+  if (typeof Wrapped !== 'undefined') Wrapped.shown(name);
   if (name === 'downloads') Downloads.render();
   if (typeof Search !== 'undefined') Search.viewChanged(name); // (not yet there while telnes starts)
   Vis.refresh();

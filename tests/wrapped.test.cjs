@@ -242,3 +242,30 @@ test('the older days come from the database, today\'s copy of a day wins, and wi
   assert.deepEqual(JSON.parse(JSON.stringify(await loadStats(data, rows).Stats.everyDay())), { '2026-11-02': { a: [10, 1] }, ...data.days });
   assert.deepEqual(JSON.parse(JSON.stringify(await loadStats(data, rows, true).Stats.everyDay())), data.days);
 });
+
+test('every text on the pages has a Croatian one', () => {
+  global.window = global;
+  global.document = { documentElement: {} };
+  global.NodeFilter = {};
+  require(path.join(ui, 'i18n.js'));
+  for (const f of ['app', 'more', 'link', 'lyrics', 'common', 'home', 'wrapped']) require(path.join(ui, `lang-hr-${f}.js`));
+  global.I18N.setLang('hr');
+  const { Say } = Count, tr = global.I18N.tr, missing = [];
+  const check = (en) => { if (en && (tr(en) === en || /\$\d|undefined|\.\.|\b(?:the|you|of|songs?|plays?|days?)\b/i.test(tr(en).replace(/YouTube Music/g, '')))) missing.push(`${en} → ${tr(en)}`); return tr(en); };
+  const day = '5. prosinca', long = 'subota, 5. prosinca';
+  for (const n of [1, 2, 5, 11, 21, 32, 1204]) {
+    const s = n.toLocaleString('hr-HR');
+    [Say.hours(n, s), Say.playsOfSongs(n, s, n, s), Say.plays(n, s), Say.playsAndTime(n, s, '2 h 5 min'), Say.daysOfSong(n, s), Say.artistsOf(s), Say.finds(n, s), Say.findsArtists(n, s), Say.since(day, n, s), Say.streak(s), Say.musicDays(s, s),
+      Say.both(n, s), Say.oneDay(s), Say.cameBack(s), Say.steady(s), Say.steadyText(s), Say.once(s), Say.onceText(s), Say.oneArtist(s), Say.nSongs(n, s), Say.nArtists(n, s), `${day}: ${Say.plays(n, s)}`, `${day}: ${Say.newSongs(n, s)}`].forEach(check);
+  }
+  [Say.name(2026), Say.summary(2026), Say.range(day, day), Say.range(day, '31. prosinca'), Say.services(true), Say.perDay('1 h 5 min'), Say.perDay('under a minute'), Say.biggest(long, '5 h 0 min'), Say.weekday('Subota'), Say.weekdayText('3 h 2 min', 'Utorak', 'under a minute'),
+    Say.streakText(day, day), Say.oneDayText(long), Say.cameBackText(day, day), Say.both(0, '0'), Say.findsArtists(0, '0'), `${long}: under a minute`, ...Object.values(Say).filter((x) => typeof x === 'string')].forEach(check);
+  // And the words written in the page itself.
+  const page = read('wrapped.js') + read('wrappedposter.js');
+  for (const [, , words] of page.matchAll(/(?:text\('\w+', '[^']*', |make\('\w+', '[^']*', |tr\(|toast\(|: |, )(')((?:[^'\\]|\\.)*[a-z]{2,} (?:[^'\\]|\\.)*|Show me)'/g)) if (/^[A-Z]/.test(words) && !/Segoe|Manrope|^YouTube Music$/.test(words)) check(words.replace(/\\'/g, "'"));
+  assert.deepEqual(missing, []);
+  assert.equal(tr(Say.plays(21, '21')), '21 slušanje');
+  assert.equal(tr(Say.hours(312, '312')), '312 sati');
+  assert.equal(tr(Say.playsOfSongs(1204, '1.204', 312, '312')), '1.204 slušanja, 312 različitih pjesama.');
+  global.I18N.setLang('en');
+});

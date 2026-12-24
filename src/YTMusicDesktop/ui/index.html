@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="playsort.css">
 <link rel="stylesheet" href="sleeptimer.css">
 <link rel="stylesheet" href="homecustom.css">
+<link rel="stylesheet" href="wrapped.css">
 </head>
 <body>
 <!-- Google's Material Symbols (Apache License 2.0), drawn wherever <use href="#i-…"> points. -->
@@ -662,6 +663,10 @@
                 <span class="settext"><span class="setname">Remember when the music stopped</span><span class="setdesc">Home then says when you last listened, like "Stopped yesterday at 23:31". Kept on this PC only.</span></span>
                 <input class="switch" id="stopTimeOn" type="checkbox">
               </label>
+              <label class="setrow">
+                <span class="settext"><span class="setname">Your year in music on Home</span><span class="setdesc">In December and January, a line on Home opens it. It's always on the Stats page.</span></span>
+                <input class="switch" id="wrappedOnHome" type="checkbox">
+              </label>
               <div class="setrow">
                 <span class="settext"><span class="setname">Clear my stats</span><span class="setdesc"><b>Completely</b> clears the counts. You're asked first.</span></span>
                 <button class="btn danger" id="statsClear" type="button"><svg class="ic" aria-hidden="true"><use href="#i-delete"/></svg>Clear</button>
@@ -1109,6 +1114,11 @@
 <script src="continue.js"></script>
 <script src="mainlist.js"></script>
 <script src="songradio.js"></script>
+<script src="lang-hr-wrapped.js"></script>
+<script src="wrappedcount.js"></script>
+<script src="wrappeddots.js"></script>
+<script src="wrappedposter.js"></script>
+<script src="wrapped.js"></script>
 <script src="start.js"></script>
 </body>
 </html>

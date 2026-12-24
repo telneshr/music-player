@@ -239,4 +239,58 @@ const WrappedCount = (() => {
 
   return { year, yearsOf, yearFor, songsOf, span, plus, between, weekday, WARM_UP, LEAST };
 })();
-if (typeof module !== 'undefined') module.exports = WrappedCount;
+
+// Every sentence on the pages, in English. Names of songs and artists are never inside one: they stand in places of
+// their own, which aren't translated. The Croatian is in lang-hr-wrapped.js, and the tests check that none is missing.
+// `n`: a number as it's written ("1,204"); `day`, `time`: a date and a time as they're shown.
+const WrappedSay = (() => {
+  const s = (count, one, more) => (count === 1 ? one : more);
+  return {
+    name: (y) => `Your ${y} in music`,
+    range: (from, to) => (from === to ? `Counted by telnes on ${from}.` : `Counted by telnes from ${from} to ${to}.`),
+    services: (both) => (both ? 'YouTube Music and Spotify together.' : ''),
+    hours: (count, n) => s(count, '1 hour', `${n} hours`),
+    playsOfSongs: (plays, p, songs, n) => `${p} ${s(plays, 'play', 'plays')} of ${n} ${s(songs, 'song', 'different songs')}.`,
+    perDay: (time) => `On a day with music, that's about ${time}.`,
+    biggest: (day, time) => `Your biggest day was ${day}, with ${time}.`,
+    dayDots: 'Each dot is a day. The bigger it is, the more you played.',
+    weekDots: 'Each dot is a week. The bigger it is, the more you played.',
+    topSong: 'Your most played song',
+    playsAndTime: (plays, p, time) => `${p} ${s(plays, 'play', 'plays')}, ${time}`,
+    plays: (plays, p) => `${p} ${s(plays, 'play', 'plays')}`,
+    daysOfSong: (count, n) => s(count, 'You played it on one day.', `You played it on ${n} different days.`),
+    topArtists: 'Your top artists',
+    artistsOf: (n) => `Out of ${n} artists, by the time you listened to them.`,
+    finds: (count, n) => `${n} new ${s(count, 'song', 'songs')}`,
+    findsText: 'Played in telnes for the first time.',
+    findsArtists: (count, n) => (count ? s(count, 'One new artist is among them.', `${n} new artists are among them.`) : ''),
+    warmUp: 'The first two weeks of counting are left out: every song was new then.',
+    find: 'Your find of the year',
+    since: (day, plays, p) => `First played on ${day}. ${p} ${s(plays, 'play', 'plays')} since.`,
+    weekday: (day) => `${day} is your day`,
+    weekdayText: (best, least, time) => `${best} of music on average. ${least} is the quietest, with ${time}.`,
+    streak: (n) => `${n} days in a row`,
+    everyDay: 'Every single day',
+    streakText: (from, to) => `At least one song a day, from ${from} to ${to}.`,
+    musicDays: (n, of) => `You played music on ${n} of ${of} days.`,
+    split: 'Where it played',
+    splitText: 'Each dot is one of every hundred minutes.',
+    both: (count, n) => (count ? s(count, 'One song you played on both.', `${n} songs you played on both.`) : 'No song was played on both.'),
+    oneDay: (n) => `${n} times in one day`,
+    oneDayText: (day) => `That's how often you played this on ${day}.`,
+    cameBack: (n) => `Gone for ${n} days, then back`,
+    cameBackText: (from, to) => `You played this on ${from}, and not again until ${to}.`,
+    steady: (n) => `There on ${n} days`,
+    steadyText: (n) => `No other song came back on so many of your ${n} days with music.`,
+    once: (n) => `${n} songs, once each`,
+    onceText: (n) => `Played one time and not again, out of ${n}.`,
+    oneArtist: (n) => `${n} of every 100 minutes`,
+    oneArtistText: 'That much of your music was by one artist.',
+    summary: (y) => `Your ${y} on one page`,
+    summaryText: 'Save it as a picture, to keep or to send to someone. telnes doesn\'t send it anywhere.',
+    nSongs: (count, n) => `${n} ${s(count, 'song', 'songs')}`,
+    nArtists: (count, n) => `${n} ${s(count, 'artist', 'artists')}`,
+    newSongs: (count, n) => `${n} new ${s(count, 'song', 'songs')}`,
+  };
+})();
+if (typeof module !== 'undefined') module.exports = { ...WrappedCount, Say: WrappedSay };

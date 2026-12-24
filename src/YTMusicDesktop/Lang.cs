@@ -24,6 +24,7 @@ static class Lang
         ["Pause"] = "Pauziraj",
         ["Previous"] = "Prethodna",
         ["Next"] = "Sljedeća",
+        ["Save picture"] = "Spremi sliku",
         ["WebView2 missing"] =
             "telnes se ne može pokrenuti jer na ovom računalu nedostaje Microsoftov WebView2. telnes ga koristi za prikaz YouTube Musica i svojih zaslona. "
             + "Ponekad se ukloni zajedno s aplikacijama poput Microsoft Teamsa.\n\n"
