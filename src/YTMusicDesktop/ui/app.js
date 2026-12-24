@@ -1290,7 +1290,8 @@ function roomPicture(src, few = false) {
       try {
         const N = ROOM.size, c = document.createElement('canvas');
         c.width = c.height = N;
-        const g = c.getContext('2d');
+        // Drawn without the graphics card: getting the first one back from it held the whole window up for a third of a second.
+        const g = c.getContext('2d', { willReadFrequently: true });
         const layer = Math.max(innerWidth, innerHeight, 800) * ROOM.layer;
         const r = ROOM.blur * N / layer, pad = Math.ceil(r * 3), sq = Math.min(img.naturalWidth, img.naturalHeight);
         if (!sq) { resolve(null); return; }
