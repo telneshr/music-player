@@ -393,6 +393,26 @@ const Stats = (() => {
     } catch { return here; }
   }
 
+  // Every day counted, under its date, the older days' database included: { '2026-11-02': { id: [secs, plays] } }.
+  // To read only (wrapped.js). A day in both places (being moved just now) is taken from here.
+  async function everyDay() {
+    const older = {};
+    try {
+      const store = (await openArchive()).transaction('days', 'readonly').objectStore('days');
+      await new Promise((resolve, reject) => {
+        const request = store.openCursor();
+        request.onsuccess = () => {
+          const at = request.result;
+          if (!at) { resolve(); return; }
+          older[at.key] = at.value;
+          at.continue();
+        };
+        request.onerror = () => reject(request.error);
+      });
+    } catch (e) { console.warn('stats: older days not read', e); }
+    return { ...older, ...data.days };
+  }
+
   const timeText = (secs) => {
     const m = Math.round(secs / 60);
     if (m < 1) return 'under a minute';
@@ -509,5 +529,5 @@ const Stats = (() => {
   }));
   window.addEventListener('beforeunload', save);
 
-  return { note, render, save, handOver, takeOver, recent, top, forgotten, taste, playedToday, counter, since, nameOf, sameSong, songs: () => data.songs, get on() { return on; } };
+  return { note, render, save, handOver, takeOver, recent, top, forgotten, taste, playedToday, counter, since, everyDay, timeText, nameOf, sameSong, sameAtHome, songs: () => data.songs, get on() { return on; } };
 })();
