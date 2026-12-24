@@ -1423,7 +1423,7 @@ function applyData(m) {
   // Going back quickly can leave an older answer arriving after the screen moved on.
   if (req.target.dataset.req !== String(m.reqId)) return;
   if (req.options.take) { req.options.take(m); return; } // (the asker draws it: the Playlists page)
-  if (!m.ok && req.options.home) { req.target.replaceChildren(); homeYtFailed(); return; } // (Home's rows just stay away)
+  if (!m.ok && req.options.home) { req.target.replaceChildren(); homeYtFailed(m); return; } // (Home's rows stay away until it's asked again)
   if (!m.ok) {
     req.target.replaceChildren(make('p', 'note', m.offline ? 'You\'re offline. Your downloads still play.' : 'Could not load this. Try again in a moment.'));
     return;
@@ -1701,8 +1701,12 @@ function setOffline(on) {
     showDownloadsIfOffline();
     offlineTimer = setInterval(async () => {
       const m = await Lists.ask({ kind: 'home' });
-      if (m.ok) { setOffline(false); loadHome(); }
+      if (m.ok) { setOffline(false); if (homeYt.listen) loadHome(); }
     }, OFFLINE_CHECK_MS);
+  } else if (homeLoaded) {
+    // (Whatever answered first noticed it, a search say, so Home and the playlists that never came are asked for here.
+    // Later, not at once: it may be Home's own answer that is just being drawn.)
+    setTimeout(() => { if (offline) return; if (!homeYt.listen) loadHome(); loadRailLists(); }, 0);
   }
 }
 $('offlinePill').addEventListener('click', () => showView('downloads'));
@@ -3343,7 +3347,15 @@ function loadHome() {
   setTimeout(refreshHomeSpotify, 1500);
 }
 // (YouTube didn't answer: its rows just stay away.)
-function homeYtFailed() {
+// YouTube didn't answer though the internet is there (a slow start, a hiccup): asked again a few times. Without
+// internet, setOffline asks once it's back.
+const HOME_AGAIN_MS = [5000, 30000, 120000];
+let homeTries = 0;
+function homeYtFailed(m) {
+  if (!m.offline && homeTries < HOME_AGAIN_MS.length) {
+    setTimeout(() => { if (!offline && !homeYt.listen) loadHome(); }, HOME_AGAIN_MS[homeTries++]);
+    if (homeTries === HOME_AGAIN_MS.length) send('uiProblem', 0, `home not loaded from YouTube Music, 3 times: ${m.error || 'no answer'}`);
+  }
   Object.assign(homeYt, { loaded: true, listen: null, shelves: new Map() });
   renderHomeRows();
   if (typeof Crate !== 'undefined') Crate.render();
@@ -3351,6 +3363,7 @@ function homeYtFailed() {
 
 function renderHome(shelves, req) {
   homeRequest = req;
+  homeTries = 0;
   homeShelves = shelves.map((s) => ({ ...s, items: s.items.filter((i) => !hiddenFromHome(i)) })).filter((s) => s.items.length);
   const [first] = homeShelves;
   Object.assign(homeYt, { loaded: true, listen: first ? homeRow('Listen again', songsFirst(first.items).slice(0, 24).map(entryOfItem)) : null, shelves: new Map() });
