@@ -134,7 +134,7 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
   function content(key) {
     if (['recent', 'topSongs', 'forgotten'].includes(key) || (key === 'listenAgain' && Crate.listenAgain().length)) { const r = statsRow(key, choice.topAll); return { title: r.title, cards: statsCards(key, r.songs) }; }
     if (key === 'topArtists') { const pics = artistPics(); return { title: topArtistsTitle(choice.topAll), cards: Stats.top(choice.topAll ? 0 : 30, HOME_ROW_ITEMS).artists.map((a) => artistEntry(a, pics)) }; }
-    if (key === 'listenAgain') return { title: 'Listen again', cards: homeYt.loaded ? (homeShelves[0] ? songsFirst(homeShelves[0].items).map(entryOfItem) : []) : WAIT };
+    if (key === 'listenAgain') return { title: listenTitle(), cards: homeYt.loaded ? (homeShelves[0] ? songsFirst(homeShelves[0].items).map(entryOfItem) : []) : WAIT };
     const id = key.slice(3), kept = (name) => { const k = Lists.get(name); return k ? songsOf(k) : WAIT; };
     if (key === 'liked') return { title: 'Liked songs', cards: kept('liked') };
     if (key.startsWith('pl:')) { const p = railItems.find((i) => browseIdOf(i) === id && !isHidden(i)); return p && { title: p.title, notr: true, all: true, cards: kept('browse:' + id) }; }

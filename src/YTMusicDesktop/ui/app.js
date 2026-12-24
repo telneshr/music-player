@@ -3540,6 +3540,8 @@ function topArtistsRow(all) {
 // ---------- the rows in order ----------
 // What YouTube Music's Home brought: its first shelf is "Listen again", the others are rows to switch on.
 const homeYt = { loaded: false, listen: null, skel: null, shelves: new Map() };
+// (Without an account that shelf is YouTube Music's own choice: nothing in it was ever played here.)
+const listenTitle = () => (homeLoaded === 'out' ? 'From YouTube Music' : 'Listen again');
 function ytShelfRow(title) {
   if (!homeYt.loaded) return null;
   if (!homeYt.shelves.has(title)) {
@@ -3603,7 +3605,7 @@ let homeShelves = [], homeRequest = null, homeLocalReady = false;
 function loadHome() {
   lazyRows.clear();
   lazyAt = Date.now();
-  Object.assign(homeYt, { loaded: false, listen: null, skel: skeletonRow('Listen again'), shelves: new Map() });
+  Object.assign(homeYt, { loaded: false, listen: null, skel: skeletonRow(listenTitle()), shelves: new Map() });
   renderHomeRows();
   load({ kind: 'home' }, $('homeBody'), null, { home: true });
   // (Its "Loading…" note isn't wanted: the rows are on their way.)
@@ -3631,7 +3633,7 @@ function renderHome(shelves, req) {
   homeTries = 0;
   homeShelves = shelves.map((s) => ({ ...s, items: s.items.filter((i) => !hiddenFromHome(i)) })).filter((s) => s.items.length);
   const [first] = homeShelves;
-  Object.assign(homeYt, { loaded: true, listen: first ? homeRow('Listen again', songsFirst(first.items).slice(0, 24).map(entryOfItem)) : null, shelves: new Map() });
+  Object.assign(homeYt, { loaded: true, listen: first ? homeRow(listenTitle(), songsFirst(first.items).slice(0, 24).map(entryOfItem)) : null, shelves: new Map() });
   renderHomeRows();
   if (typeof Crate !== 'undefined') Crate.render();
   if (homeYt.listen && homeYt.listen.isConnected && req.options.scrollTo === undefined) Motion.reveal(homeYt.listen);

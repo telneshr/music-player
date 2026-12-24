@@ -75,3 +75,13 @@ test('every text of it is there in Croatian too', () => {
   const hr = cs.slice(cs.indexOf('Hr = new()'), cs.indexOf('En = new()'));
   for (const [, t] of (read('FirstStart.cs') + read('TrayNote.cs')).matchAll(/"(Sign in line: \w+|Go back|Quit instead|OK|telnes is still on|Your music[^"]+|It waits[^"]+|To open it[^"]+)"/g)) assert.ok(hr.includes(`["${t}"]`), t);
 });
+
+test('Home says "Listen again" only to somebody who has listened: without an account it is YouTube Music\'s choice', () => {
+  const app = read('ui/app.js'), line = app.match(/const listenTitle = .*;/)[0];
+  const title = (homeLoaded) => new Function('homeLoaded', `${line} return listenTitle();`)(homeLoaded);
+  assert.equal(title('out'), 'From YouTube Music');
+  assert.equal(title('in'), 'Listen again');
+  assert.equal(title(false), 'Listen again');
+  assert.match(app, /homeRow\(listenTitle\(\), songsFirst/);
+  assert.match(read('ui/homecustom.js'), /key === 'listenAgain'\) return \{ title: listenTitle\(\)/);
+});

@@ -1472,6 +1472,17 @@ public partial class MainWindow : Window
                 var view = Path.GetFileName(file).StartsWith("spotify") ? Spotify : Ui;
                 await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, picture);
             }
+            // "win.wpf" or "note.wpf": the parts Windows draws itself (not the web pages in them), which no picture of an off-screen window has.
+            foreach (var file in Directory.GetFiles(dir, "*.wpf"))
+            {
+                File.Delete(file);
+                if ((Path.GetFileName(file).StartsWith("note") ? trayNote?.Content : Content) is not FrameworkElement { ActualWidth: > 0 } part) continue;
+                var drawn = new RenderTargetBitmap((int)part.ActualWidth + 32, (int)part.ActualHeight + 32, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                drawn.Render(part);
+                var png = new PngBitmapEncoder { Frames = { BitmapFrame.Create(drawn) } };
+                using var picture = File.Create(Path.ChangeExtension(file, ".png"));
+                png.Save(picture);
+            }
             foreach (var file in Directory.GetFiles(dir, "*.page"))
             {
                 var which = File.ReadAllText(file).Trim();

@@ -163,11 +163,11 @@ const CrateModel = (() => {
 
   // The words beside the song: what's after it (`i` 0), or those on a record pulled out (`i` from 1).
   // [the small line, the name]
-  const FROM_WHERE = { recent: 'Played lately', last: 'Played lately', listen: 'Listen again', picks: 'Recommended', lists: 'Your playlists', kept: 'From the same playlist' };
+  const FROM_WHERE = { recent: 'Played lately', last: 'Played lately', picks: 'Recommended', lists: 'Your playlists', kept: 'From the same playlist' };
   function after(crate, i) {
     const x = crate.back[(i || 1) - 1];
     if (crate.next === 'queue' || crate.next === 'mix') return x ? [i > 1 ? `In ${i} songs` : 'Next', x.title] : ['', ''];
-    if (i && x) return [x.why || FROM_WHERE[crate.next] || '', x.title];
+    if (i && x) return [x.why || (crate.next === 'listen' ? listenTitle() : FROM_WHERE[crate.next]) || '', x.title];
     if (crate.next === 'picks') return [x && x.why ? '' : 'Recommended', '']; // ("Made by telnes" isn't said on Home: the user's wish)
     return [crate.next === 'last' ? 'Last song in the queue' : '', ''];
   }
