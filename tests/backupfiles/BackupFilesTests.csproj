@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests for backup files on the disk, in a made-up folder only: nothing of the real telnes is read or changed.
+       Run: dotnet run (in this folder). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\YTMusicDesktop\BackupFiles.cs" />
+  </ItemGroup>
+</Project>

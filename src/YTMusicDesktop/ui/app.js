@@ -4528,6 +4528,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     if (doc && doc.documentElement) doc.documentElement.classList.toggle('light', lightDrawing);
   }
   else if (m.type === 'restorePlace') restorePlace(m.place);
+  else if (String(m.type).startsWith('backup') || m.type === 'restored') Backup.answer(m); // backup.js
   else if (m.type === 'discord') {
     $('discordOn').checked = m.enabled;
     $('discordSkipSpotify').checked = !!m.skipSpotify;

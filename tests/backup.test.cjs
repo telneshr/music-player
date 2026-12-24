@@ -186,7 +186,7 @@ test('settings chosen here stay, the others come from the backup; "as it was" ta
   assert.equal(back.thing('theme'), 'plum');
   assert.equal(back.thing('bigBoth'), undefined);
   assert.deepEqual(back.thing('pinnedLists'), ['l:VL2', 'm:m1']);
-  assert.equal(back.after.local.lang, 'hr');
+  assert.equal(back.after.local.lang, 'en'); // (chosen on each PC)
 });
 test('mixed playlists: missing ones and missing songs are added, nothing is taken out', async () => {
   const r = await restore(full(), here({ things: { mixes: [mix('m2', 'z'), mix('m1', 'v2', 'mine')] } }));

@@ -61,19 +61,20 @@ public partial class MainWindow
                 if (value == 0) backupParts.Clear();
                 backupParts.Add(id ?? "");
                 break;
-            case "backupSave": SaveBackup(id == "auto" ? "auto" : "hand", (int)value); break;
+            // (After this message is done with: a window to choose a file in would hold up the browser otherwise.)
+            case "backupSave": Dispatcher.BeginInvoke(() => SaveBackup(id == "auto" ? "auto" : "hand", (int)value)); break;
             case "backupDrop":
                 try { Log("backup copies deleted: " + BackupFiles.Drop(BackupDir, JsonSerializer.Deserialize<string[]>(id ?? "[]") ?? [])); } catch (JsonException) { }
                 SendBackupState();
                 break;
-            case "backupOpen": OpenBackup(id); break;
+            case "backupOpen": Dispatcher.BeginInvoke(() => OpenBackup(id)); break;
             case "backupClose": openedBackup = null; break;
             case "backupRestore": _ = RestoreBackup(id == "back" ? "back" : "add"); break;
         }
         return true;
     }
 
-    void SendBackupState() => TellBackup(new { type = "backupState", copies = BackupFiles.List(BackupDir).Select(c => new { name = c.Name, head = c.Head }), test = BackupTest });
+    void SendBackupState() => TellBackup(new { type = "backupState", copies = BackupFiles.List(BackupDir).Select(c => new { name = c.Name, head = c.Head }), pc = PcTexts(), test = BackupTest });
 
     static string? Joined(List<string> parts, int n)
     {
@@ -206,7 +207,11 @@ public partial class MainWindow
 
     async Task RestoreBackup(string how)
     {
-        if (restoring || switching || !uiReady || openedBackup is not { } text) return;
+        if (restoring || switching || !uiReady || openedBackup is not { } text)
+        {
+            if (!restoring) TellBackup(new { type = "restored", ok = false, why = "page", said = "" });
+            return;
+        }
         restoring = true;
         openedBackup = null;
         ForgetUndo(); // (of an earlier one that went well)

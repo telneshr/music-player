@@ -72,8 +72,8 @@ const BackupModel = (() => {
   };
   // ---------- 3. kept as plain text, without "telnes." ----------
   const PLAIN = {
-    lang: /^(?:en|hr)$/, 'lyrics.timingStep': /^0?\.\d{1,2}$/, 'lyrics.timingKeys': /^[01]$/,
-    artistPics: { out: 'fetched again' },
+    'lyrics.timingStep': /^0?\.\d{1,2}$/, 'lyrics.timingKeys': /^[01]$/,
+    artistPics: { out: 'fetched again' }, lang: { out: 'chosen on each PC, by setup or in Settings' },
   };
   // ---------- 4. the app's own files ----------
   const PC = { discord: 'discord.json', drawing: 'drawing.json', uploads: 'lrclib-uploads.json' };
