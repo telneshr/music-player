@@ -512,3 +512,38 @@ test('one with that name is there: it can be used, or the copy gets another name
   await make(q);
   assert.match(q.body(), /telnes link test two/);
 });
+
+test('stopped, and YouTube shows the old list for minutes: nothing is planned from it, on Spotify nothing is taken away', async () => {
+  const w = world(80), p = page({ world: w });
+  await look(p);
+  p.foot(/^Make playlist/).click();
+  await p.time.run(() => p.count('addMany') === 2);
+  p.foot(/^Stop/).click();
+  await p.time.run(() => p.foot(/^Go on/));
+  const old = w.yt.playlists.PLnew.slice(0, 48); // (three of the songs just added aren't shown)
+  w.yt.stale = () => old;
+  p.shown.review = null;
+  p.foot(/^Go on/).click();
+  await p.time.run(() => p.foot(/^Check again/));
+  assert.match(p.body(), /doesn’t show all of the songs/);
+  assert.deepEqual([p.shown.review, w.sp.playlists.L.length], [null, 80]);
+  w.yt.stale = null;
+  p.foot(/^Check again/).click();
+  await p.time.run(() => p.foot(/^Sync/));
+  assert.deepEqual([p.shown.review.model.remove.length, p.foot(/^Sync/).textContent], [0, 'Sync 29 changes']);
+});
+
+test('telnes closed while adding, opened at once, and YouTube shows the old list: nothing is added twice', async () => {
+  const w = world(80), p = page({ world: w });
+  await look(p);
+  p.foot(/^Make playlist/).click();
+  await p.time.run(() => p.count('addMany') === 3);
+  const old = w.yt.playlists.PLnew.slice(0, 1), again = page({ world: w, kept: p.kept, disk: p.disk }), until = again.time.now() + 15000;
+  w.yt.stale = (now) => (now < until ? old : null);
+  again.api.openFrom(FROM, true);
+  await again.time.run(() => again.foot(/^Sync/));
+  assert.deepEqual([again.shown.review.model.remove.length, again.shown.review.model.many.length], [0, 0]);
+  again.foot(/^Sync/).click();
+  await again.time.run(() => again.foot(/^Done/));
+  assert.deepEqual([[...ids(w.yt.playlists.PLnew)].sort(), w.sp.playlists.L.length], [[...ids(w.yt.songs)].sort(), 80]);
+});

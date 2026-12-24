@@ -407,13 +407,21 @@ const PlLink = (() => {
     say(reading);
     let [yt, sp] = await Promise.all([isNew ? { ok: true, songs: [] } : Yt.read(l.yt.id), Sp.read(l.sp.id)]);
     // Right after a change YouTube Music may still show the playlist as it was: songs just added would look taken away.
-    for (let i = 0; i < 4 && live() && !isNew && yt.ok && l.mem.last && Date.now() - (l.changed || 0) < 120000; i++) {
+    const behind = () => {
+      if (isNew || !yt.ok || Date.now() - (l.changed || 0) > 120000) return false;
       const there = new Set(yt.songs.map((s) => s.id));
-      if (l.mem.last.yt.every((id) => there.has(id))) break;
+      return [...(l.mem.last ? l.mem.last.yt : []), ...(l.sent || [])].some((id) => !there.has(id));
+    };
+    for (let i = 0; i < 4 && live() && behind(); i++) {
       await pause(5000);
       yt = await Yt.read(l.yt.id);
     }
     if (!live()) return;
+    if (behind()) { // (Nothing is planned from an old list. Two minutes after the change it counts as it is.)
+      end(j, 'YouTube Music isn’t up to date yet');
+      say('YouTube Music doesn’t show all of the songs just added yet. Check again in two minutes.');
+      foot(button('Check again', 'primary', () => preview(again)), close()); return;
+    }
     if (!yt.ok || !sp.ok) {
       end(j, 'That playlist couldn’t be read');
       if (!sp.ok && sp.why === 'denied' && viaApi()) api.signedIn = false; // (falls back to the page next time)
@@ -595,12 +603,14 @@ const PlLink = (() => {
     }
     // (Which songs belong together is kept as they go in: if telnes closes halfway, the next check has them. The rest
     // of the link's memory waits for the end, so nothing looks taken away before.)
-    const pairs = new Map(l.mem.pairs);
+    const pairs = new Map(l.mem.pairs), sent = first ? [first.song.id] : [];
     if (first) pairs.set(first.song.id, first.twinOf.id);
     const keepPairs = (steps) => {
       for (const s of steps) if (s.twinOf) pairs.set(...(s.side === 'yt' ? [s.song.id, s.twinOf.id] : [s.twinOf.id, s.song.id]));
       l.mem = { ...l.mem, pairs: [...pairs] };
-      store('plLinks', links().map((x) => (x.yt.id === l.yt.id ? { ...x, mem: { ...x.mem, pairs: [...pairs] } } : x)));
+      sent.push(...steps.filter((s) => s.op === 'add' && s.side === 'yt').map((s) => s.song.id));
+      const now = { sent: [...sent], changed: Date.now() };
+      store('plLinks', links().map((x) => (x.yt.id === l.yt.id ? { ...x, ...now, mem: { ...x.mem, pairs: [...pairs] } } : x)));
     };
     const same = chosen.filter((s) => s.op === 'pair');
     if (same.length) keepPairs(same);
@@ -625,7 +635,7 @@ const PlLink = (() => {
         if (gone && !mem.last[from].includes(gone)) mem.last[from].push(gone);
       }
     }
-    const fresh = { ...l, mem, synced: unsent.length ? l.synced : Date.now(), changed: Date.now(), undo: isNew || !(done.length - same.length) ? null : { steps: PlSync.undoSteps(done), mem: before } };
+    const fresh = { ...l, mem, synced: unsent.length ? l.synced : Date.now(), changed: Date.now(), sent: [], undo: isNew || !(done.length - same.length) ? null : { steps: PlSync.undoSteps(done), mem: before } };
     // (Deleted meanwhile: its link went with it.)
     if (links().some((x) => x.yt.id === l.yt.id)) keepLinks([...links().filter((x) => x.yt.id !== l.yt.id), fresh]);
     mine.link = fresh;
@@ -684,7 +694,7 @@ const PlLink = (() => {
       if (yt.ok) steps = steps.map((s) => (s.side === 'yt' && s.op === 'remove' ? { ...s, song: yt.songs.find((x) => x.id === s.song.id) || s.song } : s));
     }
     const { failed } = await runSteps(steps, l, (p) => tell(j, { ...p, what: p.what.replace(/^Adding to/, 'Putting back on'), note: 'You can hide this window: telnes goes on.' }));
-    const back = { ...l, mem: l.undo.mem, changed: Date.now(), undo: null };
+    const back = { ...l, mem: l.undo.mem, changed: Date.now(), sent: [], undo: null };
     end(j, 'Undone');
     keepLinks([...links().filter((x) => x.yt.id !== l.yt.id), back]);
     ctx.link = back;
