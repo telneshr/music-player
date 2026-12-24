@@ -185,7 +185,9 @@ function applyLyricsOptions() {
 
 // ---------- the lyrics view, a page of its own inside the Lyrics tab ----------
 const lyricsFrame = $('lyrics');
-const lyricsApi = () => { try { return lyricsFrame.contentWindow.lyrics || null; } catch { return null; } };
+// (Until lyrics.js has run, `lyrics` in that page is its <div id="lyrics">: a browser gives an element with
+// an id as a window property. Taken for the view, it broke the whole start, so only the real one counts.)
+const lyricsApi = () => { try { const api = lyricsFrame.contentWindow.lyrics; return api && api.engine && api.view ? api : null; } catch { return null; } };
 let lyricsTrack = null;
 let audioWanted = false;
 const setText = (e, text) => { if (e.textContent !== text) e.textContent = text; };
