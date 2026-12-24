@@ -235,6 +235,23 @@ test("the speaker's waves are apart in the drawing, and follow every volume slid
   for (const value of ['0', '1', '49', '50', '100']) { fillSlider({ ...input, value }); levels.push(vol.dataset.level); }
   assert.deepEqual(levels, [0, 1, 1, 2, 2]);
 });
+test('another page of the same kind while a cover is on its way there: one flight at a time, and none stays behind', () => {
+  const p = page(), target = new p.El('target', YT), from = { rect: { x: 9, y: 9, width: 9, height: 9 }, src: YT }; p.document.front = target;
+  p.Motion.connect(from, target); p.Motion.connect(from, target);
+  assert.equal(p.body.kids.length, 1);
+  p.document.front = null; p.Motion.connect(from, target); // (and one that can't fly)
+  assert.equal(p.body.kids.length, 0);
+  p.document.front = target; p.Motion.connect(from, target); p.Motion.settle();
+  assert.equal(p.body.kids.length, 0);
+});
+test("the same picture is known in any size, Spotify's too", () => {
+  const app = read('app.js'), lines = app.match(/const sizeless = [\s\S]*?\nconst samePicture = .*\n/)[0];
+  const same = vm.runInNewContext(lines + ';samePicture', { SavedCovers: { sameCover: (a, b) => !!a && a === b } });
+  const sp = (size, id = 'a') => 'https://i.scdn.co/image/ab67616d0000' + size + id.repeat(24);
+  assert.ok(same(sp('b273'), sp('1e02')));
+  assert.ok(!same(sp('b273'), sp('1e02', 'b')));
+  assert.ok(same('https://mosaic.scdn.co/60/abc', 'https://mosaic.scdn.co/300/abc'));
+});
 test('on again, what came in long ago does not come in once more', () => {
   const p = page(), ended = [];
   const running = (name, iterations) => ({ animationName: name, finish: () => ended.push(name), effect: { getComputedTiming: () => ({ iterations }) } });

@@ -64,6 +64,8 @@ const Motion = (() => {
     entrance?.end();
     enter(play(el, RISE, { duration: PAGE }, null, true));
   }
+  // The same screen with something else on it: no cover lands there any more.
+  const settle = () => { stopFlight?.(); };
   const arriving = () => !!entrance && running.has(entrance);
 
   // In sight, with nothing over its middle.
@@ -108,6 +110,7 @@ const Motion = (() => {
   }
 
   function connect(from, target) {
+    stopFlight?.(); // (one at a time: the page can change again while a cover is on its way to it)
     if (!from || !target || calm.matches || !target.offsetWidth) return;
     // Keep the destination stationary while the rest of the screen fades in. (The left bar stands still anyway.)
     const view = target.closest('.view');
@@ -258,7 +261,7 @@ const Motion = (() => {
       const at = home.getBoundingClientRect();
       copy.inert = true;
       copy.setAttribute('aria-hidden', 'true');
-      copy.classList.add('leaving');
+      copy.classList.add('rowleaving');
       Object.assign(copy.style, { position: 'absolute', margin: '0', left: r.left - at.left - home.clientLeft + home.scrollLeft + 'px', top: r.top - at.top - home.clientTop + home.scrollTop + 'px', width: r.width + 'px', height: r.height + 'px' });
       home.append(copy);
       play(copy, [{ opacity: 1, translate: '0 0' }, { opacity: 0, offset: .7 }, { opacity: 0, translate: '-48px 0' }], { duration: SOFT }, () => copy.remove());
@@ -333,7 +336,7 @@ const Motion = (() => {
     set();
     imgs.forEach((img) => { img.heldPlain = !!plain; });
     const old = place && copies.find((copy) => copy.of === place), olds = copies.filter((copy) => copy !== old);
-    if (place) flyIn(from, place, old);
+    if (old) flyIn(from, place, old); // (without the old one to go over, as under a moving cover, it's just there)
     if (!olds.length) return;
     // (It waits for the new picture, or what's under it would still be the old one. A slow one isn't waited for long.)
     let a = [];
@@ -348,9 +351,9 @@ const Motion = (() => {
   function flyIn(from, place, old) {
     const r = place.getBoundingClientRect(), s = from.rect, copy = copyOf(from.src, place, r, '3');
     let late = 0;
-    const flying = { end() { if (!coverCopies.delete(flying)) return; clearTimeout(late); a?.end(); copy.remove(); old?.remove(); } };
+    const flying = { end() { if (!coverCopies.delete(flying)) return; clearTimeout(late); a?.end(); copy.remove(); old.remove(); } };
     coverCopies.add(flying);
-    document.body.append(...(old ? [old] : []), copy);
+    document.body.append(old, copy);
     const a = play(copy, [{ transform: `translate(${s.x - r.x}px, ${s.y - r.y}px) scale(${s.width / r.width}, ${s.height / r.height})` }, { transform: 'none' }], { duration: SKIP }, () => {
       if (!coverCopies.has(flying)) return;
       // (It stays till the picture under it is there: the same one, only larger.)
@@ -416,7 +419,7 @@ const Motion = (() => {
 
   gate();
   return {
-    calm, get off() { return off(); }, screen, inSight, snapshot, pressedCover, findCover, connect, list, leaving, drag, fade, refresh, reveal, cover, song, lit, glide, pop, turn, ripple, rise, room,
+    calm, get off() { return off(); }, screen, settle, inSight, snapshot, pressedCover, findCover, connect, list, leaving, drag, fade, refresh, reveal, cover, song, lit, glide, pop, turn, ripple, rise, room,
     setOn(v) { on = !!v; gate(); },
     setLight(v) { light = !!v; gate(); },
   };

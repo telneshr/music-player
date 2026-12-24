@@ -40,6 +40,11 @@ function setCover(img, url, size, videoId) {
   img.src = big;
 }
 
+// The same picture, in whatever size each address asks for it. (Spotify's name theirs in the middle, and the song
+// playing comes in another size than the ones in lists.)
+const sizeless = (url) => String(url || '').replace(/^(https:\/\/i\.scdn\.co\/image\/[0-9a-f]{12})[0-9a-f]{4}(?=[0-9a-f]{24}$)/, '$1').replace(/^(https:\/\/mosaic\.scdn\.co\/)\d+(?=\/)/, '$1');
+const samePicture = (a, b) => SavedCovers.sameCover(sizeless(a), sizeless(b));
+
 // The playing song's cover. A picture only replaces the one before it once it has fully arrived, which
 // on a slow line leaves the last song's cover up for seconds. So the next song's is fetched ahead of
 // time, and one that isn't here yet shows its saved copy or the queue row's small one in the meantime.
@@ -1501,7 +1506,7 @@ function switchView(name) {
   all('.view').forEach((v) => v.classList.toggle('off', v.id !== 'view-' + name));
   // (Now playing has its own heart, so the bar's steps aside: one heart on screen.)
   document.body.classList.toggle('onplaying', name === 'playing');
-  if (moved) Motion.screen($('view-' + name));
+  if (moved) Motion.screen($('view-' + name)); else Motion.settle();
   const lit = Motion.lit();
   all('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
   // The menu button lights up for the screens only the menu leads to.
@@ -3678,8 +3683,8 @@ function openPage(item, fill, art) {
   const left = visited.at(-1);
   fill(item);
   if (!cover) return;
-  cover.same = (img) => SavedCovers.sameCover(img.src, cover.src) || (!!key && !!img.coverItem && itemKey(img.coverItem) === key);
-  if (!cover.same(art)) return;
+  if (!samePicture(art.src, cover.src) && (!key || key !== itemKey(item))) return;
+  cover.same = (img) => samePicture(img.src, cover.src) || (!!key && !!img.coverItem && itemKey(img.coverItem) === key);
   cover.opened = itemKey(item);
   left.cover = cover;
   Motion.connect(cover, art);

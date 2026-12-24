@@ -51,7 +51,7 @@
 .homecust { grid-template-rows: auto minmax(0, 1fr) auto; }
 #plLinkDialog { flex-direction: column; }
 .sleeppop { flex-direction: column; gap: 12px; }
-.leaving { z-index: 1; pointer-events: none; }
+.rowleaving { z-index: 1; pointer-events: none; }
 .seekring { position: absolute; top: 50%; width: 28px; height: 28px; margin: -14px; border-radius: 50%; pointer-events: none; }
 
 /* The speaker's waves come and go with the volume. */

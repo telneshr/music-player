@@ -98,7 +98,7 @@ const PlayingScreen = (() => {
     const now = performance.now();
     places = [...placesNow().map((x) => ({ ...x, at: now })), ...places.filter((x) => now - x.at < PLACES_MS)];
   }
-  const placeOf = (art) => [...placesNow(), ...places.filter((x) => performance.now() - x.at < PLACES_MS)].find((x) => SavedCovers.sameCover(x.src, art));
+  const placeOf = (art) => [...placesNow(), ...places.filter((x) => performance.now() - x.at < PLACES_MS)].find((x) => samePicture(x.src, art));
 
   function drawUp(s) {
     const t = around.next[0];
