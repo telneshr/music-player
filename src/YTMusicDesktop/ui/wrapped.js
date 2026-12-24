@@ -1,9 +1,10 @@
 'use strict';
 
-// "Your 2026 in music": the year as pages to click through, from telnes' own listening numbers, YouTube Music and
+// "Encore 2026": the year in music as pages to click through, from telnes' own listening numbers, YouTube Music and
 // Spotify together. The counting is in wrappedcount.js, the dots behind the pages in wrappeddots.js. Opened from
 // the Stats page, and in December and January from a line on Home that can be turned off. Nothing leaves the PC,
-// and nothing here writes to the stats.
+// and nothing here writes to the stats. The idea it's drawn from: the concert is over, the lights go down, and there's
+// one more round. The lit pages are the accent colour, the dark ones the room, and the last one has a single light.
 const Wrapped = (() => {
   const Say = WrappedSay, SPOTIFY = /^https:\/\/[^/]*(\.scdn\.co|\.spotifycdn\.com)\//;
   const LINE_DAYS = 92; // a line of dots has one for each day up to here, and one for each week after
@@ -67,8 +68,12 @@ const Wrapped = (() => {
         b.addEventListener('click', () => { if (x !== y.year) begin(x); });
         return b;
       })) : null;
-      const node = box('wrpage wrintro', art, box('wrtext', text('h2', 'wrh', 'Your year in music'), text('p', 'wrp', Say.range(dateText(y.from), dateText(y.to))), both ? text('p', 'wrp', Say.services(true)) : null, box('wracts', go, years)));
-      return { room: 'accent', node, dots: (at) => WrappedDots.letters(String(y.year), at(art)) };
+      // ("Encore" is written in dots above it.)
+      const title = name('h2', 'wrh wryear', String(y.year));
+      title.title = '';
+      title.setAttribute('aria-label', Say.name(y.year));
+      const node = box('wrpage wrintro', art, box('wrtext', title, text('p', 'wrlead', Say.meaning), text('p', 'wrp', Say.range(dateText(y.from), dateText(y.to))), both ? text('p', 'wrp', Say.services(true)) : null, box('wracts', go, years)));
+      return { room: 'accent', node, dots: (at) => WrappedDots.letters('Encore', at(art)) };
     },
 
     time(y) {
@@ -176,21 +181,38 @@ const Wrapped = (() => {
       const canvas = make('canvas', 'wrposter');
       canvas.setAttribute('role', 'img');
       canvas.setAttribute('aria-label', Say.summary(y.year));
-      const save = make('button', 'btn primary', 'Save picture'), again = make('button', 'btn', 'Start again');
-      save.type = again.type = 'button';
+      const save = make('button', 'btn primary', 'Save picture');
+      save.type = 'button';
       save.disabled = true;
       const ready = WrappedPoster.draw(canvas, y, { num, time: longTime, date: dateText, title: titleOf, artistPic });
       ready.then(() => { save.disabled = false; });
       save.addEventListener('click', () => {
         const picture = canvas.toDataURL('image/png');
-        send('savePicture', 0, JSON.stringify({ name: 'telnes ' + y.year, picture: picture.slice(picture.indexOf(',') + 1) }));
+        send('savePicture', 0, JSON.stringify({ name: Say.name(y.year), picture: picture.slice(picture.indexOf(',') + 1) }));
       });
-      again.addEventListener('click', () => show(0));
-      const node = box('wrpage wrsummary', canvas, box('wrtext', text('h2', 'wrh', Say.summary(y.year)), text('p', 'wrp', Say.summaryText), box('wracts', save, again)));
+      const node = box('wrpage wrsummary', canvas, box('wrtext', text('h2', 'wrh', Say.summary(y.year)), text('p', 'wrp', Say.summaryText), box('wracts', save)));
       return { room: 'dark', node, dots: () => [] };
     },
+
+    // The room is dark but for one light, all the dots together, and the song of the year stands in it.
+    encore(y) {
+      const [song] = y.songs, light = box('wrlight', cover(song, 544));
+      const play = make('button', 'btn primary', 'Play'), again = make('button', 'btn', 'Start again');
+      play.type = again.type = 'button';
+      play.prepend(svgIcon('play'));
+      play.addEventListener('click', () => { close(); playSong(song); });
+      again.addEventListener('click', () => show(0));
+      const node = box('wrpage wrencore', light, box('wrtext', text('h2', 'wrh', Say.encore), text('p', 'wrsub', Say.encoreText), name('p', 'wrt0', titleOf(song)), name('p', 'wrt2', song.artist), box('wracts', play, again)));
+      return { room: 'dark', node, dots: (at) => { const r = at(light); return [{ x: r.x + r.w / 2, y: r.y + r.h / 2, r: r.w / 2, tone: 'full' }]; } };
+    },
   };
-  const ORDER = ['intro', 'time', 'songs', 'artists', 'finds', 'week', 'streak', 'split', 'surprise', 'summary'];
+  const ORDER = ['intro', 'time', 'songs', 'artists', 'finds', 'week', 'streak', 'split', 'surprise', 'summary', 'encore'];
+
+  // As a song clicked on the Stats page plays.
+  function playSong(song) {
+    if (isSpotifyId(song.id)) playSpotifyId({ id: song.id, artist: song.artist });
+    else playItem({ id: song.id, title: song.title, subtitle: song.artist, art: song.art, endpoint: { watchEndpoint: { videoId: song.id } } });
+  }
 
   // ---------- artists' own pictures, as on the Stats page ----------
   // (An album's cover isn't put in a circle: Spotify's have to stay whole. Without a picture the first letter stands there.)
@@ -216,7 +238,7 @@ const Wrapped = (() => {
     if (calm.matches || secs < 36000) return;
     const began = performance.now(), page = at;
     const step = (now) => {
-      const t = Math.min(1, (now - began) / 1100);
+      const t = Math.min(1, Math.max(0, now - began) / 1100); // (a frame's own time can be a little before `began`)
       if (page !== at || !win.open) { el.textContent = longTime(secs); return; }
       el.textContent = t < 1 ? Say.hours(0, num(secs / 3600 * (1 - (1 - t) ** 4))) : longTime(secs);
       if (t < 1) requestAnimationFrame(step);
@@ -229,7 +251,7 @@ const Wrapped = (() => {
   const win = make('dialog', 'wr');
   win.id = 'wrapped';
   win.tabIndex = -1;
-  win.setAttribute('aria-label', 'Your year in music');
+  win.setAttribute('aria-label', 'Encore');
   const canvas = make('canvas', 'wrcanvas'), stage = make('div', 'wrstage'), tip = make('div', 'wrtip');
   canvas.setAttribute('aria-hidden', 'true');
   stage.setAttribute('aria-live', 'polite');
@@ -273,7 +295,7 @@ const Wrapped = (() => {
     win.dataset.page = pages[at];
     stage.replaceChildren(page.node);
     tip.hidden = true;
-    dots.go(page.dots(placeOf), tonesOf(page.room), { still: still || !old });
+    dots.go(page.dots(placeOf), tonesOf(page.room), { still: still || !old, dark: page.room === 'dark' });
     [...steps.children].forEach((b, k) => { b.classList.toggle('on', k === at); b.classList.toggle('past', k < at); if (k === at) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
     prevB.disabled = at === 0;
     nextB.disabled = at === pages.length - 1;
@@ -407,7 +429,7 @@ const Wrapped = (() => {
     toast('It stays off Home now. You find it on the Stats page.');
   });
   lineB.type = 'button';
-  const lineT = make('span', 'wrinvitename'), lineS = make('span', 'wrinvitesub', 'What you played, page by page.');
+  const lineT = make('span', 'wrinvitename'), lineS = make('span', 'wrinvitesub', 'Your year in music, one more time.');
   lineB.append(make('span', 'wrinvitedots'), box('wrinvitetext', lineT, lineS));
   lineB.addEventListener('click', () => open());
   line.hidden = true;

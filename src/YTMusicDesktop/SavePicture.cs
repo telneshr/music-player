@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace YTMusicDesktop;
 
-// ---------- saving a picture the interface drew ("Your year in music", ui/wrapped.js) ----------
+// ---------- saving a picture the interface drew ("Encore", ui/wrapped.js) ----------
 // Saved where the person picks, on this PC; nothing else is written, and only a file that is a PNG.
 public partial class MainWindow
 {

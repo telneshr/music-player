@@ -1,6 +1,6 @@
 'use strict';
 
-// The counting behind "Your year in music" (wrapped.js shows it). Only sums up what stats.js wrote down: for each
+// The counting behind "Encore", the year in music (wrapped.js shows it). Only sums up what stats.js wrote down: for each
 // day and song the seconds heard and the plays. There is no hour of the day in it, and nothing from before telnes
 // began to count, so every result says from which day to which day it goes. No page, no storage: see
 // tests/wrapped.test.cjs.
@@ -246,7 +246,9 @@ const WrappedCount = (() => {
 const WrappedSay = (() => {
   const s = (count, one, more) => (count === 1 ? one : more);
   return {
-    name: (y) => `Your ${y} in music`,
+    // (The name in every language. What an encore is, is said once, on the first page.)
+    name: (y) => `Encore ${y}`,
+    meaning: 'The concert is over, and you get one more round: the songs that made your year.',
     range: (from, to) => (from === to ? `Counted by telnes on ${from}.` : `Counted by telnes from ${from} to ${to}.`),
     services: (both) => (both ? 'YouTube Music and Spotify together.' : ''),
     hours: (count, n) => s(count, '1 hour', `${n} hours`),
@@ -289,6 +291,8 @@ const WrappedSay = (() => {
     oneArtistText: 'That much of your music was by one artist.',
     summary: (y) => `Your ${y} on one page`,
     summaryText: 'Save it as a picture, to keep or to send to someone. telnes doesn\'t send it anywhere.',
+    encore: 'One more round',
+    encoreText: 'The song of your year.',
     nSongs: (count, n) => `${n} ${s(count, 'song', 'songs')}`,
     nArtists: (count, n) => `${n} ${s(count, 'artist', 'artists')}`,
     newSongs: (count, n) => `${n} new ${s(count, 'song', 'songs')}`,

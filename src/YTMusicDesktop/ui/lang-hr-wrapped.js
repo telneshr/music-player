@@ -1,4 +1,4 @@
-// Croatian for telnes: "Your 2026 in music" (wrapped.js; its sentences are in WrappedSay, wrappedcount.js). See i18n.js.
+// Croatian for telnes: "Encore 2026" (wrapped.js; its sentences are in WrappedSay, wrappedcount.js). See i18n.js.
 (() => {
   const L = (window.TELNES_LANG = window.TELNES_LANG || {});
   const hr = (L.hr = L.hr || { exact: {}, patterns: [] });
@@ -13,8 +13,9 @@
   const time = (t) => (t === 'under a minute' ? 'manje od minute' : t);
 
   Object.assign(hr.exact, {
-    'Your year in music': 'Tvoja godina u glazbi',
-    'My year in music': 'Moja godina u glazbi',
+    'The concert is over, and you get one more round: the songs that made your year.': 'Koncert je gotov, a ti dobivaš bis: pjesme koje su ti obilježile godinu.',
+    'One more round': 'Još jednom',
+    'The song of your year.': 'Pjesma tvoje godine.',
     'Show me': 'Pokaži mi',
     'Start again': 'Ispočetka',
     'Leave full screen': 'Izađi iz cijelog zaslona',
@@ -43,14 +44,13 @@
     'Save it as a picture, to keep or to send to someone. telnes doesn\'t send it anywhere.': 'Spremi je kao sliku, za sebe ili da je nekome pošalješ. telnes je nikamo ne šalje.',
     'The picture couldn\'t be saved. Try another folder.': 'Slika se nije mogla spremiti. Pokušaj u drugoj mapi.',
     'There isn\'t enough to show yet. Play some more music first.': 'Još nema dovoljno za prikaz. Najprije poslušaj još glazbe.',
-    'What you played, page by page.': 'Što je sviralo, stranicu po stranicu.',
+    'Your year in music, one more time.': 'Tvoja godina u glazbi, još jednom.',
     'Don\'t show this on Home': 'Ne prikazuj ovo na početnoj',
     'It stays off Home now. You find it on the Stats page.': 'Više se ne prikazuje na početnoj. Pronaći ćeš je na stranici Statistika.',
-    'Your year in music on Home': 'Tvoja godina u glazbi na početnoj',
-    'In December and January, a line on Home opens it. It\'s always on the Stats page.': 'U prosincu i siječnju otvara je redak na početnoj. Uvijek je na stranici Statistika.',
+    'Encore on Home': 'Encore na početnoj',
+    'In December and January, a line on Home opens your year in music. It\'s always on the Stats page.': 'U prosincu i siječnju redak na početnoj otvara tvoju godinu u glazbi. Uvijek je na stranici Statistika.',
   });
 
-  with_('Your (\\d{4}) in music', 'Tvoja $1. u glazbi');
   with_('Your (\\d{4}) on one page', 'Tvoja $1. na jednoj stranici');
   with_('Counted by telnes on (.+)\\.', (m, d) => `Brojao telnes ${d}`.replace(/\.?$/, '.'));
   with_('Counted by telnes from (.+) to (.+)\\.', (m, a, b) => `Brojao telnes od ${a} do ${b}.`);

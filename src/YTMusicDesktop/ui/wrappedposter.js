@@ -47,9 +47,9 @@ const WrappedPoster = (() => {
     g.fillRect(0, 0, W, H);
     g.fillStyle = ink;
 
-    WrappedDots.letters(String(y.year), { x: SIDE, y: 72, w: WIDE, h: 330 }, 900).forEach((s) => dot(s.x, s.y, s.r));
-    words(tr('My year in music'), SIDE, 476, 48, 800);
-    words(`${date(y.from)} – ${date(y.to)}`, W - SIDE, 474, 26, 700, 420, 'right', true);
+    WrappedDots.letters('Encore', { x: SIDE, y: 72, w: WIDE, h: 230 }, 900).forEach((s) => dot(s.x, s.y, s.r));
+    words(String(y.year), SIDE - 6, 446, 132, 800);
+    words(`${date(y.from)} – ${date(y.to)}`, W - SIDE, 444, 26, 700, 420, 'right', true);
 
     // The numbers, in as many columns as there are.
     const labelled = (n, said) => [n, tr(said).replace(n, '').trim()];

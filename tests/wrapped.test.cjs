@@ -1,4 +1,4 @@
-// Tests for "Your year in music": the counting (ui/wrappedcount.js), the older days it reads from stats.js, and that
+// Tests for "Encore", the year in music: the counting (ui/wrappedcount.js), the older days it reads from stats.js, and that
 // every text on its pages has a Croatian one.   Run: node --test tests/wrapped.test.cjs   (made-up songs only)
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -243,6 +243,14 @@ test('the older days come from the database, today\'s copy of a day wins, and wi
   assert.deepEqual(JSON.parse(JSON.stringify(await loadStats(data, rows, true).Stats.everyDay())), data.days);
 });
 
+test('it is called Encore, in every language, and by no other name', () => {
+  assert.equal(Count.Say.name(2026), 'Encore 2026');
+  // What a person reads: every sentence, the Croatian, Settings, and the texts in the page and the picture. (File, class and function names may stay.)
+  const said = [...Object.values(Count.Say).map(String), ...['wrapped.js', 'wrappedposter.js', 'lang-hr-wrapped.js'].flatMap((f) => read(f).match(/'(?:[^'\\\n]|\\.)*'|`[^`]*`/g) || []).filter((t) => / /.test(t) && !/\bwr[a-z]/.test(t)), read('index.html').match(/<label class="setrow">(?:(?!<\/label>)[\s\S])*id="wrappedOnHome"/)[0].replace(/<[^>]*>|id="\w+"/g, '')];
+  assert.ok(said.length > 100);
+  assert.deepEqual(said.filter((t) => /\b(wrapped|recap|replay|rewind)\b/i.test(t)), []);
+});
+
 test('every text on the pages has a Croatian one', () => {
   global.window = global;
   global.document = { documentElement: {} };
@@ -258,7 +266,7 @@ test('every text on the pages has a Croatian one', () => {
     [Say.hours(n, s), Say.playsOfSongs(n, s, n, s), Say.plays(n, s), Say.playsAndTime(n, s, '2 h 5 min'), Say.daysOfSong(n, s), Say.artistsOf(s), Say.finds(n, s), Say.findsArtists(n, s), Say.since(day, n, s), Say.streak(s), Say.musicDays(s, s),
       Say.both(n, s), Say.oneDay(s), Say.cameBack(s), Say.steady(s), Say.steadyText(s), Say.once(s), Say.onceText(s), Say.oneArtist(s), Say.nSongs(n, s), Say.nArtists(n, s), `${day}: ${Say.plays(n, s)}`, `${day}: ${Say.newSongs(n, s)}`].forEach(check);
   }
-  [Say.firstOn('Spotify', day), Say.firstOn('YouTube Music', day), Say.name(2026), Say.summary(2026), Say.range(day, day), Say.range(day, '31. prosinca'), Say.services(true), Say.perDay('1 h 5 min'), Say.perDay('under a minute'), Say.biggest(long, '5 h 0 min'), Say.weekday('Subota'), Say.weekdayText('3 h 2 min', 'Utorak', 'under a minute'),
+  [Say.firstOn('Spotify', day), Say.firstOn('YouTube Music', day), Say.summary(2026), Say.range(day, day), Say.range(day, '31. prosinca'), Say.services(true), Say.perDay('1 h 5 min'), Say.perDay('under a minute'), Say.biggest(long, '5 h 0 min'), Say.weekday('Subota'), Say.weekdayText('3 h 2 min', 'Utorak', 'under a minute'),
     Say.streakText(day, day), Say.oneDayText(long), Say.cameBackText(day, day), Say.both(0, '0'), Say.findsArtists(0, '0'), `${long}: under a minute`, ...Object.values(Say).filter((x) => typeof x === 'string')].forEach(check);
   // And the words written in the page itself.
   const page = read('wrapped.js') + read('wrappedposter.js');

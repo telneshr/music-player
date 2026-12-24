@@ -1,6 +1,6 @@
 'use strict';
 
-// The halftone dots of "Your year in music" (wrapped.js): the same dots go from page to page. They stand in
+// The halftone dots of "Encore" (wrapped.js): the same dots go from page to page. They stand in
 // "2026", then each one is a day in a calendar, then all Mondays are one dot, and so on. They only move when a page
 // is turned; at rest nothing is drawn. (Under "reduce motion" they're simply there.)
 const WrappedDots = (() => {
@@ -126,9 +126,10 @@ const WrappedDots = (() => {
       const past = move ? now - move.at : Infinity;
       const done = !move || past >= move.long;
       const roomPart = done ? 1 : ease(Math.min(1, past / ROOM_MS));
-      g.fillStyle = css(roomPart < 1 && room.from ? room.from : room.to);
+      g.fillStyle = css(roomPart < 1 && room.from && !room.dark ? room.from : room.to);
       g.fillRect(0, 0, w, h);
-      if (roomPart < 1 && room.from) circle(room.x, room.y, roomPart * room.far, room.to);
+      // The light goes out: it draws together to a spot. It comes on: the spot opens.
+      if (roomPart < 1 && room.from) { if (room.dark) circle(room.x, room.y, (1 - roomPart) * room.far, room.from); else circle(room.x, room.y, roomPart * room.far, room.to); }
       if (done) {
         move = null;
         spots.forEach((s) => circle(s.x, s.y, s.r, s.c));
@@ -143,11 +144,11 @@ const WrappedDots = (() => {
     }
 
     /** The dots go to `list`, and the room turns to its colour. `tones`: the colours by name, with `room`.
-        `now`: without moving (the window changed its size). No spots: the dots shrink away. */
-    function go(list, tones, { still = false, from = null } = {}) {
+        `still`: without moving (the window changed its size). `dark`: the room's light goes out. No spots: the dots shrink away. */
+    function go(list, tones, { still = false, from = null, dark = false } = {}) {
       const before = room && room.to, same = before && before.every((v, i) => v === tones.room[i]);
       const x = from ? from.x : w / 2, y = from ? from.y : h / 2;
-      room = { from: before && !same ? before : null, to: tones.room, x, y, far: Math.hypot(Math.max(x, w - x), Math.max(y, h - y)) + 2 };
+      room = { from: before && !same ? before : null, to: tones.room, dark, x, y, far: Math.hypot(Math.max(x, w - x), Math.max(y, h - y)) + 2 };
       spots = list.map((s) => ({ ...s, c: tones[s.tone] || tones.full }));
       const at = dots.map((d) => d.now || d.to);
       dots = Array.from({ length: MOST }, (_, i) => {
