@@ -94,7 +94,11 @@ else window.Playlists = (() => {
   let sort = stored('plSort', 'played');
   if (!M.SORTS.some(([id]) => id === sort)) sort = 'played';
   const pinsNow = () => pins || railItems.filter((i) => !isHidden(i)).map((i) => 'l:' + browseIdOf(i));
+  // (Pinned before YouTube Music ever said which playlists there are: those are still to come to the bar, see fresh.
+  // Without this they never did. 2026-12-24)
+  let early = !!stored('pinsEarly', false);
   function keepPins(list) {
+    if (early !== (early = !answered && !railItems.length && (early || !pins))) store('pinsEarly', early);
     pins = [...new Set(list)];
     store('pinnedLists', pins);
     drawBar();
@@ -108,8 +112,8 @@ else window.Playlists = (() => {
   /** YouTube Music answered with the playlists there are (never from a list kept from before). */
   function fresh(items) {
     if (!answered) { answered = true; render(); }
-    if (pins || !items.length) return;
-    keepPins(items.filter((i) => browseIdOf(i) && !isHidden(i)).map((i) => 'l:' + browseIdOf(i)));
+    if ((pins && !early) || !items.length) return;
+    keepPins([...items.filter((i) => browseIdOf(i) && !isHidden(i)).map((i) => 'l:' + browseIdOf(i)), ...(pins || [])]);
   }
 
   function noteHeard(key) {

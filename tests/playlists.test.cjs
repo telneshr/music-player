@@ -148,6 +148,21 @@ test('the playlists on the bar today become the pins once YouTube Music has answ
   assert.ok(p.cardsIn('libAll').includes('l:VLnew') && p.cardsIn('libAll').includes('m:mine'));
 });
 
+test('something pinned before YouTube Music has answered the first time: its playlists still come to the bar', () => {
+  const p = page({ items: [], mixes: [{ id: 'mine', name: 'Mine', songs: [{ src: 'yt', id: 'x' }] }] });
+  p.P.render();
+  p.card('libAll', 'm:mine').children[1].click();
+  p.menus[0].find((x) => x.label === 'Pin to the left bar').run();
+  assert.deepEqual(p.saved.pinnedLists, ['m:mine']);
+  p.context.railItems = ['VLa', 'VLb'].map((id) => ({ title: id, endpoint: { browseEndpoint: { browseId: id } } }));
+  p.P.fresh(p.context.railItems);
+  assert.deepEqual(p.saved.pinnedLists, ['l:VLa', 'l:VLb', 'm:mine']);
+  // Only that once: one unpinned stays away.
+  p.P.forget('l:VLa');
+  p.P.fresh(p.context.railItems);
+  assert.deepEqual(p.saved.pinnedLists, ['l:VLb', 'm:mine']);
+});
+
 test('no playlists at all: placeholders until YouTube Music has answered, then Liked songs; signed out says so', () => {
   const p = page({ items: [] });
   p.P.render();
