@@ -97,16 +97,35 @@ static class Installer
     }
 
     /// <summary>Waits for telnes to close by itself (an update it started), then closes what's left.</summary>
-    public static void CloseTelnes(string target, bool test, TimeSpan wait)
+    /// <returns>True when telnes was opened again meanwhile: it's closed for the update, and has to be opened after it.</returns>
+    public static bool CloseTelnes(string target, bool test, TimeSpan wait)
     {
         var until = DateTime.UtcNow + wait;
-        while (DateTime.UtcNow < until && TelnesProcesses(target, test).Any()) Thread.Sleep(300);
+        var began = Process.GetCurrentProcess().StartTime;
+        var again = false;
+        for (; ; Thread.Sleep(300))
+        {
+            var running = TelnesProcesses(target, test);
+            var late = running.Count(p => StartedAfter(p, began));
+            again |= late > 0;
+            if (running.Length == late || DateTime.UtcNow >= until) break;
+        }
         foreach (var p in TelnesProcesses(target, test))
         {
             try { p.Kill(); p.WaitForExit(5000); } catch { }
         }
         Thread.Sleep(500); // (lets Windows let go of the files)
+        return again;
     }
+
+    static bool StartedAfter(Process p, DateTime time)
+    {
+        try { return p.StartTime > time; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
+    }
+
+    /// <summary>telnes was opened while it was being updated.</summary>
+    public static bool OpenedMeanwhile { get; private set; }
 
     /// <summary>Installs (or updates) telnes. progress gets a share from 0 to 1 and what's happening.</summary>
     /// <summary>updating: telnes started this and is closing by itself, so it gets a moment; otherwise it's
@@ -145,7 +164,7 @@ static class Installer
         var version = payload.Version ?? InstalledVersion(fresh) ?? "";
         var oldCopies = test ? [] : RunningElsewhere(target, version);
         var closing = updating || (!test && AskToClose());
-        CloseTelnes(target, test, closing ? TimeSpan.FromSeconds(updating ? 20 : 8) : TimeSpan.Zero);
+        OpenedMeanwhile = CloseTelnes(target, test, closing ? TimeSpan.FromSeconds(updating ? 20 : 8) : TimeSpan.Zero);
         progress(0.85, "Putting telnes in place");
         DeleteFolder(old);
         if (Directory.Exists(target)) Retry(() => Directory.Move(target, old));

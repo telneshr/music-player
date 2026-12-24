@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 
@@ -64,6 +65,20 @@ public partial class App : Application
             Shutdown();
             return;
         }
+
+#if !DEBUG
+        // An update downloaded before that never went in goes in now, before anything plays; setup then opens telnes again.
+        var data = YTMusicDesktop.MainWindow.DataDir();
+        if (!File.Exists(Path.Combine(data, "auto-update-off")) && WaitingUpdate.Take(Updater.Folder(data), Updater.Current) is { } waiting)
+        {
+            var then = e.Args.FirstOrDefault(a => a is YTMusicDesktop.MainWindow.StartHiddenArg or YTMusicDesktop.MainWindow.StartMinimizedArg) ?? "";
+            try
+            {
+                if (Updater.Apply(new Updater.Ready(waiting.Version, waiting.File), then)) { Shutdown(); return; }
+            }
+            catch (Exception x) when (x is IOException or System.ComponentModel.Win32Exception) { } // (it's tried again when telnes is quit)
+        }
+#endif
 
         var window = new MainWindow(e.Args.Contains("--test-log"));
         if (e.Args.Contains(YTMusicDesktop.MainWindow.StartMinimizedArg)) window.StartMinimized();

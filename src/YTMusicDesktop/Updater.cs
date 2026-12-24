@@ -22,7 +22,7 @@ static class Updater
 
     static Version Normal(Version v) => new(v.Major, v.Minor, Math.Max(0, v.Build));
 
-    static string Folder(string dataDir) => Path.Combine(dataDir, "updates");
+    internal static string Folder(string dataDir) => Path.Combine(dataDir, "updates");
 
     /// <summary>A newer telnes, downloaded and checked, or null when this is the newest (or it couldn't tell).
     /// feed: for testing, a release description read from a file instead of from GitHub.</summary>
@@ -49,10 +49,10 @@ static class Updater
             if (a.TryGetProperty("digest", out var dg) && dg.GetString() is string s && s.StartsWith("sha256:", StringComparison.Ordinal))
                 sha = s[7..];
         }
-        if (url == null) { log("update: " + latest + " has no setup file"); return null; }
+        if (url == null) throw new IOException("release " + latest + " has no setup file"); // (not "you have the newest")
         // Only from GitHub itself (or a file, when testing).
         if (feed == null && !url.StartsWith("https://github.com/telneshr/music-player/releases/download/", StringComparison.Ordinal))
-        { log("update: unexpected download place"); return null; }
+            throw new IOException("unexpected download place");
 
         var folder = Folder(dataDir);
         Directory.CreateDirectory(folder);
@@ -63,10 +63,12 @@ static class Updater
             if (url.StartsWith("file:", StringComparison.Ordinal)) File.Copy(new Uri(url).LocalPath, part, true);
             else
             {
-                using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+                // (The client's own time limit ends with the headers: a download that stalls would be waited for for ever.)
+                using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+                using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, limit.Token);
                 response.EnsureSuccessStatusCode();
                 await using var output = File.Create(part);
-                await response.Content.CopyToAsync(output);
+                await response.Content.CopyToAsync(output, limit.Token);
             }
             if (sha != null)
             {
@@ -76,8 +78,7 @@ static class Updater
                 {
                     input.Close();
                     File.Delete(part);
-                    log("update: download didn't match, dropped");
-                    return null;
+                    throw new IOException("download didn't match, dropped");
                 }
             }
             File.Move(part, file, true);
@@ -95,7 +96,7 @@ static class Updater
             var folder = Folder(dataDir);
             if (!Directory.Exists(folder)) return;
             foreach (var f in Directory.GetFiles(folder))
-                if (!string.Equals(f, keep, StringComparison.OrdinalIgnoreCase)) File.Delete(f);
+                if (!string.Equals(f, keep, StringComparison.OrdinalIgnoreCase) && !(keep != null && Path.GetFileName(f).StartsWith("tried-", StringComparison.Ordinal))) File.Delete(f);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

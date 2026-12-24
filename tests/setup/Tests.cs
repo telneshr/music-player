@@ -95,6 +95,32 @@ static class Tests
                 }
             });
 
+        Test("telnes opened again during its update is opened after it", root =>
+        {
+            var target = Folder(root, "telnes");
+            var name = @"Local\telnes-test-" + Guid.NewGuid().ToString("N");
+            var (p, mark) = Running(OldTelnes(target), name, listens: false);
+            using (p) using (mark)
+            {
+                var watch = Stopwatch.StartNew();
+                Is(true, Installer.CloseTelnes(target, test: true, TimeSpan.FromSeconds(20)), "seen as opened again");
+                Is(true, p.HasExited, "closed for the update");
+                Is(true, watch.Elapsed.TotalSeconds < 10, "without the wait for the old one");
+            }
+            Is(false, Installer.CloseTelnes(target, test: true, TimeSpan.Zero), "none running");
+        });
+
+        Test("an update that never went in is taken at the next start, once", root =>
+        {
+            var folder = Folder(root, "updates");
+            foreach (var f in new[] { "telnes-setup-1.2.0.exe", "telnes-setup-1.3.1.exe", "telnes-setup-1.3.10.exe", "telnes-setup-9.0.0.exe.part", "telnes-setup-.exe" })
+                File.WriteAllText(Path.Combine(folder, f), "");
+            Is(null, WaitingUpdate.Take(folder, new Version(1, 3, 10)), "when it's in already");
+            Is("telnes-setup-1.3.10.exe", Path.GetFileName(WaitingUpdate.Take(folder, new Version(1, 3, 0))?.File), "the newest");
+            Is(null, WaitingUpdate.Take(folder, new Version(1, 3, 0)), "a second time");
+            Is(null, WaitingUpdate.Take(Path.Combine(root, "none"), new Version(1, 3, 0)), "no folder");
+        });
+
         Test("which copy takes the other's place", _ =>
         {
             const string mine = @"C:\Programs\telnes\telnes.exe", zip = @"C:\Downloads\telnes\app\telnes.exe";

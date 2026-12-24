@@ -13,7 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Tests.cs" />
-    <Compile Include="..\..\src\TelnesSetup\Installer.cs;..\..\src\TelnesSetup\Payload.cs;..\..\src\TelnesSetup\ShellLink.cs;..\..\src\TelnesSetup\OldCopies.cs;..\..\src\YTMusicDesktop\OlderCopy.cs" />
+    <Compile Include="..\..\src\TelnesSetup\Installer.cs;..\..\src\TelnesSetup\Payload.cs;..\..\src\TelnesSetup\ShellLink.cs;..\..\src\TelnesSetup\OldCopies.cs;..\..\src\YTMusicDesktop\OlderCopy.cs;..\..\src\YTMusicDesktop\WaitingUpdate.cs" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>

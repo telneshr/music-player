@@ -178,6 +178,7 @@ public partial class MainWindow : Window
             // Straight back to the music player, as it was.
             var then = App.Arg("--then");
             if (then != "none") StartTelnes(then);
+            else if (Installer.OpenedMeanwhile) StartTelnes(null); // (closed, and opened again before the update was in)
             Close();
             return;
         }

@@ -752,14 +752,7 @@ public partial class MainWindow : Window
             case "uiProblem":
                 // The song's name found unseen on screen (2026-12-12, twice before): how it looked, never the
                 // name itself, kept small in the data folder so the cause can be found.
-                try
-                {
-                    var f = Path.Combine(dataDir, "ui-problems.txt");
-                    if (File.Exists(f) && new FileInfo(f).Length > 100_000) File.Delete(f);
-                    var line = (id ?? "").Length > 1500 ? id![..1500] : id ?? "";
-                    File.AppendAllText(f, DateTime.Now.ToString("MM-dd HH:mm:ss ") + line.Replace('\n', ' ') + Environment.NewLine);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                NoteProblem(id ?? "");
                 return;
             case "lrclibFlag":
                 // Only from the lyrics' Report button, after the person confirmed it.
@@ -849,6 +842,19 @@ public partial class MainWindow : Window
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
                 return;
         }
+    }
+
+    // One line in ui-problems.txt: what went wrong, never a song's name. Kept small.
+    void NoteProblem(string line)
+    {
+        try
+        {
+            var f = Path.Combine(dataDir, "ui-problems.txt");
+            if (File.Exists(f) && new FileInfo(f).Length > 100_000) File.Delete(f);
+            if (line.Length > 1500) line = line[..1500];
+            File.AppendAllText(f, DateTime.Now.ToString("MM-dd HH:mm:ss ") + line.Replace('\n', ' ') + Environment.NewLine);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     // ---------- the volume: one for both player pages, kept here (see bridge/volume.js) ----------
@@ -1680,16 +1686,20 @@ public partial class MainWindow : Window
         {
             updateState = "failed";
             Log("update check failed " + e.GetType().Name);
+            // (Without internet it's asked again in 12 hours; anything else is worth knowing.)
+            if (!NoInternet(e)) NoteProblem("update check failed: " + e.GetType().Name + " " + ((e as HttpRequestException)?.StatusCode?.ToString() ?? e.Message));
         }
         SendUpdate();
         // Started with Windows and nothing playing yet: the quietest moment to update.
-        if (updateReady != null && AutoUpdate && !byHand && startedInTray && !IsVisible && !shownPlaying
-            && Updater.Apply(updateReady, StartHiddenArg))
+        if (updateReady != null && AutoUpdate && !byHand && startedInTray && !IsVisible && !shownPlaying)
         {
-            updateApplied = true;
-            Quit();
+            try { updateApplied = Updater.Apply(updateReady, StartHiddenArg); }
+            catch (Exception e) when (e is IOException or Win32Exception) { NoteProblem("update start failed: " + e.GetType().Name); }
+            if (updateApplied) Quit();
         }
     }
+
+    static bool NoInternet(Exception e) => e is TaskCanceledException || e is HttpRequestException { StatusCode: null };
 
     void SendUpdate() =>
         Ui.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
