@@ -869,6 +869,7 @@ public partial class MainWindow : Window
     // ---------- the volume: one for both player pages, kept here (see bridge/volume.js) ----------
     string VolumeFile => Path.Combine(dataDir, "volume.txt");
     double? volumeKept;
+    bool volumeNew; // no volume was kept yet, nor chosen since
     DispatcherTimer? volumeSaver;
 
     double Volume => volumeKept ??= ReadVolume();
@@ -880,6 +881,7 @@ public partial class MainWindow : Window
             if (double.TryParse(File.ReadAllText(VolumeFile), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v is >= 0 and <= 100) return v;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        volumeNew = !File.Exists(VolumeFile);
         return 60;
     }
 
@@ -891,6 +893,7 @@ public partial class MainWindow : Window
     {
         if (!double.IsFinite(v)) return;
         volumeKept = Math.Clamp(v, 0, 100);
+        volumeNew = false;
         if (from != "youtube") SendVolume("youtube");
         if (from != "spotify") SendVolume("spotify");
         if (ownSound != null) ownSound.EvenOut = EvenOut;
@@ -925,7 +928,11 @@ public partial class MainWindow : Window
     // A page that has just loaded doesn't know the volume yet: its reports have none.
     void AskedVolume(JsonElement root, string page)
     {
-        if (!root.TryGetProperty("volume", out var v) || v.ValueKind != JsonValueKind.Number) SendVolume(page);
+        if (root.TryGetProperty("volume", out var v) && v.ValueKind == JsonValueKind.Number) return;
+        // (Updated from 1.2.0 or older, where YouTube Music's page kept it: that one, not 60, which can be far louder.)
+        _ = Volume;
+        if (volumeNew && page == "youtube" && root.TryGetProperty("volumeBefore", out var before) && before.ValueKind == JsonValueKind.Number) SetVolume(before.GetDouble(), "");
+        else SendVolume(page);
     }
 
     // ---------- animated covers (see MotionCovers.cs) ----------

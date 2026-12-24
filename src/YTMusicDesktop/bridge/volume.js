@@ -63,4 +63,9 @@ const telnesVolume = (io) => {
     get evenOut() { const g = level == null ? 0 : gain(level); return g > 0 ? 0.5 / g : 1; },
   };
 };
+// The volume YouTube Music's page kept from before telnes had one of its own (1.2.0 and older): the text it keeps under
+// "yt-player-volume", { data: '{"volume":20,"muted":false}' }. Null when it has none (a new PC), or it's silent there.
+telnesVolume.before = (kept) => {
+  try { const v = JSON.parse(JSON.parse(kept).data).volume; return Number.isFinite(v) && v > 0 && v <= 100 ? v : null; } catch { return null; }
+};
 if (typeof module === 'object' && module && module.exports) module.exports = telnesVolume;
