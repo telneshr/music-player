@@ -608,6 +608,7 @@ public partial class MainWindow : Window
                 SendStartup();
                 SendSpotify();
                 SendAccount();
+                Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "volume", value = Volume }));
                 if (pageOpen && accountKnown) ShowPage(true); // (it can go back now)
                 SendAiDev();
                 SendDiscord();

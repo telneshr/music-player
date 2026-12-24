@@ -119,3 +119,24 @@ test('a search that finds nothing is told before the app gives up, so the second
   assert.ok(await run('sf1') < LIMIT - 500);
   assert.ok(await run('sq1') > 9000); // (adding to the queue waits longer, so it may take its time)
 });
+
+test('Spotify switched off or not signed in: a Spotify song on Home or in the stats plays from YouTube Music', async () => {
+  for (const start of [(t) => t.playSpotifyId(SONG), (t) => t.playSpotifyTrack({ albumId: ALBUM, id: 'x', title: 'Hello', artist: 'Adele' })]) {
+    const t = telnes();
+    t.c.$ = () => ({ checked: false });
+    start(t);
+    if (t.c.find) t.c.find();
+    await settle();
+    assert.deepEqual([t.cmds(), t.c.toasts.at(-1)], [['play'], 'Spotify isn\'t on, so this song plays from YouTube Music.']);
+  }
+  const t = telnes({ twin: null });
+  t.playSpotifyId(SONG);
+  t.played({ ok: false, why: 'off' });
+  t.c.find(); await settle();
+  assert.deepEqual([t.cmds(), t.c.toasts.at(-1)], [['spotifyPlay'], 'Spotify isn\'t on, and this song wasn\'t found on YouTube Music.']);
+  const off = telnes();
+  off.c.offline = true;
+  off.playSpotifyId(SONG);
+  await settle();
+  assert.deepEqual([off.cmds(), off.c.toasts.length], [[], 1]);
+});

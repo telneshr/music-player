@@ -131,3 +131,20 @@ test('levels for the visualizers are the same at any volume, and never endless',
   p.v.set(0);
   assert.equal(p.v.evenOut, 1);
 });
+
+// ---------- the volume keys before the players have loaded (ui/app.js) ----------
+test('the volume keys count from telnes’ own volume right at the start', () => {
+  const src = (f) => require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/YTMusicDesktop', f), 'utf8').replace(/\r\n/g, '\n');
+  const app = src('ui/app.js'), cut = (from, to) => { const a = app.indexOf(from), b = app.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return app.slice(a, b); };
+  const sent = [], sliders = [{ value: 100 }], state = { volume: undefined };
+  const c = { sent, state, all: () => sliders, fillSlider() {}, toast() {}, send: (cmd, v) => sent.push(v), document: { querySelector: () => null }, window: {}, big: {}, dialogOpen: () => false };
+  const keys = cut('  if (ctrl && (e.key === \'ArrowUp\'', '  if (ctrl || e.altKey) return;'), mute = cut('  else if (key === \'m\'', '\n  }\n').replace('else if', 'if') + '\n  }';
+  const t = require('node:vm').runInNewContext(`${cut('let volumeBeforeMute', '\nfunction setVolume')}\n${cut('function setVolume', '\n}')}\n}\nfunction press(k, ctrl) { const e = { key: k, preventDefault() {} }, key = k.toLowerCase(); ${keys}\n${mute} }\n({ press, know: typeof knowVolume === 'function' ? knowVolume : () => {} })`, c);
+  t.press('ArrowUp', true); t.press('m', false);
+  assert.deepEqual(sent, []); // (not known yet: not made nearly silent)
+  t.know(60);
+  assert.equal(sliders[0].value, 60);
+  t.press('ArrowUp', true); t.press('m', false); t.press('m', false);
+  assert.deepEqual(sent, [65, 0, 65]);
+  assert.match(src('MainWindow.xaml.cs'), /case "ready":[\s\S]{0,1800}type = "volume", value = Volume/);
+});

@@ -797,11 +797,14 @@ function onSpotifyStuck(m) {
   if (spotifyDirect) dropSpotifyDirect();
   return playTwinInstead(m);
 }
-async function playTwinInstead(m) {
+// `off`: Spotify is switched off in telnes, or not signed in: it wasn't asked at all.
+async function playTwinInstead(m, off = false) {
   const turn = ++twinTurn;
-  toast('Spotify couldn\'t start this song. Looking for it on YouTube Music…', true);
+  toast(off ? 'Spotify isn\'t on. Looking for this song on YouTube Music…' : 'Spotify couldn\'t start this song. Looking for it on YouTube Music…', true);
   const twin = await youTubeTwin({ ...m, source: 'spotify', id: m.id || 'stuck:' + m.title });
   if (turn !== twinTurn) return; // (something else was picked meanwhile)
+  if (off && twin && twin.endpoint && twin.endpoint.watchEndpoint) { toast('Spotify isn\'t on, so this song plays from YouTube Music.'); send('play', 0, JSON.stringify({ watchEndpoint: twin.endpoint.watchEndpoint })); return; }
+  if (off) { toast(twinSearchFailed ? 'Spotify isn\'t on, and YouTube Music didn\'t answer the search. Try playing it again.' : 'Spotify isn\'t on, and this song wasn\'t found on YouTube Music.'); return; }
   if (!twin || !twin.endpoint || !twin.endpoint.watchEndpoint) {
     toast(twinSearchFailed ? 'Spotify couldn\'t start this song, and YouTube Music didn\'t answer the search. Try playing it again.'
       : 'Spotify couldn\'t start this song, and it wasn\'t found on YouTube Music. Try playing it again.');
@@ -834,8 +837,16 @@ function spotifyDirectFailed(why) {
   const heard = state.source === 'spotify' && state.playing && coreTitle(state.title || '') === coreTitle(song.title);
   send('uiProblem', 0, `spotify did not start a song picked by itself: ${why} playsAfterAll=${heard}`);
   if (heard) return;
-  if (why === 'off') { toast('Spotify isn\'t on, so this song can\'t play.'); return; }
-  playTwinInstead(song);
+  playTwinInstead(song, why === 'off');
+}
+// A Spotify song on Home or in the stats while Spotify is switched off: the same song plays from YouTube Music. (Before, the
+// click only said that it can't play. 2026-12-24)
+function playWithoutSpotify(song) {
+  if (offline) { toast(noSpotify('this song can\'t play')); return; }
+  dropSpotifyAsk();
+  dropSpotifyDirect();
+  if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
+  playTwinInstead(song, true);
 }
 // Spotify's answer: true when it was about a song started here.
 function onSpotifyDirectPlayed(m) {
@@ -3173,7 +3184,7 @@ const songsText = (n) => (n === 1 ? '1 song' : `${n} songs`);
 function playSpotifyId(x) {
   const sp = /^sp:([A-Za-z0-9]{22}):(.+)$/.exec(String(x.id));
   if (!sp) return;
-  if (!$('spotifyOn').checked || offline) { toast(noSpotify('this song can\'t play')); return; }
+  if (!$('spotifyOn').checked || offline) { playWithoutSpotify({ id: x.id, title: sp[2], artist: x.artist || '', dur: x.dur || 0 }); return; }
   if (MainList.takesSpotify({ albumId: sp[1], title: sp[2], artist: x.artist }, () => playSpotifyId(x))) return;
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   startOnSpotify(SongRadio.ask({ album: sp[1], track: '', title: sp[2] }, SongRadio.wanted()), { id: x.id, title: sp[2], artist: x.artist || '', dur: x.dur || 0 });
@@ -3397,7 +3408,7 @@ function openSpotifyList(id) {
   send('spotifyList', 0, JSON.stringify({ playlist: id }));
 }
 function playSpotifyTrack(x) {
-  if (!$('spotifyOn').checked || offline) { toast(noSpotify('this song can\'t play')); return; }
+  if (!$('spotifyOn').checked || offline) { playWithoutSpotify({ id: `sp:${x.albumId}:${x.title}`, title: x.title, artist: x.artist || '', dur: x.dur || 0 }); return; }
   if (MainList.takesSpotify(x, () => playSpotifyTrack(x))) return;
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   startOnSpotify(SongRadio.ask({ album: x.albumId, track: x.id, title: x.title }, SongRadio.wanted(x)), { id: `sp:${x.albumId}:${x.title}`, title: x.title, artist: x.artist || '', dur: x.dur || 0 });
@@ -4502,6 +4513,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   if (m.type === 'vis') Vis.data(m.b, m.s);
   else if (m.type === 'state') { applyState(m); Eq.check(m.eq); }
   else if (m.type === 'winBar') applyWinBar(m);
+  else if (m.type === 'volume') knowVolume(m.value);
   else if (m.type === 'account') Welcome.take(m); // (who is signed in, and whether the welcome is due)
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
   else if (m.type === 'spotifyPlayed') { if (m.ok && !m.why && m.list) Playlists.noteHeard('sp:' + m.list); SongRadio.onPlayed(m); if (!MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyDirectPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
@@ -4882,6 +4894,13 @@ function seekBy(seconds) {
 }
 
 let volumeBeforeMute = 50;
+// telnes' volume, told as the window opens. (The players say it only once they have loaded: until then the volume keys
+// counted from 0, so Ctrl + ↑ made 60 into 5, and M muted nothing. 2026-12-24)
+function knowVolume(v) {
+  if (!Number.isFinite(v) || state.volume != null) return;
+  state.volume = v;
+  all('[data-volume]').forEach((e) => { e.value = v; fillSlider(e); });
+}
 function setVolume(volume) {
   const v = Math.max(0, Math.min(100, Math.round(volume)));
   state.volume = v;
@@ -5144,7 +5163,7 @@ function onKey(e) {
   if (e.target.closest && e.target.closest('input, select, textarea')) return;
   if (ctrl && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
     e.preventDefault();
-    setVolume((state.volume || 0) + (e.key === 'ArrowUp' ? 5 : -5));
+    if (state.volume != null) setVolume(state.volume + (e.key === 'ArrowUp' ? 5 : -5));
     return;
   }
   if (ctrl || e.altKey) return;
@@ -5169,7 +5188,7 @@ function onKey(e) {
   else if (key === 'r') { if (!Controls.why('repeat')) send('repeat'); }
   else if (key === 'f' || e.key === 'F11') { e.preventDefault(); setBigLyrics(!bigLyrics); }
   else if (key === '/') { e.preventDefault(); Search.focus(); }
-  else if (key === 'm') {
+  else if (key === 'm' && state.volume != null) {
     if (state.volume > 0) { volumeBeforeMute = state.volume; setVolume(0); }
     else setVolume(volumeBeforeMute || 50);
   }
