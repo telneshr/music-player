@@ -28,7 +28,7 @@ function page({ reduced = false, hidden = false } = {}) {
     after(e) { e.remove(); e.parent = this.parent; this.parent.kids.splice(this.parent.kids.indexOf(this) + 1, 0, e); }
     remove() { if (this.parent) { this.parent.kids.splice(this.parent.kids.indexOf(this), 1); this.parent = null; } }
     closest(s) { return s === '.view' ? this : null; }
-    matches() { return false; }
+    matches(s) { return s === 'img' && this.name === 'img'; }
     getElementsByTagName() { return this.imgs; }
     checkVisibility() { return !this.off; }
     getAttribute(k) { return k === 'src' ? this.src : this.attrs[k]; }
@@ -42,15 +42,17 @@ function page({ reduced = false, hidden = false } = {}) {
     get offsetParent() { return body; }
     insertBefore(e, x) { if (x) x.before(e); else this.append(e); }
     setAttribute(k, v) { this.attrs[k] = v; }
+    addEventListener(type, f) { this['on' + type] = f; }
+    querySelector() { return this.imgs[0] || null; }
   }
   const root = new El('html'), body = new El('body'); Object.defineProperty(body, 'isConnected', { value: true });
   const document = {
     hidden, documentElement: root, body, addEventListener(type, f) { listeners[type] = f; },
     elementFromPoint: () => document.front, getAnimations: () => [], querySelectorAll: (s) => (s === '.ambientold' ? body.kids.filter((e) => e.classList.contains('ambientold')) : document.named || []),
   };
-  const context = vm.createContext({ document, matchMedia: () => media, Image: El, setTimeout: (f) => { later.push(f); }, getComputedStyle: () => ({}), innerHeight: 700, CrateModel: { spotifyArt: (u) => /scdn\.co/.test(u) } });
+  const context = vm.createContext({ document, matchMedia: () => media, Image: El, setTimeout: (f) => { later.push(f); }, clearTimeout() {}, getComputedStyle: () => ({}), innerHeight: 700, CrateModel: { spotifyArt: (u) => /scdn\.co/.test(u) } });
   vm.runInContext(read('motion.js') + '\nthis.Motion = Motion;', context);
-  return { Motion: context.Motion, El, started, later, root, body, document, media, hide(v) { document.hidden = v; listeners.visibilitychange(); } };
+  return { Motion: context.Motion, El, press(e) { listeners.click({ target: e }); }, started, later, root, body, document, media, hide(v) { document.hidden = v; listeners.visibilitychange(); } };
 }
 const column = (p, names) => { const list = new p.El('list'); list.append(...[...names].map((n) => { const e = new p.El(n); e.moveKey = n; return e; })); return list; };
 const names = (list) => list.kids.map((k) => k.name).join('');
@@ -87,7 +89,7 @@ test('with animations on everything moves, only by place, size and see-through, 
     assert.ok(!['forwards', 'both'].includes(a.options.fill)); // (nothing stays held by a movement)
   }
   assert.equal(p.root.classList.contains('nomotion'), false);
-  p.started.forEach((a) => { if (!a.over) a.finish(); });
+  for (const a of p.started) if (!a.over) a.finish(); // (and what one that ends starts)
   assert.deepEqual(p.body.kids.map((k) => k.name), ['room']); // (no copy is left behind)
 });
 
@@ -142,6 +144,32 @@ test('a row taken out leaves to the side as a picture that nothing can press, an
   assert.equal(copy.inert, true);
   assert.match(slide.frames.at(-1).translate, /^-/);
   slide.finish();
+  assert.equal(p.body.kids.length, 0);
+});
+test('the cover on what was pressed, wherever it is, and only while that press is answered', () => {
+  const p = page(), tile = new p.El('tile'), img = new p.El('img', YT), inner = new p.El('words');
+  tile.imgs = [img]; tile.append(inner); p.document.front = img;
+  assert.equal(p.Motion.pressedCover(), undefined);
+  p.press(inner);
+  assert.equal(p.Motion.pressedCover().src, YT);
+  p.document.front = tile; assert.equal(p.Motion.pressedCover(), undefined); // (something lies over it)
+  p.document.front = img; p.later.forEach((f) => f());
+  assert.equal(p.Motion.pressedCover(), undefined);
+});
+test("a cover that lands before the page's own picture is there stands in for it, but not for ever", () => {
+  for (const how of ['loads', 'never']) {
+    const p = page(), target = Object.assign(new p.El('target', YT), { complete: false }); p.document.front = target;
+    p.Motion.connect({ rect: { x: 9, y: 9, width: 9, height: 9 }, src: YT }, target);
+    [...p.started].forEach((a) => { if (!a.over) a.finish(); });
+    assert.equal(p.body.kids.length, 1);
+    if (how === 'loads') target.onload(); else p.later.forEach((f) => f());
+    p.started.at(-1).finish();
+    assert.equal(p.body.kids.length, 0);
+  }
+  // (Another screen meanwhile: gone at once.)
+  const p = page(), target = Object.assign(new p.El('target', YT), { complete: false }); p.document.front = target;
+  p.Motion.connect({ rect: { x: 9, y: 9, width: 9, height: 9 }, src: YT }, target);
+  p.Motion.screen(new p.El('view'));
   assert.equal(p.body.kids.length, 0);
 });
 test('on again, what came in long ago does not come in once more', () => {

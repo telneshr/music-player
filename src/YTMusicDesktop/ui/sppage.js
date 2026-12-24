@@ -35,9 +35,9 @@ else window.SpPage = (() => {
   const reading = new Set(), whys = new Map();
   const showing = (id) => !!detailItem && detailItem.sp === id;
 
-  function open(p, from) {
+  function open(p) {
     if (isSpotifyDj(p.id)) { openSpotifyList(p.id); return; }
-    openDetail({ sp: p.id, title: p.name, art: p.art, count: p.count || 0 }, from);
+    openDetail({ sp: p.id, title: p.name, art: p.art, count: p.count || 0 });
   }
 
   async function read(id, again = true) {

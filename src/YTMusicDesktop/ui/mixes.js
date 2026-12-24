@@ -119,7 +119,7 @@ const Mixes = (() => {
     return e ? { url: e.art || '', video: e.src === 'yt' ? e.id : '' } : null;
   }
   // ---------- its page ----------
-  const open = (m, from) => openDetail({ mix: m.id, title: m.name }, from);
+  const open = (m) => openDetail({ mix: m.id, title: m.name });
   function fill(item, scrollTo = 0) {
     const m = item.mix === OnRepeat.ID ? OnRepeat.open() : find(item.mix);
     detailItem = item;

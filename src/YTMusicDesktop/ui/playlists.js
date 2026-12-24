@@ -143,21 +143,21 @@ else window.Playlists = (() => {
     return {
       key: 'l:' + id, kind: 'yt', title: item === liked ? I18N.tr(item.title) : item.title, item, find: plainWords(item.title).join(' '), count: Downloads.songsIn(item.subtitle),
       twin: link ? 'sp:' + link.sp.id : '', downloaded: !!Downloads.listState(id.slice(2)), hidden: isHidden(item),
-      art: safeArt(item.art) || '', drawn: Covers.has(id), cover: (img, size) => setItemCover(img, item, size), open: (from) => openItem(item, from),
+      art: safeArt(item.art) || '', drawn: Covers.has(id), cover: (img, size) => setItemCover(img, item, size), open: () => openItem(item),
     };
   }
   function mixEntryOf(m) {
     const c = Mixes.coverOf(m) || { url: '', video: '' };
     return {
       key: 'm:' + m.id, kind: 'mix', title: m.name, mix: m, auto: !!m.auto, find: plainWords(m.name).join(' '), count: m.songs.length,
-      art: safeArt(c.url) || '', cover: (img, size) => setCover(img, c.url, size, c.video), open: (from) => Mixes.open(m, from),
+      art: safeArt(c.url) || '', cover: (img, size) => setCover(img, c.url, size, c.video), open: () => Mixes.open(m),
     };
   }
   function spEntryOf(p) {
     const link = PlLink.linkedFrom(p.id);
     return {
       key: 'sp:' + p.id, kind: 'sp', title: p.name, list: p, dj: isSpotifyDj(p.id), find: plainWords(p.name).join(' '), count: p.count || 0,
-      twin: link ? 'l:VL' + link.yt.id : '', art: safeArt(p.art) || '', cover: (img, size) => setCover(img, p.art, size), open: (from) => SpPage.open(p, from),
+      twin: link ? 'l:VL' + link.yt.id : '', art: safeArt(p.art) || '', cover: (img, size) => setCover(img, p.art, size), open: () => SpPage.open(p),
     };
   }
   function everything() {
@@ -242,7 +242,7 @@ else window.Playlists = (() => {
     const art = picture(e, shape === 'tile' ? 'cardart libthumb' : 'cardart', shape === 'tile' ? 180 : 480);
     if (art.classList.contains('sp')) wrap.classList.add('plain');
     if (e.dj) b.title = 'Open on Spotify';
-    b.addEventListener('click', () => mine.open(art));
+    b.addEventListener('click', () => mine.open());
     b.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); SongMenu.open(ev.clientX, ev.clientY, menuOf(mine)); });
     const txt = make('span', 'txt'), t1 = make('span', 't1', e.title);
     t1.title = e.title;
@@ -518,7 +518,6 @@ else window.Playlists = (() => {
     back = false;
     render();
   }
-  const onScreen = (key) => all('#view-library [data-key]').filter((b) => b.dataset.key === key).map((b) => b.querySelector('img')).find((img) => img && Motion.inSight(img));
   // Asked by the page's own request for YouTube Music's playlists (loadLibrary).
   function took(m) {
     ytWhy = m.ok || railItems.length ? '' : 'failed';
@@ -527,7 +526,7 @@ else window.Playlists = (() => {
   }
 
   return {
-    render, shown, took, fresh, drawBar, markBar, onState, noteHeard, forget, albumCard, rename, markPage, says, coverOf: onScreen, hiddenChanged,
+    render, shown, took, fresh, drawBar, markBar, onState, noteHeard, forget, albumCard, rename, markPage, says, hiddenChanged,
     comingBack() { back = true; },
   };
 })();

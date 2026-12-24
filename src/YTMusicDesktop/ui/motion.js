@@ -26,7 +26,7 @@ const Motion = (() => {
     root.classList.toggle('nomotion', off()); // (motion.css: the style sheets' own movement)
     // (On again, as after a game: what came in long ago would come in once more, the whole window first.)
     if (back) document.getAnimations().forEach((a) => { if (a.animationName && a.effect.getComputedTiming().iterations !== Infinity) a.finish(); });
-    if (calm.matches) { [...running].forEach((a) => a.end()); stopCovers(); }
+    if (calm.matches) { [...running].forEach((a) => a.end()); stopCovers(); stopFlight?.(); }
   }
   wish.addEventListener('change', gate);
   document.addEventListener('visibilitychange', gate);
@@ -55,7 +55,8 @@ const Motion = (() => {
   const refresh = (el) => play(el, [{ opacity: .4 }, { opacity: 1 }], { duration: SOFT, easing: 'ease' });
 
   // ---------- screens ----------
-  let stopFlight, entrance, landingOn;
+  const LATE = 700; // ms: how long a cover that landed waits for the page's own picture
+  let stopFlight, entrance, landingOn, landed = false;
   function enter(a) { entrance = a; }
   function screen(el) {
     stopFlight?.();
@@ -74,7 +75,23 @@ const Motion = (() => {
   // Capture before the old screen disappears. Skip clipped cards and unloaded art.
   function snapshot(img) {
     if (calm.matches || !img?.naturalWidth || !inSight(img)) return;
-    return { rect: img.getBoundingClientRect(), src: img.currentSrc };
+    return { rect: img.getBoundingClientRect(), src: img.currentSrc, item: img.coverItem, bar: !!img.closest('.rail') };
+  }
+
+  // The cover on what was just pressed, wherever that was: a tile, a row, the left bar, the button beside a cover.
+  // Only while that press is being answered, and whoever asks checks that it's the picture they open.
+  let pressed = null;
+  document.addEventListener('click', (e) => { pressed = e.target; setTimeout(() => { pressed = null; }); }, true);
+  function pressedCover() {
+    for (let el = pressed, up = 0; el && el.querySelector && up < 5; el = el.parentElement, up++) {
+      const img = el.matches('img') ? el : el.querySelector('img');
+      if (img) return snapshot(img);
+    }
+  }
+  // The same picture (`from.same`) on the screen that's back: the one nearest to where it was pressed.
+  function findCover(root, from) {
+    const near = from.rect, far = (img) => { const r = img.getBoundingClientRect(); return Math.hypot(r.x - near.x, r.y - near.y); };
+    return [...root.querySelectorAll('img')].filter((img) => from.same(img) && inSight(img)).sort((a, b) => far(a) - far(b))[0];
   }
 
   // A copy of a cover, over the page and out of the mouse's way.
@@ -92,9 +109,12 @@ const Motion = (() => {
 
   function connect(from, target) {
     if (!from || !target || calm.matches || !target.offsetWidth) return;
-    // Keep the destination stationary while the rest of the screen fades in.
-    entrance?.end();
-    enter(play(target.closest('.view'), FADE, { duration: PAGE, easing: 'ease' }, null, true));
+    // Keep the destination stationary while the rest of the screen fades in. (The left bar stands still anyway.)
+    const view = target.closest('.view');
+    if (view) {
+      entrance?.end();
+      enter(play(view, FADE, { duration: PAGE, easing: 'ease' }, null, true));
+    }
     const r = target.getBoundingClientRect(), start = from.rect;
     if (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) !== target) return;
     const copy = copyOf(from.src, target, r, '100');
@@ -103,17 +123,28 @@ const Motion = (() => {
     landingOn = target;
     const landing = { duration: COVER, easing: 'linear' };
     const revealArt = play(target, [{ opacity: 0 }, { opacity: 0, offset: .8 }, { opacity: 1, offset: .86 }, { opacity: 1 }], landing);
-    const goneCopy = play(copy, [{ opacity: 1 }, { opacity: 1, offset: .86 }, { opacity: 0 }], landing);
     const flight = play(copy, [
       { transform: `translate(${start.x - r.x}px, ${start.y - r.y}px) scale(${start.width / r.width}, ${start.height / r.height})` },
       { transform: 'none' }
-    ], { duration: COVER }, () => {
-      copy.remove();
-      revealArt?.end();
-      goneCopy?.end();
+    ], { duration: COVER }, () => { if (stopFlight === stop) land(); });
+    let gone = null, late = 0;
+    const stop = () => {
       stopFlight = landingOn = null;
-    });
-    stopFlight = flight && flight.end;
+      landed = false;
+      clearTimeout(late);
+      [flight, revealArt, gone].forEach((a) => a?.end());
+      copy.remove();
+    };
+    // (The larger picture may still be on its way: the small one stands in for it, not for long.)
+    const leave = () => { if (stopFlight === stop && !gone) gone = play(copy, [{ opacity: 1 }, { opacity: 0 }], { duration: 60, easing: 'linear' }, stop); };
+    const land = () => {
+      if (calm.matches) { stop(); return; }
+      if (target.complete) { leave(); return; }
+      landed = true; // (the page scrolled, or anything else shown: it goes at once)
+      target.addEventListener('load', leave, { once: true });
+      late = setTimeout(leave, LATE);
+    };
+    stopFlight = stop;
   }
 
   // ---------- lists ----------
@@ -232,7 +263,7 @@ const Motion = (() => {
   const COVER_WAIT = 400;
   const coverCopies = new Set();
   function stopCovers() { [...coverCopies].forEach((a) => a.end()); }
-  document.addEventListener('scroll', () => { if (coverCopies.size) stopCovers(); }, { capture: true, passive: true });
+  document.addEventListener('scroll', () => { if (coverCopies.size) stopCovers(); if (landed) stopFlight?.(); }, { capture: true, passive: true });
   // Its cover: the old one fades away over the new one. `set` puts the new one there. A Spotify cover is never
   // faded, dimmed or covered (`plain`), so there it's there at once. (Home's big cover moves with the covers
   // beside it: crate.js.)
@@ -297,7 +328,7 @@ const Motion = (() => {
 
   gate();
   return {
-    calm, get off() { return off(); }, screen, inSight, snapshot, connect, list, leaving, drag, fade, refresh, reveal, cover, song, pop, rise, room,
+    calm, get off() { return off(); }, screen, inSight, snapshot, pressedCover, findCover, connect, list, leaving, drag, fade, refresh, reveal, cover, song, pop, rise, room,
     setOn(v) { on = !!v; gate(); },
     setLight(v) { light = !!v; gate(); },
   };

@@ -1477,17 +1477,13 @@ function goBack() {
   // These screens still hold the last one opened, so only a different one is fetched again.
   if (last.view === 'detail' && last.item !== detailItem) { fillDetail(last.item, last.scroll); return; }
   if (last.view === 'artist' && last.item !== artistItem) { fillArtist(last.item, last.scroll); return; }
-  const returning = current === 'detail' && last.artId && last.artId === itemKey(detailItem);
-  const from = returning && Motion.snapshot($('detailArt'));
+  // (Its cover flies back to the tile it came from, if that's still in sight there.)
+  const came = last.cover && last.cover.opened === itemKey(openItemOf(current)) ? last.cover : null;
+  const from = came && Motion.snapshot($(current + 'Art'));
   if (last.view === 'library') Playlists.comingBack();
   switchView(last.view);
   $('view-' + last.view).scrollTop = last.scroll;
-  if (from) {
-    const cards = all('#view-home :is(img.cardart, img.plart)');
-    const target = last.view === 'library' ? Playlists.coverOf(last.artId)
-      : cards.find(img => img.coverItem && itemKey(img.coverItem) === last.artId && Motion.inSight(img)); // (a tile made again just now has no picture yet)
-    Motion.connect(from, target);
-  }
+  if (from) Motion.connect(from, Motion.findCover(came.bar ? $('railLists') : $('view-' + last.view), came));
 }
 
 function switchView(name) {
@@ -1667,9 +1663,9 @@ const isArtistItem = (item) => /^(UC|MPLA)/.test(browseIdOf(item));
 // What a playlist's or album's page is known by: the same keys Home's entries have.
 const itemKey = (item) => (!item ? '' : item.mix ? 'm:' + item.mix : item.sp ? 'sp:' + item.sp : browseIdOf(item) ? 'l:' + browseIdOf(item) : '');
 
-function openItem(item, origin) {
+function openItem(item) {
   const e = item.endpoint;
-  if (e && e.browseEndpoint) { if (isArtistItem(item)) openArtist(item); else { noteRecent(item); openDetail(item, origin); } }
+  if (e && e.browseEndpoint) { if (isArtistItem(item)) openArtist(item); else { noteRecent(item); openDetail(item); } }
   else playItem(item);
 }
 
@@ -1931,7 +1927,7 @@ function songRow(item, onClick, menuOptions) {
 function card(item) {
   const b = make('button', 'card');
   b.type = 'button';
-  b.addEventListener('click', () => openItem(item, img));
+  b.addEventListener('click', () => openItem(item));
   attachMenu(b, item);
   const img = make('img', 'cardart');
   img.alt = '';
@@ -3183,7 +3179,7 @@ function playList(item) {
   });
 }
 
-const listEntry = (item) => ({ key: 'l:' + browseIdOf(item), item, title: item.title, cover: (img, size) => setItemCover(img, item, size), open: (from) => openItem(item, from), play: isArtistItem(item) ? null : () => playList(item) });
+const listEntry = (item) => ({ key: 'l:' + browseIdOf(item), item, title: item.title, cover: (img, size) => setItemCover(img, item, size), open: () => openItem(item), play: isArtistItem(item) ? null : () => playList(item) });
 const mixEntry = (m) => {
   const item = { mix: m.id, title: m.name, subtitle: '', art: '' };
   const cover = (img, size) => { const c = Mixes.coverOf(m); if (c && c.url) setCover(img, c.url, size, c.video); };
@@ -3662,12 +3658,21 @@ function renderShelf(shelf, options, path) {
   return wrap;
 }
 
-function openDetail(item, origin) {
-  const from = (current === 'library' || (current === 'home' && browseIdOf(item))) && Motion.snapshot(origin);
+const openDetail = (item) => openPage(item, fillDetail, $('detailArt'));
+
+// The page of a playlist, an album or an artist. The cover on what was pressed flies into the page's head, wherever
+// that was, if it's the same picture (or the same playlist's, whose own cover is still being drawn).
+function openPage(item, fill, art) {
+  const cover = Motion.pressedCover(), key = cover && cover.item && itemKey(cover.item);
   rememberScreen();
-  if (from) visited.at(-1).artId = itemKey(item);
-  fillDetail(item);
-  if (from) Motion.connect(from, $('detailArt'));
+  const left = visited.at(-1);
+  fill(item);
+  if (!cover) return;
+  cover.same = (img) => SavedCovers.sameCover(img.src, cover.src) || (!!key && !!img.coverItem && itemKey(img.coverItem) === key);
+  if (!cover.same(art)) return;
+  cover.opened = itemKey(item);
+  left.cover = cover;
+  Motion.connect(cover, art);
 }
 
 function fillDetail(item, scrollTo = 0) {
@@ -3782,10 +3787,7 @@ $('detailFilter').addEventListener('input', applyDetailFilter);
 new MutationObserver(() => { if ($('detailFilter').value) applyDetailFilter(); }).observe($('detailBody'), { childList: true, subtree: true });
 
 // ---------- artists ----------
-function openArtist(item) {
-  rememberScreen();
-  fillArtist(item);
-}
+const openArtist = (item) => openPage(item, fillArtist, $('artistArt'));
 
 function fillArtist(item, scrollTo = 0) {
   artistItem = item;
