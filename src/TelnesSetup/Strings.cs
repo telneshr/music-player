@@ -107,6 +107,8 @@ static class L
         ["telnes is up to date"] = "telnes je ažuran",
         ["You'll find it in the Start menu."] = "Naći ćeš ga u izborniku Start.",
         ["You'll find it in the Start menu and on your desktop."] = "Naći ćeš ga u izborniku Start i na radnoj površini.",
+        ["An older telnes ({0}) is still in {1}. Opening or installing it again brings the old version back, so you can delete that folder. Your sign-in and settings are not in it."] =
+            "Starija verzija telnesa ({0}) još je u mapi {1}. Ako je otvoriš ili ponovo instaliraš, vratit će se stara verzija, pa tu mapu možeš obrisati. Prijava i postavke nisu u njoj.",
         ["Open telnes"] = "Otvori telnes",
         ["Try again"] = "Pokušaj ponovo",
         ["WebView2 didn't install."] = "WebView2 se nije instalirao.",

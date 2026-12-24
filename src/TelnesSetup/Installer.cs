@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -110,7 +111,8 @@ static class Installer
     /// <summary>Installs (or updates) telnes. progress gets a share from 0 to 1 and what's happening.</summary>
     /// <summary>updating: telnes started this and is closing by itself, so it gets a moment; otherwise it's
     /// closed at once (the button said so).</summary>
-    public static void Install(Payload payload, string target, Choices choices, bool test, bool updating, string setupExe, Action<double, string> progress)
+    /// <returns>Older copies of telnes found in other folders, for telling the person.</returns>
+    public static List<OldCopies.Copy> Install(Payload payload, string target, Choices choices, bool test, bool updating, string setupExe, Action<double, string> progress)
     {
         StepOut();
         var parent = Path.GetDirectoryName(Path.GetFullPath(target))!;
@@ -140,6 +142,8 @@ static class Installer
 
         // 2. Swap the folders.
         progress(0.82, "Closing telnes");
+        var version = payload.Version ?? InstalledVersion(fresh) ?? "";
+        var oldCopies = test ? [] : RunningElsewhere(target, version);
         var closing = updating || (!test && AskToClose());
         CloseTelnes(target, test, closing ? TimeSpan.FromSeconds(updating ? 20 : 8) : TimeSpan.Zero);
         progress(0.85, "Putting telnes in place");
@@ -156,8 +160,32 @@ static class Installer
         // 3. This program, without telnes inside, for removing it later.
         CopyProgram(setupExe, Path.Combine(target, SetupName));
 
-        if (!test) Register(target, payload.Version ?? InstalledVersion(target) ?? "", choices);
+        if (!test)
+        {
+            Register(target, version, choices);
+            foreach (var c in OldCopies.Repoint(OldCopies.LinkFolders(), target, version)
+                         .Concat(OldCopies.Unpacked(OldCopies.DownloadPlaces(), target, version)))
+                OldCopies.Add(oldCopies, c.Folder, c.Version);
+        }
         progress(1, "Done");
+        return oldCopies;
+    }
+
+    static List<OldCopies.Copy> RunningElsewhere(string target, string version)
+    {
+        var found = new List<OldCopies.Copy>();
+        foreach (var p in TelnesProcesses(target, test: false))
+        {
+            try
+            {
+                var exe = p.MainModule!.FileName;
+                var folder = Path.GetDirectoryName(exe)!;
+                if (!string.Equals(folder, Path.GetFullPath(target).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                    && OldCopies.OlderVersion(exe, version) is { } old) OldCopies.Add(found, folder, old);
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { } // (just ended)
+        }
+        return found;
     }
 
     /// <summary>Leaves the folder setup was started in. Started by telnes, that is telnes' own folder when it was

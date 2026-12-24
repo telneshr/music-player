@@ -142,6 +142,7 @@ public partial class MainWindow : Window
         busy = true;
         closeX.IsEnabled = false;
         string? webView2Problem = null;
+        var oldCopies = new System.Collections.Generic.List<OldCopies.Copy>();
         try
         {
             if (wantWebView2)
@@ -158,7 +159,7 @@ public partial class MainWindow : Window
                 }
             }
             var start = wantWebView2 ? 0.15 : 0;
-            await Task.Run(() => Installer.Install(payload, target, choices, test, updating, exe,
+            oldCopies = await Task.Run(() => Installer.Install(payload, target, choices, test, updating, exe,
                 (share, what) => Dispatcher.BeginInvoke(new Action(() => SetProgress(start + (1 - start) * share, what)))));
         }
         catch (Exception ex)
@@ -186,9 +187,19 @@ public partial class MainWindow : Window
         doneDesc.Text = webView2Problem != null
             ? L.T("{0} Run setup again later, or get it from Microsoft's WebView2 page.", L.T(webView2Problem))
             : L.T(choices.DesktopShortcut ? "You'll find it in the Start menu and on your desktop." : "You'll find it in the Start menu.");
+        ShowOldCopy(oldCopies);
         doneMain.Content = L.T("Open telnes");
         doneClose.Content = L.T("Close");
         doneMain.Tag = "open";
+    }
+
+    // The newest is named when there are several (one folder at a time: it says so again after the next setup).
+    void ShowOldCopy(System.Collections.Generic.List<OldCopies.Copy> copies)
+    {
+        doneOld.Visibility = copies.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (copies.Count == 0) return;
+        doneOld.Text = L.T("An older telnes ({0}) is still in {1}. Opening or installing it again brings the old version back, so you can delete that folder. Your sign-in and settings are not in it.",
+            copies[0].Version, copies[0].Folder);
     }
 
     static string Explain(Exception ex) => ex switch
@@ -219,6 +230,7 @@ public partial class MainWindow : Window
     {
         Show(finished);
         SetDone(ok: false);
+        doneOld.Visibility = Visibility.Collapsed;
         doneTitle.Text = title;
         doneDesc.Text = text;
         doneMain.Content = L.T(retry ? "Try again" : "Close");
@@ -310,6 +322,7 @@ public partial class MainWindow : Window
         {
             case "working": workTitle.Text = L.T("Installing telnes"); langBtn.Visibility = Visibility.Collapsed; Show(working); SetProgress(0.58, "Unpacking telnes"); break;
             case "done": Show(finished); SetDone(true); break;
+            case "old": Show(finished); SetDone(true); ShowOldCopy([new OldCopies.Copy(@"C:\Users\Ana\Downloads\telnes-windows-x64\telnes\app", "1.0.0")]); break;
             case "fail": Fail(L.T("telnes couldn't be installed"), L.T("{0} Nothing was changed: the telnes you had still works.", L.T("A file of telnes was still in use.")), true); break;
             case "remove": Show(remove); break;
         }
