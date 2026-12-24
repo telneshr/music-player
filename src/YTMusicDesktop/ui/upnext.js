@@ -12,7 +12,8 @@ const UpNext = (() => {
   function around(c, most = 3) {
     const none = nothing, prev = (c.trail || []).slice(0, most);
     const nothingAfter = (note = '') => ({ ...none(note), prev });
-    if (!c.title || c.resuming) return none();
+    if (!c.title) return none();
+    if (c.resuming) return nothingAfter(); // (waiting to carry on after a restart: what comes after it isn't known yet)
     // A mixed playlist has its own order: YouTube's queue underneath says nothing about it.
     if (c.mix) {
       const songs = c.mix.songs || [], at = c.mix.at;
@@ -49,6 +50,9 @@ const UpNext = (() => {
     return [was, ...list].slice(0, 20);
   }
 
-  return { around, trail, same };
+  // The songs kept from the last time, if the song they came before is the one showing now.
+  const trailKept = (kept, now) => (kept && kept.of && Array.isArray(kept.songs) && same(kept.of, now) ? kept.songs.filter((t) => t && t.title && !same(t, now)) : []);
+
+  return { around, trail, trailKept, same };
 })();
 if (typeof module !== 'undefined') module.exports = UpNext;

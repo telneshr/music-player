@@ -13,9 +13,18 @@ test('queue: before and after the song playing', () => {
   assert.strictEqual(r.note, '');
 });
 
-test('nothing playing, or a song waiting to continue: nothing', () => {
+test('nothing playing: nothing; a song waiting to continue: only what was heard before it', () => {
   assert.deepStrictEqual(UpNext.around(ctx({ title: '' })), { prev: [], next: [], note: '' });
   assert.deepStrictEqual(UpNext.around(ctx({ resuming: true })), { prev: [], next: [], note: '' });
+  assert.deepStrictEqual(UpNext.around(ctx({ resuming: true, trail: [{ title: 'Song 0' }] })), { prev: [{ title: 'Song 0' }], next: [], note: '' });
+});
+
+test('what was heard before a restart comes back with its own song only', () => {
+  const kept = { of: { id: 'v1', title: 'Song 1' }, songs: [{ id: 'v0', title: 'Song 0' }, { id: 'v1', title: 'Song 1' }, null, { id: 'x' }] };
+  assert.deepStrictEqual(titles(UpNext.trailKept(kept, { id: 'v1', title: 'Song 1' })), ['Song 0']);
+  assert.deepStrictEqual(UpNext.trailKept(kept, { id: 'v9', title: 'Song 9' }), []);
+  assert.deepStrictEqual(UpNext.trailKept(null, { id: 'v1', title: 'Song 1' }), []);
+  assert.deepStrictEqual(UpNext.trailKept({ of: { id: 'v1' } }, { id: 'v1', title: 'Song 1' }), []);
 });
 
 test("a queue that doesn't have this song says nothing", () => {

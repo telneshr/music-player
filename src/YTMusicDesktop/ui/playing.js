@@ -206,6 +206,8 @@ const PlayingScreen = (() => {
   // ---------- following the song ----------
   // What was heard before the song playing, since this list started (also while another look is chosen).
   let heard = [], playingNow = null, listNow = [], mixNow = null;
+  // (The last few are kept for the next start, with the song they came before: the shelf's left side stood empty then.)
+  let keptBefore = stored('heardBefore', null), keptFor = '';
   function follow(s) {
     if (!s.title) return;
     const mix = typeof Mixes !== 'undefined' && Mixes.running ? Mixes.running.songs : null;
@@ -216,6 +218,15 @@ const PlayingScreen = (() => {
     }
     playingNow = now;
     mixNow = mix;
+    if (keptBefore) {
+      const back = UpNext.trailKept(keptBefore, now);
+      if (back.length && !heard.length) heard = back;
+      if (back.length || s.playing) keptBefore = null;
+    }
+    if (s.playing && keptFor !== now.id + now.title) {
+      keptFor = now.id + now.title;
+      store('heardBefore', { of: { id: now.id, title: now.title }, songs: Stats.on ? heard.slice(0, 3) : [] });
+    }
     // (Only a list that has this song as its current one: the next list can arrive before its song does.)
     const at = queueNow.find((t) => t.selected);
     if (at && UpNext.same(at, now)) listNow = queueNow.concat(autoNow.items || []);
