@@ -208,8 +208,9 @@ test('a playlist link here stays; one from the backup never brings its old memor
     assert.equal(got.undo, null);
     // The song was taken off YouTube Music and put on Spotify again since: with the old memory it would go there too.
     const now = { yt: [], sp: [{ id: 'b', title: 'Boat', artist: 'Demo Band', album: '', dur: 90 }] };
-    assert.equal(PlSync.plan(now, link('PL1', 'SP1').mem).steps.filter((s) => s.op === 'remove').length, 1);
-    assert.equal(PlSync.plan(now, got.mem).steps.filter((s) => s.op === 'remove').length, 0);
+    const away = (mem) => { const p = PlSync.plan(now, mem); return [...p.steps, ...p.okay].filter((s) => s.op === 'remove').length; };
+    assert.equal(away(link('PL1', 'SP1').mem), 1);
+    assert.equal(away(got.mem), 0);
   }
 });
 test('stats are never counted twice, and plays from another PC are added', async () => {

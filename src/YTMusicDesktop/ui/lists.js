@@ -79,6 +79,8 @@ const Lists = (() => {
         // playlist, and "Check for changes" would take them out of the linked one on Spotify too.
         if (!m.ok) return null;
         shelf.items.push(...m.shelves.flatMap((s) => s.items));
+        const gone = m.shelves.flatMap((s) => s.gone || []);
+        if (gone.length) shelf.gone = [...(shelf.gone || []), ...gone];
         token = (m.shelves.find((s) => s.more) || {}).more || '';
       }
       shelf.more = token || '';

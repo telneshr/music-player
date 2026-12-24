@@ -38,7 +38,9 @@ const PlLink = (() => {
     const done = finds.get(m.id);
     if (!done) return false;
     finds.delete(m.id);
-    done(m.found || []);
+    // (Spotify's song search lists something for any words, even nonsense (tried 2026-12-24): no rows at all is its page
+    // not answering. Taken for "not there", the song was never looked for again.)
+    done(m.found && m.found.length ? m.found : null);
     return true;
   }
 
@@ -54,11 +56,13 @@ const PlLink = (() => {
   // page for the rest of this session, and reading stays on the Web API.)
   let writesViaPage = false;
   const spSong = (x) => ({ id: x.id, title: x.title, artist: x.artist || '', album: x.album || '', albumId: x.albumId || '', dur: x.dur || 0, art: x.art || '' });
+  const LONGEST = 5000, API_GROUP = 100; // (so many songs of a playlist are read; so many change in one question)
   const Sp = {
-    async lists() {
+    // (`all`: the ones they only follow too, which can be shown but not changed.)
+    async lists(all = false) {
       if (viaApi()) {
         const m = await ask('spApi', { op: 'playlists' });
-        if (m.ok) return { ok: true, lists: m.data.filter((p) => p.mine) };
+        if (m.ok) return { ok: true, lists: m.data.filter((p) => all || p.mine) };
         if (m.why !== 'signedOut' && m.why !== 'denied') return { ok: false, why: m.why };
         if (m.why === 'signedOut') api.signedIn = false;
       }
@@ -68,11 +72,11 @@ const PlLink = (() => {
     async read(id, onPart = null) {
       if (viaApi()) {
         const m = await ask('spApi', { op: 'read', playlist: id });
-        if (m.ok) return { ok: true, songs: m.data.map(spSong) };
+        if (m.ok) return { ok: true, songs: m.data.map(spSong), long: m.data.length >= LONGEST };
         if (m.why !== 'denied' && m.why !== 'signedOut') return { ok: false, why: m.why };
       }
       const m = await ask('spPage', { op: 'read', playlist: id }, 300000, onPart && ((p) => onPart(p.songs.map(spSong))));
-      return m.ok ? { ok: true, songs: m.songs.map(spSong) } : { ok: false, why: m.why };
+      return m.ok ? { ok: true, songs: m.songs.map(spSong), long: m.songs.length >= LONGEST } : { ok: false, why: m.why };
     },
     async search(q) {
       if (viaApi()) {
@@ -90,13 +94,28 @@ const PlLink = (() => {
     },
     // Changes: a list of songs at once through the Web API, or one at a time on the page. `settled`: see plcopy.js.
     async change(link, songs, add, settled, stopped) {
-      if (viaApi() && !writesViaPage) {
-        const m = await ask('spApi', { op: add ? 'add' : 'remove', playlist: link.sp.id, tracks: songs.map((s) => s.id) });
-        if (m.why !== 'denied') { settled(m.ok ? songs : [], songs.length); return songs.map(() => m.ok ? '' : m.why || 'failed'); }
-        writesViaPage = true;
-      }
       const out = [], unseen = [];
-      for (const s of songs) {
+      // (A question for each hundred, with its own time limit: all in one, a very long list ran out of time, or failed
+      // near its end, and then none of it counted as done.)
+      while (viaApi() && !writesViaPage && out.length < songs.length) {
+        if (stopped()) return songs.map((s, i) => (i < out.length ? out[i] : 'stopped'));
+        const part = songs.slice(out.length, out.length + API_GROUP);
+        const m = await ask('spApi', { op: add ? 'add' : 'remove', playlist: link.sp.id, tracks: part.map((s) => s.id) });
+        if (m.why === 'denied') { writesViaPage = true; break; }
+        if (!m.ok) {
+          // (No answer: some may be in all the same. The playlist says which.)
+          const now = m.why === 'slow' || m.why === 'failed' ? await Sp.read(link.sp.id) : null;
+          const there = now && now.ok ? new Set(now.songs.map((s) => s.id)) : null, why = m.why || 'failed';
+          const went = part.filter((s) => there && there.has(s.id) === add);
+          out.push(...part.map((s) => (went.includes(s) ? '' : why)));
+          settled(went, out.length);
+          return songs.map((s, i) => (i < out.length ? out[i] : why));
+        }
+        out.push(...part.map(() => ''));
+        settled(part, out.length);
+        if (out.length < songs.length) await pause(400);
+      }
+      for (const s of songs.slice(out.length)) {
         if (stopped()) { out.push('stopped'); continue; }
         const m = await ask('spPage', { op: 'change', playlist: link.sp.id, name: link.sp.name, track: s.id, album: s.albumId || '', title: s.title, q: s.q || '', on: add }, 60000);
         const seen = m.ok && m.sure; // (Spotify showed that it's in: nothing left to wait for)
@@ -129,7 +148,9 @@ const PlLink = (() => {
     async read(id) {
       const whole = await Lists.fetchWhole({ kind: 'browse', browseId: 'VL' + id });
       if (!whole) return { ok: false, why: 'failed' };
-      return { ok: true, songs: whole.shelves.flatMap((s) => s.items).filter((i) => i.id && !(i.endpoint && i.endpoint.browseEndpoint)).map(ytSong) };
+      // (`gone`: songs still in it that YouTube Music can't play any more. They have no row in telnes, and aren't taken away.)
+      return { ok: true, songs: whole.shelves.flatMap((s) => s.items).filter((i) => i.id && !(i.endpoint && i.endpoint.browseEndpoint)).map(ytSong),
+        gone: whole.shelves.flatMap((s) => s.gone || []), long: whole.shelves.some((s) => s.more) };
     },
     // Songs only, or with `all` also videos: an artist's own video is sometimes all there is of a song (Gotye's
     // "Somebody That I Used to Know"). That answer leaves many lengths out: they're asked for by id (no search).
@@ -388,6 +409,7 @@ const PlLink = (() => {
     off: 'Turn on “Play from Spotify too” in Settings first.',
     test: 'This test copy only changes playlists named “telnes link test”.',
     notFound: 'That playlist wasn’t found. It may have been deleted.',
+    long: 'This playlist is too long. telnes copies playlists of up to 5,000 songs and keeps them the same.',
     slow: 'Spotify’s page is slow right now, and didn’t show the whole playlist. Try again in a moment.',
   }[why] || 'Something went wrong. Try again in a moment.');
 
@@ -413,7 +435,7 @@ const PlLink = (() => {
     // Right after a change YouTube Music may still show the playlist as it was: songs just added would look taken away.
     const behind = () => {
       if (isNew || !yt.ok || Date.now() - (l.changed || 0) > 120000) return false;
-      const there = new Set(yt.songs.map((s) => s.id));
+      const there = new Set([...yt.songs.map((s) => s.id), ...(yt.gone || [])]);
       return [...(l.mem.last ? l.mem.last.yt : []), ...(l.sent || [])].some((id) => !there.has(id));
     };
     for (let i = 0; i < 4 && live() && behind(); i++) {
@@ -426,13 +448,25 @@ const PlLink = (() => {
       say('YouTube Music doesn’t show all of the songs just added yet. Check again in two minutes.');
       foot(button('Check again', 'primary', () => preview(again)), close()); return;
     }
+    // One that had songs at the last sync and shows none now: looked at once more before it's believed.
+    const emptied = (side, r) => r.ok && !r.songs.length && !!l.mem.last && l.mem.last[side].length > 0;
+    if (emptied('yt', yt) || emptied('sp', sp)) {
+      await pause(3000);
+      if (!live()) return;
+      if (emptied('yt', yt)) yt = await Yt.read(l.yt.id);
+      if (emptied('sp', sp)) sp = await Sp.read(l.sp.id);
+      if (!live()) return;
+    }
+    // (Half of a very long one would make the rest look taken away.)
+    if (yt.long) yt = { ok: false, why: 'long' };
+    if (sp.long) sp = { ok: false, why: 'long' };
     if (!yt.ok || !sp.ok) {
       end(j, 'That playlist couldn’t be read');
       if (!sp.ok && sp.why === 'denied' && viaApi()) api.signedIn = false; // (falls back to the page next time)
       say(whyText(!yt.ok ? yt.why : sp.why)); foot(close()); return;
     }
     if (isNew && !sp.songs.length) { end(j, 'That playlist couldn’t be read'); say('No songs were found in this Spotify playlist.'); foot(close()); return; }
-    const now = { yt: yt.songs, sp: sp.songs };
+    const now = { yt: yt.songs, sp: sp.songs, gone: yt.gone || [] };
     let plan = PlSync.plan(now, again === true ? { ...l.mem, again: true } : l.mem);
     const answers = await findTwins(plan, live, again === true, (p) => tell(j, p));
     if (!live()) return;
@@ -762,7 +796,7 @@ const PlLink = (() => {
   async function homeLists() {
     if (!spotifyIsOn()) return { ok: false, why: 'off' };
     await apiStatus();
-    return Sp.lists();
+    return Sp.lists(true);
   }
   // `onPart` gets a long playlist's first songs while the rest is still being read.
   async function homeSongs(id, onPart) {

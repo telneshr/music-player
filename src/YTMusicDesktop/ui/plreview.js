@@ -495,7 +495,7 @@ else window.PlReview = (() => {
       const s = section('To take away');
       // (Each side has its own guard: one can start ticked while the other doesn't.)
       for (const [rows, line] of [[model.remove, 'Untick a song to keep it.'],
-        [model.many, `${guard} or more songs went from one side at once, so these start unticked. Tick the ones to take away on the other side too.`]]) {
+        [model.many, `${guard} or more songs went from one side at once, or telnes isn’t sure they were taken away, so these start unticked. Tick the ones to take away on the other side too.`]]) {
         if (!rows.length) continue;
         const list = make('ul', 'plr-list');
         list.append(...rows.map((r) => tickRow(r, 'Take away: ', make('span', 'plr-from', 'From ' + SIDE[r.item.side])).li));

@@ -572,3 +572,87 @@ test('how long it says before the start is what it takes: found before costs no 
   await dark.time.run(() => dark.shown.choice);
   assert.equal(dark.shown.choice.ms, 0);
 });
+
+// ---------- what looks taken away but isn't (2026-12-24) ----------
+const both = (n) => { const w = world(n); w.yt.playlists.PLa = w.yt.songs.map((s, i) => ({ id: s.id, set: 'x' + i })); return w; };
+const synced = (w) => ({ plLinks: JSON.stringify([{ ...LINK, mem: { pairs: w.yt.songs.map((s, i) => [s.id, w.sp.songs[i].id]), last: { yt: ids(w.yt.songs), sp: ids(w.sp.songs) }, lonely: { yt: [], sp: [] }, rules: PlSync.RULES } }]) });
+async function again(p, foot = /^(Sync|Save)/) { p.api.open({ id: 'PLa', title: FROM.name }, true); await p.time.run(() => p.foot(foot) || /couldn|too long|wrong/.test(p.body())); }
+
+test('Spotify’s search page not answering isn’t “not there”: the song is looked for again next time', async () => {
+  const w = world(3), all = w.sp.songs;
+  w.sp.songs = all.slice(0, 2);
+  const p = await toSpotify(w);
+  const [link] = JSON.parse(p.kept.plLinks);
+  assert.deepEqual([w.sp.playlists.L.length, link.mem.lonely.yt], [2, []]);
+  w.sp.songs = all;
+  const next = page({ world: w, kept: p.kept, disk: p.disk });
+  await again(next);
+  assert.equal(next.foot(/^Sync/).textContent, 'Sync 1 change');
+});
+
+test('a linked playlist read as empty: looked at again, and nothing is taken away unless it is ticked', async () => {
+  let w = both(3), n = 0;
+  w.yt.stale = () => (n++ ? null : []);
+  let p = page({ world: w, kept: synced(w) });
+  await again(p);
+  assert.deepEqual([p.count('ytRead'), p.foot(/^Sync/), /same songs/.test(p.body())], [2, undefined, true]);
+  w = both(3); w.yt.stale = () => [];
+  p = page({ world: w, kept: synced(w) });
+  await again(p);
+  assert.ok(p.foot(/^Save without changes/));
+  assert.equal(p.shown.review.model.many.length, 3);
+});
+
+test('a greyed-out song on YouTube Music isn’t taken away from Spotify', async () => {
+  const w = both(3);
+  w.yt.gone = [w.yt.playlists.PLa.pop().id];
+  const p = page({ world: w, kept: synced(w) });
+  await again(p);
+  assert.match(p.body(), /same songs/);
+});
+
+test('a playlist too long to be read whole is said to be, and nothing is planned from a part of it', async () => {
+  const w = both(3);
+  w.yt.more = true;
+  const p = page({ world: w, kept: synced(w) });
+  await again(p);
+  assert.match(p.body(), /too long/);
+  assert.equal(p.foot(/^(Sync|Save)/), undefined);
+});
+
+// Through the person's own Spotify app, which adds a hundred songs in one question.
+async function byApp(n, answer) {
+  const w = world(n), api = (q) => (q.op === 'read' ? { ok: true, data: w.sp.playlists.L.map((id) => w.sp.songs.find((s) => s.id === id)) } : q.op === 'search' ? { ok: true, data: w.sp.songs.filter((s) => q.q.startsWith(s.title)) } : answer(q, w));
+  const p = await toSpotify(w, { api });
+  return { w, p, link: JSON.parse(p.kept.plLinks)[0], adds: p.log.filter((x) => x[0] === 'api add').map((x) => x[1]) };
+}
+const put = (q, w) => { w.sp.playlists.L.push(...q.tracks); return { ok: true, data: {} }; };
+test('a long list through the Spotify app goes a hundred at a time, and says how far it is', async () => {
+  const { w, p, adds } = await byApp(250, put);
+  assert.deepEqual([adds, w.sp.playlists.L.length], [[100, 100, 50], 250]);
+  assert.match(p.body(), /250 added/);
+});
+test('the Spotify app failing halfway: what went in counts, the rest is tried again', async () => {
+  let n = 0;
+  const { w, link, adds } = await byApp(250, (q, w) => (++n === 2 ? { ok: false, why: 'busy' } : put(q, w)));
+  assert.deepEqual([adds, w.sp.playlists.L.length, link.mem.last.sp.length, link.mem.last.yt.length], [[100, 100], 100, 100, 100]);
+});
+test('no answer from the Spotify app: the playlist says what went in', async () => {
+  let n = 0;
+  const { w, link } = await byApp(150, (q, w) => { put(q, w); return ++n === 1 ? null : { ok: true, data: {} }; });
+  assert.deepEqual([w.sp.playlists.L.length, link.mem.last.sp.length], [100, 100]);
+});
+
+test('Spotify playlists they only follow show on Home and the Playlists page, but aren’t offered for keeping the same', async () => {
+  const lists = [{ id: 'M', name: 'Mine', mine: true }, { id: 'F', name: 'Followed', mine: false }];
+  const p = page({ world: world(1), api: () => ({ ok: true, data: lists }) });
+  let got = null;
+  p.api.homeLists().then((r) => { got = r; });
+  await p.time.run(() => got);
+  assert.deepEqual(plain(got.lists.map((l) => l.id)), ['M', 'F']);
+  p.api.open({ id: 'PLz', title: 'Another' });
+  await p.time.run(() => p.shown.choice);
+  p.shown.choice.ours();
+  await p.time.run(() => p.foot(/^Use this/));
+  assert.match(p.body(), /Mine/); assert.doesNotMatch(p.body(), /Followed/);
+});

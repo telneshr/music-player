@@ -69,7 +69,7 @@ function database(disk) {
  * `playlists` (id -> [song ids], changed by the copy). `kept`, `disk`: what telnes keeps, shared by two pages to restart it.
  * `took`: how long each thing takes, ms. `code`: the scripts to run (else the ones here).
  */
-function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLists = [], testCopy = false, took = {}, code = null, mine = [], listHere = null, refuse = () => null }) {
+function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLists = [], testCopy = false, took = {}, code = null, mine = [], listHere = null, refuse = () => null, api: web = null }) {
   const time = clock(), els = {}, log = [], toasts = [];
   const T = { search: 350, songs: 110, create: 530, act: 650, group: 750, ytRead: 600, spRead: 8000, spFind: 900, spChange: 950, ...took };
   const $ = (id) => els[id] || (els[id] = element('div'));
@@ -91,7 +91,7 @@ function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLi
       fetchWhole: async (q) => {
         const by = /^VLOLAK(.+)$/.exec(q.browseId);
         if (by) { log.push(['artist', by[1]]); await wait(T.ytRead); return { shelves: [{ items: world.yt.songs.filter((s) => s.artist === by[1]).map(item) }] }; }
-        log.push(['ytRead']); await wait(T.ytRead); const l = (world.yt.stale && world.yt.stale(time.now())) || world.yt.playlists[q.browseId.slice(2)]; return l ? { shelves: [{ items: l.map((x) => item({ ...ytById.get(x.id), setVideoId: x.set })) }] } : null;
+        log.push(['ytRead']); await wait(T.ytRead); const l = (world.yt.stale && world.yt.stale(time.now())) || world.yt.playlists[q.browseId.slice(2)]; return l ? { shelves: [{ ...(world.yt.gone ? { gone: world.yt.gone } : {}), ...(world.yt.more ? { more: 'next' } : {}), items: l.map((x) => item({ ...ytById.get(x.id), setVideoId: x.set })) }] } : null;
       },
     },
     libraryLoaded: true, loadRailLists() {}, loadLibrary() {}, current: 'library', openDetail() {},
@@ -122,6 +122,13 @@ function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLi
       if (cmd === 'spotifyFind') {
         log.push(['spFind', q.q]);
         time.set(() => api.onFound({ id: q.id, found: find('sp', q.q).map((s) => ({ track: s.id, title: s.title, artists: s.artist.split(', '), album: s.albumId, albumName: s.album || '', dur: s.dur })) }), T.spFind);
+        return;
+      }
+      // (`api`: the person's own Spotify app is signed in, and answers this; undefined: no answer at all.)
+      if (cmd === 'spApi' && web) {
+        log.push(['api ' + q.op, (q.tracks || []).length]);
+        const says = q.op === 'status' ? { ok: true, data: { clientId: true, signedIn: true } } : web(q);
+        if (says) time.set(() => api.answer({ rid: q.rid, ...says }), T.act);
         return;
       }
       if (cmd === 'spApi') { time.set(() => api.answer({ rid: q.rid, ok: true, data: { clientId: false, signedIn: false } }), 1); return; }

@@ -225,3 +225,28 @@ test('songs an older version found no twin for are looked for once more, then st
   const later = P.remember(next, P.plan(next, mem), [byHand]);
   assert.deepEqual([later.lonely.sp, later.skipped.sp, later.pairs.some(([a, b]) => a === 'vH' && b === 'tT')], [[], [], true]);
 });
+
+const AWAY = { pairs: [['vA', 'tA'], ['vB', 'tB']], last: { yt: ['vA', 'vB'], sp: ['tA', 'tB'] }, lonely: { yt: [], sp: [] }, rules: P.RULES };
+const away = (list) => list.filter((x) => x.op === 'remove').map((x) => x.song.id);
+
+test('a playlist that shows no songs at all: nothing is taken away on the other side unless it is ticked', () => {
+  for (const [now, ids] of [[{ yt: [], sp: [A2, B2] }, ['tA', 'tB']], [{ yt: [A, B], sp: [] }, ['vA', 'vB']]]) {
+    const p = P.plan(now, AWAY);
+    assert.deepEqual([away(p.steps), away(p.okay)], [[], ids]);
+  }
+  assert.deepEqual(away(P.plan({ yt: [A], sp: [A2, B2] }, AWAY).steps), ['tB']); // (one song gone is still one song gone)
+});
+
+test('a song YouTube Music greyed out is still in the playlist: it stays on Spotify, now and at the checks after', () => {
+  const now = { yt: [A], sp: [A2, B2], gone: ['vB'] }, p = P.plan(now, AWAY);
+  assert.deepEqual([p.steps, p.okay, p.needTwin], [[], [], []]);
+  const mem = P.remember(now, p, []);
+  assert.deepEqual([P.plan(now, mem).steps, P.plan(now, mem).needTwin], [[], []]);
+  assert.deepEqual(P.plan({ yt: [A, B], sp: [A2, B2] }, mem).steps, []); // (it can be played again)
+  assert.deepEqual(away(P.plan({ yt: [A], sp: [A2, B2] }, mem).steps), ['tB']); // (and taken out by the person)
+});
+
+test('a greyed-out song whose id isn’t known may be the one that looks taken away: asked about', () => {
+  const p = P.plan({ yt: [A], sp: [A2, B2], gone: [''] }, AWAY);
+  assert.deepEqual([away(p.steps), away(p.okay)], [[], ['tB']]);
+});
