@@ -61,6 +61,7 @@
     'When it’s done, choose “Use telnes” here and pick the new playlist. telnes then keeps the two the same for free, without Tune My Music, whenever you press “Check for changes”.': 'Kad završi, ovdje odaberi „Koristi telnes” i uzmi novu playlistu. telnes ih zatim usklađuje besplatno, bez Tune My Musica, kad god pritisneš „Provjeri promjene”.',
     'You sign in to Spotify and YouTube Music there.': 'Tamo se prijaviš na Spotify i YouTube Music.',
     'It can pick a wrong version now and then, so look through the songs afterwards.': 'Ponekad uzme krivu verziju, pa poslije prođi kroz pjesme.',
+    'Tune My Music is a separate service. It isn’t affiliated with telnes.': 'Tune My Music je zasebna usluga. Nije povezana s telnesom.',
     'Open Tune My Music': 'Otvori Tune My Music',
     // ---- while telnes works ----
     'Looking for the songs on Spotify': 'Tražim pjesme na Spotifyju',
