@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using YTMusicDesktop;
@@ -39,6 +40,36 @@ static class Tests
         File.Copy(Me, exe);
         return exe;
     }
+
+    const string New = "2.0.0";
+
+    /// <summary>A made-up new telnes, installed: this program's copy with its version changed in the file.</summary>
+    static string Newer(string root)
+    {
+        var target = Folder(root, "Programs", "telnes");
+        var bytes = File.ReadAllBytes(Me);
+        byte[] from = System.Text.Encoding.Unicode.GetBytes("1.0.0"), to = System.Text.Encoding.Unicode.GetBytes(New);
+        for (var i = 0; i + from.Length <= bytes.Length; i++)
+            if (from.Select((b, k) => bytes[i + k] == b).All(x => x)) to.CopyTo(bytes, i);
+        File.WriteAllBytes(Path.Combine(target, "telnes.exe"), bytes);
+        Is(New, Installer.InstalledVersion(target), "the made-up new telnes");
+        return target;
+    }
+
+    /// <summary>A made-up 1.0 download, unpacked here. Returns its "app" folder.</summary>
+    static string Download10(string top)
+    {
+        var app = Folder(top, "app");
+        OldTelnes(app);
+        File.WriteAllText(Path.Combine(Folder(app, "ui"), "index.html"), "");
+        foreach (var f in new[] { "Install telnes.cmd", "Uninstall telnes.cmd", "install.ps1" }) File.WriteAllText(Path.Combine(top, f), "rem telnes");
+        return app;
+    }
+
+    static List<OldCopies.Copy> Copies(params string[] folders) => folders.Select(f => new OldCopies.Copy(f, "1.0.0")).ToList();
+
+    /// <summary>Stands in for the Recycle Bin: a folder.</summary>
+    static Func<string, bool> Bin(string root) => path => { Directory.Move(path, Path.Combine(Folder(root, "bin"), Guid.NewGuid().ToString("N"))); return true; };
 
     static Payload Download(string root)
     {
@@ -174,7 +205,7 @@ static class Tests
             Is(1, found.Count, "old copies named");
             Is(Path.GetDirectoryName(old), found[0].Folder, "its folder");
             Is("1.0.0", found[0].Version, "its version");
-            Is(true, File.Exists(old), "the old copy is never deleted");
+            Is(true, File.Exists(old), "the old copy, untouched by this");
         });
 
         Test("a telnes just as new, or a developer's build, keeps its shortcuts", root =>
@@ -198,6 +229,97 @@ static class Tests
             var found = OldCopies.Unpacked([downloads, Path.Combine(root, "none")], target, "1.3.1");
             Is(1, found.Count, "found");
             Is(Path.GetDirectoryName(old), found[0].Folder, "where");
+        });
+
+        // ---------- older copies taken off the PC ----------
+        Test("the unpacked 1.0 download goes, with the folders around it, and once only", root =>
+        {
+            var target = Newer(root); var app = Download10(Path.Combine(root, "Downloads", "telnes-windows-x64", "telnes"));
+            var copies = Copies(app);
+            Is(1, OldCopies.Remove(copies, target, New, Bin(root)), "removed");
+            Is(0, copies.Count, "still named");
+            Is(false, Directory.Exists(Path.Combine(root, "Downloads", "telnes-windows-x64")), "the folders around it");
+            Is(true, Directory.Exists(Path.Combine(root, "Downloads")), "Downloads");
+            Is(true, File.Exists(Path.Combine(target, "telnes.exe")), "the new one");
+            Is(0, OldCopies.Remove(Copies(app), target, New, Bin(root)), "a second time");
+            Is(0, OldCopies.Unpacked([Path.Combine(root, "Downloads")], target, New).Count, "found a second time");
+        });
+
+        Test("a person's own file beside it stays, and so does another program's install.ps1", root =>
+        {
+            var target = Newer(root); var top = Path.Combine(root, "telnes"); var app = Download10(top);
+            File.WriteAllText(Path.Combine(top, "my notes.txt"), "mine");
+            File.WriteAllText(Path.Combine(top, "install.ps1"), "another program");
+            Is(1, OldCopies.Remove(Copies(app), target, New, Bin(root)), "removed");
+            Is("install.ps1 my notes.txt", string.Join(" ", Directory.GetFileSystemEntries(top).Select(Path.GetFileName).OrderBy(x => x)), "left");
+        });
+
+        Test("unpacked straight into a folder of the person's: that folder stays, though it's empty then", root =>
+        {
+            var target = Newer(root); var top = Path.Combine(root, "Downloads");
+            Is(1, OldCopies.Remove(Copies(Download10(top)), target, New, Bin(root)), "removed");
+            Is(true, Directory.Exists(top), "Downloads");
+        });
+
+        Test("no Recycle Bin: the copy stays, and is still named", root =>
+        {
+            var target = Newer(root); var app = Download10(Path.Combine(root, "telnes")); var copies = Copies(app);
+            Is(0, OldCopies.Remove(copies, target, New, _ => false), "removed");
+            Is(0, OldCopies.Remove(copies, target, New, _ => throw new IOException("in use")), "removed, with an error");
+            Is(1, copies.Count, "named");
+            Is(true, File.Exists(Path.Combine(app, "telnes.exe")) && File.Exists(Path.Combine(root, "telnes", "Install telnes.cmd")), "all there");
+            Is(false, RecycleBin.Takes(@"\\server\share\telnes\app"), "a network drive's bin");
+        });
+
+        Test("everything else stays: another folder, a source tree, another program, one as new, a new one not in place", root =>
+        {
+            var target = Newer(root); var asked = new List<string>();
+            bool Ask(string p) { asked.Add(p); return true; }
+            var plain = Folder(root, "telnes copy", "app"); OldTelnes(plain); // (no "Install telnes.cmd": like a copy made by hand)
+            File.WriteAllText(Path.Combine(Folder(plain, "ui"), "index.html"), "");
+            var git = Download10(Path.Combine(root, "code", "telnes")); Folder(root, "code", ".git");
+            var project = Download10(Path.Combine(root, "code2", "telnes")); File.WriteAllText(Path.Combine(root, "code2", "x.csproj"), "");
+            var tree = Download10(Path.Combine(root, ".claude", "worktrees", "a", "telnes"));
+            var other = Download10(Path.Combine(root, "other")); File.WriteAllText(Path.Combine(other, "telnes.exe"), "another program");
+            Is(0, OldCopies.Remove(Copies(plain, git, project, tree, other), target, New, Ask), "removed");
+            var same = Download10(Path.Combine(root, "telnes same")); File.Copy(Path.Combine(target, "telnes.exe"), Path.Combine(same, "telnes.exe"), true);
+            Is(0, OldCopies.Remove(Copies(same), target, New, Ask), "one as new");
+            var old = Download10(Path.Combine(root, "telnes old"));
+            Is(0, OldCopies.Remove(Copies(old), target, "9.9.9", Ask), "the new one isn't the version it should be");
+            Is(0, OldCopies.Remove(Copies(old), Path.Combine(root, "nothing here"), New, Ask), "no new one in place");
+            Is(0, asked.Count, "asked to go");
+        });
+
+        Test("a stray project file in the temporary folder, or Downloads, doesn't keep an old copy", root =>
+        {
+            var stray = Path.Combine(Path.GetTempPath(), "telnes-test-" + Guid.NewGuid().ToString("N") + ".csproj");
+            File.WriteAllText(stray, "");
+            try { Is(1, OldCopies.Remove(Copies(Download10(Path.Combine(root, "telnes"))), Newer(root), New, Bin(root)), "removed"); }
+            finally { File.Delete(stray); }
+        });
+
+        Test("telnes.old and telnes.new beside the installed one are gone after installing", root =>
+        {
+            var target = Folder(root, "telnes");
+            File.WriteAllText(Path.Combine(Folder(root, "telnes.old"), "a.txt"), ""); File.WriteAllText(Path.Combine(Folder(root, "telnes.new"), "a.txt"), "");
+            using var payload = Download(root);
+            for (var i = 0; i < 2; i++) Installer.Install(payload, target, new Choices(), test: true, updating: false, Me, (_, _) => { });
+            Is(false, Directory.Exists(target + ".old") || Directory.Exists(target + ".new"), "left over");
+        });
+
+        Test("the Recycle Bin itself: a made-up folder is in it, and can be brought back", root =>
+        {
+            var folder = Folder(root, "telnes-test-bin"); File.WriteAllText(Path.Combine(folder, "a.txt"), "made up");
+            if (!RecycleBin.Takes(folder)) { Console.WriteLine("      (this PC's bin is off: not tried)"); return; }
+            Is(true, RecycleBin.Put(folder), "put there");
+            Is(false, Directory.Exists(folder), "still where it was");
+            // Its two entries in the bin: found by the made-up path written in one of them, and only those are taken out.
+            var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value;
+            var bin = Path.Combine(Path.GetPathRoot(folder), "$Recycle.Bin", sid);
+            var note = Directory.GetFiles(bin, "$I*").Single(f => System.Text.Encoding.Unicode.GetString(File.ReadAllBytes(f)).Contains(folder));
+            var kept = Path.Combine(bin, "$R" + Path.GetFileName(note).Substring(2));
+            Is("made up", File.ReadAllText(Path.Combine(kept, "a.txt")), "in the bin");
+            Directory.Delete(kept, true); File.Delete(note);
         });
 
         Console.WriteLine(failed == 0 ? "all fine" : failed + " failed");

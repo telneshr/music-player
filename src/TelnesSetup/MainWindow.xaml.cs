@@ -188,18 +188,19 @@ public partial class MainWindow : Window
         doneDesc.Text = webView2Problem != null
             ? L.T("{0} Run setup again later, or get it from Microsoft's WebView2 page.", L.T(webView2Problem))
             : L.T(choices.DesktopShortcut ? "You'll find it in the Start menu and on your desktop." : "You'll find it in the Start menu.");
-        ShowOldCopy(oldCopies);
+        ShowOldCopy(oldCopies, Installer.Removed);
         doneMain.Content = L.T("Open telnes");
         doneClose.Content = L.T("Close");
         doneMain.Tag = "open";
     }
 
     // The newest is named when there are several (one folder at a time: it says so again after the next setup).
-    void ShowOldCopy(System.Collections.Generic.List<OldCopies.Copy> copies)
+    void ShowOldCopy(System.Collections.Generic.List<OldCopies.Copy> copies, int removed)
     {
-        doneOld.Visibility = copies.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        doneOld.Visibility = copies.Count + removed > 0 ? Visibility.Visible : Visibility.Collapsed;
+        doneOld.Text = removed == 0 ? "" : removed == 1 ? L.T("Removed 1 older copy of telnes. It's in the Recycle Bin.") : L.T("Removed {0} older copies of telnes. They're in the Recycle Bin.", removed);
         if (copies.Count == 0) return;
-        doneOld.Text = L.T("An older telnes ({0}) is still in {1}. Opening or installing it again brings the old version back, so you can delete that folder. Your sign-in and settings are not in it.",
+        doneOld.Text += (removed > 0 ? "\n" : "") + L.T("An older telnes ({0}) is still in {1}. Opening or installing it again brings the old version back, so you can delete that folder. Your sign-in and settings are not in it.",
             copies[0].Version, copies[0].Folder);
     }
 
@@ -323,7 +324,8 @@ public partial class MainWindow : Window
         {
             case "working": workTitle.Text = L.T("Installing telnes"); langBtn.Visibility = Visibility.Collapsed; Show(working); SetProgress(0.58, "Unpacking telnes"); break;
             case "done": Show(finished); SetDone(true); break;
-            case "old": Show(finished); SetDone(true); ShowOldCopy([new OldCopies.Copy(@"C:\Users\Ana\Downloads\telnes-windows-x64\telnes\app", "1.0.0")]); break;
+            case "old": Show(finished); SetDone(true); ShowOldCopy([new OldCopies.Copy(@"C:\Users\Ana\Downloads\telnes-windows-x64\telnes\app", "1.0.0")], 0); break;
+            case "removed": Show(finished); SetDone(true); ShowOldCopy([], 1); break;
             case "fail": Fail(L.T("telnes couldn't be installed"), L.T("{0} Nothing was changed: the telnes you had still works.", L.T("A file of telnes was still in use.")), true); break;
             case "remove": Show(remove); break;
         }

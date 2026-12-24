@@ -10,7 +10,8 @@ namespace TelnesSetup;
 /// <summary>An older telnes in another folder. telnes 1.0 was a zip: it also runs straight from the folder it was
 /// unpacked to, and a taskbar pin or a shortcut made there kept opening it after setup had installed the new one
 /// (a friend's PC, 2026-12-24). Its "Install telnes.cmd" also puts 1.0 back in the place of the new one. So the
-/// shortcuts are led to the telnes just installed, and setup says where the old copy lies. It never deletes it.</summary>
+/// shortcuts are led to the telnes just installed, the unpacked download goes to the Recycle Bin (Remove), and of any
+/// other old copy setup says where it lies.</summary>
 static class OldCopies
 {
     public sealed class Copy(string folder, string version)
@@ -20,7 +21,7 @@ static class OldCopies
     }
 
     /// <summary>The version of this telnes.exe, when it is telnes and older than `than`; else null. A copy in the
-    /// folder it was built in is the developer's.</summary>
+    /// folder it was built in, or anywhere in a source tree, is the developer's.</summary>
     public static string? OlderVersion(string exe, string than)
     {
         try
@@ -30,9 +31,65 @@ static class OldCopies
             var info = FileVersionInfo.GetVersionInfo(exe);
             if (info.ProductName != "telnes") return null;
             var text = (info.ProductVersion ?? "").Split('+')[0];
-            return Version.TryParse(text, out var v) && Version.TryParse(than, out var mine) && v < mine ? text : null;
+            return Version.TryParse(text, out var v) && Version.TryParse(than, out var mine) && v < mine && !InSourceTree(Path.GetDirectoryName(Path.GetFullPath(exe))!) ? text : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
+    }
+
+    static bool InSourceTree(string folder)
+    {
+        if ((folder + "\\").IndexOf(@"\.claude\worktrees\", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        // (A stray project file in a folder everything lies in, like Downloads, doesn't make it all a source tree.)
+        string[] broad = [.. DownloadPlaces(), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Path.GetTempPath()];
+        for (var d = new DirectoryInfo(folder); d?.Parent != null; d = d.Parent)
+        {
+            if (broad.Any(b => b.Length > 0 && SameFolder(b, d.FullName))) continue;
+            var git = Path.Combine(d.FullName, ".git");
+            if (Directory.Exists(git) || File.Exists(git) || Safe(() => Directory.GetFiles(d.FullName, "*.csproj")).Length > 0) return true;
+        }
+        return false;
+    }
+
+    // What the 1.0 download held beside its "app" folder.
+    static readonly string[] Beside = ["Install telnes.cmd", "Uninstall telnes.cmd", "install.ps1"];
+
+    /// <summary>Whether this folder is the "app" of an unpacked 1.0 download, and nothing else.</summary>
+    static bool IsDownload(string app, string target, string version)
+    {
+        var info = new DirectoryInfo(app);
+        return string.Equals(info.Name, "app", StringComparison.OrdinalIgnoreCase) && info.Parent != null
+            && (info.Attributes & FileAttributes.ReparsePoint) == 0
+            && File.Exists(Path.Combine(app, "ui", "index.html")) && File.Exists(Path.Combine(info.Parent.FullName, Beside[0]))
+            && OlderVersion(Path.Combine(app, "telnes.exe"), version) != null
+            && !(Path.GetFullPath(target).TrimEnd('\\') + "\\").StartsWith(info.FullName.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Takes the unpacked 1.0 downloads among these off the PC, once the new telnes stands in target. Only what
+    /// the download held, and only by `recycle` (to the Recycle Bin; false when it can't): what can't go stays, and
+    /// stays in the list. Never fails.</summary>
+    /// <returns>How many went.</returns>
+    public static int Remove(List<Copy> copies, string target, string version, Func<string, bool> recycle)
+    {
+        var gone = 0;
+        if (version.Length == 0 || Installer.InstalledVersion(target) != version) return gone;
+        foreach (var copy in copies.ToArray())
+        {
+            try
+            {
+                if (!IsDownload(copy.Folder, target, version)) continue;
+                var top = Path.GetDirectoryName(Path.GetFullPath(copy.Folder).TrimEnd('\\'))!;
+                if (!recycle(copy.Folder)) continue;
+                copies.Remove(copy);
+                gone++;
+                foreach (var file in Beside.Select(n => Path.Combine(top, n)))
+                    if (File.Exists(file) && File.ReadAllText(file).Contains("telnes")) recycle(file); // (another program's install.ps1 can lie there)
+                // The folders it was unpacked to, when nothing is left in them. (Never one like Downloads.)
+                for (var d = new DirectoryInfo(top); d != null && d.Name.IndexOf("telnes", StringComparison.OrdinalIgnoreCase) >= 0
+                     && !d.EnumerateFileSystemInfos().Any(); d = d.Parent) d.Delete();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException) { }
+        }
+        return gone;
     }
 
     static bool SameFolder(string a, string b) =>
