@@ -41,6 +41,6 @@
 .bkwait { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 0 24px; color: var(--muted); }
 .bkwait .emptydots { animation: bkwait 1.4s ease-in-out infinite; }
 @keyframes bkwait { 50% { opacity: .3; } }
-#backupFoot { justify-content: flex-end; margin-top: 16px; }
+#backupFoot { justify-content: flex-end; margin-top: 4px; }
 #backupFoot:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { .bkwait .emptydots { animation: none; } .bkway { transition: none; } }

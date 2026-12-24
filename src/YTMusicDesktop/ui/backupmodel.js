@@ -48,7 +48,7 @@ const BackupModel = (() => {
     ...Object.fromEntries(['theme', 'followCover', 'wordColour', 'room', 'barStyle', 'playingScreen', 'bigBoth', 'visStyle', 'videoVis',
       'blobPlace', 'smallVis', 'eq', 'animatedCovers', 'homeCovers', 'homeRows', 'ownMix', 'newSongs', 'listSort', 'plSort',
       'checkStyle', 'letterEffect', 'latinLetters', 'lineByLine', 'speakerColours', 'showTranslations', 'translateTo', 'offsetMs',
-      'aiAuto', 'aiModel', 'aiFirst', 'spotifyFirst', 'spotifyAutoLike', 'spotifyCovers', 'statsOn', 'stopTimeOn', 'setLayout',
+      'aiAuto', 'aiModel', 'aiFirst', 'spotifyFirst', 'spotifyAutoLike', 'spotifyCovers', 'statsOn', 'stopTimeOn', 'wrappedOnHome', 'setLayout',
       'setLayoutsFound', 'setPreviewHidden', 'mainList'].map((k) => [k, 'set'])),
     hiddenPlaylists: 'list', homeHidden: 'list', pinnedLists: 'list',
     // made here
@@ -56,7 +56,7 @@ const BackupModel = (() => {
     // left out
     ytTwins: { out: 'found again by itself' }, songRadios: { out: 'found again by itself' }, newSongsFound: { out: 'found again every day' },
     homeSpotify: { out: 'read again from Spotify' }, homeSpotifyRows: { out: 'read again from Spotify' }, spotifySaveLists: { out: 'read again from Spotify' },
-    homeRecent: { out: 'fills by itself' }, openedLately: { out: 'fills by itself' }, recentSearches: { out: 'fills by itself' }, lastSong: { out: 'about this moment' },
+    homeRecent: { out: 'fills by itself' }, openedLately: { out: 'fills by itself' }, recentSearches: { out: 'fills by itself' }, lastSong: { out: 'about this moment' }, heardBefore: { out: 'about this moment' }, pinsEarly: { out: 'about this moment' },
     telnesDeFillDone: { out: 'a job done once' }, telnesDeFillTried: { out: 'a job done once' },
   };
   // ---------- 2. the lyrics store ----------
