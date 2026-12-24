@@ -507,7 +507,7 @@
     return n / (A.size + B.size - n) < 0.3;
   }
 
-  // ../../../../lyrics/node_modules/js-yaml/dist/js-yaml.mjs
+  // node_modules/js-yaml/dist/js-yaml.mjs
   var NOT_RESOLVED = /* @__PURE__ */ Symbol("NOT_RESOLVED");
   function defineScalarTag(tagName, options) {
     return {
@@ -7796,7 +7796,7 @@ ${JSON.stringify(lines)}` }] }],
     autoSharedTiming() {
       const key = this.key, s = this.showing;
       if (!key || !s || this.model.kind !== "synced" && this.model.kind !== "plain" || s.mine || s.yourWords || s.aiWritten) return;
-      if (this.ownTimingMade(key) !== null || this.store.get(this.yourKey(key)) || this.store.get(this.pickKey(key)) || this.timing) return;
+      if (this.ownTimingMade(key) !== null || this.store.get(this.yourKey(key)) || this.store.get(this.pickKey(key)) || this.checkedSource(key) || this.timing) return;
       const tried = (k) => (this.sharedTried.get(k) ?? 0) > this.now();
       const base = this.timingBase(), byName = this.media.duration > 0 && !tried(key), byId = !!base && !tried(key + "|" + base.id);
       if (!byName && !byId) return;
@@ -7806,7 +7806,7 @@ ${JSON.stringify(lines)}` }] }],
       };
       until(Infinity);
       const again = () => until(this.now() + SHARED_AGAIN_MS);
-      this.getSharedTiming(byName).then((r) => {
+      this.getSharedTiming(byName, true).then((r) => {
         if (r === "failed") again();
       }, again);
     }
@@ -7817,12 +7817,12 @@ ${JSON.stringify(lines)}` }] }],
     /** Fetches telnes.de's timing for the LRCLIB upload, and keeps and shows it as this song's own timing,
      *  only if it was made for exactly the words LRCLIB has. With "byName", when there's none for the upload at
      *  hand (or none at hand): the one telnes.de has for this song, with the upload it was made on, if the song
-     *  it was timed for is as long as this one. */
-    async getSharedTiming(byName = false) {
+     *  it was timed for is as long as this one. "quietly": nobody asked for it, so a t✓ mark also keeps it away. */
+    async getSharedTiming(byName = false, quietly = false) {
       const key = this.key, { title, artist, duration } = this.media;
       let base = this.timingBase();
       if (!key || this.timing || this.ownTimingMade(key) === "hand" || !base && !byName) return "none";
-      const made = this.ownTimingMade(key), picked = this.store.get(this.pickKey(key));
+      const made = this.ownTimingMade(key), picked = this.store.get(this.pickKey(key)), words = () => this.store.get(this.yourKey(key))?.at, given = words();
       let got = base ? await sharedTiming(this.siteFetch, base) : "none";
       if (byName && (got === "none" || got === "mismatch") && this.key === key) {
         const id = await sharedUpload(this.siteFetch, title, artist);
@@ -7830,7 +7830,8 @@ ${JSON.stringify(lines)}` }] }],
         else if (id && !(base && Number(base.id) === id) && this.key === key) {
           const other = await this.uploadById(id, new AbortController().signal);
           const its = other ? await sharedTiming(this.siteFetch, other) : "none";
-          if (other && typeof its !== "string" && its.f.length > 0 && duration > 0 && Math.abs(its.f.length - duration) <= SHARED_LENGTH_S) {
+          if (!other || its === "failed") got = "failed";
+          else if (typeof its !== "string" && its.f.length > 0 && duration > 0 && Math.abs(its.f.length - duration) <= SHARED_LENGTH_S) {
             base = other;
             got = its;
           }
@@ -7838,7 +7839,7 @@ ${JSON.stringify(lines)}` }] }],
       }
       if (typeof got === "string" || !base) return typeof got === "string" ? got : "none";
       if (this.key !== key || this.timing) return "failed";
-      if (this.ownTimingMade(key) !== made || !picked && this.store.get(this.pickKey(key))) return "none";
+      if (this.ownTimingMade(key) !== made || !picked && this.store.get(this.pickKey(key)) || words() !== given || quietly && (this.checkedSource(key) || this.showing?.aiWritten)) return "none";
       const r = applyTiming(base, got.f);
       if (!r) return "mismatch";
       this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(got.f), r, checked: true });
@@ -9270,8 +9271,8 @@ ${JSON.stringify(lines)}` }] }],
       }).then(async (r) => l = !r && !failed && timedId > 0 ? await this.uploadById(timedId, signal) : r);
       const dur = () => this.media.duration;
       const curated = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur());
-      const checked = this.checkedSource(key);
-      const liked = () => checked && [u, a, d, h, l].find((r) => r && sourceOf(r) === checked && !r.unison?.guest && chooseLyrics(r, null, dur()) && !(r === l && otherSongsWords(r, [u, a, d, h]))) || null;
+      const marked = () => this.checkedSource(key);
+      const liked = () => marked() && [u, a, d, h, l].find((r) => r && sourceOf(r) === marked() && !r.unison?.guest && chooseLyrics(r, null, dur()) && !(r === l && otherSongsWords(r, [u, a, d, h]))) || null;
       const best = () => {
         const b = liked() || chooseLyrics(curated(), l, dur());
         return b !== liked() && otherSongsWords(b, [u, a, d, h]) ? curated() || b : b;
@@ -9292,9 +9293,9 @@ ${JSON.stringify(lines)}` }] }],
         offer();
       });
       const replaceIfBetter = (late) => {
-        if (signal.aborted || this.key !== key || this.ownPick || this.showing && this.showing.mine || !late || job.only) return;
+        if (signal.aborted || this.key !== key || this.ownPick || this.showing && (this.showing.mine || this.showing.yourWords || this.showing.aiWritten) || !late || job.only) return;
         if (late !== liked()) {
-          if (checked && this.showing && sourceOf(this.showing) === checked) return;
+          if (this.showing && sourceOf(this.showing) === marked()) return;
           if (chooseLyrics(late, this.showing, dur()) !== late && !otherSongsWords(this.showing, [late])) return;
         }
         this.showing = late;
@@ -9331,7 +9332,7 @@ ${JSON.stringify(lines)}` }] }],
             l === void 0 ? FIRST_LRCLIB : Infinity
           );
           const b = best(), heard = { Unison: u, "Better Lyrics": a, "lrc.red": d, "AMLL TTML DB": h, LRCLIB: l };
-          const toCome = !!checked && heard[checked] === void 0;
+          const checked = marked(), toCome = !!checked && heard[checked] === void 0;
           if (liked() || !toCome && (couldBeat === Infinity || b && rankOf(b) < couldBeat)) {
             if (grace) clearTimeout(grace);
             resolve();
@@ -9343,7 +9344,7 @@ ${JSON.stringify(lines)}` }] }],
       if (a === void 0) void fromApi.then(replaceIfBetter);
       if (d === void 0) void fromRed.then(replaceIfBetter);
       if (h === void 0) void fromAmll.then(replaceIfBetter);
-      if (l === void 0 && checked === "LRCLIB") void fromLrclib.then(replaceIfBetter);
+      if (l === void 0 && marked() === "LRCLIB") void fromLrclib.then(replaceIfBetter);
       const chosen = best();
       if (failed && !chosen) throw failure;
       return chosen;

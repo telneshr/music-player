@@ -228,3 +228,21 @@ test('marked for a source that doesn\'t have the song any more: the ranking deci
   storage.setItem('yl1:review:' + e.key, JSON.stringify({ v: 2, source: 'Unison', score: 8, notes: [], explicit: null, at: 1 }));
   await until(() => e.shownSource() === 'AMLL TTML DB');
 });
+
+test('a late answer never takes the place of lyrics the person gave, or of a source marked t✓ meanwhile', async () => {
+  const own = engineWith().e;
+  own.setTrack({ ...track, duration: 0 });
+  await until(() => own.shownSource() === 'LRCLIB' && !own.gathering);
+  assert.equal(own.saveYourWords('[00:02.00]Paper boats on the river\n[00:06.00]drift away'), true);
+  own.setTrack({ ...track, duration: 100 }); // (AMLL is asked now)
+  await until(() => sources(own).includes('AMLL TTML DB'));
+  assert.equal(own.shownSource(), 'Your lyrics');
+
+  const marked = engineWith().e;
+  marked.setTrack({ ...track, duration: 0 });
+  await until(() => marked.shownSource() === 'LRCLIB' && !marked.gathering);
+  marked.setReview({ score: 0, notes: [], explicit: null });
+  marked.setTrack({ ...track, duration: 100 });
+  await until(() => sources(marked).includes('AMLL TTML DB'));
+  assert.equal(marked.shownSource(), 'LRCLIB');
+});

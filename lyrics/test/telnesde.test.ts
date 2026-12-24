@@ -359,7 +359,7 @@ test('Send to telnes.de: a checked instrumental goes too, marked instrumental', 
 });
 
 // LRCLIB gives this PC another upload (222) than the one timed on telnes.de (123456).
-function otherUpload(o: { title?: string; artists?: string; length?: number; found?: LrcRecord[]; timed?: boolean } = {}) {
+function otherUpload(o: { title?: string; artists?: string; length?: number; found?: LrcRecord[]; timed?: boolean; down?: boolean } = {}) {
   const asked: string[] = [];
   const another: LrcRecord = { ...upload, id: 222, syncedLyrics: '[00:02.00]Paper boats on a river\n[00:09.00]', plainLyrics: 'Paper boats on a river' };
   const fetch = (async (url: string) => {
@@ -367,6 +367,7 @@ function otherUpload(o: { title?: string; artists?: string; length?: number; fou
     if (url.startsWith(TELNES_DE)) {
       asked.push(url.slice(TELNES_DE.length));
       if (url.includes('/api/search')) return say(200, [{ title: o.title ?? 'Paper Boats', artists: o.artists ?? 'Demo Band, Guest', lrclib: 123456, timed: o.timed ?? true }]);
+      if (o.down && url.endsWith('/123456')) return say(500, 'down');
       return url.endsWith('/123456') ? say(200, formatTiming(timing({ length: o.length ?? 30 }))) : say(404, 'none');
     }
     if (/lrclib\.net\/api\/get\/123456/.test(url)) return fakeResponse({ status: 200, body: upload });
@@ -404,6 +405,61 @@ test('found by name only for the same song: not another length, version, artist 
     assert.equal(e.model.mine, undefined, JSON.stringify(o));
     assert.equal(e.ownTimingMade(e.key), null);
   }
+});
+
+test('a song marked t✓ isn\'t given telnes.de\'s timing by itself, not even when it\'s marked while telnes.de is asked', async () => {
+  const asked: { url: string; key: string | undefined }[] = [];
+  const mark = { score: 0, notes: [], explicit: null };
+  const e = engine({ status: 200, body: formatTiming(timing()) }, asked);
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  e.setReview(mark);
+  e.autoSharedTiming();
+  await pause();
+  assert.equal(asked.length, 0);
+  assert.equal(e.ownTimingMade(e.key), null);
+  // Asked for by the person, it still comes.
+  assert.equal(await e.getSharedTiming(), 'ok');
+
+  const late = engine({ status: 200, body: formatTiming(timing()) });
+  late.setTrack(song);
+  await until(() => late.model.kind === 'synced');
+  late.autoSharedTiming();
+  late.setReview(mark); // (before the answer is in)
+  await pause();
+  assert.equal(late.ownTimingMade(late.key), null);
+  assert.equal(late.review()!.current, true);
+});
+
+test('lyrics the person gave while telnes.de was being asked stay', async () => {
+  const e = engine({ status: 200, body: formatTiming(timing()) });
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  e.autoSharedTiming();
+  assert.equal(e.saveYourWords('Paper boats on the river\ndrift far away'), true);
+  await pause();
+  assert.equal(e.shownSource(), 'Your lyrics');
+  assert.equal(e.ownTimingMade(e.key), null);
+});
+
+test('found by name, but the second question got no answer: asked again later', async () => {
+  const o = { down: true }, { e, asked } = otherUpload(o);
+  let now = Date.now();
+  (e as unknown as { now: () => number }).now = () => now;
+  e.setTrack(song);
+  await until(() => e.model.kind === 'synced');
+  e.autoSharedTiming();
+  await until(() => asked.length === 3);
+  await pause();
+  assert.equal(e.model.mine, undefined);
+  const before = asked.length;
+  o.down = false;
+  e.autoSharedTiming();
+  await pause();
+  assert.equal(asked.length, before); // (not at once)
+  now += 6 * 60000;
+  e.autoSharedTiming();
+  await until(() => e.model.mine === 123456);
 });
 
 test('the same song under another spelling', () => {

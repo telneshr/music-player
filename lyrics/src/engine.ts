@@ -1059,26 +1059,26 @@ export class LyricsEngine implements LyricsHost {
     const key = this.key, s = this.showing;
     // (plain lyrics too: a song LRCLIB has only untimed words for is where a timing from the site helps most)
     if (!key || !s || (this.model.kind !== 'synced' && this.model.kind !== 'plain') || s.mine || s.yourWords || s.aiWritten) return;
-    if (this.ownTimingMade(key) !== null || this.store.get(this.yourKey(key)) || this.store.get(this.pickKey(key)) || this.timing) return;
+    if (this.ownTimingMade(key) !== null || this.store.get(this.yourKey(key)) || this.store.get(this.pickKey(key)) || this.checkedSource(key) || this.timing) return; // (marked t✓: looked at and chosen)
     const tried = (k: string) => (this.sharedTried.get(k) ?? 0) > this.now();
     const base = this.timingBase(), byName = this.media.duration > 0 && !tried(key), byId = !!base && !tried(key + '|' + base.id);
     if (!byName && !byId) return;
     const until = (at: number) => { if (byName) this.sharedTried.set(key, at); if (base) this.sharedTried.set(key + '|' + base.id, at); };
     until(Infinity);
     const again = () => until(this.now() + SHARED_AGAIN_MS);
-    this.getSharedTiming(byName).then((r) => { if (r === 'failed') again(); }, again);
+    this.getSharedTiming(byName, true).then((r) => { if (r === 'failed') again(); }, again);
   }
   /** Can a timing be fetched from telnes.de for LRCLIB's upload at hand (and there's no timing by hand)? */
   canGetSharedTiming(): boolean { return !!this.key && !this.timing && !!this.timingBase() && this.ownTimingMade(this.key) !== 'hand'; }
   /** Fetches telnes.de's timing for the LRCLIB upload, and keeps and shows it as this song's own timing,
    *  only if it was made for exactly the words LRCLIB has. With "byName", when there's none for the upload at
    *  hand (or none at hand): the one telnes.de has for this song, with the upload it was made on, if the song
-   *  it was timed for is as long as this one. */
-  async getSharedTiming(byName = false): Promise<'ok' | 'none' | 'mismatch' | 'failed'> {
+   *  it was timed for is as long as this one. "quietly": nobody asked for it, so a t✓ mark also keeps it away. */
+  async getSharedTiming(byName = false, quietly = false): Promise<'ok' | 'none' | 'mismatch' | 'failed'> {
     const key = this.key, { title, artist, duration } = this.media;
     let base = this.timingBase();
     if (!key || this.timing || this.ownTimingMade(key) === 'hand' || (!base && !byName)) return 'none';
-    const made = this.ownTimingMade(key), picked = this.store.get(this.pickKey(key));
+    const made = this.ownTimingMade(key), picked = this.store.get(this.pickKey(key)), words = () => this.store.get<YourWordsEntry>(this.yourKey(key))?.at, given = words();
     let got: SharedTiming = base ? await sharedTiming(this.siteFetch, base) : 'none';
     if (byName && (got === 'none' || got === 'mismatch') && this.key === key) {
       const id = await sharedUpload(this.siteFetch, title, artist);
@@ -1086,13 +1086,14 @@ export class LyricsEngine implements LyricsHost {
       else if (id && !(base && Number(base.id) === id) && this.key === key) {
         const other = await this.uploadById(id, new AbortController().signal);
         const its: SharedTiming = other ? await sharedTiming(this.siteFetch, other) : 'none';
-        if (other && typeof its !== 'string' && its.f.length > 0 && duration > 0 && Math.abs(its.f.length - duration) <= SHARED_LENGTH_S) { base = other; got = its; }
+        if (!other || its === 'failed') got = 'failed'; // (telnes.de names it, so no answer isn't "none there" either)
+        else if (typeof its !== 'string' && its.f.length > 0 && duration > 0 && Math.abs(its.f.length - duration) <= SHARED_LENGTH_S) { base = other; got = its; }
       }
     }
     if (typeof got === 'string' || !base) return typeof got === 'string' ? got : 'none';
     if (this.key !== key || this.timing) return 'failed';
     // (Made or picked here while telnes.de was being asked: that stays.)
-    if (this.ownTimingMade(key) !== made || (!picked && this.store.get(this.pickKey(key)))) return 'none';
+    if (this.ownTimingMade(key) !== made || (!picked && this.store.get(this.pickKey(key))) || words() !== given || (quietly && (this.checkedSource(key) || this.showing?.aiWritten))) return 'none';
     const r = applyTiming(base, got.f);
     if (!r) return 'mismatch';
     // (checked: it was approved on telnes.de, so it's telnes sync here too)
@@ -2410,8 +2411,9 @@ export class LyricsEngine implements LyricsHost {
       .then(async (r) => (l = !r && !failed && timedId > 0 ? await this.uploadById(timedId, signal) : r));
     const dur = () => this.media.duration;
     const curated = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur());
-    const checked = this.checkedSource(key);
-    const liked = () => (checked && [u, a, d, h, l].find((r) => r && sourceOf(r) === checked && !r.unison?.guest
+    // (Read each time: it can be marked while the sources still answer.)
+    const marked = () => this.checkedSource(key);
+    const liked = () => (marked() && [u, a, d, h, l].find((r) => r && sourceOf(r) === marked() && !r.unison?.guest
       && chooseLyrics(r, null, dur()) && !(r === l && otherSongsWords(r, [u, a, d, h])))) || null;
     const best = () => { const b = liked() || chooseLyrics(curated(), l, dur()); return b !== liked() && otherSongsWords(b, [u, a, d, h]) ? curated() || b : b; };
     const all = [fromUnison, fromApi, fromRed, fromAmll, fromLrclib];
@@ -2425,9 +2427,9 @@ export class LyricsEngine implements LyricsHost {
     for (const heard of all) void heard.then(offer, () => {});
     void Promise.allSettled(all).then(() => { if (signal.aborted || this.key !== key) return; this.gathering = false; offer(); });
     const replaceIfBetter = (late: LrcRecord | null) => {
-      if (signal.aborted || this.key !== key || this.ownPick || (this.showing && this.showing.mine) || !late || job.only) return;
+      if (signal.aborted || this.key !== key || this.ownPick || (this.showing && (this.showing.mine || this.showing.yourWords || this.showing.aiWritten)) || !late || job.only) return;
       if (late !== liked()) {
-        if (checked && this.showing && sourceOf(this.showing) === checked) return;
+        if (this.showing && sourceOf(this.showing) === marked()) return;
         // (A late source also replaces LRCLIB lyrics that turn out to be another song's.)
         if (chooseLyrics(late, this.showing, dur()) !== late && !otherSongsWords(this.showing, [late])) return;
       }
@@ -2455,7 +2457,7 @@ export class LyricsEngine implements LyricsHost {
         const couldBeat = Math.min(u === undefined ? 0 : Infinity, a === undefined ? FIRST_API : Infinity,
           d === undefined ? FIRST_LRCRED : Infinity, h === undefined ? FIRST_AMLL : Infinity, l === undefined ? FIRST_LRCLIB : Infinity);
         const b = best(), heard: Record<string, unknown> = { Unison: u, 'Better Lyrics': a, 'lrc.red': d, 'AMLL TTML DB': h, LRCLIB: l };
-        const toCome = !!checked && heard[checked] === undefined; // (the marked source hasn't answered yet: it gets the same moment)
+        const checked = marked(), toCome = !!checked && heard[checked] === undefined; // (the marked source hasn't answered yet: it gets the same moment)
         if (liked() || (!toCome && (couldBeat === Infinity || (b && rankOf(b) < couldBeat)))) { if (grace) clearTimeout(grace); resolve(); }
         else if ((l !== undefined || (toCome && b)) && !grace) grace = setTimeout(resolve, UNISON_GRACE_MS);
       };
@@ -2465,7 +2467,7 @@ export class LyricsEngine implements LyricsHost {
     if (a === undefined) void fromApi.then(replaceIfBetter);
     if (d === undefined) void fromRed.then(replaceIfBetter);
     if (h === undefined) void fromAmll.then(replaceIfBetter);
-    if (l === undefined && checked === 'LRCLIB') void fromLrclib.then(replaceIfBetter);
+    if (l === undefined && marked() === 'LRCLIB') void fromLrclib.then(replaceIfBetter);
     const chosen = best();
     if (failed && !chosen) throw failure;
     return chosen;
