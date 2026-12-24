@@ -14,7 +14,7 @@ const BackupWords = (() => {
   ]);
   /** What a restore changes, from its plan. */
   const changes = (s) => rows([
-    ['Lyrics and timings added', s.timings], ['Lyrics and timings replaced', s.renewed], ['Scores and notes', s.scores], ['Singers and music marked', s.marks],
+    ['Lyrics and timings added', s.timings], ['Lyrics and timings replaced', s.renewed], ['Scores and notes', s.scores], ['Marks and choices for songs', s.marks],
     ['Translations of lyrics', s.translations], ['Mixed playlists added', s.mixes], ['Songs added to mixed playlists', s.mixSongs], ['Playlist links with Spotify', s.links],
     ['Playlist covers', s.covers], ['Days of stats', s.days], ['Settings', s.settings], ['Lyrics sent to LRCLIB', s.uploads], ['Taken away', s.gone],
   ]);

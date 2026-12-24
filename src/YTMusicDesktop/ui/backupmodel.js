@@ -209,7 +209,7 @@ const BackupModel = (() => {
       translations: Object.keys(data.lyrics).filter((k) => k.startsWith('tr:') && !data.lyrics[k].same).length,
       mixes: (data.things.mixes || []).filter(mixOk).length, links: (data.things.plLinks || []).filter(linkOk).length,
       covers: Object.keys(data.things.covers || {}).length, songs: Object.keys(stats.songs).length, days: dates.length, since: dates[0] || '',
-      settings: Object.keys(data.things).filter((k) => THINGS[k] === 'set').length,
+      settings: Object.keys(data.things).filter((k) => THINGS[k] === 'set' || THINGS[k] === 'list').length + Object.keys(data.plain).length + ['discord', 'drawing'].filter((k) => data.pc[k]).length,
     };
   }
   /** How much work it holds, to tell a full backup from one of an emptied telnes. */

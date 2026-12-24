@@ -53,7 +53,7 @@
     'Mixed playlists': 'Miješane playliste', 'Playlist links with Spotify': 'Veze playlista sa Spotifyjem', 'Playlist covers': 'Naslovnice playlista',
     'Songs in your stats': 'Pjesme u statistici', 'Stats since': 'Statistika od',
     'Lyrics and timings added': 'Dodani tekstovi i sinkronizacije', 'Lyrics and timings replaced': 'Zamijenjeni tekstovi i sinkronizacije', 'Scores and notes': 'Ocjene i bilješke',
-    'Singers and music marked': 'Označeni pjevači i glazba', 'Mixed playlists added': 'Dodane miješane playliste', 'Songs added to mixed playlists': 'Pjesme dodane u miješane playliste',
+    'Marks and choices for songs': 'Oznake i odabiri za pjesme', 'Mixed playlists added': 'Dodane miješane playliste', 'Songs added to mixed playlists': 'Pjesme dodane u miješane playliste',
     'Days of stats': 'Dani statistike', 'Lyrics sent to LRCLIB': 'Tekstovi poslani na LRCLIB', 'Taken away': 'Uklanja se',
 
     // what went wrong

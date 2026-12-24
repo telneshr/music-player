@@ -1,5 +1,9 @@
 /* Settings › Backup, and the window that restores one (backup.js). */
-#backupDialog { width: min(560px, calc(100vw - 48px)); }
+/* (Its body scrolls, so the buttons are always in sight.) */
+#backupDialog { width: min(680px, calc(100vw - 48px)); overflow: clip; }
+#backupDialog[open] { display: flex; flex-direction: column; }
+#backupDialog > :is(h2, .editbtns) { flex: none; }
+#backupBody { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; margin: 0 -16px; padding: 0 16px 4px; }
 #backupDialog:focus-visible { outline: none; }
 .bklast { font-size: 13px; line-height: 1.45; color: var(--text-2); }
 .bklast.errortext { margin: 0; min-height: 0; color: #ff9a9a; }
@@ -17,10 +21,13 @@
 .bkcopy:disabled { opacity: .5; cursor: default; }
 .bkcopy .bkname { font-variant-numeric: tabular-nums; }
 
-.bkrows { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; margin: 0; font-size: 14px; line-height: 1.5; }
+.bkrows { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 4px 12px; margin: 0; font-size: 14px; line-height: 1.5; }
+/* (Two pairs side by side: some air between them.) */
+.bkrows dt:nth-of-type(even) { padding-left: 20px; }
 .bkrows dt { color: var(--text-2); }
 .bkrows dd { margin: 0; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
-.bkholds { margin-top: 12px; }
+@media (max-width: 640px) { .bkrows { grid-template-columns: minmax(0, 1fr) auto; } .bkrows dt:nth-of-type(even) { padding-left: 0; } }
+.bkholds { margin-top: 8px; }
 .bkholds summary { padding: 8px 0; border-radius: 6px; font-weight: 700; cursor: pointer; }
 .bkholds summary:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .bkholds .bkrows { padding: 12px 16px; border-radius: 10px; background: var(--raise); }
@@ -34,6 +41,6 @@
 .bkwait { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 0 24px; color: var(--muted); }
 .bkwait .emptydots { animation: bkwait 1.4s ease-in-out infinite; }
 @keyframes bkwait { 50% { opacity: .3; } }
-#backupFoot { justify-content: flex-end; }
+#backupFoot { justify-content: flex-end; margin-top: 16px; }
 #backupFoot:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { .bkwait .emptydots { animation: none; } .bkway { transition: none; } }
