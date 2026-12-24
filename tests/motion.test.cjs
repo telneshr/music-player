@@ -13,7 +13,7 @@ const MOVES = new Set(['opacity', 'translate', 'scale', 'transform', 'offset']);
 
 // A page with just enough in it: elements in a column, 56 px each.
 function page({ reduced = false, hidden = false } = {}) {
-  const started = [], listeners = {}, media = { matches: reduced, addEventListener(_, f) { media.changed = f; } };
+  const later = [], started = [], listeners = {}, media = { matches: reduced, addEventListener(_, f) { media.changed = f; } };
   const classes = () => { const set = new Set(); return { set, toggle: (c, v = !set.has(c)) => { if (v) set.add(c); else set.delete(c); }, add: (c) => set.add(c), contains: (c) => set.has(c) }; };
   class El {
     constructor(name = '', art = '') { Object.assign(this, { name, src: art, currentSrc: art, style: {}, attrs: {}, classList: classes(), kids: [], hidden: false, complete: true, naturalWidth: 544, offsetWidth: 100, y: null }); }
@@ -41,9 +41,9 @@ function page({ reduced = false, hidden = false } = {}) {
     hidden, documentElement: root, body, addEventListener(type, f) { listeners[type] = f; },
     elementFromPoint: () => document.front, querySelectorAll: (s) => (s === '.ambientold' ? body.kids.filter((e) => e.classList.contains('ambientold')) : document.named || []),
   };
-  const context = vm.createContext({ document, matchMedia: () => media, Image: El, getComputedStyle: () => ({}), innerHeight: 700, CrateModel: { spotifyArt: (u) => /scdn\.co/.test(u) } });
+  const context = vm.createContext({ document, matchMedia: () => media, Image: El, setTimeout: (f) => { later.push(f); }, getComputedStyle: () => ({}), innerHeight: 700, CrateModel: { spotifyArt: (u) => /scdn\.co/.test(u) } });
   vm.runInContext(read('motion.js') + '\nthis.Motion = Motion;', context);
-  return { Motion: context.Motion, El, started, root, body, document, media, hide(v) { document.hidden = v; listeners.visibilitychange(); } };
+  return { Motion: context.Motion, El, started, later, root, body, document, media, hide(v) { document.hidden = v; listeners.visibilitychange(); } };
 }
 const column = (p, names) => { const list = new p.El('list'); list.append(...[...names].map((n) => { const e = new p.El(n); e.moveKey = n; return e; })); return list; };
 const names = (list) => list.kids.map((k) => k.name).join('');
@@ -129,7 +129,7 @@ test('a list: rows go from where they were to where they belong, new ones fade i
 test('a list: a row that comes from far away fades in, and only rows in sight are moved', () => {
   const p = page(), list = column(p, Array.from({ length: 500 }, (_, i) => 'r' + i));
   p.Motion.list(() => list.children, () => list.append(list.kids[0]));
-  assert.ok(p.started.length <= 14, String(p.started.length));
+  assert.ok(p.started.length <= 18, String(p.started.length));
   p.started.length = 0;
   p.Motion.list(() => list.children, () => list.kids[0].before(list.kids[9]));
   const first = p.started.find((a) => a.el === list.kids[0]);
@@ -143,6 +143,21 @@ test('a list on a screen that isn\'t showing only changes', () => {
   assert.equal(p.started.length, 0);
 });
 
+test('the old cover waits for the new picture, but not for ever, and leaves with the screen', () => {
+  const setUp = () => { const p = page(), img = new p.El('cover', YT); p.document.front = img; img.decode = () => new Promise(() => {}); p.Motion.cover([img], () => { img.src = YT2; }, false); return p; };
+  const p = setUp();
+  assert.equal(p.started.length, 0);
+  assert.equal(p.body.kids.length, 1);
+  p.later.forEach((f) => f());
+  assert.equal(p.started.length, 1);
+  p.started[0].finish();
+  assert.equal(p.body.kids.length, 0);
+  const q = setUp();
+  q.Motion.screen(new q.El());
+  assert.equal(q.body.kids.length, 0);
+  q.later.forEach((f) => f());
+  assert.equal(q.started.length, 1); // (the screen's own)
+});
 test('a Spotify cover is never faded, dimmed or covered', () => {
   const p = page(), img = new p.El('cover', YT);
   p.document.front = img;

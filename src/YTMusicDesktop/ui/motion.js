@@ -23,7 +23,7 @@ const Motion = (() => {
   const calm = { get matches() { return off() || document.hidden; } }; // (asked like a media query, always as it is now)
   function gate() {
     document.documentElement.classList.toggle('nomotion', off()); // (motion.css: the style sheets' own movement)
-    if (calm.matches) [...running].forEach((a) => a.end());
+    if (calm.matches) { [...running].forEach((a) => a.end()); stopCovers(); }
   }
   wish.addEventListener('change', gate);
   document.addEventListener('visibilitychange', gate);
@@ -113,15 +113,15 @@ const Motion = (() => {
     });
   }
 
-  // The rows in the window, found by halving: a list can have thousands.
+  // The rows in the window, and a few beyond that may slide into it, found by halving: a list can have thousands.
   function rowsInSight(all) {
     const rows = [...all].filter((row) => !row.hidden);
     let a = 0, b = rows.length;
-    while (a < b) { const mid = (a + b) >> 1; if (rows[mid].getBoundingClientRect().bottom <= 0) a = mid + 1; else b = mid; }
+    while (a < b) { const mid = (a + b) >> 1; if (rows[mid].getBoundingClientRect().bottom <= -FURTHEST) a = mid + 1; else b = mid; }
     const found = [];
     for (; a < rows.length; a++) {
       const r = rows[a].getBoundingClientRect();
-      if (r.top >= innerHeight) break;
+      if (r.top >= innerHeight + FURTHEST) break;
       if (r.height) found.push([rows[a], r.top]);
     }
     return found;
@@ -158,7 +158,8 @@ const Motion = (() => {
   // Only where they can be seen. (Moving them on a screen that isn't showing could draw them through the one in front.)
   const shown = (e) => !e.closest('.view.off, .pane.off');
   const isSpotifys = (src) => typeof CrateModel !== 'undefined' && CrateModel.spotifyArt(src); // (the one place that knows: crate.js)
-  let coverCopies = new Set();
+  const COVER_WAIT = 400;
+  const coverCopies = new Set();
   function stopCovers() { [...coverCopies].forEach((a) => a.end()); }
   document.addEventListener('scroll', () => { if (coverCopies.size) stopCovers(); }, { capture: true, passive: true });
   // Its cover: the old one fades away over the new one. `set` puts the new one there. A Spotify cover is never
@@ -169,11 +170,15 @@ const Motion = (() => {
       .map((img) => copyOf(img.currentSrc, img, img.getBoundingClientRect(), '2'));
     set();
     imgs.forEach((img) => { img.heldPlain = !!plain; });
-    olds.forEach((copy) => {
-      document.body.append(copy);
-      const a = play(copy, [{ opacity: 1 }, { opacity: 0 }], { duration: COVER, easing: 'ease' }, () => { coverCopies.delete(a); copy.remove(); });
-      if (a) coverCopies.add(a);
-    });
+    if (!olds.length) return;
+    // (It waits for the new picture, or what's under it would still be the old one. A slow one isn't waited for long.)
+    let a = [];
+    const held = { end() { coverCopies.delete(held); olds.forEach((copy) => copy.remove()); a.forEach((x) => x?.end()); } };
+    coverCopies.add(held);
+    document.body.append(...olds);
+    const go = () => { if (coverCopies.has(held) && !a.length) a = olds.map((copy) => play(copy, [{ opacity: 1 }, { opacity: 0 }], { duration: COVER, easing: 'ease' }, () => held.end())); };
+    imgs[0].decode().then(go, go);
+    setTimeout(go, COVER_WAIT);
   }
   function song() {
     document.querySelectorAll('[data-title], [data-artist]').forEach((e) => { if (shown(e)) play(e, [{ opacity: 0, translate: '0 4px' }, { opacity: 1, translate: '0 0' }], { duration: SOFT }); });
