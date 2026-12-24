@@ -171,11 +171,9 @@ public partial class MainWindow : Window
                 L.T("{0} Nothing was changed: the telnes you had still works.", Explain(ex)), retry: true);
             return;
         }
-        busy = false;
-        closeX.IsEnabled = true;
-
         if (updating)
         {
+            busy = false;
             // Straight back to the music player, as it was.
             var then = App.Arg("--then");
             if (then != "none") StartTelnes(then);
@@ -184,24 +182,25 @@ public partial class MainWindow : Window
             return;
         }
         // (Not after an update telnes started itself, above: nobody may be there to answer.)
-        var version = Installer.InstalledVersion(target) ?? "";
-        var known = await Task.Run(() => OldCopies.Known(payload));
-        var offered = await Task.Run(() => oldCopies.FindAll(c => OldCopies.CanRemove(c, target, version, known)));
         var removed = 0;
-        if (offered.Count > 0 && await AskOld(offered) is { Count: > 0 } chosen)
+        try
         {
-            workTitle.Text = L.T("Moving the old telnes to the Recycle Bin");
-            Show(working);
-            busy = true;
-            closeX.IsEnabled = false;
-            try
+            var version = payload.Version ?? Installer.InstalledVersion(target) ?? "";
+            var known = await Task.Run(() => OldCopies.Known(payload));
+            var offered = await Task.Run(() => oldCopies.FindAll(c => OldCopies.CanRemove(c, target, version, known)));
+            Busy(false);
+            if (offered.Count > 0 && await AskOld(offered) is { Count: > 0 } chosen)
             {
+                workTitle.Text = L.T("Moving the old telnes to the Recycle Bin");
+                Show(working);
+                Busy(true);
                 var gone = await Task.Run(() => OldCopies.Remove(chosen, target, version, known, RecycleBin.Put));
                 removed = gone.Count;
                 oldCopies.RemoveAll(gone.Contains);
             }
-            finally { busy = false; closeX.IsEnabled = true; }
         }
+        catch (Exception) { } // (telnes is installed: whatever goes wrong here, the old copy stays and is named)
+        Busy(false);
         if (closed) return;
         Show(finished);
         SetDone(ok: true);
@@ -213,6 +212,12 @@ public partial class MainWindow : Window
         doneMain.Content = L.T("Open telnes");
         doneClose.Content = L.T("Close");
         doneMain.Tag = "open";
+    }
+
+    void Busy(bool on)
+    {
+        busy = on;
+        closeX.IsEnabled = !on;
     }
 
     // ---------- an older telnes found ----------
@@ -268,7 +273,7 @@ public partial class MainWindow : Window
         doneOld.Visibility = copies.Count + removed > 0 ? Visibility.Visible : Visibility.Collapsed;
         doneOld.Text = removed == 0 ? "" : removed == 1 ? L.T("Removed 1 older copy of telnes. It's in the Recycle Bin.") : L.T("Removed {0} older copies of telnes. They're in the Recycle Bin.", removed);
         if (copies.Count == 0) return;
-        doneOld.Text += (removed > 0 ? "\n" : "") + L.T("An older telnes ({0}) is still in {1}. Opening or installing it again brings the old version back, so you can delete that folder. Your sign-in and settings are not in it.",
+        doneOld.Text += (removed > 0 ? "\n" : "") + L.T("An older telnes ({0}) is still in {1}. Opening or installing it again brings the old version back. Your sign-in and settings are not in it.",
             copies[0].Version, copies[0].Folder);
     }
 

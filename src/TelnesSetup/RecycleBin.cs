@@ -21,7 +21,7 @@ static class RecycleBin
         var t = new Thread(() =>
         {
             try { done = Recycle(path); }
-            catch (Exception e) when (e is COMException or IOException or UnauthorizedAccessException or ArgumentException or InvalidCastException) { }
+            catch (Exception) { } // (whatever it is: it mustn't end setup from a thread of its own)
         }) { IsBackground = true };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();

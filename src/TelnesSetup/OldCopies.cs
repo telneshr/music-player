@@ -145,6 +145,7 @@ static class OldCopies
         var aside = Path.Combine(folder, $"telnes {version} (old)");
         if (Directory.Exists(aside) || File.Exists(aside)) return false;
         var moved = new List<(string From, string To)>();
+        var gone = false;
         try
         {
             foreach (var file in own)
@@ -154,7 +155,7 @@ static class OldCopies
                 File.Move(file, to);
                 moved.Add((file, to));
             }
-            if (recycle(aside))
+            if (gone = recycle(aside))
             {
                 // (Folders of telnes' that are empty now; one with something in it stays.)
                 foreach (var d in own.Select(f => Path.GetDirectoryName(f)!).Distinct().OrderByDescending(d => d.Length))
@@ -163,10 +164,11 @@ static class OldCopies
                 return true;
             }
         }
-        catch (Exception e) when (IsFileTrouble(e)) { if (!Directory.Exists(aside)) return true; }
+        catch (Exception e) when (IsFileTrouble(e)) { }
+        if (gone) return true;
         foreach (var (from, to) in moved)
             try { if (File.Exists(to)) File.Move(to, from); } catch (Exception e) when (IsFileTrouble(e)) { }
-        try { if (!Directory.EnumerateFiles(aside, "*", SearchOption.AllDirectories).Any()) Directory.Delete(aside, true); } catch (Exception e) when (IsFileTrouble(e)) { }
+        try { if (Directory.Exists(aside) && !Directory.EnumerateFiles(aside, "*", SearchOption.AllDirectories).Any()) Directory.Delete(aside, true); } catch (Exception e) when (IsFileTrouble(e)) { }
         return false;
     }
 

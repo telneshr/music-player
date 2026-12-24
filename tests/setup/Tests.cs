@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Security.AccessControl;
 using System.Threading;
 using System.Windows.Automation;
 using YTMusicDesktop;
@@ -350,6 +351,29 @@ static class Tests
             using (File.Open(Path.Combine(app, "telnes.dll"), FileMode.Open, FileAccess.Read, FileShare.None))
                 Is(0, OldCopies.Remove(Copies(app), target, New, Known, Bin(root)).Count, "removed");
             Is(before, Left(app), "there");
+        });
+
+        Test("a folder nothing can be written to: the copy stays, and isn't said to be gone", root =>
+        {
+            var target = Newer(root); var app = Folder(root, "My music"); OldTelnes(app); TelnesFiles(app); File.WriteAllText(Path.Combine(app, "song.mp3"), "mine");
+            var before = Left(app); var info = new DirectoryInfo(app); var rights = info.GetAccessControl();
+            var no = new FileSystemAccessRule(System.Security.Principal.WindowsIdentity.GetCurrent().User!, FileSystemRights.CreateDirectories | FileSystemRights.CreateFiles, AccessControlType.Deny);
+            rights.AddAccessRule(no); info.SetAccessControl(rights);
+            try { Is(0, OldCopies.Remove(Copies(app), target, New, Known, Bin(root)).Count, "removed"); Is(before, Left(app), "there"); }
+            finally { rights.RemoveAccessRule(no); info.SetAccessControl(rights); }
+        });
+
+        Test("an old telnes that is running, with the real Recycle Bin: all of it stays", root =>
+        {
+            var target = Newer(root); var app = Folder(root, "telnes"); var exe = OldTelnes(app); TelnesFiles(app); var before = Left(app);
+            var (p, mark) = Running(exe, @"Local\telnes-test-" + Guid.NewGuid().ToString("N"), listens: false);
+            using (p) using (mark)
+                try
+                {
+                    Is(0, OldCopies.Remove(Copies(app), target, New, Known, RecycleBin.Put).Count, "removed");
+                    Is(before, Left(app), "there");
+                }
+                finally { if (!p.HasExited) p.Kill(); p.WaitForExit(5000); }
         });
 
         foreach (var answer in new[] { "askKeep", "closeX", "askMove", "update" })
