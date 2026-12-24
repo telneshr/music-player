@@ -4143,6 +4143,7 @@ let updateInfo = null;
 const showUpdate = (m) => {
   updateInfo = m;
   $('autoUpdate').checked = !!m.auto;
+  Welcome.refresh();
   $('appVersion').textContent = 'telnes ' + m.version;
   appVersion = String(m.version || '');
   startTelnesDeFill();
@@ -4561,7 +4562,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'mix') Mixes.onKey(m.cmd);
   else if (m.type === 'data') applyData(m);
   else if (m.type === 'motionCover') MotionCovers.answer(m);
-  else if (m.type === 'startup') $('startup').checked = m.on;
+  else if (m.type === 'startup') { $('startup').checked = m.on; Welcome.refresh(); }
   else if (m.type === 'paused') dropStarting();
   else if (m.type === 'spotify') { if (!m.on) dropStarting(); $('spotifyOn').checked = m.on; $('openSpotify').hidden = !m.on; $('spotifyFirstRow').hidden = $('spotifyAutoLikeRow').hidden = $('spotifyCoversRow').hidden = !m.on; PlLink.showSetting(); MainList.showSetting(); SpLists.render(); SpPage.refresh(); if (m.on) setTimeout(refreshHomeSpotify, 3000); }
   else if (m.type === 'devMode') {
@@ -5173,6 +5174,7 @@ showSetLayout();
 
 function onKey(e) {
   if (Size.key(e)) { e.preventDefault(); return; } // (whatever is open)
+  if (Welcome.isOpen) return; // (the setup's own keys: welcome.js. The player's wait behind it.)
   // While the lyrics' word timing is open, its keys (arrows, comma, period, Esc) are its own, wherever the focus is.
   const lyr = lyricsFrame.getClientRects().length ? lyricsApi() : null;
   if (lyr && lyr.view.timingKey && !document.querySelector('dialog[open]') && !(e.target.closest && e.target.closest('input, select, textarea')) && lyr.view.timingKey(e)) { e.preventDefault(); return; }
@@ -5236,6 +5238,7 @@ function onMouseButton(e) {
   if (e.button !== 3) return;
   e.preventDefault();
   if (document.querySelector('dialog[open]')) return;
+  if (Welcome.isOpen) { Welcome.back(); return; }
   if (!closeSavePop(false) && !SongMenu.close() && !setNavMenu(false)) backOne();
 }
 window.addEventListener('mouseup', onMouseButton);
