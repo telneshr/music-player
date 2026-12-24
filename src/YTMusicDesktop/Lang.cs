@@ -36,6 +36,10 @@ static class Lang
         ["Previous"] = "Prethodna",
         ["Next"] = "Sljedeća",
         ["Save picture"] = "Spremi sliku",
+        ["telnes backup"] = "Sigurnosna kopija telnesa",
+        ["All files"] = "Sve datoteke",
+        ["Save a backup"] = "Spremi sigurnosnu kopiju",
+        ["Restore from a backup"] = "Vrati iz sigurnosne kopije",
         ["WebView2 missing"] =
             "telnes se ne može pokrenuti jer na ovom računalu nedostaje Microsoftov WebView2. telnes ga koristi za prikaz YouTube Musica i svojih zaslona. "
             + "Ponekad se ukloni zajedno s aplikacijama poput Microsoft Teamsa.\n\n"

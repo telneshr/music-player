@@ -1,0 +1,341 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+
+namespace YTMusicDesktop;
+
+// Backup and restore, the app's part: files, and the order things happen in. What's in a backup and what a restore
+// changes is decided in ui/backupmodel.js, which also lists everything telnes keeps and where. Nothing here goes online.
+//
+// A restore never runs inside the interface, which holds much of its data in memory and would write the old over the
+// new. The interface is closed, and ui/restore.html takes its place for a moment:
+//   1. it reads what's here now, and sends a backup of that and the undo: each thing it's about to change, as it is;
+//   2. both are written to the disk here (and the app's own files), and only then may it start;
+//   3. it writes, reads back, and says how it went; what failed it has put back itself;
+//   4. the interface starts again.
+// If telnes is stopped in between, the undo is still there at the next start, and is carried out before anything
+// else reads the data: so a restore is done whole, or not at all.
+public partial class MainWindow
+{
+    const int PartSize = 512 * 1024; // letters in one message (as move.js)
+    static readonly Dictionary<string, string> PcFiles = new() { ["discord"] = "discord.json", ["drawing"] = "drawing.json", ["uploads"] = "lrclib-uploads.json" };
+
+    // A test copy shares the real data folder: its copies go into its own, and its restores change nothing (restore.js).
+    // (One with "--gfx" has a data folder of its own, so there everything is for real.)
+#if DEBUG
+    static string? BackupTestDir => GfxTest != null ? null : Environment.GetCommandLineArgs().SkipWhile(a => a != "--probe").Skip(1).FirstOrDefault();
+#else
+    const string? BackupTestDir = null;
+#endif
+    static bool BackupTest => BackupTestDir != null;
+    string BackupDir => Path.Combine(BackupTestDir ?? dataDir, "backups");
+    string UndoFile => Path.Combine(BackupDir, BackupFiles.UndoName);
+
+    readonly List<string> backupParts = [];
+    string? openedBackup;      // the file looked at in the interface: the very text that's restored
+    bool restoring, restoreFine; // restoreFine: the last one went well, so its undo is only waiting to be deleted
+    object? restoreSaid;       // told to the interface once it's there again
+    System.Threading.Channels.Channel<(string cmd, string id, int n)>? restoreAnswers;
+
+    void TellBackup(object message)
+    {
+        if (Ui.CoreWebView2 is { } core) core.PostWebMessageAsJson(JsonSerializer.Serialize(message));
+    }
+
+    // Messages of the backup settings and of the page that restores. True when it was one.
+    bool OnBackupMessage(string? cmd, double value, string? id)
+    {
+        if (cmd == null || !(cmd.StartsWith("backup", StringComparison.Ordinal) || cmd.StartsWith("restore", StringComparison.Ordinal))) return false;
+        if (cmd.StartsWith("restore", StringComparison.Ordinal))
+        {
+            restoreAnswers?.Writer.TryWrite((cmd, id ?? "", (int)value));
+            return true;
+        }
+        if (restoring) return true;
+        switch (cmd)
+        {
+            case "backupAsk": SendBackupState(); break;
+            case "backupPart":
+                if (value == 0) backupParts.Clear();
+                backupParts.Add(id ?? "");
+                break;
+            case "backupSave": SaveBackup(id == "auto" ? "auto" : "hand", (int)value); break;
+            case "backupDrop":
+                try { Log("backup copies deleted: " + BackupFiles.Drop(BackupDir, JsonSerializer.Deserialize<string[]>(id ?? "[]") ?? [])); } catch (JsonException) { }
+                SendBackupState();
+                break;
+            case "backupOpen": OpenBackup(id); break;
+            case "backupClose": openedBackup = null; break;
+            case "backupRestore": _ = RestoreBackup(id == "back" ? "back" : "add"); break;
+        }
+        return true;
+    }
+
+    void SendBackupState() => TellBackup(new { type = "backupState", copies = BackupFiles.List(BackupDir).Select(c => new { name = c.Name, head = c.Head }), test = BackupTest });
+
+    static string? Joined(List<string> parts, int n)
+    {
+        var text = n > 0 && parts.Count == n ? string.Concat(parts) : null;
+        parts.Clear();
+        return text;
+    }
+
+    void SaveBackup(string kind, int n)
+    {
+        var text = Joined(backupParts, n);
+        string? path = null, why = text == null ? "write" : null;
+        if (why == null)
+        {
+            path = kind == "auto" ? Path.Combine(BackupDir, BackupFiles.NameFor(kind, DateTime.Now)) : AskBackupPath(save: true);
+            if (path == null) { TellBackup(new { type = "backupSaved", kind, ok = false, why = "cancelled" }); return; }
+            why = BackupFiles.Write(path, text!, KnownSecrets());
+        }
+        Log($"backup {kind}: {why ?? "saved"}, {text?.Length ?? 0} letters");
+        TellBackup(new { type = "backupSaved", kind, ok = why == null, why, file = path == null ? "" : Path.GetFileName(path) });
+        if (why == null) SendBackupState();
+    }
+
+    // The keys telnes knows, read only to make sure that none of them is in a backup. (Every *.key file: a new
+    // kind of key is guarded too.)
+    List<string> KnownSecrets()
+    {
+        var all = new List<string>();
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(dataDir, "*.key"))
+                try { all.Add(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(f), null, DataProtectionScope.CurrentUser)).Trim()); }
+                catch (Exception e) when (e is CryptographicException || BackupFiles.Disk(e)) { }
+            foreach (var f in Directory.EnumerateFiles(dataDir, "*key*.txt")) all.Add(File.ReadAllText(f).Trim());
+        }
+        catch (Exception e) when (BackupFiles.Disk(e)) { Log("backup: keys not checked, " + e.GetType().Name); }
+        return all;
+    }
+
+    // Windows' own windows for choosing a file. (A test copy never shows one: its folder says which.)
+    string? AskBackupPath(bool save)
+    {
+#if DEBUG
+        if (probeDir != null)
+        {
+            var said = Path.Combine(probeDir, save ? "save-as.txt" : "open.txt");
+            return File.Exists(said) ? File.ReadAllText(said).Trim() : null;
+        }
+#endif
+        var filter = $"{Lang.T("telnes backup")} (*{BackupFiles.Extension})|*{BackupFiles.Extension}|{Lang.T("All files")} (*.*)|*.*";
+        Microsoft.Win32.FileDialog dialog = save
+            ? new Microsoft.Win32.SaveFileDialog { Title = Lang.T("Save a backup"), FileName = BackupFiles.NameFor("hand", DateTime.Now), DefaultExt = BackupFiles.Extension, AddExtension = true, OverwritePrompt = true, Filter = filter }
+            : new Microsoft.Win32.OpenFileDialog { Title = Lang.T("Restore from a backup"), Filter = filter, CheckFileExists = true };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    // name: one of telnes' own copies; none: a file the person picks.
+    void OpenBackup(string? name)
+    {
+        openedBackup = null;
+        string? path;
+        if (string.IsNullOrEmpty(name)) path = AskBackupPath(save: false);
+        else path = BackupFiles.IsOwnName(name) ? Path.Combine(BackupDir, name) : null;
+        if (path == null) { TellBackup(new { type = "backupOpened", ok = false, why = "cancelled" }); return; }
+        var (text, why) = BackupFiles.Read(path);
+        Log("backup opened: " + (why ?? text!.Length + " letters"));
+        if (text != null) { openedBackup = text; PostParts("backupText", text); }
+        TellBackup(new { type = "backupOpened", ok = text != null, why, file = Path.GetFileName(path), pc = PcTexts() });
+    }
+
+    void PostParts(string type, string text)
+    {
+        for (int i = 0, n = 0; i < text.Length || n == 0; i += PartSize, n++)
+            TellBackup(new { type, n, text = text.Substring(i, Math.Min(PartSize, text.Length - i)) });
+    }
+
+    // ---------- the app's own files ----------
+    Dictionary<string, string?> PcTexts() => PcFiles.ToDictionary(f => f.Key, f =>
+    {
+        var path = Path.Combine(dataDir, f.Value);
+        try { return File.Exists(path) ? File.ReadAllText(path) : null; }
+        catch (Exception e) when (BackupFiles.Disk(e)) { return null; }
+    });
+
+    // Puts these files in place (null: there was none), and what's held in memory with them.
+    bool WritePcFiles(JsonElement files, bool reload = true)
+    {
+        if (BackupTest || files.ValueKind != JsonValueKind.Object) return true;
+        var ok = true;
+        foreach (var f in files.EnumerateObject())
+        {
+            if (!PcFiles.TryGetValue(f.Name, out var name)) continue;
+            var path = Path.Combine(dataDir, name);
+            if (f.Value.ValueKind == JsonValueKind.String) ok &= BackupFiles.Write(path, f.Value.GetString()!) == null;
+            else try { File.Delete(path); } catch (Exception e) when (BackupFiles.Disk(e)) { ok = false; }
+            if (!reload) continue;
+            if (f.Name == "discord") ReloadDiscord();
+            else if (f.Name == "drawing") LoadDrawMode();
+            else LrclibUploads.Reload();
+        }
+        return ok;
+    }
+
+    // ---------- restoring ----------
+    async Task<bool> OpenRestorePage()
+    {
+        restoreAnswers = System.Threading.Channels.Channel.CreateUnbounded<(string, string, int)>();
+        Ui.CoreWebView2.Navigate($"https://{UiHost}/restore.html");
+        return await RestoreAnswer(30) is { cmd: "restoreReady" };
+    }
+
+    async Task<(string cmd, string id, int n)?> RestoreAnswer(int seconds)
+    {
+        using var late = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        try { return await restoreAnswers!.Reader.ReadAsync(late.Token); }
+        catch (OperationCanceledException) { return null; }
+    }
+
+    // A text from the page, in parts, the last message saying how many there were.
+    async Task<(string cmd, string id, string? text)?> RestoreText(int seconds)
+    {
+        var parts = new List<string>();
+        while (await RestoreAnswer(seconds) is { } a)
+        {
+            if (a.cmd == "restorePart") { parts.Add(a.id); continue; }
+            return (a.cmd, a.id, a.n > 0 ? Joined(parts, a.n) : null);
+        }
+        return null;
+    }
+
+    async Task RestoreBackup(string how)
+    {
+        if (restoring || switching || !uiReady || openedBackup is not { } text) return;
+        restoring = true;
+        openedBackup = null;
+        ForgetUndo(); // (of an earlier one that went well)
+        uiReady = false; // (nothing else is sent, and the interface isn't switched, until it's back)
+        string why = "page", said = "";
+        bool ok = false, settled = true; // settled: what's here is whole, the new or the old
+        try
+        {
+            if (await OpenRestorePage())
+            {
+                PostParts("restoreText", text);
+                TellBackup(new { type = "restoreGo", how, test = BackupTest, pc = PcTexts(), version = Updater.Current.ToString() });
+                while (true)
+                {
+                    if (await RestoreText(120) is not { } a) { why = "page"; settled = !File.Exists(UndoFile); break; }
+                    if (a.cmd == "restoreKeep") // the backup of how things are now
+                    {
+                        why = a.text == null ? "write" : BackupFiles.Write(Path.Combine(BackupDir, BackupFiles.NameFor("before", DateTime.Now)), a.text, KnownSecrets()) ?? "";
+                        TellBackup(new { type = "restoreOn", ok = why == "" });
+                    }
+                    else if (a.cmd == "restoreUndo") // the undo, with the app's files to write
+                    {
+                        why = a.text == null ? "write" : BackupFiles.Write(UndoFile, a.text) ?? "";
+                        if (why == "")
+                        {
+                            using var files = JsonDocument.Parse(a.id);
+                            if (!WritePcFiles(files.RootElement)) { why = "write"; UndoFiles(true); ForgetUndo(true); }
+                        }
+                        TellBackup(new { type = "restoreOn", ok = why == "" });
+                    }
+                    else if (a.cmd == "restoreDone")
+                    {
+                        using var doc = JsonDocument.Parse(a.id);
+                        var r = doc.RootElement;
+                        ok = r.GetProperty("ok").GetBoolean();
+                        settled = ok || r.GetProperty("undone").GetBoolean();
+                        said = a.id;
+                        if (!ok && r.GetProperty("why").GetString() is { Length: > 0 } w) why = w;
+                        break;
+                    }
+                }
+            }
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or System.Runtime.InteropServices.COMException)
+        {
+            Log("restore: " + e.GetType().Name);
+            settled = !File.Exists(UndoFile);
+        }
+        Log($"restore {how}: ok={ok} settled={settled} {(ok ? "" : why)}");
+        if (ok)
+        {
+            restoreFine = true;
+            _ = ForgetUndoLater();
+        }
+        else if (settled) { UndoFiles(true); ForgetUndo(true); }
+        else if (!await UndoRestore()) why = "stuck";
+        restoreSaid = new { type = "restored", ok, why = ok ? "" : why, said };
+        restoring = false;
+        Ui.CoreWebView2.Navigate($"https://{UiHost}/index.html");
+    }
+
+    // The interface is there again after a restore: what the player last said, and how it went.
+    void AfterRestore()
+    {
+        SendBackupState();
+        if (restoreSaid == null) return;
+        foreach (var json in lastFromPage.Values) Ui.CoreWebView2.PostWebMessageAsJson(json);
+        TellBackup(restoreSaid);
+        restoreSaid = null;
+    }
+
+    // ---------- the undo ----------
+    // The browser writes to the disk a few seconds after the page did: the undo stays a little longer than that.
+    async Task ForgetUndoLater()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(20));
+        ForgetUndo();
+    }
+
+    void ForgetUndo(bool failed = false)
+    {
+        if (!restoreFine && !failed) return;
+        restoreFine = false;
+        try { File.Delete(UndoFile); } catch (Exception e) when (BackupFiles.Disk(e)) { Log("restore: undo not deleted, " + e.GetType().Name); }
+    }
+
+    // The app's files as they were. At the start this runs before any of them is read.
+    void UndoFiles(bool reload)
+    {
+        try
+        {
+            if (restoreFine || !File.Exists(UndoFile)) return;
+            using var doc = JsonDocument.Parse(File.ReadAllText(UndoFile));
+            if (doc.RootElement.TryGetProperty("pc", out var pc)) WritePcFiles(pc, reload);
+        }
+        catch (Exception e) when (e is JsonException || BackupFiles.Disk(e)) { Log("restore: files not put back, " + e.GetType().Name); }
+    }
+
+    // A restore that was cut off: the page puts back what the undo says.
+    async Task<bool> UndoRestore()
+    {
+        var ok = false;
+        try
+        {
+            var text = File.ReadAllText(UndoFile);
+            UndoFiles(uiReady || restoring);
+            if (await OpenRestorePage())
+            {
+                PostParts("restoreText", text);
+                TellBackup(new { type = "restoreBack", test = BackupTest });
+                ok = await RestoreAnswer(120) is { cmd: "restoreDone" } a && a.id.Contains("\"ok\":true", StringComparison.Ordinal);
+            }
+        }
+        catch (Exception e) when (BackupFiles.Disk(e) || e is System.Runtime.InteropServices.COMException) { Log("restore: undo failed, " + e.GetType().Name); }
+        Log("restore: undone=" + ok);
+        // (One that can't be carried out isn't tried at every start, over what was made since. The backup from
+        // before the restore is in the list.)
+        try { if (ok) File.Delete(UndoFile); else File.Move(UndoFile, Path.ChangeExtension(UndoFile, ".failed.json"), true); }
+        catch (Exception e) when (BackupFiles.Disk(e)) { Log("restore: undo not put away, " + e.GetType().Name); }
+        return ok;
+    }
+
+    // Before the interface starts: a restore that telnes didn't get to finish is undone.
+    async Task FinishRestore()
+    {
+        if (restoreFine || restoring || !File.Exists(UndoFile)) return;
+        restoring = true;
+        var ok = await UndoRestore();
+        restoring = false;
+        restoreSaid = new { type = "restored", ok = false, why = ok ? "cut" : "stuck", said = "" };
+    }
+}

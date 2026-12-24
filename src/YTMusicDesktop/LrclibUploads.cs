@@ -48,8 +48,7 @@ static class LrclibUploads
     {
         http = client; log = logTo; changed = onChange;
         file = Path.Combine(dataDir, "lrclib-uploads.json");
-        try { if (File.Exists(file)) list = JsonSerializer.Deserialize<List<Upload>>(File.ReadAllText(file)) ?? []; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { log("lrclib uploads: not read, " + ex.GetType().Name); list = []; }
+        Read();
         // (Ones not found yet: looked for again, one at a time, a little after the app has started.)
         _ = Task.Run(async () =>
         {
@@ -61,6 +60,18 @@ static class LrclibUploads
             }
         });
     }
+
+    static void Read()
+    {
+        lock (lk)
+        {
+            try { list = File.Exists(file) ? JsonSerializer.Deserialize<List<Upload>>(File.ReadAllText(file)) ?? [] : []; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { log("lrclib uploads: not read, " + ex.GetType().Name); list = []; }
+        }
+    }
+
+    /// <summary>The file was replaced (a restore, see Backup.cs): read again.</summary>
+    public static void Reload() { Read(); changed(); }
 
     /// <summary>The list for the settings, newest first: names, when, and the number once known.</summary>
     public static object[] ForPage() => Snapshot().OrderByDescending(u => u.At)

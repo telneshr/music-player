@@ -83,6 +83,7 @@ public partial class MainWindow : Window
         logFile = Path.Combine(dataDir, "test-log.txt");
         placeFile = Path.Combine(dataDir, "window.json");
         if (testLog) File.WriteAllText(logFile, "");
+        UndoFiles(false); // (a restore that was cut off: see Backup.cs)
         LrclibUploads.Init(dataDir, lrclibHttp, Log, () => Dispatcher.BeginInvoke(SendUploads));
         RestorePlace();
         Icon = BitmapFrame.Create(new Uri(Path.Combine(AppContext.BaseDirectory, "ui", "icon.png")));
@@ -570,6 +571,7 @@ public partial class MainWindow : Window
         var value = root.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
         var id = root.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.String ? i.GetString() : null;
 
+        if (OnBackupMessage(cmd, value, id)) return;
         switch (cmd)
         {
             case "ready":
@@ -601,6 +603,7 @@ public partial class MainWindow : Window
                 SendUploads();
                 TellSleep();
                 SendContinue();
+                AfterRestore();
                 return;
             case "setDrawMode":
                 SetDrawMode(id);
@@ -1517,10 +1520,23 @@ public partial class MainWindow : Window
     // ---------- Discord status (off unless turned on in Settings) ----------
     string DiscordFile => Path.Combine(dataDir, "discord.json");
 
-    void StartDiscord()
+    void ReadDiscord()
     {
         try { discordSettings = JsonSerializer.Deserialize<DiscordSettings>(File.ReadAllText(DiscordFile)) ?? discordSettings; }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+    }
+
+    // (After a restore: see Backup.cs.)
+    void ReloadDiscord()
+    {
+        discordSettings = new(false, "");
+        ReadDiscord();
+        discord?.Configure(discordSettings.Enabled, discordSettings.AppId, discordSettings.Show, discordSettings.Button);
+    }
+
+    void StartDiscord()
+    {
+        ReadDiscord();
         discord = new DiscordPresence((_) => Dispatcher.BeginInvoke(SendDiscord), Path.Combine(dataDir, "discord-worked.txt"));
         discord.Configure(discordSettings.Enabled, discordSettings.AppId, discordSettings.Show, discordSettings.Button);
     }
@@ -1897,6 +1913,7 @@ public partial class MainWindow : Window
         }
         quitting = true;
         trayNote?.Close();
+        ForgetUndo();
         discord?.Dispose();
         SaveVolume();
         ownSound?.Dispose();

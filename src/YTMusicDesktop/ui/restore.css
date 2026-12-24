@@ -1,0 +1,9 @@
+/* The page that stands in for the interface while a backup is restored (restore.js): usually for less than a second,
+   so the words only come when it takes longer. */
+html, body { height: 100%; margin: 0; }
+body { display: grid; place-content: center; justify-items: center; background: #121212; color: #b4b4ba; font: 600 15px Manrope, 'Segoe UI', sans-serif; }
+p { margin: 0; animation: come .24s ease .8s both; }
+p::before { content: ''; display: block; width: 48px; height: 12px; margin: 0 auto 12px; background: radial-gradient(circle, #ffd23f 3px, transparent 3.6px) 0 0 / 12px 12px; animation: sweep 1.4s ease-in-out infinite; }
+@keyframes come { from { opacity: 0; } }
+@keyframes sweep { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { p::before { animation: none; } }
