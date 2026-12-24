@@ -69,7 +69,7 @@ function database(disk) {
  * `playlists` (id -> [song ids], changed by the copy). `kept`, `disk`: what telnes keeps, shared by two pages to restart it.
  * `took`: how long each thing takes, ms. `code`: the scripts to run (else the ones here).
  */
-function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLists = [], testCopy = false, took = {}, code = null, mine = [], refuse = () => null }) {
+function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLists = [], testCopy = false, took = {}, code = null, mine = [], listHere = null, refuse = () => null }) {
   const time = clock(), els = {}, log = [], toasts = [];
   const T = { search: 350, songs: 110, create: 530, act: 650, group: 750, ytRead: 600, spRead: 8000, spFind: 900, spChange: 950, ...took };
   const $ = (id) => els[id] || (els[id] = element('div'));
@@ -85,7 +85,7 @@ function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLi
     indexedDB: database(disk), stored: (k, f) => (k in kept ? JSON.parse(kept[k]) : f), store: (k, v) => { if (!testCopy) kept[k] = JSON.stringify(v); },
     browseIdOf: (i) => i.browseId || (i.endpoint && i.endpoint.browseId) || (/^PL/.test(i.id) ? i.id : ''), isSpotifyDj: () => false, toast: (t) => toasts.push(t), askConfirm: (q) => { shown.confirm = q; }, railItems: mine.map((m) => ({ title: m.name, browseId: 'VL' + m.id })),
     Stats: { nameOf: names.nameOf, sameSong: names.sameSong, songs: () => heard },
-    MainList: { keptSpotify: async () => spLists.map((songs) => ({ songs })), keep() {} },
+    MainList: { keptSpotify: async () => spLists.map((songs) => ({ songs })), songsKept: async () => listHere, keep() {} },
     Lists: {
       ready: Promise.resolve(), entries: () => lists.map((songs, i) => ['l' + i, { shelves: [{ items: songs.map(item) }] }]), refresh: (key) => log.push(['refresh', key]), get: () => null,
       fetchWhole: async (q) => {

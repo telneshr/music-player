@@ -244,14 +244,15 @@ const PlLink = (() => {
     dlg().showModal();
     await apiStatus();
     if (!spotifyIsOn()) { say('Turn on “Play from Spotify too” in Settings and sign in to Spotify first.'); return; }
-    if (!ctx.link) firstChoice('sp', kept(item), item.count, pickList); else if (check) preview(); else showLinked();
+    if (!ctx.link) firstChoice('sp', null, item.count, pickList); else if (check) preview(); else showLinked();
   }
   // Two ways to get a playlist to the other service: telnes, or another company's website in the person's own browser
-  // (it gets nothing from telnes). `songs`: the playlist's, when telnes has them, for about how long it takes here.
-  const kept = (item) => { const l = Lists.get('browse:' + browseIdOf(item)); return l && l.shelves.flatMap((s) => s.items).filter((i) => i.id && !browseIdOf(i)).map(ytSong); };
+  // (it gets nothing from telnes). `songs`: the playlist's, when telnes has them: only then is it known about how long it
+  // takes here. (To Spotify it isn't: that depends on the playlist picked next, and on what is in it already.)
   async function firstChoice(to, songs, count, ours) {
     const run = ++ctx.run, n = (songs && songs.length) || count || 0;
-    const ms = await PlCopy.guess(to, songs, n, viaApi() && !writesViaPage);
+    searchPause(0); // (the searches of more than half an hour ago are forgotten)
+    const ms = await PlCopy.guess(songs, searched.length);
     if (run !== ctx.run || !dlg().open) return;
     $('plLinkWhat').textContent = (to === 'yt' ? 'telnes copies this playlist, and can keep the two the same afterwards, for free.' : 'telnes can keep this playlist and one of your Spotify playlists the same, for free.')
       + ' Not by itself: when you press “Check for changes”, you see what changed in one, and telnes does it in the other.';
@@ -278,7 +279,7 @@ const PlLink = (() => {
     if (!spotifyIsOn()) { say('Turn on “Play from Spotify too” in Settings and sign in to Spotify first.'); return; }
     if (link) { if (check) preview(); else showLinked(); return; }
     ctx.link = { yt: ctx.yt, sp: { id: p.id, name: p.name }, mem: { pairs: [], last: null, lonely: { yt: [], sp: [] } }, at: Date.now(), synced: 0 };
-    const copy = () => firstChoice('yt', SpPage.songsOf(p.id), p.count, () => preview());
+    const copy = async () => firstChoice('yt', SpPage.songsOf(p.id) || await MainList.songsKept(p.id), p.count, () => preview());
     const same = await sameNamed(p.name);
     if (ctx !== mine || !dlg().open) return;
     if (!same.taken(p.name)) { copy(); return; }
@@ -448,9 +449,9 @@ const PlLink = (() => {
     for (const side of ['sp', 'yt']) {
       const waiting = new Map(plan.needTwin.filter((n) => n.side === side).map((n) => [n.song.id, n.song]));
       if (!waiting.size) continue;
-      const took = [], artists = new Set(), firstOf = (s) => foldName(String(s.artist).split(/\s*,\s*/)[0]);
+      const took = [], did = [], artists = new Set(), firstOf = (s) => foldName(String(s.artist).split(/\s*,\s*/)[0]);
       const pauseOf = (more) => (side === 'sp' ? (viaApi() ? 250 : 600) : searchPause(more));
-      const show = () => note({ what: `Looking for the songs on ${sideName(side)}`, done: answers.size, total, ms: PlCopy.left(took, waiting.size, pauseOf), note: 'You can hide this window: telnes goes on.' });
+      const show = () => note({ what: `Looking for the songs on ${sideName(side)}`, done: answers.size, total, ms: PlCopy.left(took, waiting.size, pauseOf, did), note: 'You can hide this window: telnes goes on.' });
       show();
       // Looked up before, now or another day; then the songs telnes knows from playlists and from listening.
       await PlCopy.Found.ready;
@@ -474,7 +475,7 @@ const PlLink = (() => {
       // songs of one artist often come together.
       while (waiting.size && live()) {
         show();
-        const song = waiting.values().next().value, from = performance.now();
+        const song = waiting.values().next().value, from = performance.now(), had = waiting.size;
         const asks = side === 'sp' || Date.now() - ytRefusedAt >= YT_REFUSED_MS;
         const { found, whole } = await lookFor(side, song, taken, () => pause(pauseOf(0)), live);
         if (found && whole) PlCopy.Found.keep(side, song, found);
@@ -485,7 +486,7 @@ const PlLink = (() => {
         const by = firstOf(song), others = side === 'yt' ? [...waiting.values()].filter((s) => firstOf(s) === by).length : 0;
         if (others >= 2 && artistIds.has(by) && !artists.has(by) && live()) { artists.add(by); seen.add(await Yt.songsBy(by)); fromSeen(); }
         if (!asks) continue;
-        took.push(performance.now() - from);
+        took.push(performance.now() - from); did.push(had - waiting.size);
         if (waiting.size) await pause(pauseOf(0));
       }
       if (!live()) break;

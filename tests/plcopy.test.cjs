@@ -116,6 +116,7 @@ test('what was found is kept: a sure one for long, the rest for a day', () => {
 test('time left: said once three are done, in round words', () => {
   assert.equal(M.left([300, 300], 100), 0);
   assert.equal(M.left([300, 300, 300], 10, () => 1700), 20000);
+  assert.equal(M.left([300, 300, 300], 10, () => 1700, [2, 3, 1]), 10000); // (each search dealt with two songs)
   assert.deepEqual([0, 5000, 20000, 61000, 440000].map(M.leftText), ['', '', 'About 20 seconds left', 'About a minute left', 'About 7 minutes left']);
 });
 
@@ -358,7 +359,7 @@ test('Tune My Music is offered first for a new copy, never for a linked playlist
   const p = page({ world: world(3) });
   p.api.openFrom({ ...FROM, count: 489 });
   await p.time.run(() => p.shown.choice);
-  assert.deepEqual([p.shown.choice.to, p.shown.choice.count, p.shown.choice.ms > 60000], ['yt', 489, true]);
+  assert.deepEqual([p.shown.choice.to, p.shown.choice.count, p.shown.choice.ms], ['yt', 489, 0]);
   p.shown.choice.theirs();
   assert.equal(p.shown.asked, 'yt');
   assert.equal(p.count('search') + p.count('sp read'), 0);
@@ -370,10 +371,11 @@ test('Tune My Music is offered first for a new copy, never for a linked playlist
 
 test('how long: known songs cost nearly nothing, and a small list isn’t called long', () => {
   const min = (...a) => Math.round(M.howLong(...a) / 6000) / 10;
-  assert.ok(min('yt', 470, 470) > 14 && min('yt', 470, 470) < 20, String(min('yt', 470, 470)));
-  assert.ok(min('yt', 470, 60) < 3, String(min('yt', 470, 60)));
-  assert.ok(min('yt', 20, 20) < 1);
-  assert.ok(min('sp', 470, 470) > 15 && min('sp', 470, 470, true) < 6);
+  assert.ok(min(470, 470) > 14 && min(470, 470) < 20, String(min(470, 470)));
+  assert.ok(min(470, 60) < 3, String(min(470, 60)));
+  assert.ok(min(20, 20) < 1);
+  assert.ok(min(20, 20, 30) > min(20, 20)); // (many searches just before: they go slower)
+  assert.equal(M.searches([...songs(40).map(() => 'a'), 'b', 'c', 'c'], (x) => x), 6 + 1 + 2);
 });
 
 test('hidden while looking and while adding: it goes on, says how far it is, and tells when it’s done', async () => {
@@ -546,4 +548,27 @@ test('telnes closed while adding, opened at once, and YouTube shows the old list
   again.foot(/^Sync/).click();
   await again.time.run(() => again.foot(/^Done/));
   assert.deepEqual([[...ids(w.yt.playlists.PLnew)].sort(), w.sp.playlists.L.length], [[...ids(w.yt.songs)].sort(), 80]);
+});
+
+test('how long it says before the start is what it takes: found before costs no search, and nothing is said when the songs aren’t known', async () => {
+  const w = world(120), first = page({ world: w, listHere: w.sp.songs });
+  first.api.openFrom(FROM);
+  await first.time.run(() => first.shown.choice);
+  const said = first.shown.choice.ms, from = first.time.now();
+  first.shown.choice.ours();
+  await first.time.run(() => first.foot(/^Make playlist/));
+  first.foot(/^Make playlist/).click();
+  await first.time.run(() => first.foot(/^Open playlist/));
+  const took = first.time.now() - from;
+  assert.ok(said > took / 2 && said < took * 2, `${said} said, ${took} taken`);
+
+  const again = page({ world: world(120), disk: first.disk, listHere: w.sp.songs });
+  again.api.openFrom(FROM);
+  await again.time.run(() => again.shown.choice);
+  assert.ok(again.shown.choice.ms < 20000, String(again.shown.choice.ms));
+
+  const dark = page({ world: world(120) });
+  dark.api.openFrom(FROM);
+  await dark.time.run(() => dark.shown.choice);
+  assert.equal(dark.shown.choice.ms, 0);
 });

@@ -97,12 +97,16 @@ const PlCopyModel = (() => {
     && now - kept.at < (kept.found.some((c) => sync.likeness(song, c) === 'sure') ? SURE_MS : OTHER_MS);
 
   // ---------- how long the rest takes ----------
-  /** Milliseconds for `count` more, each as long as the ones so far took (`took`, ms), with a pause after each. */
-  function left(took, count, pauseOf = () => 0) {
+  /**
+   * Milliseconds for `count` more, each as long as the ones so far took (`took`, ms), with a pause after each. `did`: how
+   * many songs each of those dealt with, when one search can find several. 0 until three are done.
+   */
+  function left(took, count, pauseOf = () => 0, did = null) {
     if (took.length < 3 || count < 1) return 0;
-    const lately = took.slice(-20), each = lately.reduce((a, b) => a + b, 0) / lately.length;
+    const mean = (list) => { const l = list.slice(-20); return l.reduce((a, b) => a + b, 0) / l.length; };
+    const each = mean(took), more = Math.ceil(count / (did ? Math.max(1, mean(did)) : 1));
     let ms = 0;
-    for (let i = 0; i < count; i++) ms += each + pauseOf(i);
+    for (let i = 0; i < more; i++) ms += each + pauseOf(i);
     return ms;
   }
   /** "About 3 minutes left", or '' when it isn't worth saying. */
@@ -113,17 +117,22 @@ const PlCopyModel = (() => {
     return m === 1 ? 'About a minute left' : `About ${m} minutes left`;
   }
   /**
-   * About how long a whole copy takes, before it starts (measured 2026-12-24): `side` is where the songs go, `unknown` how
-   * many of the `count` have to be searched for, `quick`: through the person's own Spotify app.
+   * About how long a whole copy to YouTube Music takes, before it starts (measured 2026-12-24): `unknown` is how many
+   * searches it needs, `before` how many there were in the last half hour (after 30 they go slower).
    */
-  function howLong(side, count, unknown, quick = false) {
-    const looks = unknown * 1.25; // (some need a second look)
-    if (side === 'yt') return count * 17 + Math.min(looks, 30) * 600 + Math.max(0, looks - 30) * 1850 + addTime('yt', count);
-    return quick ? looks * 500 + count * 20 : looks * 1500 + addTime('sp', count);
+  function howLong(count, unknown, before = 0) {
+    const looks = unknown * 1.25, soon = Math.min(looks, Math.max(0, 30 - before)); // (some need a second look)
+    return count * 17 + soon * 600 + (looks - soon) * 1850 + addTime('yt', count);
+  }
+  /** How many searches these songs need: three or more of one artist (`by`) come together, but for one in ten. */
+  function searches(songs, by) {
+    const of = new Map();
+    for (const s of songs) of.set(by(s), (of.get(by(s)) || 0) + 1);
+    return [...of.values()].reduce((sum, n) => sum + (n < 3 ? n : 2 + Math.ceil((n - 1) / 10)), 0);
   }
   /** About how long adding or taking away `count` songs takes on `side`, before any of it is measured. */
   const addTime = (side, count) => (side === 'yt' ? Math.ceil(count / GROUP) * 1150 : count * 1500);
-  return { howLong, addTime, inGroups, sameForSure, known, slim, worthKeeping, stillGood, left, leftText, GROUP, SURE_MS, OTHER_MS };
+  return { howLong, searches, addTime, inGroups, sameForSure, known, slim, worthKeeping, stillGood, left, leftText, GROUP, SURE_MS, OTHER_MS };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = PlCopyModel;
@@ -194,19 +203,20 @@ else window.PlCopy = (() => {
    * asked for those, 50 songs in one question (what's asked is their ids: it's no search).
    */
   const ASK = 50, EACH = 3, ASK_MOST = 1000;
-  async function heard(songs, wait, go) {
+  function listenedTo(songs) {
     const { nameOf, sameSong } = Stats, plain = MainListModel.plainTitle, byName = new Map();
     for (const [id, song] of Object.entries(Stats.songs())) {
       if (isSpotifyId(id) || !/^[\w-]{11}$/.test(id) || !song.t) continue;
       const x = { id, name: nameOf(song), s: song.s || 0 };
       if (byName.has(x.name.core)) byName.get(x.name.core).push(x); else byName.set(x.name.core, [x]);
     }
-    const ids = new Set();
-    for (const s of songs) {
+    return songs.map((s) => {
       const mine = nameOf({ t: plain(s.title), a: s.artist });
-      (byName.get(mine.core) || []).filter((x) => sameSong(mine, x.name)).sort((a, b) => b.s - a.s).slice(0, EACH).forEach((x) => ids.add(x.id));
-    }
-    const list = [...ids].slice(0, ASK_MOST), out = [];
+      return (byName.get(mine.core) || []).filter((x) => sameSong(mine, x.name)).sort((a, b) => b.s - a.s).slice(0, EACH).map((x) => x.id);
+    });
+  }
+  async function heard(songs, wait, go) {
+    const list = [...new Set(listenedTo(songs).flat())].slice(0, ASK_MOST), out = [];
     for (let i = 0; i < list.length && go(); i += ASK) {
       if (i) await wait(400);
       const m = await fetchData({ kind: 'songs', videoIds: list.slice(i, i + ASK) });
@@ -215,11 +225,15 @@ else window.PlCopy = (() => {
     }
     return out;
   }
-  /** `songs`: the ones to copy when they're known here; else `count` of them, taken as all unknown. */
-  async function guess(side, songs, count, quick) {
-    if (!songs || !songs.length) return M.howLong(side, count, count, quick);
-    const there = await seen(side);
-    return M.howLong(side, songs.length, songs.filter((s) => !there.find(s)).length, quick);
+  /**
+   * About how long copying these `songs` to YouTube Music takes: only the ones that telnes hasn't found before, seen or
+   * heard have to be searched for. 0 when it isn't known which songs they are.
+   */
+  async function guess(songs, before = 0) {
+    if (!songs || !songs.length) return 0;
+    const there = await seen('yt'), rest = songs.filter((s) => !Found.get('yt', s) && !there.find(s)), had = listenedTo(rest);
+    const by = (s) => foldName(String(s.artist).split(/\s*,\s*/)[0]);
+    return M.howLong(songs.length, M.searches(rest.filter((s, i) => !had[i].length), by), before);
   }
   return { ...M, Found, seen, heard, guess };
 })();

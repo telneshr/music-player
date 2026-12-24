@@ -52,7 +52,7 @@ function page({ testCopy = false, name = LIST.name, create = { ok: true, playlis
     browseIdOf: (i) => (/^vt/.test(i.id) ? '' : i.id), isSpotifyDj: (id) => id.startsWith('37i9dQZF1EYkqdzj'), lengthIn: Number, toast: (t) => toasts.push(t), askConfirm: (q) => confirm.push(q), Lists: { fetchWhole: async () => null, get: () => null, refresh() {} }, PlSync, PlCopy, PlReviewModel, performance,
     artistOfItem: (i) => i.artists.map((a) => a.name).join(', '), foldName: (s) => String(s).toLowerCase(), SpPage: { songsOf: () => null, refresh() {} },
     // (The two ways to copy: telnes is taken at once.)
-    railItems: [], PlReview: { pill() {}, choose: (b, o) => o.ours(), progress: (b, o) => b.replaceChildren(element('p', '', o.what)), show: (b) => b.replaceChildren(element('p', '', 'Review')) },
+    railItems: [], MainList: { songsKept: async () => null }, PlReview: { pill() {}, choose: (b, o) => o.ours(), progress: (b, o) => b.replaceChildren(element('p', '', o.what)), show: (b) => b.replaceChildren(element('p', '', 'Review')) },
     libraryLoaded: true, loadRailLists: () => asked.push('rail'), loadLibrary: () => asked.push('library'), current: 'library', openDetail: (i) => asked.push(['open', i.endpoint.browseEndpoint.browseId]),
     send: (cmd, n, body) => {
       const q = body ? JSON.parse(body) : {};

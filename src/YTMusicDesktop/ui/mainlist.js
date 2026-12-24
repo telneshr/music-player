@@ -449,5 +449,7 @@ else window.MainList = (() => {
   setInterval(tick, TICK);
   /** Spotify's playlists as they're kept here, for a copy to find its songs in (plcopy.js). */
   const keptSpotify = async () => { await loaded; return [...spotify.values()]; };
-  return { takesItem, takesSpotify, single, fromSearch, asIs, onPlayed, onSend, keep, keptSpotify, showSetting, get choice() { return choice; } };
+  /** The songs of one of them, or null. */
+  const songsKept = async (id) => { await loaded; const l = spotify.get(id); return l ? l.songs : null; };
+  return { takesItem, takesSpotify, single, fromSearch, asIs, onPlayed, onSend, keep, keptSpotify, songsKept, showSetting, get choice() { return choice; } };
 })();
