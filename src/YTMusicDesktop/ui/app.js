@@ -756,7 +756,7 @@ function onSpotifyStuck(m) {
 async function playTwinInstead(m) {
   const turn = ++twinTurn;
   toast('Spotify couldn\'t start this song. Looking for it on YouTube Music…', true);
-  const twin = await youTubeTwin({ ...m, id: m.id || 'stuck:' + m.title });
+  const twin = await youTubeTwin({ ...m, source: 'spotify', id: m.id || 'stuck:' + m.title });
   if (turn !== twinTurn) return; // (something else was picked meanwhile)
   if (!twin || !twin.endpoint || !twin.endpoint.watchEndpoint) {
     toast(twinSearchFailed ? 'Spotify couldn\'t start this song, and YouTube Music didn\'t answer the search. Try playing it again.'

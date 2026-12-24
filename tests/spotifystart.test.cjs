@@ -17,7 +17,7 @@ function telnes({ twin = { endpoint: { watchEndpoint: { videoId: 'v1' } } } } = 
     setTimeout: (f, ms) => { c.timers.set(++c.n, { f, ms }); return c.n; }, clearTimeout: (id) => c.timers.delete(id),
     $: () => ({ checked: true }), toast: (t) => c.toasts.push(t), coreTitle: (t) => String(t).toLowerCase(), twinSearchFailed: false,
     MainList: { onSend: () => {}, takesSpotify: () => false }, Mixes: { onPlayAsked: () => {} }, SongRadio: { ask: (hit) => JSON.stringify(hit), wanted: () => false },
-    find: null, youTubeTwin: () => new Promise((r) => { c.find = () => r(twin); }), resuming: false, spotifyHolds: () => false, lastSong: null, resumeStarted: false, resumeTo: null, Downloads: {},
+    find: null, youTubeTwin: (s) => new Promise((r) => { c.find = () => r(s.source === 'spotify' && s.id && s.title && s.artist ? twin : null); }), resuming: false, spotifyHolds: () => false, lastSong: null, resumeStarted: false, resumeTo: null, Downloads: {},
   };
   const code = [cut(app, 'const send = (cmd', '\n};') + '\n};', cut(app, "// Spotify's page got stuck", '// The twin of the Spotify song playing, once'),
     'let spotifyAsk = null, spotifyAskTurn = 0;', cut(app, 'function dropSpotifyAsk', '\n}') + '\n}',
