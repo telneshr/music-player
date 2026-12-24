@@ -246,7 +246,7 @@ test('YouTube Music waits until both the radio and the album had their time', ()
   for (const [radio, ms] of [[true, 50000], [false, 25000]]) {
     const timers = [], sent = [];
     const context = { clearTimeout() {}, setTimeout: (fn, t) => timers.push(t), send: (...a) => sent.push(a), spotifyHit: () => HIT, spotifyFallBack() {}, SongRadio: { ask: (hit, on) => JSON.stringify({ on }) } };
-    vm.runInNewContext(`let spotifyAsk = ${JSON.stringify({ id: 'sf1', radio, more: [] })}, spotifyAskTurn = 1;\n${cut(app, 'function onSpotifyFound', '// Spotify\'s answer to playing it')}\nonSpotifyFound({ id: 'sf1', found: [] });`, context);
+    vm.runInNewContext(`const askSpotify = (cmd, ask) => send(cmd, 0, ask); let spotifyAsk = ${JSON.stringify({ id: 'sf1', radio, more: [] })}, spotifyAskTurn = 1;\n${cut(app, 'function onSpotifyFound', '// Spotify\'s answer to playing it')}\nonSpotifyFound({ id: 'sf1', found: [] });`, context);
     assert.deepEqual([timers, sent], [[ms], [['spotifyPlay', 0, JSON.stringify({ on: radio })]]]);
   }
 });

@@ -9,6 +9,84 @@ const app = read('ui/app.js'), bridge = read('bridge/spotify-bridge.js');
 const cut = (src, from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a + 1); assert.ok(a >= 0 && b > a, from); return src.slice(a, b); };
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
+// telnes with a Spotify song picked; the clock is turned by hand.
+function telnes({ twin = { endpoint: { watchEndpoint: { videoId: 'v1' } } } } = {}) {
+  const c = {
+    sent: [], toasts: [], timers: new Map(), n: 0, state: { source: 'youtube' }, offline: false, performance, console,
+    window: { chrome: { webview: { postMessage: (m) => c.sent.push(m) } } },
+    setTimeout: (f, ms) => { c.timers.set(++c.n, { f, ms }); return c.n; }, clearTimeout: (id) => c.timers.delete(id),
+    $: () => ({ checked: true }), toast: (t) => c.toasts.push(t), coreTitle: (t) => String(t).toLowerCase(), twinSearchFailed: false,
+    MainList: { onSend: () => {}, takesSpotify: () => false }, Mixes: { onPlayAsked: () => {} }, SongRadio: { ask: (hit) => JSON.stringify(hit), wanted: () => false },
+    find: null, youTubeTwin: () => new Promise((r) => { c.find = () => r(twin); }), resuming: false, spotifyHolds: () => false, lastSong: null, resumeStarted: false, resumeTo: null, Downloads: {},
+  };
+  const code = [cut(app, 'const send = (cmd', '\n};') + '\n};', cut(app, "// Spotify's page got stuck", '// The twin of the Spotify song playing, once'),
+    'let spotifyAsk = null, spotifyAskTurn = 0;', cut(app, 'function dropSpotifyAsk', '\n}') + '\n}',
+    cut(app, 'function playSpotifyId', '\n}') + '\n}', cut(app, 'function playSpotifyTrack', '\n}') + '\n}', cut(app, 'function resumeNow', '\n}') + '\n}',
+    `({ playSpotifyId, playSpotifyTrack, resumeNow, send, stuck: onSpotifyStuck,
+      played: (m) => (typeof onSpotifyDirectPlayed === 'function' ? onSpotifyDirectPlayed(m) : false), looking: (a) => { spotifyAsk = a; }, asked: () => spotifyAsk })`].join('\n');
+  return Object.assign(vm.runInNewContext(code, vm.createContext(c)), { c, cmds: () => c.sent.map((m) => m.cmd).filter((x) => x !== 'uiProblem') });
+}
+const ALBUM = 'a'.repeat(22), SONG = { id: `sp:${ALBUM}:Hello`, title: 'Hello', artist: 'Adele' };
+
+test('a Spotify song picked by itself that Spotify can not start plays from YouTube Music', async () => {
+  for (const start of [(t) => t.playSpotifyId(SONG), (t) => t.playSpotifyTrack({ albumId: ALBUM, id: 'x', title: 'Hello', artist: 'Adele' }),
+    (t) => { t.c.lastSong = { ...SONG, source: 'spotify', pos: 0 }; t.resumeNow(); }]) {
+    const t = telnes();
+    start(t);
+    assert.deepEqual(t.cmds(), ['spotifyPlay']);
+    t.played({ ok: false, why: 'unavailable' });
+    if (t.c.find) t.c.find();
+    await settle();
+    assert.deepEqual(t.cmds(), ['spotifyPlay', 'play']);
+    assert.match(t.c.sent.find((m) => m.cmd === 'uiProblem').id, /unavailable/);
+    assert.doesNotMatch(t.c.sent.find((m) => m.cmd === 'uiProblem').id, /Hello|Adele/);
+  }
+});
+test('no answer from Spotify at all: the same, after its time', async () => {
+  const t = telnes();
+  t.playSpotifyId(SONG);
+  const wait = [...t.c.timers.values()].find((x) => x.ms >= 25000);
+  assert.ok(wait);
+  wait.f(); t.c.find(); await settle();
+  assert.deepEqual(t.cmds(), ['spotifyPlay', 'play']);
+});
+test('one that plays after all is not started a second time', async () => {
+  const t = telnes();
+  t.playSpotifyId(SONG);
+  t.c.state = { source: 'spotify', playing: true, title: 'Hello' };
+  [...t.c.timers.values()].find((x) => x.ms >= 25000).f(); await settle();
+  assert.deepEqual(t.cmds(), ['spotifyPlay']);
+});
+test('another song picked meanwhile is the one that plays', async () => {
+  let t = telnes();
+  t.playSpotifyId(SONG);
+  t.send('play', 0, '{}');
+  assert.equal([...t.c.timers.values()].filter((x) => x.ms >= 25000).length, 0);
+  // While its twin is looked for:
+  t = telnes();
+  t.playSpotifyId(SONG);
+  t.played({ ok: false, why: 'unavailable' });
+  t.send('play', 0, 'other');
+  t.c.find(); await settle();
+  assert.deepEqual(t.cmds(), ['spotifyPlay', 'play']);
+});
+test('a song still looked for on Spotify does not start over one picked after it', () => {
+  for (const cmd of ['play', 'spotifyPlay', 'spotifyPlayList', 'jump', 'next']) {
+    const t = telnes();
+    t.looking({ id: 'sf1', timer: 0 });
+    t.send(cmd, 0, '');
+    assert.equal(t.asked(), null, cmd);
+  }
+  const t = telnes();
+  t.looking({ id: 'sf1', timer: 0 });
+  t.send('volume', 5);
+  assert.ok(t.asked());
+});
+test('the page is told that something else plays, and stops starting its song', () => {
+  assert.match(read('MainWindow.xaml.cs'), /cmd is "play" or "jump" or "jumpAuto"\) Spotify\.CoreWebView2\?\.PostWebMessageAsJson\(JsonSerializer\.Serialize\(new \{ cmd = "playDrop" \}\)\)/);
+  assert.match(bridge, /c\.cmd === 'playDrop' \|\| c\.cmd === 'jump'\)\) playTurn\+\+/);
+});
+
 // Spotify's page with a song that says it plays while nothing comes, from its row being pressed on.
 test('a song that never starts is told about once', async () => {
   const posts = [], clicks = [];

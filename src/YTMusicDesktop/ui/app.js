@@ -6,6 +6,7 @@ const send = (cmd, value, id) => {
   // (A song asked for that a mixed playlist didn't ask for ends the mix.)
   if (cmd === 'play' && typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   if (typeof MainList !== 'undefined') MainList.onSend(cmd);
+  onNewerChoice(cmd);
   window.chrome.webview.postMessage({ cmd, value, id });
 };
 
@@ -721,9 +722,16 @@ function youTubeTwin(s) {
 }
 // Spotify's page got stuck on a song (it says it plays, no sound comes, the time stays at 0:00; Sofia by
 // Alvaro Soler, 2026-12-16): the same song plays from YouTube Music instead.
-async function onSpotifyStuck(m) {
+function onSpotifyStuck(m) {
+  // (Told by its own answer already, and on its way from YouTube Music.)
+  if (spotifyDirect) dropSpotifyDirect();
+  return playTwinInstead(m);
+}
+async function playTwinInstead(m) {
+  const turn = ++twinTurn;
   toast('Spotify couldn\'t start this song. Looking for it on YouTube Music…', true);
   const twin = await youTubeTwin({ ...m, id: m.id || 'stuck:' + m.title });
+  if (turn !== twinTurn) return; // (something else was picked meanwhile)
   if (!twin || !twin.endpoint || !twin.endpoint.watchEndpoint) {
     toast(twinSearchFailed ? 'Spotify couldn\'t start this song, and YouTube Music didn\'t answer the search. Try playing it again.'
       : 'Spotify couldn\'t start this song, and it wasn\'t found on YouTube Music. Try playing it again.');
@@ -732,6 +740,47 @@ async function onSpotifyStuck(m) {
   toast('Spotify couldn\'t start this song, so it plays from YouTube Music.');
   send('play', 0, JSON.stringify({ watchEndpoint: twin.endpoint.watchEndpoint }));
 }
+// A song of Spotify's picked by itself (Home, the stats, Search, the one waiting to continue): when Spotify can't
+// start it, or never answers, the same song plays from YouTube Music. Nothing at all happened before (2026-12-24).
+let spotifyDirect = null, askingSpotify = false, twinTurn = 0;
+// `ask`: what Spotify's page is asked. `song`: { id, title, artist, dur }, to look for it on YouTube Music.
+function startOnSpotify(ask, song) {
+  dropSpotifyAsk();
+  dropSpotifyDirect();
+  // (As long as Spotify's page takes at most, with the song's radio and without: onSpotifyFound.)
+  spotifyDirect = { song, timer: setTimeout(() => spotifyDirectFailed('noAnswer'), /"radio":true/.test(ask) ? 50000 : 25000) };
+  askSpotify('spotifyPlay', ask);
+}
+function askSpotify(cmd, ask) { askingSpotify = true; try { send(cmd, 0, ask); } finally { askingSpotify = false; } }
+function dropSpotifyDirect() {
+  if (spotifyDirect) clearTimeout(spotifyDirect.timer);
+  spotifyDirect = null;
+}
+function spotifyDirectFailed(why) {
+  const { song } = spotifyDirect;
+  dropSpotifyDirect();
+  const heard = state.source === 'spotify' && state.playing && coreTitle(state.title || '') === coreTitle(song.title);
+  send('uiProblem', 0, `spotify did not start a song picked by itself: ${why} playsAfterAll=${heard}`);
+  if (heard) return;
+  if (why === 'off') { toast('Spotify isn\'t on, so this song can\'t play.'); return; }
+  playTwinInstead(song);
+}
+// Spotify's answer: true when it was about a song started here.
+function onSpotifyDirectPlayed(m) {
+  if (!spotifyDirect || m.list) return false;
+  if (m.ok) dropSpotifyDirect(); else spotifyDirectFailed(m.why || 'no');
+  return true;
+}
+// Something else is played: a song still being looked for or started on Spotify doesn't come after all, over the
+// one picked after it (2026-12-24).
+const NEW_CHOICE = ['play', 'spotifyPlay', 'spotifyPlayList', 'jump', 'jumpAuto', 'next', 'prev'];
+function onNewerChoice(cmd) {
+  if (askingSpotify || !NEW_CHOICE.includes(cmd)) return;
+  twinTurn++;
+  dropSpotifyAsk();
+  dropSpotifyDirect();
+}
+
 // The twin of the Spotify song playing, once found (item: null while looking, or when there is none).
 let spotifyTwin = { id: '', item: null, looking: false };
 function lookForTwin(s) {
@@ -863,7 +912,7 @@ function resumeNow() {
   if (sp) {
     if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so ' + lastSong.title + ' can\'t continue.'); resumeStarted = false; resumeTo = null; return; }
     if (spotifyHolds()) { send('spotifyResume'); return; }
-    send('spotifyPlay', 0, JSON.stringify({ album: sp[1], track: '', title: sp[2] }));
+    startOnSpotify(JSON.stringify({ album: sp[1], track: '', title: sp[2] }), lastSong);
     return;
   }
   if (offline) {
@@ -1628,7 +1677,7 @@ function onSpotifyFound(m) {
   // the start. Giving up sooner played the song from YouTube Music just as Spotify began.)
   // (With the song's radio tried before its album, at the latest after about 45 s; then only when both fail.)
   a.timer = setTimeout(() => spotifyFallBack(a.id), a.radio ? 50000 : 25000);
-  send('spotifyPlay', 0, SongRadio.ask({ album: hit.album, track: hit.track, title: hit.title }, a.radio));
+  askSpotify('spotifyPlay', SongRadio.ask({ album: hit.album, track: hit.track, title: hit.title }, a.radio));
 }
 // Spotify's answer to playing it: true when it was this one's.
 function onSpotifyFirstPlayed(m) {
@@ -2950,7 +2999,7 @@ function playSpotifyId(x) {
   if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so this song can\'t play.'); return; }
   if (MainList.takesSpotify({ albumId: sp[1], title: sp[2], artist: x.artist }, () => playSpotifyId(x))) return;
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
-  send('spotifyPlay', 0, SongRadio.ask({ album: sp[1], track: '', title: sp[2] }, SongRadio.wanted()));
+  startOnSpotify(SongRadio.ask({ album: sp[1], track: '', title: sp[2] }, SongRadio.wanted()), { id: x.id, title: sp[2], artist: x.artist || '', dur: x.dur || 0 });
 }
 
 // A whole playlist or album: its own play address, the playlist on YouTube, or the first song of its page.
@@ -3158,7 +3207,7 @@ function playSpotifyTrack(x) {
   if (!$('spotifyOn').checked || offline) { toast('Spotify isn\'t on, so this song can\'t play.'); return; }
   if (MainList.takesSpotify(x, () => playSpotifyTrack(x))) return;
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
-  send('spotifyPlay', 0, SongRadio.ask({ album: x.albumId, track: x.id, title: x.title }, SongRadio.wanted(x)));
+  startOnSpotify(SongRadio.ask({ album: x.albumId, track: x.id, title: x.title }, SongRadio.wanted(x)), { id: `sp:${x.albumId}:${x.title}`, title: x.title, artist: x.artist || '', dur: x.dur || 0 });
 }
 const spListEntry = (p) => ({
   key: 'sp:' + p.id, art: p.art, title: p.name, sub: 'Spotify' + (p.count ? ' · ' + songsText(p.count) : ''), tr: true, spotify: true, icon: 'spotify',
@@ -4237,7 +4286,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'state') { applyState(m); Eq.check(m.eq); }
   else if (m.type === 'winBar') applyWinBar(m);
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
-  else if (m.type === 'spotifyPlayed') { if (m.ok && !m.why && m.list) Playlists.noteHeard('sp:' + m.list); SongRadio.onPlayed(m); if (!MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
+  else if (m.type === 'spotifyPlayed') { if (m.ok && !m.why && m.list) Playlists.noteHeard('sp:' + m.list); SongRadio.onPlayed(m); if (!MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyDirectPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
   else if (m.type === 'spotifyStuck') onSpotifyStuck(m);
   else if (m.type === 'spApi' || m.type === 'spPage') PlLink.answer(m);
   else if (m.type === 'spotifyFound') { if (!PlLink.onFound(m) && !onSpotifySaveFound(m) && !onSpotifyQueueFound(m)) onSpotifyFound(m); }

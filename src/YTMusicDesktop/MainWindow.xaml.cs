@@ -839,6 +839,7 @@ public partial class MainWindow : Window
                 if (cmd == "vis") { visFps = (int)Math.Round(value); UpdateOwnSound(); }
                 // A song pressed in Up next is in the queue of the page playing.
                 if (cmd == "jump" && SpotifyPlays) { Spotify.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id })); return; }
+                if (cmd is "play" or "jump" or "jumpAuto") Spotify.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "playDrop" }));
                 Player.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, value, id }));
                 return;
         }

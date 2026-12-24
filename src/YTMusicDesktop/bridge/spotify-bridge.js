@@ -1127,6 +1127,8 @@
     if (c && c.cmd === 'sleep') { sleeper.set(c.id, c.value); return; }
     if (c && ASKED.includes(c.cmd)) sleeper.asked();
     if (c && c.cmd === 'volume') sleeper.userVolume(c.value);
+    // Something else is played: a song still being started here doesn't come after all.
+    if (c && (c.cmd === 'playDrop' || c.cmd === 'jump')) playTurn++;
     // Home: a playlist of the person's is opened on this page (only its page; nothing is played).
     if (c && c.cmd === 'openPlaylist' && /^[A-Za-z0-9]{22}$/.test(c.playlist || '')) { go('/playlist/' + c.playlist, () => true, () => true).catch(() => {}); return; }
     if (c && c.cmd === 'plLists') { plLists(String(c.rid || '').slice(0, 40)).catch(() => post({ type: 'plLists', rid: c.rid, ok: false, lists: [] })); return; }
