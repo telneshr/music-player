@@ -147,6 +147,51 @@ const Motion = (() => {
     stopFlight = stop;
   }
 
+  // ---------- the left bar ----------
+  // What marks the page shown glides from the button it was on to the new one. `lit` is asked before the change.
+  // (A copy glides, over the whole bar: the bar's list of playlists would cut it off at its edge.)
+  const GLIDE = 220;
+  let mark = null;
+  function lit() {
+    if (calm.matches) return null;
+    if (mark) return { el: mark.of, rect: mark.getBoundingClientRect() };
+    const el = document.querySelector('.rail > .nav.on, .raillist.on');
+    return el && inBar(el) ? { el, rect: ring(el) } : null;
+  }
+  // (The playlists' ring stands 4 px outside the cover.)
+  const isList = (el) => el.matches('.raillist');
+  function ring(el) {
+    const r = el.getBoundingClientRect(), by = isList(el) ? 4 : 0;
+    return { x: r.x - by, y: r.y - by, width: r.width + 2 * by, height: r.height + 2 * by };
+  }
+  function inBar(el) {
+    const r = el.getBoundingClientRect(), box = el.parentElement.getBoundingClientRect(), y = r.y + r.height / 2;
+    return r.width > 0 && y > box.top && y < box.bottom;
+  }
+  function glide(from) {
+    const el = document.querySelector('.rail > .nav.on, .raillist.on');
+    if (!el || calm.matches || !inBar(el)) { mark?.end(); return; }
+    if (from && from.el === el) return;
+    mark?.end();
+    const own = (frames, duration) => play(el, frames, { duration, easing: 'linear', pseudoElement: '::after' }, null, true);
+    if (!from) { own([{ opacity: 0 }, { opacity: 1 }], SOFT); return; }
+    const rail = el.closest('.rail'), at = rail.getBoundingClientRect(), r = ring(el), was = from.rect;
+    const copy = document.createElement('span');
+    copy.className = 'navmark' + (isList(el) ? ' ring' : '');
+    Object.assign(copy.style, { inset: 'auto', left: r.x - at.x + 'px', top: r.y - at.y + 'px', width: r.width + 'px', height: r.height + 'px', transformOrigin: 'top left' });
+    copy.of = el;
+    rail.append(copy);
+    mark = copy;
+    const hidden = own([{ opacity: 0 }, { opacity: 0 }], GLIDE);
+    // (Between a button and a playlist its look changes too: there it comes up on the way.)
+    const a = play(copy, [{ transform: `translate(${was.x - r.x}px, ${was.y - r.y}px) scale(${was.width / r.width}, ${was.height / r.height})`, opacity: isList(from.el) === isList(el) ? 1 : 0 }, { opacity: 1, offset: .5 }, { transform: 'none', opacity: 1 }], { duration: GLIDE }, () => {
+      copy.remove();
+      if (mark === copy) mark = null;
+      hidden?.end();
+    });
+    copy.end = () => a?.end();
+  }
+
   // ---------- lists ----------
   // A list that just arrived comes in one row after another. (Not while its screen is still coming in: one
   // movement at a time.)
@@ -359,7 +404,7 @@ const Motion = (() => {
 
   gate();
   return {
-    calm, get off() { return off(); }, screen, inSight, snapshot, pressedCover, findCover, connect, list, leaving, drag, fade, refresh, reveal, cover, song, pop, rise, room,
+    calm, get off() { return off(); }, screen, inSight, snapshot, pressedCover, findCover, connect, list, leaving, drag, fade, refresh, reveal, cover, song, lit, glide, pop, rise, room,
     setOn(v) { on = !!v; gate(); },
     setLight(v) { light = !!v; gate(); },
   };

@@ -1496,10 +1496,12 @@ function switchView(name) {
   // (Now playing has its own heart, so the bar's steps aside: one heart on screen.)
   document.body.classList.toggle('onplaying', name === 'playing');
   if (moved) Motion.screen($('view-' + name));
+  const lit = Motion.lit();
   all('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
   // The menu button lights up for the screens only the menu leads to.
   $('navButton').classList.toggle('on', name === 'stats' || name === 'settings' || name === 'downloads');
   Playlists.markBar();
+  Motion.glide(lit);
   // The box stays on screen everywhere, and coming back to the window shouldn't reopen Search.
   if (name !== 'search' && document.activeElement === $('q')) $('q').blur();
   const barBack = $('bar').hidden && name !== 'playing';

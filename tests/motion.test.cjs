@@ -27,8 +27,8 @@ function page({ reduced = false, hidden = false } = {}) {
     before(e) { e.remove(); e.parent = this.parent; this.parent.kids.splice(this.parent.kids.indexOf(this), 0, e); }
     after(e) { e.remove(); e.parent = this.parent; this.parent.kids.splice(this.parent.kids.indexOf(this) + 1, 0, e); }
     remove() { if (this.parent) { this.parent.kids.splice(this.parent.kids.indexOf(this), 1); this.parent = null; } }
-    closest(s) { return s === '.view' ? this : null; }
-    matches(s) { return s === 'img' ? this.name === 'img' : s === '.npart' && this.name === 'main'; }
+    closest(s) { return s === '.view' ? this : s === '.rail' ? this.parent : null; }
+    matches(s) { return s === 'img' ? this.name === 'img' : s === '.npart' ? this.name === 'main' : s === '.raillist' && this.name === 'list'; }
     getElementsByTagName() { return this.imgs; }
     checkVisibility() { return !this.off; }
     getAttribute(k) { return k === 'src' ? this.src : this.attrs[k]; }
@@ -48,7 +48,7 @@ function page({ reduced = false, hidden = false } = {}) {
   const root = new El('html'), body = new El('body'); Object.defineProperty(body, 'isConnected', { value: true });
   const document = {
     hidden, documentElement: root, body, addEventListener(type, f) { listeners[type] = f; },
-    elementFromPoint: () => document.front, getAnimations: () => [], querySelectorAll: (s) => (s === '.ambientold' ? body.kids.filter((e) => e.classList.contains('ambientold')) : document.named || []),
+    elementFromPoint: () => document.front, querySelector: () => document.lit, createElement: () => new El('made'), getAnimations: () => [], querySelectorAll: (s) => (s === '.ambientold' ? body.kids.filter((e) => e.classList.contains('ambientold')) : document.named || []),
   };
   const clock = { now: 1000 };
   const context = vm.createContext({ document, performance: { now: () => clock.now }, matchMedia: () => media, Image: El, setTimeout: (f) => { later.push(f); }, clearTimeout() {}, getComputedStyle: () => ({}), innerHeight: 700, CrateModel: { spotifyArt: (u) => /scdn\.co/.test(u) } });
@@ -201,6 +201,22 @@ test("one of Spotify's comes from its card itself: nothing lies over a cover, an
     assert.equal(p.started[0].el, main);
     assert.ok(p.started.every((a) => a.frames.every((f) => !('opacity' in f))));
   }
+});
+test("the left bar's mark glides from page to page, one at a time, and is not left behind", () => {
+  const p = page(), bar = new p.El('bar'), [a, b, c] = ['nav', 'nav', 'list'].map((n) => new p.El(n)); bar.append(a, b, c);
+  Object.assign(bar, { getBoundingClientRect: () => ({ x: 0, y: 0, top: 0, bottom: 700, width: 88, height: 700 }) });
+  const go = (to) => { const lit = p.Motion.lit(); p.document.lit = to; p.Motion.glide(lit); };
+  const marks = () => bar.kids.filter((k) => k.className?.startsWith('navmark'));
+  go(a); assert.equal(marks().length, 0); // (nowhere to come from)
+  go(b); assert.equal(marks().length, 1);
+  go(c); assert.equal(marks().length, 1); // (on from where it is)
+  assert.equal(marks()[0].className, 'navmark ring');
+  go(null); assert.equal(marks().length, 0);
+  go(a); go(b);
+  for (const x of p.started) if (!x.over) x.finish();
+  assert.equal(marks().length, 0);
+  p.Motion.setOn(false); const n = p.started.length; go(a); go(b);
+  assert.equal(p.started.length, n);
 });
 test('on again, what came in long ago does not come in once more', () => {
   const p = page(), ended = [];
