@@ -1,7 +1,7 @@
 /* Settings › Backup, and the window that restores one (backup.js). */
 /* (Its body scrolls, so the buttons are always in sight.) */
-#backupDialog { width: min(680px, calc(100vw - 48px)); overflow: clip; }
-#backupDialog[open] { display: flex; flex-direction: column; }
+#backupDialog { flex-direction: column; width: min(680px, calc(100vw - 48px)); overflow: clip; }
+#backupDialog[open] { display: flex; }
 #backupDialog > :is(h2, .editbtns) { flex: none; }
 #backupBody { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; margin: 0 -16px; padding: 0 16px 4px; }
 #backupDialog:focus-visible { outline: none; }
