@@ -188,3 +188,30 @@ test('every text of Settings › Backup has its Croatian one', () => {
   assert.ok(inCode.length > 50, String(inCode.length));
   for (const t of new Set([...texts, ...inCode])) assert.ok(Object.hasOwn(exact, t) || patterns.some(([re]) => re.test(t + 'x') || re.test(t)), 'no Croatian for: ' + t);
 });
+test('the restore window closed while the backup is read stays closed', async () => {
+  for (const closes of [true, false]) {
+    const sent = [], made = new Map();
+    const el = () => ({ dataset: {}, classList: { toggle() {} }, open: false, hidden: true, tabIndex: 0, setAttribute() {}, append() {}, replaceChildren() {}, addEventListener() {}, querySelector: () => null, contains: () => true, focus() {}, showModal() { this.open = true; this.shown = (this.shown || 0) + 1; } });
+    const $ = (id) => made.get(id) || made.set(id, el()).get(id);
+    const dialog = $('backupDialog');
+    const plan = { said: {}, fits: true, changes: 1 };
+    let read = false;
+    const g = {
+      $, console, make: el, send: (cmd) => sent.push(cmd), setTimeout() {}, setInterval() {}, I18N: { lang: 'en' },
+      document: { documentElement: {}, activeElement: null },
+      BackupModel: {
+        read: async () => { read = true; return { ok: true, data: {}, head: { made: '2026-12-01T10:00:00Z' } }; },
+        stores: () => ({ now: async () => { if (closes) dialog.open = false; return {}; } }),
+        plan: () => plan, count: () => ({}),
+      },
+    };
+    vm.createContext(g);
+    const backup = vm.runInContext(fs.readFileSync(path.join(ui, 'backup.js'), 'utf8') + '\nBackup', g);
+    dialog.open = true;
+    backup.answer({ type: 'backupOpened', ok: true, pc: {} });
+    await until(() => read);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(dialog.open, !closes);
+    assert.equal(sent.includes('backupClose'), closes);
+  }
+});
