@@ -68,5 +68,6 @@ const Size = (() => {
     matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { watch(); dispatchEvent(new Event('resize')); }, { once: true });
   })();
 
-  return { take, key, start: () => send('setSize', 0, known) };
+  // (choose, state and NAMES are for other screens that offer the setting, such as the first-start setup.)
+  return { take, key, choose, NAMES, get state() { return state; }, start: () => send('setSize', 0, known) };
 })();
