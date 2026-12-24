@@ -140,7 +140,7 @@
       playerState: p && p.getPlayerState ? p.getPlayerState() : null,
       mediaReady: v ? v.readyState : null,
       mediaError: v && v.error ? v.error.code : null,
-      volume: volume.level, volumeBefore: volume.level == null ? volumeBefore : null,
+      volume: volume.level,
       sleep: sleeper.armed, slept: sleeper.slept,
       liked: !!(like && like.getAttribute('like-status') === 'LIKE'),
       eq: eq.key,
@@ -1014,8 +1014,6 @@
   for (const what of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown']) {
     window.addEventListener(what, (e) => { if (e.isTrusted && (what !== 'pointermove' || e.buttons)) handAt = Date.now(); }, { capture: true, passive: true });
   }
-  // (Read before telnes' volume is put there.)
-  const volumeBefore = (() => { try { return telnesVolume.before(localStorage.getItem('yt-player-volume')); } catch { return null; } })();
   const volume = telnesVolume({
     now: () => Date.now(),
     settle: 600,

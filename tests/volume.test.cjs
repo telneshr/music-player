@@ -25,18 +25,6 @@ function make({ page = 31, lag = 0, settle = 2500, byHand } = {}) {
 }
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, a + ' is not ' + b);
 
-test('updated from 1.2.0: the volume YouTube Music\'s page kept is told once; a new PC has none', () => {
-  const kept = (data) => JSON.stringify({ data: JSON.stringify(data), expiration: 1, creation: 1 });
-  assert.equal(telnesVolume.before(kept({ volume: 20, muted: false })), 20);
-  for (const none of [null, '', 'x', '{}', kept({ volume: 0, muted: true }), kept({}), kept({ volume: 400 })]) assert.equal(telnesVolume.before(none), null);
-  const read = (f) => require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/YTMusicDesktop', f), 'utf8');
-  const bridge = read('bridge/player-bridge.js');
-  // Read before telnes' own volume is put on the page, and told only until then.
-  assert.ok(bridge.indexOf("telnesVolume.before(localStorage.getItem('yt-player-volume'))") > 0 && bridge.indexOf('const volumeBefore = ') < bridge.indexOf('const volume = telnesVolume('));
-  assert.match(bridge, /volumeBefore: volume\.level == null \? volumeBefore : null/);
-  assert.match(read('MainWindow.xaml.cs'), /if \(volumeNew && page == "youtube" && root\.TryGetProperty\("volumeBefore"/);
-});
-
 test('until telnes says the volume, the page is left alone', () => {
   const p = make();
   p.run(5000);
