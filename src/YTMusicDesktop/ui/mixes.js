@@ -171,6 +171,7 @@ const Mixes = (() => {
 
   function row(m, e, i) {
     const wrap = make('div', 'trackwrap');
+    wrap.moveKey = [e.src, e.id || e.album, e.title].join('|');
     const b = make('button', 'track mixrow');
     b.type = 'button';
     b.dataset.mixAt = String(i);
@@ -217,7 +218,7 @@ const Mixes = (() => {
     Playlists.drawBar();
     Playlists.render();
     listeners.forEach((f) => f());
-    if (current === 'detail' && detailItem && detailItem.mix) fill(detailItem, $('view-detail').scrollTop);
+    if (current === 'detail' && detailItem && detailItem.mix) Motion.list(() => $('detailBody').querySelectorAll('.trackwrap'), () => fill(detailItem, $('view-detail').scrollTop));
   }
   window.addEventListener('storage', (e) => { if (e.key === 'telnes.' + KEY) changed(); });
 

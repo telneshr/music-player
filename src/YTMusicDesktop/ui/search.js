@@ -522,6 +522,7 @@ const Search = (() => {
       if (!list.children.length) list.append(...items.map((i) => trackRow(i, null)));
       list.hidden = !list.hidden;
       b.setAttribute('aria-expanded', String(!list.hidden));
+      if (!list.hidden) Motion.reveal(wrap);
     });
     wrap.append(b, list);
     return wrap;

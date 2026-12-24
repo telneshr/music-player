@@ -1092,6 +1092,7 @@ function applyState(s) {
   if (age) s = { ...s, pos: s.pos + age };
   const playingChanged = s.playing !== state.playing;
   state.pos = s.pos; state.dur = s.dur; state.playing = s.playing; state.at = performance.now();
+  const heartTurned = s.id === state.id && !!s.liked !== state.liked;
   state.title = s.title; state.artist = s.artist; state.volume = s.volume ?? state.volume; state.liked = !!s.liked;
   savePopFollows(s);
   SeekBar.kick();
@@ -1190,6 +1191,7 @@ function applyState(s) {
   $('like').classList.toggle('liked', s.liked);
   all('[data-add]').forEach((b) => b.classList.toggle('liked', !!s.liked));
   nameButton($('like'), s.liked ? 'Remove like' : 'Like');
+  if (heartTurned) all('#like .ic, [data-add] .ic').filter((ic) => ic.getClientRects().length).forEach(Motion.pop);
 
   all('[data-seek]').forEach((e) => { e.max = Math.max(1, Math.floor(s.dur)); });
   all('[data-dur]').forEach((e) => { e.textContent = fmt(s.dur); });
@@ -1324,6 +1326,14 @@ function applyQueue(items, autoplay = autoNow) {
   artistLineKey = '';
   // Up next starts at the current song: what already played is left out.
   const at = Math.max(0, items.findIndex((t) => t.selected));
+  Motion.list(queueShown, () => drawQueue(items, at));
+  prepareNextCover();
+  tellUpcomingSong();
+  if (typeof Crate !== 'undefined') Crate.render();
+}
+// (Its rows from top to bottom, for the ones that change places.)
+const queueShown = () => [...$('queueRows').children, $('autoplayRow'), ...$('autoRows').children];
+function drawQueue(items, at) {
   $('queueRows').replaceChildren(...items.slice(at).map((t) => queueRow(t, at)));
   // Only the rows are rebuilt, so the switch keeps its focus.
   $('autoplayRow').hidden = !autoNow.shown;
@@ -1332,9 +1342,6 @@ function applyQueue(items, autoplay = autoNow) {
   // Only a new song returns to the top, so editing the list keeps your place in it.
   const nowId = items[at] ? items[at].id : '';
   if (nowId !== queueShownId) { queueShownId = nowId; $('queue').scrollTop = 0; }
-  prepareNextCover();
-  tellUpcomingSong();
-  if (typeof Crate !== 'undefined') Crate.render();
 }
 
 async function queueAct(query, failure, success) {
@@ -1343,10 +1350,13 @@ async function queueAct(query, failure, success) {
   else if (success) toast(success);
 }
 
+// What a row is known by when the queue is drawn again: the song. (A Spotify row's id is only its place.)
+const queueKey = (t) => (t.spotify ? t.title + '|' + t.artist : t.id);
 function queueRow(t, at) {
   // (A Spotify row's id is only its place in Spotify's queue, so the song menus, which act on YouTube, don't get it.)
   const item = { id: t.spotify ? '' : t.id, title: songName(t.title, t.artist), subtitle: artistName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
   const wrap = make('div', 'queuerow');
+  wrap.moveKey = queueKey(t);
   // Spotify's queue (read from its page) can only be played from: moving and removing are YouTube's.
   if (t.spotify) {
     const own = songRow(item, () => { if (!t.selected) send('jump', t.index, t.id); }, t.selected ? { current: true } : {});
@@ -1397,6 +1407,7 @@ function queueRow(t, at) {
 function autoRow(t) {
   const item = { id: t.id, title: songName(t.title, t.artist), subtitle: latinName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
   const wrap = make('div', 'queuerow');
+  wrap.moveKey = queueKey(t);
   wrap.append(songRow(item, () => send('jumpAuto', t.index, t.id), {}));
   return wrap;
 }
@@ -1419,7 +1430,7 @@ function endQueueDrag() {
 }
 
 function removeFromQueue(t, wrap) {
-  wrap.remove();
+  Motion.list(queueShown, () => wrap.remove());
   queueAct({ kind: 'queueRemove', index: t.index, videoId: t.id }, 'Could not remove this song.');
 }
 
@@ -1493,7 +1504,9 @@ function switchView(name) {
   Playlists.markBar();
   // The box stays on screen everywhere, and coming back to the window shouldn't reopen Search.
   if (name !== 'search' && document.activeElement === $('q')) $('q').blur();
+  const barBack = $('bar').hidden && name !== 'playing';
   $('bar').hidden = name === 'playing';
+  if (barBack) Motion.rise($('bar'));
   refreshAmbient();
   if (name === 'library') {
     if (!libraryLoaded) loadLibrary();
@@ -1993,7 +2006,7 @@ function trackRow(item, number, fallbackArt, options) {
   const askRemove = () => askConfirm({
     title: 'Remove this song?', text: `"${item.title}" will be removed from this playlist on your YouTube account.`, yes: 'Remove',
     run: () => act({ kind: 'remove', playlistId: options.playlistId, videoId: item.id, setVideoId: item.setVideoId }),
-    done: () => wrap.remove(),
+    done: () => { const list = wrap.parentElement; if (list) Motion.list(() => list.children, () => wrap.remove()); },
   });
   const removable = options && options.editable && item.setVideoId;
   const menuOptions = removable ? { end: [{ label: 'Remove from this playlist', danger: true, run: askRemove }] } : {};
@@ -2938,8 +2951,9 @@ function closeSavePop(refocus) {
   savePop = null;
   const pop = $('savePop');
   pop.hidden = true;
-  $('savePopBody').replaceChildren();
-  $('savePopStatus').textContent = '';
+  // (What's in it goes once it has faded away: emptied at once, it would shrink on the way.)
+  const empty = () => { if (!savePop) { $('savePopBody').replaceChildren(); $('savePopStatus').textContent = ''; } };
+  if (Motion.calm.matches) empty(); else setTimeout(empty, 200);
   if (ctx.heart) ctx.heart.removeAttribute('aria-expanded');
   if (refocus) {
     const back = ctx.opener && ctx.opener.isConnected && ctx.opener.getClientRects().length ? ctx.opener : ctx.heart;
@@ -2981,7 +2995,6 @@ function heartPressed(anchor) {
 }
 
 $('addClose').addEventListener('click', () => $('addDialog').close());
-$('like').addEventListener('click', () => { if (!Controls.why('heart')) Motion.pop($('like')); });
 $('like').setAttribute('aria-haspopup', 'dialog');
 $('confirmNo').addEventListener('click', () => $('confirmDialog').close());
 // The bar's playlist button opens the same "Save to" list as the heart, over itself.
@@ -3414,7 +3427,9 @@ function lazyRow(key, title, notr, load) {
     if (lazyRows.get(key) !== wait) return;
     lazyRows.set(key, row);
     if (failed) setTimeout(() => { if (lazyRows.get(key) === row) lazyRows.delete(key); }, again);
-    if (row) wait.replaceWith(row); else wait.remove();
+    if (!row) { wait.remove(); return; }
+    wait.replaceWith(row);
+    if (row.isConnected && current === 'home') Motion.reveal(row);
   };
   load().then(done, () => done({ row: null, failed: true }));
   return wait;
@@ -4964,6 +4979,7 @@ setGo.forEach((b) => b.addEventListener('click', () => {
     markSetPart(b);
     showSetPart();
     setView.scrollTop = 0;
+    Motion.fade($(setCur));
     return;
   }
   const calm = calmMotion.matches;

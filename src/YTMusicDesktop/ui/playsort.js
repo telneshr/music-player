@@ -116,7 +116,7 @@
       // Each row's place in the playlist, noted as it arrives (later batches are added at the end).
       rows.forEach((r) => { if (r.dataset.at === undefined) { r.dataset.at = String(Number(list.dataset.next || 0)); list.dataset.next = String(Number(r.dataset.at) + 1); } });
       const want = arrange(rows.map((row) => ({ row, at: Number(row.dataset.at), plays: Number(row.dataset.plays) || 0 })), mode);
-      if (want.some((w, i) => w.row !== rows[i])) { list.append(...want.map((w) => w.row)); moved = true; }
+      if (want.some((w, i) => w.row !== rows[i])) { Motion.list(() => list.children, () => list.append(...want.map((w) => w.row))); moved = true; }
       // Sorting is over the whole list, so the rest of it is fetched now.
       if (mode && list.loadRest && !list.filling) list.loadRest();
     });

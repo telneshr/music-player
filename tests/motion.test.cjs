@@ -1,0 +1,169 @@
+// Tests for how telnes moves (ui/motion.js, motion.css): the Animations switch, Windows' reduced motion, a game
+// running and a hidden window each stop all of it, and what a movement leads to is there all the same.
+// Run: node --test tests/motion.test.cjs
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ui = path.join(__dirname, '../src/YTMusicDesktop/ui');
+const read = (f) => fs.readFileSync(path.join(ui, f), 'utf8').replace(/\r\n/g, '\n');
+const MOVES = new Set(['opacity', 'translate', 'scale', 'transform', 'offset']);
+
+// A page with just enough in it: elements in a column, 56 px each.
+function page({ reduced = false, hidden = false } = {}) {
+  const started = [], listeners = {}, media = { matches: reduced, addEventListener(_, f) { media.changed = f; } };
+  const classes = () => { const set = new Set(); return { set, toggle: (c, v = !set.has(c)) => { if (v) set.add(c); else set.delete(c); }, add: (c) => set.add(c), contains: (c) => set.has(c) }; };
+  class El {
+    constructor(name = '', art = '') { Object.assign(this, { name, src: art, currentSrc: art, style: {}, attrs: {}, classList: classes(), kids: [], hidden: false, complete: true, naturalWidth: 544, offsetWidth: 100, y: null }); }
+    animate(frames, options) { const a = { el: this, frames, options, cancel() { if (a.over) return; a.over = true; a.oncancel?.(); }, finish() { a.over = true; a.onfinish?.(); } }; started.push(a); return a; }
+    getBoundingClientRect() { const y = this.y ?? (this.parent ? this.parent.kids.indexOf(this) * 56 : 0); return { x: 0, y, top: y, bottom: y + 56, width: 100, height: 56 }; }
+    get isConnected() { return !!this.parent; }
+    get parentElement() { return this.parent; }
+    get children() { return this.kids; }
+    append(...k) { k.forEach((e) => { e.remove(); e.parent = this; this.kids.push(e); }); }
+    before(e) { e.remove(); e.parent = this.parent; this.parent.kids.splice(this.parent.kids.indexOf(this), 0, e); }
+    after(e) { e.remove(); e.parent = this.parent; this.parent.kids.splice(this.parent.kids.indexOf(this) + 1, 0, e); }
+    remove() { if (this.parent) { this.parent.kids.splice(this.parent.kids.indexOf(this), 1); this.parent = null; } }
+    closest(s) { return s === '.view' ? this : null; }
+    matches() { return false; }
+    checkVisibility() { return !this.off; }
+    getAttribute(k) { return k === 'src' ? this.src : this.attrs[k]; }
+    hasAttribute() { return false; }
+    removeAttribute() {}
+    cloneNode() { return new El('old', this.src); }
+    querySelectorAll() { return []; }
+    decode() { return Promise.resolve(); }
+  }
+  const root = new El('html'), body = new El('body');
+  const document = {
+    hidden, documentElement: root, body, addEventListener(type, f) { listeners[type] = f; },
+    elementFromPoint: () => document.front, querySelectorAll: (s) => (s === '.ambientold' ? body.kids.filter((e) => e.classList.contains('ambientold')) : document.named || []),
+  };
+  const context = vm.createContext({ document, matchMedia: () => media, Image: El, getComputedStyle: () => ({}), innerHeight: 700, CrateModel: { spotifyArt: (u) => /scdn\.co/.test(u) } });
+  vm.runInContext(read('motion.js') + '\nthis.Motion = Motion;', context);
+  return { Motion: context.Motion, El, started, root, body, document, media, hide(v) { document.hidden = v; listeners.visibilitychange(); } };
+}
+const column = (p, names) => { const list = new p.El('list'); list.append(...[...names].map((n) => { const e = new p.El(n); e.moveKey = n; return e; })); return list; };
+const names = (list) => list.kids.map((k) => k.name).join('');
+const YT = 'https://lh3.googleusercontent.com/a', YT2 = 'https://lh3.googleusercontent.com/b', SP = 'https://i.scdn.co/image/a';
+
+// Everything motion.js can be asked for. Gives what the page looks like at the end.
+async function all(p) {
+  const { Motion, El, body, document } = p, list = column(p, 'abcd');
+  Motion.screen(new El()); Motion.fade(new El()); Motion.pop(new El()); Motion.rise(new El());
+  document.named = [new El()]; Motion.song();
+  Motion.reveal(Object.assign(new El(), { matches: () => true, firstElementChild: new El() }));
+  Motion.list(() => list.children, () => list.kids[1].remove());
+  Motion.reorder(list.kids[2], list.kids[0], false);
+  const target = new El('target', YT); document.front = target;
+  Motion.connect({ rect: { x: 9, y: 9, width: 9, height: 9 }, src: YT }, target);
+  const cover = new El('cover', YT); document.front = cover;
+  Motion.cover([cover], () => { cover.src = YT2; }, false);
+  const room = new El('room', YT); room.classList.add('on'); room.asked = YT2; body.append(room);
+  Motion.room(room, YT2);
+  await new Promise((r) => setImmediate(r));
+  return { list: names(list), cover: cover.src, room: room.src };
+}
+const END = { list: 'dac', cover: YT2, room: YT2 };
+
+test('with animations on everything moves, only by place, size and see-through, and for a moment', async () => {
+  const p = page();
+  assert.deepEqual(await all(p), END);
+  assert.ok(p.started.length >= 12, String(p.started.length));
+  for (const a of p.started) {
+    for (const k of a.frames.flatMap(Object.keys)) assert.ok(MOVES.has(k), k);
+    assert.ok(a.options.duration + (a.options.delay || 0) <= 400, String(a.options.duration));
+    assert.notEqual(a.options.iterations, Infinity);
+    assert.ok(!['forwards', 'both'].includes(a.options.fill)); // (nothing stays held by a movement)
+  }
+  assert.equal(p.root.classList.contains('nomotion'), false);
+  p.started.forEach((a) => { if (!a.over) a.finish(); });
+  assert.deepEqual(p.body.kids.map((k) => k.name), ['room']); // (no copy is left behind)
+});
+
+for (const [why, options, stop] of [
+  ['the switch is off', {}, (p) => p.Motion.setOn(false)],
+  ['Windows asks for less movement', { reduced: true }, () => {}],
+  ['a game runs', {}, (p) => p.Motion.setLight(true)],
+  ['telnes is hidden', { hidden: true }, () => {}],
+]) {
+  test('nothing moves while ' + why + ', and everything still gets where it goes', async () => {
+    const p = page(options);
+    stop(p);
+    assert.equal(p.Motion.calm.matches, true);
+    assert.deepEqual(await all(p), END);
+    assert.equal(p.started.length, 0);
+    assert.deepEqual(p.body.kids.map((k) => k.name), ['room']);
+    assert.equal(p.root.classList.contains('nomotion'), !options.hidden); // (the style sheets' part)
+  });
+}
+
+test('turned off in the middle: what moves stops at its end, and copies go away', async () => {
+  for (const stop of [(p) => p.Motion.setOn(false), (p) => p.Motion.setLight(true), (p) => p.hide(true), (p) => { p.media.matches = true; p.media.changed(); }]) {
+    const p = page();
+    assert.deepEqual(await all(p), END);
+    stop(p);
+    assert.ok(p.started.every((a) => a.over));
+    assert.deepEqual(p.body.kids.map((k) => k.name), ['room']);
+  }
+});
+test('back on, it moves again', () => {
+  const p = page();
+  p.Motion.setOn(false); p.Motion.setOn(true); p.Motion.setLight(true); p.Motion.setLight(false); p.hide(true); p.hide(false);
+  assert.equal(p.Motion.calm.matches, false);
+  p.Motion.fade(new p.El());
+  assert.equal(p.started.length, 1);
+});
+
+test('a list: rows go from where they were to where they belong, new ones fade in, the rest stays still', () => {
+  const p = page(), list = column(p, 'abcd');
+  p.Motion.list(() => list.children, () => list.kids[0].remove());
+  assert.deepEqual(p.started.map((a) => [a.el.name, a.frames[0].translate]), [['b', '0 56px'], ['c', '0 56px'], ['d', '0 56px']]);
+  p.started.length = 0;
+  const again = 'bcde'.split('').map((n) => Object.assign(new p.El(n), { moveKey: n })); // (drawn again: known by their keys)
+  p.Motion.list(() => list.children, () => { [...list.kids].forEach((k) => k.remove()); list.append(...again); });
+  assert.deepEqual(p.started.map((a) => [a.el.name, a.frames[0].opacity]), [['e', 0]]);
+});
+test('a list: a row that comes from far away fades in, and only rows in sight are moved', () => {
+  const p = page(), list = column(p, Array.from({ length: 500 }, (_, i) => 'r' + i));
+  p.Motion.list(() => list.children, () => list.append(list.kids[0]));
+  assert.ok(p.started.length <= 14, String(p.started.length));
+  p.started.length = 0;
+  p.Motion.list(() => list.children, () => list.kids[0].before(list.kids[9]));
+  const first = p.started.find((a) => a.el === list.kids[0]);
+  assert.deepEqual(Object.keys(first.frames[0]), ['opacity']);
+});
+test('a list on a screen that isn\'t showing only changes', () => {
+  const p = page(), list = column(p, 'abc');
+  list.kids[0].off = true;
+  p.Motion.list(() => list.children, () => list.kids[2].remove());
+  assert.equal(names(list), 'ab');
+  assert.equal(p.started.length, 0);
+});
+
+test('a Spotify cover is never faded, dimmed or covered', () => {
+  const p = page(), img = new p.El('cover', YT);
+  p.document.front = img;
+  p.Motion.cover([img], () => { img.src = SP; }, true); // from YouTube Music's to Spotify's
+  p.Motion.cover([img], () => { img.src = YT2; }, false); // and back
+  assert.equal(img.src, YT2);
+  assert.equal(p.started.length, 0);
+});
+
+test('Settings has the switch, on at first, with its words in Croatian; the styles stop with it', () => {
+  const app = read('app.js'), page = read('index.html'), css = read('motion.css'), hr = read('lang-hr-app.js');
+  assert.match(page, /id="animations" type="checkbox"/);
+  assert.match(app, /animations: stored\('animations', true\)/);
+  assert.match(app, /Motion\.setOn\(settings\.animations\)/);
+  assert.match(app, /Motion\.setLight\(lightDrawing\)/);
+  assert.match(css, /\.nomotion \*[^}]*animation: none !important; transition: none !important/);
+  assert.ok(page.indexOf('motion.css') > page.indexOf('styles.css') && page.lastIndexOf('rel="stylesheet"') < page.indexOf('motion.css')); // (it has the last word)
+  const said = /<span class="setname">Animations<\/span><span class="setdesc">([^<]+)</.exec(page)[1];
+  assert.ok(hr.includes(`"${said}"`) && hr.includes("'Animations':"));
+});
+test('the durations are the same in the script and in the style sheet', () => {
+  const js = read('motion.js'), css = read('motion.css');
+  for (const name of ['QUICK', 'SOFT', 'PAGE']) assert.equal(new RegExp(name + ' = (\\d+)').exec(js)[1], new RegExp('--' + name.toLowerCase() + ': (\\d+)ms').exec(css)[1], name);
+});

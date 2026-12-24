@@ -492,6 +492,7 @@ else window.Playlists = (() => {
     tab = b.dataset.tab;
     $('view-library').scrollTop = 0;
     again();
+    Motion.fade(document.querySelector(`#view-library [data-panel="${tab}"]`));
     if (tab === 'history') loadHistory();
   });
   $('libTabs').addEventListener('keydown', (e) => {
@@ -502,7 +503,7 @@ else window.Playlists = (() => {
     next.focus();
     next.click();
   });
-  $('libChips').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) { chip = b.dataset.chip; again(); } });
+  $('libChips').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b || b.dataset.chip === chip) return; chip = b.dataset.chip; again(); ['libPinnedWrap', 'libAllWrap', 'libSpotifyWrap', 'libWhy'].forEach((id) => Motion.fade($(id))); });
   $('libFind').addEventListener('input', () => { words = plainWords($('libFind').value); render(); });
   $('libFind').addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('libFind').value) { e.stopPropagation(); $('libFind').value = ''; words = []; render(); } });
   $('libSort').addEventListener('click', () => showMenu($('libSort'), M.SORTS.map(([id, label]) => ({ label, on: id === sort, run: () => { sort = id; store('plSort', sort); again(); } }))));

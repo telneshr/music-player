@@ -61,6 +61,7 @@ const SongMenu = (() => {
 // `stay` keeps it up until the next message, for something still under way.
 function toast(message, stay) {
   const t = $('toast');
+  if (t.classList.contains('on') && t.textContent !== message) Motion.fade(t);
   t.textContent = message;
   t.classList.add('on');
   clearTimeout(toast.timer);

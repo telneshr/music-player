@@ -103,7 +103,7 @@ const Motion = (() => {
   // movement at a time.)
   function reveal(root) {
     if (calm.matches || arriving()) return;
-    const LISTS = '.cards, .grid, .rows, .tilegrid, .tracks';
+    const LISTS = '.cards, .grid, .rows, .tilegrid, .tracks, .sqrow, .sqgrid';
     const lists = [...root.querySelectorAll(LISTS)];
     if (root.matches(LISTS)) lists.push(root);
     lists.forEach((list) => {
@@ -114,7 +114,8 @@ const Motion = (() => {
   }
 
   // The rows in the window, found by halving: a list can have thousands.
-  function rowsInSight(rows) {
+  function rowsInSight(all) {
+    const rows = [...all].filter((row) => !row.hidden);
     let a = 0, b = rows.length;
     while (a < b) { const mid = (a + b) >> 1; if (rows[mid].getBoundingClientRect().bottom <= 0) a = mid + 1; else b = mid; }
     const found = [];
@@ -179,7 +180,7 @@ const Motion = (() => {
   }
 
   // A button whose picture just changed: it settles into place.
-  const pop = (el) => play(el, [{ scale: .8, opacity: .5 }, { scale: 1, opacity: 1 }], { duration: SOFT });
+  const pop = (el) => shown(el) && play(el, [{ scale: .8, opacity: .5 }, { scale: 1, opacity: 1 }], { duration: SOFT });
   // Something that just came on screen by itself: a bar, a figure.
   const rise = (el, delay = 0) => play(el, ROW_RISE, { duration: SOFT, delay, fill: 'backwards' });
 

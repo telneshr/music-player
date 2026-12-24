@@ -517,8 +517,11 @@ const Stats = (() => {
   }
 
   all('.chip[data-period]').forEach((c) => c.addEventListener('click', () => {
+    if (period === Number(c.dataset.period)) return;
     period = Number(c.dataset.period);
     render();
+    all('#statsBody .statfig').forEach((f, i) => Motion.rise(f, i * 24));
+    Motion.fade(document.querySelector('#statsBody .statgrid'));
   }));
   $('statsOn').checked = on;
   $('statsOn').addEventListener('change', () => {
