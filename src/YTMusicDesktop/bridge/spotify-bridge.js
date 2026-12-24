@@ -1011,12 +1011,21 @@
     const onIt = () => rows().length > 0 || bare();
     if (!await go(path, onIt, still)) return no(still() ? 'notFound' : 'replaced');
     await wait(600);
-    const songs = new Map();
+    const songs = new Map(), seen = new Set(), empty = new Map(), PATIENCE = 20000, MOST = 5000;
+    // The page says how many rows the whole list has. Half a list is never handed on as the whole one: the songs missing
+    // from it would look taken out of the playlist (2026-12-24: 75 of 489 came, as the page was slow to get the rest).
+    const length = () => {
+      const s = listSection(c.playlist), t = s && s.querySelector('[data-testid="playlist-tracklist"][aria-rowcount]');
+      return Math.min(MOST, t ? Number(t.getAttribute('aria-rowcount')) - 1 || 0 : 0);
+    };
+    const missing = () => { for (let at = 2, n = length(); at < n + 2; at++) if (!seen.has(at)) return at; return 0; };
     const box = rows()[0] && scrollerOf(rows()[0]);
-    let top = box ? box.scrollTop = 0 : 0;
-    for (let round = 0, same = 0; round < 400 && same < 4 && songs.size < 5000; round++) {
+    let top = box ? box.scrollTop = 0 : 0, moved = performance.now(), high = 0, start = 0;
+    for (let round = 0, same = 0; round < 1000 && songs.size < MOST; round++) {
+      const said = length();
+      if (said ? performance.now() - moved > PATIENCE : same >= 4) break;
       // (A song of it being started moves the same list: the reading goes on from its own place after.)
-      while (listBusy && still()) await wait(200);
+      while (listBusy && still()) { await wait(200); moved = performance.now(); }
       if (!still()) return no('replaced');
       if (location.pathname !== path) return no('moved');
       if (box && Math.abs(box.scrollTop - top) > 2) { box.scrollTop = top; await wait(300); }
@@ -1024,19 +1033,30 @@
       for (const r of rows()) {
         const at = Number((r.closest('[aria-rowindex]') || r).getAttribute('aria-rowindex')) || 0;
         const s = rowSong(r);
-        if (s.id && s.title) songs.set(at ? 'i' + at : s.id, s);
+        if (s.id && s.title) songs.set(at || s.id, s);
+        // (A row without a song may still be filled in. After 3 s it has none: a file of the person's own, a podcast.)
+        if (at && !empty.has(at)) empty.set(at, performance.now());
+        if (at && !seen.has(at) && ((s.id && s.title) || performance.now() - empty.get(at) > 3000)) { seen.add(at); moved = performance.now(); }
       }
       same = songs.size === before ? same + 1 : 0;
-      if (!box) break;
+      if (said ? !missing() : !box) break;
+      if (!box) { await wait(300); continue; }
       // (The first ones go ahead at once: a long playlist takes a while.)
       if (!round && songs.size) post({ type: 'plRead', rid: c.rid, ok: true, part: true, songs: [...songs.values()] });
-      box.scrollTop = top + box.clientHeight * 0.7;
+      // (On to the first row not seen yet; the page draws some more after it. While it's loading there may be no row.)
+      const first = rows()[0];
+      if (first && rowPlace(first)) {
+        high = first.getBoundingClientRect().height || 56;
+        start = first.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - rowPlace(first) * high;
+      }
+      box.scrollTop = said && high ? Math.max(0, start + missing() * high) : top + box.clientHeight * 0.7;
       top = box.scrollTop;
       await wait(300);
     }
     if (box) box.scrollTop = 0;
     if (!still()) return no('replaced');
-    post({ type: 'plRead', rid: c.rid, ok: true, name: (document.querySelector('main h1') || {}).textContent || '', songs: [...songs.values()] });
+    if (missing() && songs.size < MOST) return no('slow');
+    post({ type: 'plRead', rid: c.rid, ok: true, name: (document.querySelector('main h1') || {}).textContent || '', songs: [...songs.entries()].sort((a, b) => (a[0] > 0 && b[0] > 0 ? a[0] - b[0] : 0)).map(([, s]) => s) });
   };
   // The row of this very track on a page of Spotify's, as soon as it's there (and still the same a moment later: the
   // page before stays a while, and its rows go).

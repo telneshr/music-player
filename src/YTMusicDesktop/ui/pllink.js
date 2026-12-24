@@ -259,6 +259,8 @@ const PlLink = (() => {
     PlReview.choose(body(), { to, count: n, ms, ours, theirs: () => PlReview.askTuneMyMusic(to) });
     foot(button('Cancel', '', () => dlg().close()));
   }
+  // (What was kept of a Spotify playlist, unless it's clearly not all of it any more.)
+  const wholeKept = async (p) => { const songs = await MainList.songsKept(p.id); return songs && p.count && songs.length >= p.count * 0.9 ? songs : null; };
   const spotifyIsOn = () => $('spotifyOn').checked;
 
   // From a Spotify playlist (splists.js): one that is linked shows its link; else the same playlist is made new
@@ -279,7 +281,7 @@ const PlLink = (() => {
     if (!spotifyIsOn()) { say('Turn on “Play from Spotify too” in Settings and sign in to Spotify first.'); return; }
     if (link) { if (check) preview(); else showLinked(); return; }
     ctx.link = { yt: ctx.yt, sp: { id: p.id, name: p.name }, mem: { pairs: [], last: null, lonely: { yt: [], sp: [] } }, at: Date.now(), synced: 0 };
-    const copy = async () => firstChoice('yt', SpPage.songsOf(p.id) || await MainList.songsKept(p.id), p.count, () => preview());
+    const copy = async () => firstChoice('yt', SpPage.songsOf(p.id) || await wholeKept(p), p.count, () => preview());
     const same = await sameNamed(p.name);
     if (ctx !== mine || !dlg().open) return;
     if (!same.taken(p.name)) { copy(); return; }
@@ -386,6 +388,7 @@ const PlLink = (() => {
     off: 'Turn on “Play from Spotify too” in Settings first.',
     test: 'This test copy only changes playlists named “telnes link test”.',
     notFound: 'That playlist wasn’t found. It may have been deleted.',
+    slow: 'Spotify’s page is slow right now, and didn’t show the whole playlist. Try again in a moment.',
   }[why] || 'Something went wrong. Try again in a moment.');
 
   // ---------- preview: read both, look up what's missing, show the plan ----------

@@ -552,7 +552,7 @@ test('telnes closed while adding, opened at once, and YouTube shows the old list
 
 test('how long it says before the start is what it takes: found before costs no search, and nothing is said when the songs aren’t known', async () => {
   const w = world(120), first = page({ world: w, listHere: w.sp.songs });
-  first.api.openFrom(FROM);
+  first.api.openFrom({ ...FROM, count: 120 });
   await first.time.run(() => first.shown.choice);
   const said = first.shown.choice.ms, from = first.time.now();
   first.shown.choice.ours();
@@ -563,12 +563,12 @@ test('how long it says before the start is what it takes: found before costs no 
   assert.ok(said > took / 2 && said < took * 2, `${said} said, ${took} taken`);
 
   const again = page({ world: world(120), disk: first.disk, listHere: w.sp.songs });
-  again.api.openFrom(FROM);
+  again.api.openFrom({ ...FROM, count: 120 });
   await again.time.run(() => again.shown.choice);
   assert.ok(again.shown.choice.ms < 20000, String(again.shown.choice.ms));
 
   const dark = page({ world: world(120) });
-  dark.api.openFrom(FROM);
+  dark.api.openFrom({ ...FROM, count: 120 });
   await dark.time.run(() => dark.shown.choice);
   assert.equal(dark.shown.choice.ms, 0);
 });

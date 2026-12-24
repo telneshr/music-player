@@ -35,7 +35,7 @@ test('what is said after playing', () => {
 });
 
 // Spotify's page as it behaves: only the rows in view are drawn; a row's Play starts the song from this list.
-function spotify({ count = 300, name = 'Road trip', shuffle = false, context = null, dead = [], phone = false, tracks = null, halfDrawn = false } = {}) {
+function spotify({ count = 300, name = 'Road trip', shuffle = false, context = null, dead = [], phone = false, tracks = null, halfDrawn = false, bareRow = () => false, rowCount = true, here = () => Infinity } = {}) {
   const ids = tracks || Array.from({ length: count }, (_, i) => idOf(i));
   let clock = 1;
   const presses = [], posts = [], went = [];
@@ -47,17 +47,17 @@ function spotify({ count = 300, name = 'Road trip', shuffle = false, context = n
     isConnected: true, parentElement: box, closest: () => ({ getAttribute: () => String(i + 2) }),
     getAttribute: (n) => (n === 'aria-disabled' && dead.includes(i) ? 'true' : null),
     getBoundingClientRect: () => ({ height: HIGH, top: 300 + i * HIGH - box.at }),
-    querySelector: () => ({ textContent: 'Song ' + i, getAttribute: () => '/track/' + ids[i] }),
+    querySelector: () => bareRow(i, clock) ? null : ({ textContent: 'Song ' + i, getAttribute: () => '/track/' + ids[i] }),
     querySelectorAll: (sel) => (sel !== 'button' ? [] : [{
       getAttribute: () => (page.playing === i ? 'Pause Song ' + i : `Play Song ${i} by Someone`),
       click: () => { presses.push(i); page.playing = i; page.title = 'Song ' + i; page.from = context || name; },
     }]),
   });
-  const drawn = () => { const first = Math.max(0, Math.floor((box.at - 300) / HIGH)); return ids.map((_, i) => i).slice(first, first + 16).map(row); };
+  const drawn = () => { const first = Math.max(0, Math.floor((box.at - 300) / HIGH)); return ids.map((_, i) => i).slice(first, first + 16).filter((i) => i < here(clock)).map(row); };
   const shuffleButton = () => ({ getAttribute: () => `${page.shuffle ? 'Disable' : 'Enable'} Shuffle for ${page.from}`, click: () => { page.shuffle = !page.shuffle; } });
   const context_ = {
-    console, post: (m) => posts.push(plain(m)), wait: () => new Promise((r) => setImmediate(r)),
-    $: (sel) => (sel.includes('playlist-page') ? (page.list && sel.includes(page.list) ? { querySelectorAll: drawn, querySelector: (q) => (q.includes('action-bar') ? { querySelector: () => (ids.length || halfDrawn ? {} : null) } : null) } : null) : { getAttribute: () => name }),
+    console, post: (m) => posts.push(plain(m)), wait: (ms) => { clock += ms || 0; return new Promise((r) => setImmediate(r)); },
+    $: (sel) => (sel.includes('playlist-page') ? (page.list && sel.includes(page.list) ? { querySelectorAll: drawn, querySelector: (q) => (q.includes('aria-rowcount') ? (rowCount ? { getAttribute: () => String(ids.length + 1) } : null) : q.includes('action-bar') ? { querySelector: () => (ids.length || halfDrawn ? {} : null) } : null) } : null) : { getAttribute: () => name }),
     go: async (p, ready) => { went.push(p); page.list = p.split('/').pop(); for (let i = 0; i < 48; i++) { if (ready()) return true; clock += 250; } return false; }, performance: { now: () => clock },
     getComputedStyle: (e) => ({ overflowY: e === box ? 'scroll' : 'visible' }),
     navigator: { mediaSession: { get metadata() { return page.title ? { title: page.title } : null; } } },
@@ -156,4 +156,24 @@ test('a newer reading ends the one before, which says so', async () => {
   await Promise.all([one, two]);
   const last = (rid) => s.posts.filter((p) => p.rid === rid).pop();
   assert.deepEqual([last('one').ok, last('one').why, last('two').ok, last('two').songs.length], [false, 'replaced', true, 120]);
+});
+
+test('a long list whose rest comes late is read to its end, or not at all: never half of it', async () => {
+  // (As it happened: 75 rows at once, the next ones seconds later.)
+  const late = spotify({ count: 489, here: (now) => 75 + Math.floor(now / 9000) * 100 });
+  await late.plRead({ playlist: LIST, rid: 'r' });
+  const all = late.posts.at(-1);
+  assert.deepEqual([all.ok, all.songs.length, all.songs[0].id, all.songs[488].id], [true, 489, idOf(0), idOf(488)]);
+  const stuck = spotify({ count: 489, here: () => 75 });
+  await stuck.plRead({ playlist: LIST, rid: 'r' });
+  assert.deepEqual([stuck.posts.at(-1).ok, stuck.posts.at(-1).why, stuck.posts.at(-1).songs.length], [false, 'slow', 0]);
+  const filling = spotify({ count: 100, bareRow: (i, now) => i === 60 && now < 4000 }); // (a row that gets its song a little later)
+  await filling.plRead({ playlist: LIST, rid: 'r' });
+  assert.deepEqual([filling.posts.at(-1).songs.length, filling.posts.at(-1).songs[60].id], [100, idOf(60)]);
+  const file = spotify({ count: 100, bareRow: (i) => i === 60 }); // (one that is no song of Spotify's)
+  await file.plRead({ playlist: LIST, rid: 'r' });
+  assert.deepEqual([file.posts.at(-1).ok, file.posts.at(-1).songs.length], [true, 99]);
+  const old = spotify({ count: 120, rowCount: false }); // (a page that doesn't say how many there are)
+  await old.plRead({ playlist: LIST, rid: 'r' });
+  assert.deepEqual([old.posts.at(-1).ok, old.posts.at(-1).songs.length], [true, 120]);
 });

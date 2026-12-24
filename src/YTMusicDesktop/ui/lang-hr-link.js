@@ -46,6 +46,7 @@
     'You can hide this window: telnes goes on.': 'Ovaj prozor možeš sakriti: telnes nastavlja.',
     'telnes does one playlist at a time. This one isn’t done yet.': 'telnes radi jednu po jednu playlistu. Ova još nije gotova.',
     'Check again': 'Provjeri ponovno',
+    'Spotify’s page is slow right now, and didn’t show the whole playlist. Try again in a moment.': 'Spotify stranica je trenutačno spora i nije prikazala cijelu playlistu. Pokušaj ponovno za trenutak.',
     'YouTube Music isn’t up to date yet': 'YouTube Music još nije ažuran',
     'YouTube Music doesn’t show all of the songs just added yet. Check again in two minutes.': 'YouTube Music još ne prikazuje sve upravo dodane pjesme. Provjeri ponovno za dvije minute.',
     'The songs are ready to look at': 'Pjesme su spremne za pregled',
