@@ -71,7 +71,7 @@ body.wropen:has(.wr[data-room=accent]) .winclose:hover { color: #fff; }
 .wrtop { display: grid; grid-template-columns: min(40%, 58vh) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; align-items: center; gap: 24px clamp(32px, 4vw, 64px); }
 .wrtop > .wrstrip { grid-column: 1 / -1; }
 .wrtop > .wrsmall { grid-column: 1 / -1; margin-top: -12px; text-align: center; }
-.wrname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 12px; padding-bottom: .12em; font-size: clamp(36px, min(4.4vw, 7vh), 64px); }
+.wrname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; margin-top: 12px; padding-bottom: .12em; font-size: clamp(36px, min(4.4vw, 7vh), 64px); }
 .wrtop .wrlead { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wrfinds .wrtext { order: -1; }
 .wrfinds { grid-template-columns: minmax(0, 1fr) min(40%, 54vh); }
@@ -122,7 +122,7 @@ body.wropen:has(.wr[data-room=accent]) .winclose:hover { color: #fff; }
 .wrlight { display: grid; place-items: center; width: min(44vw, 100vh - 180px, 720px); aspect-ratio: 1; }
 .wrlight .wrcover { width: 62%; box-shadow: none; }
 .wrencore .wrsub { margin-top: 24px; color: var(--fg2); }
-.wrencore .wrt0 { margin-top: 8px; font-size: 30px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.wrencore .wrt0 { margin-top: 8px; font-size: 30px; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .wrencore .wrt2 { margin-top: 4px; font-size: 21px; }
 
 /* ---------- the bar at the bottom ---------- */
@@ -188,6 +188,16 @@ body.wropen:has(.wr[data-room=accent]) .winclose:hover { color: #fff; }
   .wrtime, .wrstreak, .wrsurprise { gap: 32px; }
   .wrlabel { padding: 8px; }
 }
+/* A small window: the arrows stay in it, and the songs have a line each. */
+@media (max-width: 700px) {
+  .wrbar { padding: 0 16px; column-gap: 12px; }
+  .wrstep { width: 20px; }
+  .wrtop:not(.wrfinds) .wrlist { grid-template-columns: minmax(0, 1fr); }
+  .wrtop:not(.wrfinds) .wrsong { grid-template-columns: 16px minmax(0, 1fr); min-height: 44px; }
+  .wrtop:not(.wrfinds) .wrsong .wrcover { display: none; }
+}
+@media (max-width: 700px) and (max-height: 640px) { .wrtop:not(.wrfinds) .wrsong:nth-child(n+3) { display: none; } }
+@media (max-width: 520px) { .wrsteps { display: none; } .wrbar { grid-template-columns: 1fr auto; } }
 @media (prefers-reduced-motion: reduce) {
   .wr *, .wr *::before { animation: none !important; transition: none !important; }
 }

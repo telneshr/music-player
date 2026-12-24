@@ -65,7 +65,8 @@ function page({ testCopy = false, name = LIST.name, create = { ok: true, playlis
   };
   const api = vm.runInNewContext(`${read('pllink.js')}; PlLink`, context);
   const foot = (re) => every($('plLinkFoot'), (e) => e.tag === 'button' && re.test(e.textContent))[0];
-  const until = async (ok) => { for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 2)); assert.ok(ok(), $('plLinkBody').textContent); };
+  // (Looked at between every two steps: on a busy PC a wait of 2 ms missed what shows only for a moment.)
+  const until = async (ok) => { for (const end = Date.now() + 8000; !ok() && Date.now() < end;) await new Promise((r) => setImmediate(r)); assert.ok(ok(), $('plLinkBody').textContent); };
   return { api, $, asked, kept, confirm, foot, until, acts: () => asked.filter((a) => a[0] === 'act'), body: () => $('plLinkBody').textContent, from: { ...LIST, name } };
 }
 
