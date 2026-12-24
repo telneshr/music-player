@@ -182,6 +182,27 @@ test('a long list whose rest comes late is read to its end, or not at all: never
   assert.deepEqual([old.posts.at(-1).ok, old.posts.at(-1).songs.length], [true, 120]);
 });
 
+test('many files of the person’s own don’t make a list too slow to read, and no song is taken for one', async () => {
+  const run = async (count, bareRow) => {
+    let now = 0;
+    const s = spotify({ count, bareRow: bareRow || (() => false), here: (t) => { now = t; return Infinity; } });
+    await s.plRead({ playlist: LIST, rid: 'r' });
+    return { ...s.posts.at(-1), took: now };
+  };
+  const songsOf = (count, isFile) => Array.from({ length: count }, (_, i) => i).filter((i) => !isFile(i)).map(idOf);
+  // Spread through the list (one in 20), and hundreds in a row, more than are passed in 20 s.
+  for (const [count, isFile, files] of [[2000, (i) => i % 20 === 0, 100], [1800, (i) => i >= 100 && i < 1600, 1500]]) {
+    const r = await run(count, (i) => (isFile(i) ? 'file' : false));
+    assert.deepEqual([r.ok, r.why, r.nameless], [true, undefined, files]);
+    assert.deepEqual(r.songs.map((x) => x.id), songsOf(count, isFile));
+    assert.ok(r.took < 150000, `${r.took} ms`);
+  }
+  // Rows that show their name first and get their song 2 s later: waited for.
+  const first = new Map();
+  const late = await run(300, (i, now) => { if (!first.has(i)) first.set(i, now); return now - first.get(i) < 2000 ? 'file' : false; });
+  assert.deepEqual([late.ok, late.nameless, late.songs.map((x) => x.id)], [true, 0, songsOf(300, () => false)]);
+});
+
 test('a playlist with more rows than are read says so, though some of them are files and fewer songs come', async () => {
   const s = spotify({ count: 5200, bareRow: (i) => (i % 500 === 7 ? 'file' : false) });
   await s.plRead({ playlist: LIST, rid: 'r' });

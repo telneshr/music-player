@@ -1029,7 +1029,7 @@
     const onIt = () => rows().length > 0 || bare();
     if (!await go(path, onIt, still)) return no(still() ? 'notFound' : 'replaced');
     await wait(600);
-    const songs = new Map(), seen = new Set(), empty = new Map(), PATIENCE = 20000, MOST = 5000;
+    const songs = new Map(), seen = new Set(), named = new Map(), PATIENCE = 20000, MOST = 5000;
     // The page says how many rows the whole list has. Half a list is never handed on as the whole one: the songs missing
     // from it would look taken out of the playlist (2026-12-24: 75 of 489 came, as the page was slow to get the rest).
     let long = false; // (more rows than are read: told, as with files of the person's own among them fewer songs come)
@@ -1040,6 +1040,9 @@
       return Math.min(MOST, n);
     };
     const missing = () => { for (let at = 2, n = length(); at < n + 2; at++) if (!seen.has(at)) return at; return 0; };
+    // Where to scroll: on to a row nothing is known of yet, and only then back to those that showed a name and no song.
+    // (Waiting at each of them made a list with many files of the person's own take longer than a reading may.)
+    const next = () => { for (let at = 2, n = length(); at < n + 2; at++) if (!seen.has(at) && !named.has(at)) return at; return missing(); };
     const box = rows()[0] && scrollerOf(rows()[0]);
     let top = box ? box.scrollTop = 0 : 0, moved = performance.now(), high = 0, start = 0;
     for (let round = 0, same = 0; round < 1000 && songs.size < MOST; round++) {
@@ -1057,21 +1060,25 @@
         if (s.id && s.title) songs.set(at || s.id, s);
         // (A row without a song may still be filled in. One that has a name but after 3 s no song is a file of the person's
         // own or a podcast; one that stays blank was never read.)
-        if (at && !empty.has(at)) empty.set(at, performance.now());
-        if (at && !seen.has(at) && ((s.id && s.title) || (performance.now() - empty.get(at) > 3000 && /\p{L}/u.test(r.textContent || '')))) { seen.add(at); moved = performance.now(); }
+        if (!at || seen.has(at)) continue;
+        if (s.id && s.title) { seen.add(at); moved = performance.now(); }
+        else if (/\p{L}/u.test(r.textContent || '')) {
+          if (!named.has(at)) { named.set(at, performance.now()); moved = performance.now(); }
+          else if (performance.now() - named.get(at) > 3000) { seen.add(at); moved = performance.now(); }
+        }
       }
       same = songs.size === before ? same + 1 : 0;
       if (said ? !missing() : !box) break;
       if (!box) { await wait(300); continue; }
       // (The first ones go ahead at once: a long playlist takes a while.)
       if (!round && songs.size) post({ type: 'plRead', rid: c.rid, ok: true, part: true, songs: [...songs.values()] });
-      // (On to the first row not seen yet; the page draws some more after it. While it's loading there may be no row.)
+      // (On to the next row to be looked at; the page draws some more after it. While it's loading there may be no row.)
       const first = rows()[0];
       if (first && rowPlace(first)) {
         high = first.getBoundingClientRect().height || 56;
         start = first.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - rowPlace(first) * high;
       }
-      box.scrollTop = said && high ? Math.max(0, start + missing() * high) : top + box.clientHeight * 0.7;
+      box.scrollTop = said && high ? Math.max(0, start + next() * high) : top + box.clientHeight * 0.7;
       top = box.scrollTop;
       await wait(300);
     }
