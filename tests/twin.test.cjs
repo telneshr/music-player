@@ -89,7 +89,16 @@ test('a concert recording is not played for the studio song, whose guest only Sp
   assert.deepEqual(tracks([studio, live, single], 'Paper Boats'), ['studio', 'single']);
   assert.deepEqual(tracks([live, studio], 'Paper Boats', 204), ['studio']);
   assert.deepEqual(tracks([live], 'Paper Boats'), []); // (then it plays from YouTube Music)
-  assert.deepEqual(tracks([hit('with', 'Paper Boats (feat. Other)', ['Demo Band', 'Third', 'Other'], 204, 'A')], 'Paper Boats', 0, 'Demo Band, Third'), []); // (all its artists named: another song)
+  // Two artists said, and only Spotify names the guest: the song, unless it's there without the guest too, or an artist is missing.
+  const guest = hit('with', 'Paper Boats (feat. Other)', ['Demo Band', 'Third', 'Other'], 204, 'A'), without = hit('without', 'Paper Boats', ['Demo Band', 'Third'], 204, 'A');
+  assert.deepEqual(tracks([guest], 'Paper Boats', 0, 'Demo Band, Third'), ['with']);
+  assert.deepEqual(tracks([guest, without], 'Paper Boats', 0, 'Demo Band, Third'), ['without']);
+  assert.deepEqual(tracks([guest], 'Paper Boats', 230, 'Demo Band, Third'), []); // (another length)
+  assert.deepEqual(tracks([studio], 'Paper Boats', 0, 'Demo Band, Third'), []);
+  assert.deepEqual(tracks([hit('row', 'Paper Boats', ['Demo Band', 'Third', 'Other'], 204, 'A')], 'Paper Boats', 0, 'Demo Band, Third'), []); // (no guest in the title: another song)
+  // Clicked on Home, where no length is known, it played from YouTube Music (2026-12-26).
+  const macklemore = hit('ray', "Can't Hold Us (feat. Ray Dalton)", ['Macklemore', 'Ryan Lewis', 'Macklemore & Ryan Lewis', 'Ray Dalton'], 258, 'The Heist');
+  assert.deepEqual(tracks([macklemore], "Can't Hold Us", 0, 'Macklemore & Ryan Lewis'), ['ray']);
   assert.deepEqual(tracks([studio, live], 'Paper Boats (Live)'), ['live']); // (the live one asked for)
   assert.deepEqual(tracks([studio, live], 'Paper Boats', 0, 'Demo Band', 'Live at The Demo Room'), ['live']);
   for (const a of ['Live Your Life', 'Long Live', 'Alive', 'We Live Here']) assert.deepEqual(tracks([hit('x', 'Paper Boats', ['Demo Band'], 204, a)], 'Paper Boats'), ['x'], a);

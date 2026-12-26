@@ -208,11 +208,13 @@ const Stats = (() => {
   };
 
   // For Home, which says when a song was last played: also the one whose name leaves out the guest, as YouTube Music's
-  // "Titanium" by David Guetta and Spotify's "Titanium (feat. Sia)". Two that name different guests stay two.
+  // "Titanium" by David Guetta and Spotify's "Titanium (feat. Sia)", or "Can't Hold Us" by Macklemore & Ryan Lewis and
+  // Spotify's with Ray Dalton (its cover said "Not played for 4 weeks", 2026-12-26). Two that name different guests stay two.
+  const allIn = (a, b) => [...a.all].every((n) => b.all.has(n));
   const sameAtHome = (x, y) => {
     const a = nameOf(x), b = nameOf(y);
     return sameSong(a, b) || sameVideo(x, y)
-      || (!!a.core && a.core === b.core && (a.all.size < 2 || b.all.size < 2) && b.all.has(a.first) && a.all.has(b.first));
+      || (!!a.core && a.core === b.core && (allIn(a, b) || allIn(b, a)) && b.all.has(a.first) && a.all.has(b.first));
   };
 
   // Spotify's entries are added to the YouTube Music one of the same song (the most listened, where there
@@ -221,7 +223,7 @@ const Stats = (() => {
     if (!twin.sp) twin.sp = x.sp || (isSpotifyId(x.id) && x.song.art ? x : null); // (see taste)
     twin.s += x.s;
     twin.p += x.p;
-    if ('late' in x) { twin.late += x.late; twin.k += x.k; twin.last = Math.min(twin.last, x.last); twin.played = Math.min(twin.played, x.played); }
+    if ('late' in x) { twin.late += x.late; twin.k += x.k; twin.last = Math.min(twin.last, x.last); twin.played = Math.min(twin.played, x.played); twin.on = new Set([...twin.on, ...x.on]); }
   }
   function joined(entries) {
     const youtube = new Map(); // title → the YouTube Music entries
@@ -318,7 +320,8 @@ const Stats = (() => {
   }
 
   // Every song with what "Made by telnes" goes by: its plays, those of the last 30 days, its skips, the seconds
-  // heard, and how many days ago it was heard, and played (999: before the days kept here). Two uploads of a song
+  // heard, on how many of the last 30 days it was played, and how many days ago it was heard, and played (999: before
+  // the days kept here). Two uploads of a song
   // are one here, and so are the song and its video: heard yesterday as one of them, it isn't "Not played for a
   // while" as the other. The one with a real cover stands for both; with
   // `spotify`, the one from there when YouTube Music only has the video.
@@ -327,14 +330,15 @@ const Stats = (() => {
     Object.keys(data.days).forEach((d) => {
       const ago = Math.round((today - Date.parse(d + 'T12:00:00')) / 86400000);
       Object.entries(data.days[d]).forEach(([id, [, p]]) => {
-        const e = lately.get(id) || { last: 999, played: 999, late: 0 };
-        lately.set(id, { last: Math.min(e.last, ago), played: p ? Math.min(e.played, ago) : e.played, late: e.late + (ago < 30 ? p : 0) });
+        const e = lately.get(id) || { last: 999, played: 999, late: 0, on: new Set() };
+        if (p && ago < 30) e.on.add(ago);
+        lately.set(id, { last: Math.min(e.last, ago), played: p ? Math.min(e.played, ago) : e.played, late: e.late + (ago < 30 ? p : 0), on: e.on });
       });
     });
     const away = (x) => !spotify && isSpotifyId(x.id); // (never in the place of one YouTube Music has)
     const byName = new Map(); // title as compared → its songs, the most listened first
     return joined(Object.entries(data.songs).filter(([, song]) => song.t)
-      .map(([id, song]) => ({ id, song, s: song.s, p: song.p, k: song.k || 0, last: 999, played: 999, late: 0, ...lately.get(id) })))
+      .map(([id, song]) => ({ id, song, s: song.s, p: song.p, k: song.k || 0, last: 999, played: 999, late: 0, on: new Set(), ...lately.get(id) })))
       .sort((a, b) => b.s - a.s || (a.id < b.id ? -1 : 1))
       .filter((x) => {
         const name = nameOf(x.song), list = byName.get(name.core) || [], twin = list.find((y) => sameAtHome(x.song, y.song));
@@ -346,7 +350,7 @@ const Stats = (() => {
       .map((x) => (spotify && x.sp && isStill(x.song) ? { ...x, id: x.sp.id, song: x.sp.song } : x))
       .map((x) => ({
         id: x.id, title: x.song.t, artist: x.song.a || '', names: (x.song.ar || []).map((a) => a.name).filter(Boolean),
-        art: x.song.art || '', artists: linksOf(x.song), plays: x.p, late: x.late, skips: x.k, last: x.last, played: x.played, secs: Math.round(x.s),
+        art: x.song.art || '', artists: linksOf(x.song), plays: x.p, late: x.late, on: x.on.size, skips: x.k, last: x.last, played: x.played, secs: Math.round(x.s),
       }));
   }
 

@@ -70,6 +70,10 @@ test('the same name by somebody else, or with another guest', () => {
   assert.equal(found(yt('a', 'Imagine Dragons', 'Enemy', 173), list('main', jid), list('b', yt('a', 'Imagine Dragons', 'Enemy', 173))), 'b 0');
   // (One artist is all that's said of it: the version with the guest, when there's no other.)
   assert.equal(found(yt('a', 'Flo Rida', 'Right Round', 205), list('main', yt('b', 'Flo Rida', 'Right Round (feat. Kesha)', 205))), 'main 0');
+  // (Two artists said of it, and a guest only in the playlist's: the same, and never the other way round.)
+  const heist = yt('b', 'Macklemore, Ryan Lewis, Macklemore & Ryan Lewis, Ray Dalton', "Can't Hold Us (feat. Ray Dalton)", 258), bare = yt('a', 'Macklemore & Ryan Lewis', "Can't Hold Us", 258);
+  assert.equal(found(bare, list('main', heist)), 'main 0');
+  assert.equal(found(heist, list('main', bare)), null);
   assert.equal(found(yt('a', 'Clean Bandit, Sean Paul', 'Rockabye (feat. Sean Paul)', 251), list('main', yt('b', 'Clean Bandit', 'Rockabye (Official Video)', 255, { video: true }))), 'main 0');
   assert.equal(found(yt('a', 'Black Eyed Peas', 'Pump It', 213), list('main', yt('b', 'The Black Eyed Peas', 'Pump It', 213))), 'main 0');
   assert.equal(found(yt('a', 'Imagine Dragons & JID', 'Enemy', 173), list('main', yt('b', 'Imagine Dragons, JID', 'Enemy (with JID)', 173))), 'main 0');

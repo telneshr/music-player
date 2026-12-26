@@ -338,9 +338,18 @@ test('Titanium and Fireball: heard on Spotify, the plays and days of both servic
   assert.deepEqual([today({ id: 'x', title: 'Fireball', artist: 'Pitbull' }), today({ id: 'ti', title: 'Titanium', artist: 'David Guetta' })], [true, false]);
 });
 
+test('a guest only Spotify names, beside two artists: one song, played when either was, each day counted once', () => {
+  const ray = 'sp:' + 'a'.repeat(22) + ":Can't Hold Us (feat. Ray Dalton)";
+  const songs = { yt: known("Can't Hold Us", 'Macklemore & Ryan Lewis', COVER, 800, 3), [ray]: known("Can't Hold Us (feat. Ray Dalton)", 'Macklemore, Ryan Lewis, Macklemore & Ryan Lewis, Ray Dalton', 'https://i.scdn.co/image/a', 570, 4) };
+  const { stats } = load({ songs, days: { [day(28)]: { yt: [258, 1] }, [day(16)]: { yt: [258, 1], [ray]: [120, 1] }, [day(5)]: { [ray]: [440, 3] }, [day(1)]: { yt: [6, 0] } } });
+  assert.deepEqual(plain(stats.taste(true)).map((x) => [x.id, x.plays, x.late, x.on, x.last, x.played]), [['yt', 7, 6, 3, 1, 5]]);
+  assert.equal(stats.top(0).songs.length, 2); // (the Stats page keeps them apart, as before)
+});
+
 test('two songs that name different guests stay two; so does a video of another song', () => {
-  const songs = { a: known('Foe (feat. One)', 'Demo', COVER, 90, 3), b: known('Foe (feat. Two)', 'Demo', COVER + '2', 80, 3), v: known('Bright (Live)', 'Demo', STILL, 70, 3), w: known('Bright', 'Demo', COVER, 60, 3), x: known('Bright (Live)', 'Nobody', COVER, 50, 3) };
-  assert.equal(load({ songs, days: {} }).stats.taste().length, 5);
+  const songs = { a: known('Foe (feat. One)', 'Demo', COVER, 90, 3), b: known('Foe (feat. Two)', 'Demo', COVER + '2', 80, 3), v: known('Bright (Live)', 'Demo', STILL, 70, 3), w: known('Bright', 'Demo', COVER, 60, 3), x: known('Bright (Live)', 'Nobody', COVER, 50, 3),
+    c: known('Moth (feat. One)', 'Demo, Pair', COVER, 40, 3), d: known('Moth (feat. Two)', 'Demo, Pair', COVER, 30, 3) };
+  assert.equal(load({ songs, days: {} }).stats.taste().length, 7);
 });
 
 test('"Not played lately" goes by the song when only its video wasn\'t heard', () => {

@@ -67,6 +67,13 @@ test('"a lot" goes by how much the person listens', () => {
   [...row, ...further(heavy, 'd', 'mix', covers, row, 40)].forEach((x) => assert.equal(x.why === 'You play this a lot', x.late >= 15, x.id));
 });
 
+test('"a lot" is on many days, not many times on a few of them', () => {
+  const heavy = Array.from({ length: 40 }, (_, i) => song('h' + i, 'Heavy ' + i, { plays: 40, late: 20, on: 3 + i % 8, last: 1 }));
+  const list = choose(heavy, 'd', 60);
+  assert.equal(list.length, 40);
+  list.forEach((x) => assert.equal(x.why, x.on >= 7 ? 'You play this a lot' : 'Played yesterday'));
+});
+
 test('songs hardly played, only begun or left early each time stay out; a shorter row is fine', () => {
   const weak = [song('never', 'Artist 1', { plays: 0 }), song('once', 'Artist 1', { plays: 1, late: 1 }), song('twice', 'Artist 2', { plays: 2, late: 2 }), song('left', 'Artist 3', { plays: 5, late: 5, secs: 160 })];
   const list = choose([...many, ...weak], 'd', 40);

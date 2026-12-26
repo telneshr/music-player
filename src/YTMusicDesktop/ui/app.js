@@ -1835,7 +1835,9 @@ function singerMissing(artist, title, x) {
 // isn't the recording asked for (a remix, a live one), isn't taken at all.
 // Never a concert recording for a song that isn't one. And a guest only Spotify names is let through when
 // a single artist is all that's said of the song and Spotify has it no other way: "Got 2 Luv U" by "Sean
-// Paul" is "Got 2 Luv U (feat. Alexis Jordan)" there, and "Live at The Palm Room" played (2026-12-23).
+// Paul" is "Got 2 Luv U (feat. Alexis Jordan)" there, and "Live at The Palm Room" played (2026-12-23). With several
+// artists said, too, when all of them are there and the title names the guest: "Can't Hold Us" by "Macklemore & Ryan
+// Lewis" is "Can't Hold Us (feat. Ray Dalton)" there, and played from YouTube Music (2026-12-26).
 function spotifyHits(found, item, artist, dur) {
   const core = coreTitle(item.title), mine = artistsOf(artist), live = isLiveOne(item.title, albumOfItem(item));
   const asked = recordingWords(item.title);
@@ -1846,7 +1848,8 @@ function spotifyHits(found, item, artist, dur) {
     && recordingWords(x.title).every((w) => asked.includes(w)) && ((dur && x.dur) || asked.every((w) => recordingWords(x.title).includes(w)))
     && (!dur || !x.dur || Math.abs(x.dur - dur) <= 3 || (bySecond(x) && dur > x.dur && dur - x.dur <= SECOND_NAME_LONGER)));
   const alone = named.filter((x) => !hasOtherGuest({ artist, title: item.title }, x.artists.join(', '), x.title));
-  const near = (alone.length || mine.length > 1 ? alone : named)
+  const allThere = (x) => { const theirs = artistsOf(x.artists.join(', ')); return mine.every((n) => theirs.includes(n)) && !!String(x.title).match(TITLE_GUEST); };
+  const near = (alone.length ? alone : mine.length > 1 ? named.filter(allThere) : named)
     .map((x, i) => ({ x, i, missing: singerMissing(artist, item.title, x), apart: titleApart(item.title, x.title) }))
     .filter((c) => !c.missing || (dur && c.x.dur))
     .sort((a, b) => a.missing - b.missing || bySecond(a.x) - bySecond(b.x) || a.apart - b.apart || a.i - b.i);

@@ -48,7 +48,7 @@ const OwnPicks = (() => {
   const enough = (x) => (x.plays || 0) >= (away(x) || (x.secs || 0) >= THROUGH_SECS * 2 ? AWAY_FEW : ENOUGH);
   const begun = (x) => x.secs !== undefined && x.secs < HEARD_SECS * (x.plays || 0);
 
-  // songs: { id, title, artist, plays, late (plays in the last 30 days), skips, last (days since it was heard, if only
+  // songs: { id, title, artist, plays, late (plays in the last 30 days), on (on how many of those days), skips, last (days since it was heard, if only
   // for a moment), played (days since it counted as played), secs (heard in all) }
   // mix: "now", "mix" or "old", as in MIXES.
   const choose = (songs, day, max, mix) => said(fill(songs, day, max, mix, PER_ARTIST), songs);
@@ -118,16 +118,17 @@ const OwnPicks = (() => {
   }
 
   // Why it's there, in a few words that are true today. "A lot" goes by the person's own listening: as often in the
-  // last 30 days as the tenth of their songs played most then.
+  // last 30 days as the twentieth of their songs played most then, and on enough different days: nine times, four of
+  // them on one evening, isn't "a lot" (2026-12-26).
   function said(list, songs) {
     const late = songs.map((x) => x.late || 0).filter(Boolean).sort((a, b) => b - a);
-    const lots = Math.max(5, Math.min(15, late[Math.floor(late.length / 10)] || 0));
+    const lots = Math.max(5, Math.min(15, late[Math.floor(late.length / 20)] || 0));
     return list.map((x) => ({ ...x, why: why(x, lots) }));
   }
   function why(x, lots) {
-    const lately = x.late || 0, days = x.played === undefined ? x.last : x.played;
+    const lately = x.late || 0, spreadOut = x.on === undefined || x.on >= Math.min(7, Math.ceil(lots / 2)), days = x.played === undefined ? x.last : x.played;
     if (away(x)) return notFor(days);
-    if (lately >= lots && days <= 7) return 'You play this a lot';
+    if (lately >= lots && spreadOut && days <= 7) return 'You play this a lot';
     if (x.plays - lately >= Math.max(lots, 8) && lately * 2 < lots) return 'You used to play this a lot';
     return days < 1 ? TODAY : days < 2 ? 'Played yesterday' : days < AWAY_DAYS ? `Last played ${days} days ago` : days < 999 ? notFor(days) : 'You played this before';
   }

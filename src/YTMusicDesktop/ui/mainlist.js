@@ -38,10 +38,12 @@ const MainListModel = (() => {
   }
   // A guest named on one side only is another version ("Enemy" with JID and without), except where one artist is all that's
   // said of a song: "Right Round" by Flo Rida is "Right Round (feat. Kesha)". That goes for the song clicked and for a
-  // video in the playlist, which is named after its channel; a song in a playlist has all its artists.
+  // video in the playlist, which is named after its channel; a song in a playlist has all its artists. And a song clicked
+  // may leave the guest out beside two artists: "Can't Hold Us" by Macklemore & Ryan Lewis, with Ray Dalton on Spotify.
   const oneNamed = (s) => s.name.all.size === 1;
+  const allIn = (a, b) => [...a.name.all].every((n) => b.name.all.has(n));
   const guestLeftOut = (song, inList) => !!song.name.core && song.name.core === inList.name.core && song.name.first === inList.name.first
-    && (oneNamed(song) || (!!inList.video && oneNamed(inList)));
+    && (allIn(song, inList) || (!!inList.video && oneNamed(inList)));
   function same(a, b, names, loose) {
     if (a.live !== b.live || !(names.sameSong(a.name, b.name) || (loose && guestLeftOut(a, b)))) return false;
     return !a.dur || !b.dur || Math.abs(a.dur - b.dur) <= (a.video || b.video ? APART_VIDEO : APART);
