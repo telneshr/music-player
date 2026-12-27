@@ -154,10 +154,10 @@ else window.Playlists = (() => {
     };
   }
   function spEntryOf(p) {
-    const link = PlLink.linkedFrom(p.id);
+    const link = PlLink.linkedFrom(p.id), drawn = Covers.has('sp:' + p.id);
     return {
       key: 'sp:' + p.id, kind: 'sp', title: p.name, list: p, dj: isSpotifyDj(p.id), find: plainWords(p.name).join(' '), count: p.count || 0,
-      twin: link ? 'l:VL' + link.yt.id : '', art: safeArt(p.art) || '', cover: (img, size) => setCover(img, p.art, size), open: () => SpPage.open(p),
+      twin: link ? 'l:VL' + link.yt.id : '', art: drawn ? '' : safeArt(p.art) || '', drawn, cover: (img, size) => setItemCover(img, spListItem(p), size), open: () => SpPage.open(p),
     };
   }
   function everything() {
@@ -218,7 +218,7 @@ else window.Playlists = (() => {
     return [
       { label: 'Open', run: () => e.open() }, { label: 'Open in Spotify', run: () => openSpotifyList(e.list.id) }, '-',
       e.twin ? { label: 'Check for changes', run: () => PlLink.openFrom(e.list, true) } : { label: 'Make it on YouTube Music', run: () => PlLink.openFrom(e.list) },
-      pinEntry(e.key),
+      { label: 'Edit cover', icon: 'palette', run: () => Covers.open(e.key, e.title) }, pinEntry(e.key),
     ];
   }
   const showMenu = (button, entries) => { const r = button.getBoundingClientRect(); SongMenu.open(r.left, r.bottom + 6, entries); };
@@ -456,7 +456,7 @@ else window.Playlists = (() => {
   function markPage() {
     if (current !== 'detail' || !detailItem) return;
     const item = detailItem, link = linkOf(item), key = keyOf(item);
-    const url = item.sp ? item.art : item.mix ? (Mixes.coverOf(Mixes.shown().find((m) => m.id === item.mix) || { songs: [] }) || { url: '' }).url : '';
+    const url = item.sp ? (Covers.has(key) ? '' : item.art) : item.mix ? (Mixes.coverOf(Mixes.shown().find((m) => m.id === item.mix) || { songs: [] }) || { url: '' }).url : '';
     $('detailArt').classList.toggle('sp', CrateModel.spotifyArt(url));
     $('detailLast').textContent = heard[key] ? `Last played ${M.when(heard[key], Date.now(), locale())}.` : '';
     // A Spotify playlist that isn't on YouTube Music yet says so with a button of its own.
@@ -510,6 +510,14 @@ else window.Playlists = (() => {
   $('libNew').addEventListener('click', () => showMenu($('libNew'), [{ label: 'On YouTube Music', run: newYouTube }, { label: 'Mixed, with Spotify songs too', run: Mixes.newMix }]));
   $('libHidden').addEventListener('click', () => { showingHidden = !showingHidden; render(); });
   $('libDownloads').addEventListener('click', () => showView('downloads'));
+
+  // A cover was made, changed or taken away: a picture that's Spotify's own is shown in another way than one made here.
+  Covers.onChange((id) => {
+    ['tile', 'card'].forEach((shape) => made.delete(shape + (id.startsWith('sp:') ? id : 'l:VL' + id)));
+    drawBar();
+    render();
+    markPage();
+  });
 
   // The page comes on screen. Back from a playlist (`back`), everything stands where it stood.
   let back = false;

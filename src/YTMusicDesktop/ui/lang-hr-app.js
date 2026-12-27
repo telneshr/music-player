@@ -581,6 +581,7 @@
     // ---------- Playlist cover editor ----------
     'Playlist cover': 'Naslovnica playliste',
     "Saved in this app on this PC. Your playlist on YouTube doesn't change.": 'Sprema se u ovoj aplikaciji na ovom računalu. Tvoja playlista na YouTube ostaje nepromijenjena.',
+    "Saved in this app on this PC. Your playlist on Spotify doesn't change.": 'Sprema se u ovoj aplikaciji na ovom računalu. Tvoja playlista na Spotifyju ostaje nepromijenjena.',
     'Cover preview': 'Pregled naslovnice',
     'Shapes': 'Oblici',
     'New arrangement': 'Novi raspored',
@@ -599,6 +600,7 @@
     'Text colour': 'Boja teksta',
     'Outline, like the telnes logo': 'Obrub, poput telnes logotipa',
     "Use YouTube's cover": 'Koristi YouTube naslovnicu',
+    "Use Spotify's cover": 'Koristi Spotify naslovnicu',
     'Save cover': 'Spremi naslovnicu',
 
     // ---------- Keyboard shortcuts ----------

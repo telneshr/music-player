@@ -128,7 +128,8 @@ async function prepareNextCover() {
 // A cover made in the app wins over YouTube's. When it's removed, the original comes back.
 const browseIdOf = (item) => (item.endpoint && item.endpoint.browseEndpoint && item.endpoint.browseEndpoint.browseId) || '';
 // Home sometimes offers a playlist as "play this" instead of "open this", with the id elsewhere.
-const coverIdOf = (item) => browseIdOf(item)
+// (A Spotify playlist's is kept under "sp:" and its id.)
+const coverIdOf = (item) => (item.sp ? 'sp:' + item.sp : '') || browseIdOf(item)
   || (item.play && item.play.watchPlaylistEndpoint && item.play.watchPlaylistEndpoint.playlistId)
   || (item.endpoint && item.endpoint.watchPlaylistEndpoint && item.endpoint.watchPlaylistEndpoint.playlistId) || '';
 function setItemCover(img, item, size) {
@@ -177,7 +178,7 @@ function bareCover(img, mark = 'playlists') {
 const isBare = (img) => img.src === NO_COVER || [...bareCovers.values()].includes(img.src);
 const bareMark = (item) => {
   const id = coverIdOf(item).replace(/^VL/, '');
-  return id === 'LM' ? 'liked' : item.id || isArtistItem(item) || id.startsWith('MPRE') ? 'song' : 'playlists';
+  return id === 'LM' ? 'liked' : item.sp && isSpotifyDj(item.sp) ? 'dj' : item.id || isArtistItem(item) || id.startsWith('MPRE') ? 'song' : 'playlists';
 };
 // What an icon-only button does, for the tooltip and for a screen reader. (One that's dimmed says why instead, and
 // gets its own words back later: controls.js.)
@@ -3486,9 +3487,12 @@ function playSpotifyTrack(x) {
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   startOnSpotify(SongRadio.ask({ album: x.albumId, track: x.id, title: x.title }, SongRadio.wanted(x)), { id: `sp:${x.albumId}:${x.title}`, title: x.title, artist: x.artist || '', dur: x.dur || 0 });
 }
+const spListItem = (p) => ({ sp: p.id, title: p.name, art: p.art });
+// (`art` is Spotify's own picture, so there's none once a cover was made in telnes: Spotify's rules aren't for that one.
+// Asked each time, as Search keeps these for a while.)
 const spListEntry = (p) => ({
-  key: 'sp:' + p.id, art: p.art, title: p.name, sub: 'Spotify' + (p.count ? ' · ' + songsText(p.count) : ''), tr: true, spotify: true, icon: 'spotify',
-  cover: p.art ? (img, size) => setCover(img, p.art, size) : null, open: () => SpPage.open(p), play: null,
+  key: 'sp:' + p.id, get drawn() { return Covers.has('sp:' + p.id); }, get art() { return this.drawn ? '' : p.art; }, title: p.name, sub: 'Spotify' + (p.count ? ' · ' + songsText(p.count) : ''), tr: true, spotify: true, icon: 'spotify',
+  get cover() { return p.art || this.drawn ? (img, size) => setItemCover(img, spListItem(p), size) : null; }, open: () => SpPage.open(p), play: null,
 });
 const spSongEntry = (x) => ({ key: 'sps:' + x.id, title: x.title, sub: ArtistNames.once(x.artist), icon: 'spotify', cover: x.art ? (img, size) => setCover(img, x.art, size) : null, open: () => playSpotifyTrack(x), play: () => playSpotifyTrack(x) });
 
@@ -3779,6 +3783,8 @@ function openPage(item, fill, art) {
 }
 
 function fillDetail(item, scrollTo = 0) {
+  $('detailArt').coverItem = null; // (the page before's: a cover made for that one isn't for this)
+  $('detailArt').dataset.coverId = '';
   $('detailRename').hidden = $('detailLink').hidden = $('detailSpotify').hidden = $('detailPair').hidden = $('detailMake').hidden = $('detailMore').hidden = true;
   $('detailLast').textContent = '';
   $('detailPlay').hidden = $('detailShuffle').hidden = $('detailPlay').disabled = $('detailShuffle').disabled = false;

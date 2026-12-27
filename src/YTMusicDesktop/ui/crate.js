@@ -227,7 +227,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     if (e.spotify) return e.art || '';
     return safeArt(e.item && e.item.art);
   }
-  const drawn = (e) => !e.mix && !e.spotify && !!e.item && typeof Covers !== 'undefined' && Covers.has(browseIdOf(e.item));
+  const drawn = (e) => !!e.drawn || !e.mix && !e.spotify && !!e.item && typeof Covers !== 'undefined' && Covers.has(browseIdOf(e.item));
   const hasCover = (e) => !!safeArt(artOf(e)) || drawn(e);
 
   function playlistEntries() {
@@ -327,7 +327,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     img.alt = '';
     img.draggable = false;
     img.addEventListener('load', () => { if (img.src === NO_COVER) img.replaceWith(named(x)); });
-    if (x.entry && !x.entry.spotify) x.entry.cover(img, size);
+    if (x.entry) x.entry.cover(img, size);
     else setCover(img, art, size, !x.spotify && isVideoStill(art) ? x.id : '');
     return img;
   }
@@ -432,7 +432,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       b.record = x;
       b.at = i;
       const sp = spotify(i);
-      const art = x.art || '';
+      const art = x.art || (x.entry && drawn(x.entry) ? 'drawn' : '');
       if (b.art !== art || size > b.size) { // (also when the window grew: a sharper one)
         b.art = art;
         b.size = size;
@@ -660,7 +660,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
 
   function drawPick() {
     const picked = shown.mode === 'pick' ? shown.front : null;
-    const at = picked ? CrateModel.keyOf(picked) + '|' + picked.art : '';
+    const at = picked ? CrateModel.keyOf(picked) + '|' + (picked.art || !!picked.entry && drawn(picked.entry)) : '';
     $('cratePick').hidden = !picked;
     $('cratePlay').hidden = !picked;
     if (at !== pickArt) {
@@ -810,7 +810,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       art.alt = '';
       art.loading = 'lazy';
       const size = CrateModel.columns(width()).cards ? 360 : 120;
-      if (e.spotify) setCover(art, e.art, size); else e.cover(art, size);
+      e.cover(art, size);
       if (CrateModel.spotifyArt(artOf(e))) art.classList.add('sp');
     } else {
       art = make('img', 'plart');

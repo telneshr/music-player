@@ -76,6 +76,12 @@ test('a backup restored into an empty telnes brings everything back, except a li
   assert.deepEqual(a, b);
   assert.deepEqual(after.days, from.days);
 });
+test('covers of Spotify playlists come back too, and one made here since stays', async () => {
+  const sun = { style: 'Sun', seed: 1 }, rings = { style: 'Rings', seed: 2 };
+  const from = here({ things: { covers: { 'sp:road': sun, 'sp:sleep': sun, PL1: sun } } });
+  assert.deepEqual((await restore(from, here())).thing('covers'), { 'sp:road': sun, 'sp:sleep': sun, PL1: sun });
+  assert.deepEqual((await restore(from, here({ things: { covers: { 'sp:road': rings } } }))).thing('covers'), { 'sp:road': rings, 'sp:sleep': sun, PL1: sun });
+});
 test('restoring what is here already changes nothing, both ways of restoring', async () => {
   for (const how of ['add', 'back']) assert.equal((await restore(full(), full(), how)).p.changes, 0, how);
 });

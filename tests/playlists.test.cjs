@@ -109,8 +109,8 @@ function element(tag = '', cls = '', text = '') {
   };
   return x;
 }
-function page({ kept = {}, items = ['VLa', 'VLb'], sp = [], mixes = [], free = false } = {}) {
-  const els = {}, saved = { ...kept }, opened = [], menus = [], asked = [];
+function page({ kept = {}, items = ['VLa', 'VLb'], sp = [], mixes = [], free = false, covers = new Set() } = {}) {
+  const els = {}, saved = { ...kept }, opened = [], menus = [], asked = [], onCover = [];
   const yt = (id) => ({ title: id, subtitle: 'me • 12 tracks', art: 'https://yt/' + id, endpoint: { browseEndpoint: { browseId: id } } });
   const window = {}, idOf = (i) => (i.endpoint ? i.endpoint.browseEndpoint.browseId : '');
   const context = vm.createContext({ Welcome: { question: () => null, signIn() {}, missing: () => '' },
@@ -121,14 +121,15 @@ function page({ kept = {}, items = ['VLa', 'VLb'], sp = [], mixes = [], free = f
     songsText: (n) => n + ' songs', songsOfShelves: (s) => s.flatMap((x) => x.items), isSpotifyDj: (id) => id === DJ, spotifyHomeLists: () => sp, openSpotifyList: (id) => asked.push('there ' + id),
     rowAction: (label, icon, run) => { const b = element('button'); b.addEventListener('click', run); return b; }, MORE_ICON: '', emptyState: (t) => element('empty', '', t), listEntries: () => [{ label: 'Open' }],
     setItemCover() {}, setCover() {}, bareCover() {}, openItem: (i) => opened.push(idOf(i)), renderHomeLocal() {}, showHiddenStatus() {}, loadAlbums() {}, loadHistory() {}, loadLibrary() {}, loadRailLists() {}, showView() {}, toast() {}, goBack() {}, lengthIn: () => 0, testCopy: false, act: async (q) => { asked.push(q); return { ok: true }; },
-    SongMenu: { open: (x, y, list) => menus.push(list) }, Covers: { has: () => false }, Downloads: { songsIn: () => 12, listState: () => null }, SpotifyCovers: { free }, CrateModel: { spotifyArt: (u) => !free && /spotify/.test(u) },
+    SongMenu: { open: (x, y, list) => menus.push(list) }, Covers: { has: (id) => covers.has(id), onChange: (f) => onCover.push(f), open: (id, name) => asked.push(['cover', id, name]) }, spListItem: (p) => ({ sp: p.id, art: p.art }), Downloads: { songsIn: () => 12, listState: () => null }, SpotifyCovers: { free }, CrateModel: { spotifyArt: (u) => !free && /spotify/.test(u) },
     Mixes: { shown: () => mixes, coverOf: () => null, open: (m) => opened.push(m.id), running: null, askName: (t, now, done) => done('Fresh') }, OnRepeat: { missing: () => 'not yet' }, Lists: { get: () => null, version: 0 }, Stats: { on: true, recent: () => [] },
     PlLink: { linkFor: () => null, linkedFrom: () => null, openFrom: (p) => asked.push('make ' + p.id) }, SpLists: { why: () => null }, SpPage: { open: (p) => opened.push(p.id) }, I18N: { lang: 'en', tr: (x) => x }, Motion: {}, Search: {},
   });
   context.isHidden = (i) => context.hiddenPlaylists.includes(idOf(i));
   vm.runInContext(fs.readFileSync(path.join(root, 'ui/playlists.js'), 'utf8'), context);
   const cardsIn = (id) => context.$(id).children.map((w) => (w.children[0] || w).dataset.key || w.dataset.key).filter(Boolean);
-  return { P: window.Playlists, context, saved, opened, menus, asked, $: context.$, cardsIn, card: (id, key) => context.$(id).children.find((w) => w.children[0].dataset.key === key) };
+  const cover = (id, on) => { if (on) covers.add(id); else covers.delete(id); onCover.forEach((f) => f(id)); };
+  return { cover, P: window.Playlists, context, saved, opened, menus, asked, $: context.$, cardsIn, card: (id, key) => context.$(id).children.find((w) => w.children[0].dataset.key === key) };
 }
 
 test('the playlists on the bar today become the pins once YouTube Music has answered, and only once', () => {
@@ -193,6 +194,40 @@ test('the DJ: shown, never started or read by itself, and its menu offers no cop
   assert.deepEqual([p.opened, p.asked], [[], []]);
   p.card('libSpotify', 'sp:dj').children[0].click();
   assert.deepEqual(p.opened, [DJ]);
+});
+
+test('a Spotify playlist with a cover made in telnes: no longer shown as Spotify\'s picture, until it is taken away', () => {
+  const p = page({ sp: [{ id: 'road', name: 'Road', art: 'https://spotify/r', count: 3 }, { id: 'bare', name: 'Bare', art: '', count: 1 }], kept: { pinnedLists: ['sp:road'] } });
+  const picture = (box) => { const w = p.card(box, 'sp:road'); return [w.classList.contains('plain'), w.children[0].children[0].classList.contains('sp')]; };
+  const bar = () => p.$('railLists').children.find((b) => b.dataset.key === 'sp:road').classList.contains('plain');
+  p.P.drawBar(); p.P.render();
+  assert.deepEqual([...picture('libSpotify'), bar()], [true, true, true]);
+  p.card('libSpotify', 'sp:road').children[1].click();
+  p.menus[0].find((x) => x.label === 'Edit cover').run();
+  assert.deepEqual(p.asked, [['cover', 'sp:road', 'Road']]);
+  const before = p.card('libSpotify', 'sp:road');
+  p.cover('sp:road', true);
+  assert.deepEqual([...picture('libSpotify'), bar()], [false, false, false]);
+  assert.deepEqual(p.cardsIn('libSpotify'), ['sp:road', 'sp:bare'], 'it stays among Spotify\'s');
+  const made = p.card('libSpotify', 'sp:road');
+  assert.notEqual(made, before);
+  p.cover('sp:road', true); // (changed: a card not in sight now isn't kept with the old one)
+  assert.notEqual(p.card('libSpotify', 'sp:road'), made);
+  p.cover('sp:road', false);
+  assert.deepEqual([...picture('libSpotify'), bar()], [true, true, true]);
+});
+
+test('the page of a Spotify playlist shows a made cover as its own, not as Spotify\'s', () => {
+  const p = page();
+  p.context.current = 'detail';
+  p.context.detailItem = { sp: 'road', title: 'Road', art: 'https://spotify/r' };
+  const art = () => p.$('detailArt').classList.contains('sp');
+  p.P.markPage();
+  assert.equal(art(), true);
+  p.cover('sp:road', true);
+  assert.equal(art(), false);
+  p.cover('sp:road', false);
+  assert.equal(art(), true);
 });
 
 test('which playlist is playing is noted, once in a while: not a radio, not under a mixed one or a Spotify song', () => {
