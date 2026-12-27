@@ -35,6 +35,9 @@ const decode = (s: string) => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (m
   return ENTITY[n.toLowerCase()] ?? m;
 });
 
+// (The name before the colon differs from file to file: itunes:key, lrc:key.)
+const lineKeyOf = (tag: string) => tag.match(/\s[\w-]+:key=["']([^"']+)["']/)?.[1];
+
 interface OpenSpan { t: number | null; end: number | null; bg: boolean; skip: boolean; roleBg: boolean; opened: boolean }
 
 /** TTML as Unison serves it: a <p> per line, a timed <span> per word or syllable, background vocals
@@ -49,7 +52,7 @@ export function parseTTML(src: string, lineOnly = false): Line[] {
     const id = attr(tag, 'xml:id'), type = (attr(tag, 'type') || '').toLowerCase();
     if (id && (type === 'group' || type === 'other')) notPerson.add(id);
   }
-  let line: { t: number; end: number | null; agent?: string; pieces: { t: number | null; end: number | null; text: string }[] } | null = null;
+  let line: { t: number; end: number | null; agent?: string; key?: string; pieces: { t: number | null; end: number | null; text: string }[] } | null = null;
   let open: OpenSpan[] = [];
   let spaceNext = false, bgOpen = false;
   const re = /<(\/?)([\w:.-]+)((?:"[^"]*"|'[^']*'|[^'">])*?)(\/?)>|([^<]+)/g;
@@ -75,7 +78,8 @@ export function parseTTML(src: string, lineOnly = false): Line[] {
         const t = seconds(attr(m[0], 'begin'));
         const said = attr(m[0], 'ttm:agent');
         const agent = said && notPerson.has(said) && Number(said.slice(1)) < 1000 ? 'v1000' : said;
-        line = t == null ? null : { t, end: seconds(attr(m[0], 'end')), pieces: [], ...(agent && /^v\d{1,4}$/.test(agent) ? { agent } : {}) };
+        const key = lineKeyOf(m[0]);
+        line = t == null ? null : { t, end: seconds(attr(m[0], 'end')), pieces: [], ...(key ? { key } : {}), ...(agent && /^v\d{1,4}$/.test(agent) ? { agent } : {}) };
         open = []; spaceNext = false; bgOpen = false;
         if (selfClosed) line = null;
       } else if (line) {
@@ -84,7 +88,7 @@ export function parseTTML(src: string, lineOnly = false): Line[] {
         // One span holding the whole line is line timing, whatever the file calls it.
         const words = !lineOnly && timed.length && !(line.pieces.length === 1 && /\s/.test(line.pieces[0].text.trim()))
           ? line.pieces.map((p): Word => ({ t: p.t as number, end: p.end, text: p.text })) : null;
-        if (text) out.push({ t: line.t, end: line.end, text, words, ...(line.agent ? { agent: line.agent } : {}) });
+        if (text) out.push({ t: line.t, end: line.end, text, words, ...(line.agent ? { agent: line.agent } : {}), ...(line.key ? { key: line.key } : {}) });
         line = null;
       }
       continue;
@@ -113,6 +117,25 @@ export function parseTTML(src: string, lineOnly = false): Line[] {
     open.push(span);
   }
   return out.sort((a, b) => a.t - b.t);
+}
+
+/** The translations a TTML file has in its head, by language, then by line (norm of its text); null for none.
+    lines: the file's own, as parseTTML reads them. */
+export function translationsInTTML(src: string, lines: Line[]): Record<string, Record<string, string>> | null {
+  const at = src.search(/<body[\s>]/i), head = src.slice(0, Math.max(0, at));
+  const textOf = new Map(lines.filter((l) => l.key).map((l) => [l.key as string, norm(l.text)]));
+  const all: Record<string, Record<string, string>> = {};
+  for (const [, tag, inner] of head.matchAll(/<translation(\s[^>]*[^>/])>([\s\S]*?)<\/translation>/gi)) {
+    const lang = attr(tag, 'xml:lang');
+    if (!lang) continue;
+    const t: Record<string, string> = {};
+    for (const [, key, text] of inner.matchAll(/<text\s[^>]*?for=["']([^"']+)["'][^>]*>([\s\S]*?)<\/text>/gi)) {
+      const line = textOf.get(key), tr = cleanText(decode(text.replace(/<[^>]*>/g, ' ')));
+      if (line && tr && !t[line]) t[line] = tr;
+    }
+    if (Object.keys(t).length) all[lang] = { ...t, ...all[lang] };
+  }
+  return Object.keys(all).length ? all : null;
 }
 
 const ms = (s: number | null | undefined) => (s == null ? undefined : Math.round(s * 1000));

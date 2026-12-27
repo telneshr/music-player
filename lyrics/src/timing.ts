@@ -404,13 +404,14 @@ export function translatedLines(x: LrcRecord): Line[] {
   const sh = x.shift || 0;
   return borrowedTr(splitTranslations(timedLines(x), true), x).filter((l) => l.tr).map((l) => (sh ? { ...l, t: l.t + sh } : l));
 }
+/** An upload's translations (X: its lines, with theirs) for other lines of the same song, or null when it isn't line for line the same. */
 export function matchTranslations(X: Line[], lines: { t: number; text: string }[]): Record<string, string> | null {
   if (X.length < 4) return null;
   const P = lines.filter((l) => norm(l.text));
   const trs: Record<string, string> = {}; let n = 0;
   for (const l of P) {
     const m = X.find((y) => Math.abs(y.t - l.t) <= 2 && lineLike(y.text, l.text) >= 0.8);
-    if (m && m.tr) { trs[norm(l.text)] = m.tr; n++; }
+    if (m) { if (m.tr) trs[norm(l.text)] = m.tr; n++; }
   }
   if (n < P.length * 0.6) return null;
   // (The same song line for line: one written a little differently, or with its background words, still has its own.)

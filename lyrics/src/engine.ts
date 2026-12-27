@@ -5,7 +5,7 @@ import { BetterLyricsApi } from './betterlyrics.ts';
 import { LrcRed } from './lrcred.ts';
 import { Amll } from './amll.ts';
 import { FIRST_AMLL, FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics, rankOf } from './unison.ts';
-import { asLineTimed, matchTranslations, translatedLines } from './timing.ts';
+import { asLineTimed, matchTranslations, timedLines, translatedLines } from './timing.ts';
 import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming, type WordTime } from './owntiming.ts';
 import { readReview, readShift, readSpeakers, sharedTiming, sharedUpload, type SharedTiming, siteSong, SHIFT_ENTRY, SHIFT_MAX_MS, type SiteReview, type SiteShift, type SiteSpeakers } from './telnesde.ts';
 import { toLyricsfile } from './unison.ts';
@@ -377,7 +377,8 @@ export class LyricsEngine implements LyricsHost {
   private trAhead: { key: string; done: Promise<void> } | null = null;
   private trAheadAsked = '';
   // The lines LRCLIB has a translation for, whichever source's lyrics are shown (see lend), and its answer to come.
-  private lent: { key: string; lines: Line[]; heard: Promise<void> } | null = null;
+  private lent: { key: string; lines: Line[]; api: Line[]; heard: Promise<unknown> } | null = null;
+  private lentByApi = new WeakSet<LyricsModel>(); // lyrics whose translation is Better Lyrics' (LRCLIB's takes its place)
   // Lyrics reported as wrong are hidden for the rest of that play.
   private reportedKey = '';
   /** Set by the host: sends a report about an LRCLIB upload, and says whether LRCLIB took it. */
@@ -531,6 +532,7 @@ export class LyricsEngine implements LyricsHost {
     if (!this.trFollow || !this.gemini.enabled || this.trAheadAsked === next.key) return;
     if (!(this.media.duration > 0) || this.media.duration - this.position() > TRANSLATE_AHEAD_S) return;
     this.trAheadAsked = next.key;
+    if (this.sentInto(this.betterApi.savedTranslations(this.upcomingMedia))) return; // (Better Lyrics sent one)
     const found = this.store.get<CacheEntry>(cacheKeyOf(next.artist, next.title));
     if (!found || !found.hit || !found.r) return;
     const items = textItemsOf(buildLyrics(found.r, this.upcomingMedia));
@@ -1953,19 +1955,33 @@ export class LyricsEngine implements LyricsHost {
   }
   /** Puts the translation written in LRCLIB's entry under lyrics from another source that have none: it's someone's
    *  own, and goes before the AI's ("Nân", Alis: Better Lyrics has the word timing, LRCLIB the English, 2026-12-27).
-   *  Only one into English, as nothing says which language an upload's second half is in. */
+   *  Only one into English, as nothing says which language an upload's second half is in.
+   *  With none there, the one Better Lyrics sends with its lyrics (the user's choice over the AI's, 2026-12-28). */
   private lend(m: LyricsModel): boolean {
     const lent = this.lent;
-    if (!lent || lent.key !== this.key || !lent.lines.length || m.kind !== 'synced') return false;
-    if (norm(this.options.translateTo).split(' ')[0] !== 'english') return false;
-    const items = m.items.filter((it) => !it.gap && it.text);
-    if (items.some((it) => it.tr)) return false;
-    const trs = matchTranslations(lent.lines, items.map((it) => ({ t: it.t, text: it.text as string })));
-    if (!trs) return false;
-    for (const it of items) { const tr = trs[norm(it.text)]; if (tr) it.tr = tr; }
+    if (!lent || lent.key !== this.key || m.kind !== 'synced') return false;
+    const items = m.items.filter((it) => !it.gap && it.text), byApi = this.lentByApi.has(m);
+    if (!byApi && items.some((it) => it.tr)) return false;
+    const put = (lines: Line[]) => {
+      const trs = lines.length ? matchTranslations(lines, items.map((it) => ({ t: it.t, text: it.text as string }))) : null;
+      if (!trs || !Object.keys(trs).length) return false;
+      for (const it of items) it.tr = trs[norm(it.text)] || '';
+      return true;
+    };
+    if (norm(this.options.translateTo).split(' ')[0] === 'english' && put(lent.lines)) { this.lentByApi.delete(m); return true; }
+    if (byApi || !put(lent.api)) return false;
+    this.lentByApi.add(m);
     return true;
   }
-  // LRCLIB's answer for the song, or a moment without it.
+  // The translations Better Lyrics sent in the language asked for, or null.
+  private sentInto(all: LrcRecord['sentTrs'] | null): Record<string, string> | null {
+    const want = norm(this.options.translateTo).split(' ')[0];
+    for (const [lang, t] of Object.entries(all || {})) {
+      try { if (norm(new Intl.DisplayNames(['en'], { type: 'language' }).of(lang.split('-')[0])).split(' ')[0] === want) return t; } catch { /* no language's name */ }
+    }
+    return null;
+  }
+  // LRCLIB's and Better Lyrics' answers for the song, or a moment without them.
   private async lentHeard(): Promise<void> {
     if (!this.lent || this.lent.key !== this.key) return;
     let timer: ReturnType<typeof setTimeout> | 0 = 0;
@@ -2438,13 +2454,20 @@ export class LyricsEngine implements LyricsHost {
       .then(async (r) => (l = !r && !failed && timedId > 0 ? await this.uploadById(timedId, signal) : r));
     // (Its translation goes under the lyrics shown, whoever's they are, also when it answers after them.)
     if (this.key === key) {
-      const lent = { key, lines: [] as Line[], heard: Promise.resolve() };
-      lent.heard = fromLrclib.then((r) => {
+      const lent = { key, lines: [] as Line[], api: [] as Line[], heard: Promise.resolve() as Promise<unknown> };
+      const inLrclib = fromLrclib.then((r) => {
         const lines = r ? translatedLines(r) : [];
         if (signal.aborted || this.lent !== lent || !translatedToEnglish(lines)) return;
         lent.lines = lines;
         if (this.lend(this.model)) this.onChange('translation');
       }).catch(() => {});
+      const inApi = fromApi.then(async (r) => {
+        const trs = r && !signal.aborted ? this.sentInto(r.sentTrs || await this.betterApi.translations(this.media, signal)) : null;
+        if (!r || !trs || signal.aborted || this.lent !== lent) return;
+        lent.api = timedLines(r).map((x) => ({ ...x, tr: trs[norm(x.text)] || '' }));
+        if (this.lend(this.model)) this.onChange('translation');
+      }).catch(() => {});
+      lent.heard = Promise.all([inLrclib, inApi]);
       this.lent = lent;
     }
     const dur = () => this.media.duration;

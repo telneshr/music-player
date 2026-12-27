@@ -5,7 +5,7 @@
    line). LYRICS_PRIORITY says when it's shown. It takes requests from apps, and from web pages only
    at YouTube Music's address, so in the app the host asks it (see useFetch). */
 import { norm } from './text.ts';
-import { lengthKnown, nameToAsk, parseTTML, timingOf, toLyricsfile } from './unison.ts';
+import { lengthKnown, nameToAsk, parseTTML, timingOf, toLyricsfile, translationsInTTML } from './unison.ts';
 import type { FetchLike } from './lrclib.ts';
 import type { Store } from './cache.ts';
 import type { LrcRecord, Media, UnisonCredit } from './types.ts';
@@ -20,13 +20,14 @@ const TIMEOUT_MS = 6000;
 export function apiRecordOf(ttml: string, media: Pick<Media, 'title' | 'artist' | 'album' | 'duration' | 'videoId'>): LrcRecord | null {
   const lines = parseTTML(ttml);
   if (!lines.some((l) => l.text)) return null;
-  const timing = timingOf(lines);
+  const timing = timingOf(lines), sentTrs = translationsInTTML(ttml, lines);
   const credit: UnisonCredit = { id: 0, video: '', name: '', key: '', confidence: 'high', timing, api: true };
   return {
     id: 'betterlyrics:' + (media.videoId || norm(media.artist) + '|' + norm(media.title)),
     trackName: media.title, artistName: media.artist, albumName: media.album || undefined,
     duration: media.duration > 0 ? media.duration : undefined, instrumental: false,
     syncedLyrics: null, plainLyrics: null, lyricsfile: toLyricsfile(lines), hasWordSync: timing !== 'line', unison: credit,
+    ...(sentTrs ? { sentTrs } : {}),
   };
 }
 
@@ -39,7 +40,8 @@ export interface BetterLyricsOptions {
 }
 // (v: how the answer was looked for. A song not found before the way of asking changed, below, is
 // asked again now instead of waiting out its day.)
-interface Saved { at: number; r: LrcRecord | null; v?: number }
+// (tr: saved since its translations are read too, 2026-12-28.)
+interface Saved { at: number; r: LrcRecord | null; v?: number; tr?: boolean }
 const LOOK_VERSION = 3;
 
 export class BetterLyricsApi {
@@ -78,12 +80,37 @@ export class BetterLyricsApi {
     }
   }
 
+  /** The translations sent with this song's lyrics. For lyrics saved before those were read it's asked once more,
+   *  and only the translations are taken: the lyrics and their timing stay as they are. */
+  async translations(media: Media, signal: AbortSignal): Promise<LrcRecord['sentTrs'] | null> {
+    const m = { ...media }, key = this.keyOf(m), saved = this.store.get<Saved>(key);
+    if (!saved || !saved.r) return null;
+    if (saved.tr) return saved.r.sentTrs || null;
+    try {
+      const r = await this.answer(m, media, signal);
+      if (r === undefined || signal.aborted) return null;
+      const sentTrs = (r && r.sentTrs) || undefined;
+      this.store.set(key, { ...saved, r: { ...saved.r, ...(sentTrs ? { sentTrs } : {}) }, tr: true } satisfies Saved);
+      return sentTrs || null;
+    } catch { return null; }
+  }
+  /** The same, as far as they're saved. */
+  savedTranslations(media: Media): LrcRecord['sentTrs'] | null { return this.store.get<Saved>(this.keyOf(media))?.r?.sentTrs || null; }
+
   private async look(m: Media, live: Media, key: string, signal: AbortSignal, saved: Saved | null): Promise<LrcRecord | null> {
-    if (this.now() < this.pauseUntil) return saved ? saved.r : null;
+    const r = await this.answer(m, live, signal);
+    if (r === undefined) return saved ? saved.r : null;
+    this.store.set(key, { at: this.now(), r, v: LOOK_VERSION, tr: true } satisfies Saved);
+    return r;
+  }
+
+  // (undefined: it couldn't be asked now.)
+  private async answer(m: Media, live: Media, signal: AbortSignal): Promise<LrcRecord | null | undefined> {
+    if (this.now() < this.pauseUntil) return undefined;
     if (!(live.duration > 0)) await lengthKnown(live, signal, this.durationWaitMs, this.now);
     const duration = live.duration > 0 ? Math.round(live.duration) : 0;
     const c = duration && !signal.aborted ? nameToAsk(m) : null; // (without the length it could be another version)
-    if (!c) return saved ? saved.r : null;
+    if (!c) return undefined;
     const params: Record<string, string> = { s: c.t, a: c.a, d: String(duration) };
     // The album as the player names it can lead the API to another entry of the same song: one it
     // hasn't got ready (401), or one with the words but no timing. Then it's asked once more without
@@ -94,7 +121,6 @@ export class BetterLyricsApi {
     let r = await this.ask(m.album ? { ...params, al: m.album } : params, m, duration, signal);
     if (more() && m.album) r = await this.ask(params, m, duration, signal);
     if (more() && norm(m.album) !== norm(c.t)) r = await this.ask({ ...params, al: c.t }, m, duration, signal);
-    this.store.set(key, { at: this.now(), r, v: LOOK_VERSION } satisfies Saved);
     return r;
   }
 

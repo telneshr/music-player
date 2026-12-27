@@ -1,8 +1,9 @@
-/* LRCLIB's own translation under another source's lyrics. All lines are made up. */
+/* Translations people wrote (LRCLIB's entry, Better Lyrics' answer) before the AI's. All lines are made up. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LyricsEngine } from '../src/engine.ts';
-import { MemoryStorage } from '../src/cache.ts';
+import { MemoryStorage, Store } from '../src/cache.ts';
+import { apiRecordOf, BetterLyricsApi } from '../src/betterlyrics.ts';
 import { fakeResponse } from '../demo/fake-lrclib.ts';
 import { otherPlaceholderLines, synced, times } from './helpers.ts';
 import type { FetchLike } from '../src/lrclib.ts';
@@ -12,13 +13,16 @@ const N = 12, T = times(N, 10, 4), LINES = otherPlaceholderLines(N);
 const ENGLISH = LINES.map((_, i) => `and the boat number ${i} waits for you`);
 const SPANISH = LINES.map((_, i) => `el barco numero ${i} espera junto al puerto`);
 const both = (a: string[], b: string[]) => a.map((x, i) => `${x} / ${b[i]}`);
-const ttmlOf = (lines: string[]) => '<tt><body><div>' + lines.map((l, i) => {
+const SENT = LINES.map((_, i) => `with the sent boat number ${i}`);
+const headOf = (sent: string[], lang: string) => `<head><metadata><iTunesMetadata><translations><translation type="subtitle" xml:lang="${lang}">`
+  + sent.map((t, i) => `<text for="L${i + 1}">${i === 2 ? t.replace(' boat', ' <span ttm:role="x-bg">boat</span>') : t}</text>`).join('') + '</translation></translations></iTunesMetadata></metadata></head>';
+const ttmlOf = (lines: string[], sent: string[] | null = null, lang = 'en-US') => `<tt>${sent ? headOf(sent, lang) : ''}<body><div>` + lines.map((l, i) => {
   const ws = l.split(' '), d = 3 / ws.length;
-  return `<p begin="${T[i]}s" end="${T[i] + 3}s">` + ws.map((w, k) => `<span begin="${(T[i] + k * d).toFixed(3)}s" end="${(T[i] + (k + 1) * d).toFixed(3)}s">${w}</span>`).join(' ') + '</p>';
+  return `<p begin="${T[i]}s" end="${T[i] + 3}s" lrc:key="L${i + 1}">` + ws.map((w, k) => `<span begin="${(T[i] + k * d).toFixed(3)}s" end="${(T[i] + (k + 1) * d).toFixed(3)}s">${w}</span>`).join(' ') + '</p>';
 }).join('') + '</div></body></tt>';
 
-function setup(records: LrcRecord[], o: { sung?: string[]; lrclib?: Promise<void> } = {}) {
-  const asked = { ai: 0 };
+function setup(records: LrcRecord[], o: { sung?: string[]; lrclib?: Promise<void>; sent?: string[]; lang?: string; api?: (n: number) => { status: number; body: unknown } | null } = {}) {
+  const asked = { ai: 0, api: 0 };
   const fetch = (async (url: string, init?: { body?: string }) => {
     if (url.includes('generativelanguage')) {
       const prompt = JSON.parse(init!.body!).contents[0].parts[0].text as string;
@@ -28,7 +32,7 @@ function setup(records: LrcRecord[], o: { sung?: string[]; lrclib?: Promise<void
       const list = JSON.parse(prompt.slice(prompt.lastIndexOf('\n') + 1)) as { n: number; text: string }[];
       return answer({ language: 'Other', lines: list.map((l) => ({ n: l.n, translation: `ai: ${l.n}` })) });
     }
-    if (url.includes('api.betterlyrics.org')) return fakeResponse({ status: 200, body: { ttml: ttmlOf(o.sung || LINES) } });
+    if (url.includes('api.betterlyrics.org')) return fakeResponse((o.api && o.api(asked.api++)) || { status: 200, body: { ttml: ttmlOf(o.sung || LINES, o.sent, o.lang) } });
     if (!url.includes('lrclib')) return fakeResponse({ status: 404, body: {} });
     if (o.lrclib) await o.lrclib;
     return fakeResponse({ status: 200, body: url.includes('/search') ? records : records[0] });
@@ -40,7 +44,7 @@ function setup(records: LrcRecord[], o: { sung?: string[]; lrclib?: Promise<void
     e.setTrack({ title: 'Paper Boats', artist: 'Demo Band', album: '', duration: 100, videoId: 'abcdefghijk' });
     return e;
   };
-  return { e: start(), asked, start };
+  return { e: start(), asked, start, storage };
 }
 async function until(cond: () => boolean, ms = 8000) {
   const t0 = Date.now();
@@ -121,4 +125,50 @@ test('only a translation into English is taken: not Spanish beside an English so
   other.e.setOptions({ translateTo: 'Croatian' });
   await ready(other.e);
   assert.equal(other.e.hasBuiltinTr(), false);
+});
+
+test('the translation Better Lyrics sends shows before any AI is asked', async () => {
+  const { e, asked } = setup([record(LINES)], { sent: SENT });
+  await ready(e);
+  await until(() => e.hasBuiltinTr());
+  assert.deepEqual(shown(e), SENT);
+  assert.equal(asked.ai, 0);
+});
+
+test('LRCLIB\'s goes before Better Lyrics\', also when it answers later', async () => {
+  let answer = () => {};
+  const { e } = setup([record(both(LINES, ENGLISH))], { sent: SENT, lrclib: new Promise<void>((r) => { answer = r; }) });
+  await until(() => e.hasBuiltinTr());
+  assert.deepEqual(shown(e), SENT);
+  answer();
+  await ready(e);
+  await until(() => shown(e)[0] === ENGLISH[0]);
+  assert.deepEqual(shown(e), ENGLISH);
+});
+
+test('one sent in another language isn\'t taken for the one asked for', async () => {
+  const { e } = setup([record(LINES)], { sent: SENT, lang: 'es' });
+  await ready(e);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(e.hasBuiltinTr(), false);
+  const es = setup([record(LINES)], { sent: SENT, lang: 'es' });
+  es.e.setOptions({ translateTo: 'Spanish' });
+  await until(() => es.e.hasBuiltinTr());
+  assert.deepEqual(shown(es.e), SENT);
+});
+
+test('lyrics saved before keep their timing, and get the translation once', async () => {
+  const urls: string[] = [], store = new Store(new MemoryStorage()), signal = new AbortController().signal;
+  const media = { title: 'Paper Boats', artist: 'Demo Band', album: '', duration: 100, videoId: 'abcdefghijk' };
+  const old = apiRecordOf(ttmlOf(LINES), media)!;
+  store.set('betterapi|abcdefghijk', { at: Date.now(), r: old, v: 3 });
+  let up = false;
+  const api = new BetterLyricsApi(store, { durationWaitMs: 0, fetch: (async (url: string) => { urls.push(url); return fakeResponse(up ? { status: 200, body: { ttml: ttmlOf(LINES, SENT).replace('begin="10s"', 'begin="9s"') } } : { status: 503, body: {} }); }) as unknown as FetchLike });
+  assert.equal(await api.translations(media, signal), null); // (down: asked again another time)
+  up = true;
+  assert.equal(Object.keys((await api.translations(media, signal))!['en-US']).length, N);
+  const n = urls.length;
+  await api.translations(media, signal);
+  assert.equal(urls.length, n);
+  assert.equal((await api.find(media, signal))!.lyricsfile, old.lyricsfile);
 });

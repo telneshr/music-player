@@ -33,6 +33,8 @@ export interface Line {
   tr?: string;
   /** Small label above the line (who sings, or "Not timed on LRCLIB"). */
   who?: string;
+  /** What the timing file calls the line (L1, L2, …): its translations go by it. */
+  key?: string;
   /** Singer colour index (0-3), -1 for several singers, null for none. */
   sc?: number | null;
   /** Who sings it, as the timing file says: v1, v2, ... and from v1000 on not one singer (v1000 everyone,
@@ -134,6 +136,8 @@ export interface LrcRecord {
   fit?: Fit;
   shift?: number;
   trs?: Record<string, string>;
+  /** Translations a source sends with the lyrics: by language (en-US), then by line (norm of its text). */
+  sentTrs?: Record<string, Record<string, string>>;
   fam?: number;
   votes?: number;
   moves?: [number, number][] | null;
