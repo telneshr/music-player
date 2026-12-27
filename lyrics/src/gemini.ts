@@ -34,6 +34,8 @@ export const MISTRAL_BIG_FIRST = ['mistral-medium-latest', 'mistral-small-latest
 // (V4.1 of December, where Pro was V4 of August), and the cheaper one. It thinks before answering unless
 // told not to, so it's told not to: a song took 41 to 87 s with thinking, even set to low, and 9 to 20 s without.
 const DEEPSEEK_ENDPOINT = 'https://api.deepseek.com/chat/completions';
+/** Whose model it is, as shown under a translation: Gemini, Mistral or DeepSeek ('' when it isn't known). */
+export const aiTitle = (model: string | undefined) => (/^gemini/.test(model || '') ? 'Gemini' : /^mistral/.test(model || '') ? 'Mistral' : /^deepseek/.test(model || '') ? 'DeepSeek' : '');
 export const DEEPSEEK_MODELS = ['deepseek-flash', 'deepseek-v4-pro'];
 // A key they reject, or one with no credit left (402: also every free Mistral plan's key from 2027-01-01),
 // rests this long before it's tried again.
@@ -123,7 +125,7 @@ export class Gemini {
   }
 
   // Mistral and DeepSeek are asked the same way, a chat with one message. (A key changed meanwhile has a new `me`.)
-  private async callChat(who: ChatName, body: any, fuller: boolean, limitMs: number, signal?: AbortSignal): Promise<{ data?: any; problem?: string }> {
+  private async callChat(who: ChatName, body: any, fuller: boolean, limitMs: number, signal?: AbortSignal): Promise<{ data?: any; model?: string; problem?: string }> {
     const me = this.chat[who], name = CHAT_TITLES[who], deep = who === 'deepseek';
     if (this.now() < me.restUntil) return { problem: me.problem || `${name} is resting` };
     const g = (body && body.generationConfig) || {};
@@ -168,7 +170,7 @@ export class Gemini {
           const said = typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x: any) => x && x.type === 'text').map((x: any) => x.text || '').join('') : '';
           const data = JSON.parse(said);
           me.problem = '';
-          return { data: wrapped ? data.items : data };
+          return { data: wrapped ? data.items : data, model: m };
         } catch { return { problem: `${name} answer unreadable` }; }
       } catch (e) {
         if (signal && signal.aborted) throw e;
@@ -258,7 +260,7 @@ export class Gemini {
         responseSchema: { type: 'ARRAY', items: { type: 'OBJECT', properties: { title: { type: 'STRING' }, artist: { type: 'STRING' } }, required: ['title', 'artist'] } },
       },
     }, this.model ? [this.model] : AI_MODELS, NAME_LIMIT_MS, signal);
-    if (out.model) this.model = out.model;
+    if (out.model && aiTitle(out.model) === 'Gemini') this.model = out.model; // (only ever asked of Gemini)
     if (!Array.isArray(out.data)) return [];
     const list = (out.data as unknown[])
       .filter((x): x is { title: string; artist?: string } => !!x && typeof (x as any).title === 'string' && (x as any).title.trim())
@@ -274,7 +276,7 @@ export class Gemini {
       in, or a problem. Lines are numbered so that a skipped one can't shift the rest onto wrong lines.
       Before any line, the model has to say what the song is about and what its tricky phrases mean:
       an answer is written from start to finish, so the translations then follow from that. */
-  async translate(lines: string[], lang: string, song: { title: string; artist: string }, whole: string[] = lines, sung: string[] = whole): Promise<{ t: Record<string, string>; language: string } | { problem: string }> {
+  async translate(lines: string[], lang: string, song: { title: string; artist: string }, whole: string[] = lines, sung: string[] = whole): Promise<{ t: Record<string, string>; language: string; by: string } | { problem: string }> {
     const ask = (list: string[], models: string[], again = false) => this.call({
       contents: [{ role: 'user', parts: [{ text:
         `Translate the lyrics of the song "${song.title}" by ${song.artist || 'unknown artist'} into ${lang}, the way a careful ` +
@@ -340,11 +342,11 @@ export class Gemini {
     const sameLang = (m: { language: string }) => norm(m.language).split(' ').includes(want);
     const out = await ask(lines, TR_MODELS);
     if (!out.data) return { problem: out.problem || 'Translation failed' };
-    let map = build(lines, out.data);
+    let map = build(lines, out.data), by = aiTitle(out.model);
     // A model may not know the language and hand the lines back unchanged: try another one once.
     if (!sameLang(map) && Object.keys(map.t).length < lines.length * 0.3) {
       const out2 = await ask(lines, TR_AGAIN_MODELS.filter((m) => m !== out.model));
-      if (out2.data) { const m2 = build(lines, out2.data); if (Object.keys(m2.t).length > Object.keys(map.t).length) map = m2; }
+      if (out2.data) { const m2 = build(lines, out2.data); if (Object.keys(m2.t).length > Object.keys(map.t).length) { map = m2; by = aiTitle(out2.model); } }
     }
     // Lines left out of an otherwise translated song get one more try, unless Gemini said they're in
     // `lang` already.
@@ -371,7 +373,7 @@ export class Gemini {
       const w = wordsOf(l);
       if (w.length && !foreign(l) && w.filter((x) => known.has(x)).length >= w.length * 0.8) delete map.t[l];
     }
-    return { t: map.t, language: map.language };
+    return { t: map.t, language: map.language, by };
   }
 
   /** Reads notes on an AI's word timing: lines to time again and what's wrong with each, who sings

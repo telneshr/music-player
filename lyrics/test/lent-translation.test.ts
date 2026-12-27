@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { LyricsEngine } from '../src/engine.ts';
 import { MemoryStorage, Store } from '../src/cache.ts';
 import { apiRecordOf, BetterLyricsApi } from '../src/betterlyrics.ts';
+import { LrcRed, lrcRedRecordOf } from '../src/lrcred.ts';
 import { fakeResponse } from '../demo/fake-lrclib.ts';
 import { otherPlaceholderLines, synced, times } from './helpers.ts';
 import type { FetchLike } from '../src/lrclib.ts';
@@ -90,6 +91,9 @@ test('LRCLIB not answering: the AI is asked after a moment', async () => {
   await until(() => e.model.kind === 'synced');
   await e.toggleTranslation();
   assert.equal(asked.ai, 1);
+  assert.deepEqual(e.translationFrom(), { source: '', ai: 'Gemini' });
+  await e.toggleTranslation();
+  assert.equal(e.translationFrom(), null); // (hidden: nobody's is on screen)
   assert.match(shown(e)[0], /^ai:/);
 });
 
@@ -133,6 +137,7 @@ test('the translation Better Lyrics sends shows before any AI is asked', async (
   await until(() => e.hasBuiltinTr());
   assert.deepEqual(shown(e), SENT);
   assert.equal(asked.ai, 0);
+  assert.deepEqual(e.translationFrom(), { source: 'Better Lyrics', ai: '' });
 });
 
 test('LRCLIB\'s goes before Better Lyrics\', also when it answers later', async () => {
@@ -143,6 +148,7 @@ test('LRCLIB\'s goes before Better Lyrics\', also when it answers later', async 
   answer();
   await ready(e);
   await until(() => shown(e)[0] === ENGLISH[0]);
+  assert.deepEqual(e.translationFrom(), { source: 'LRCLIB', ai: '' });
   assert.deepEqual(shown(e), ENGLISH);
 });
 
@@ -171,4 +177,16 @@ test('lyrics saved before keep their timing, and get the translation once', asyn
   await api.translations(media, signal);
   assert.equal(urls.length, n);
   assert.equal((await api.find(media, signal))!.lyricsfile, old.lyricsfile);
+});
+
+test('lrc.red sends them too: read for lyrics saved before with one request, and used', async () => {
+  const urls: string[] = [], store = new Store(new MemoryStorage()), signal = new AbortController().signal;
+  const media = { title: 'Paper Boats', artist: 'Demo Band', album: '', duration: 100, videoId: 'abcdefghijk' };
+  const old = lrcRedRecordOf(ttmlOf(LINES), { isrc: 'ABCDE1234567', title: 'Paper Boats', artist: 'Demo Band', duration: 100 })!;
+  store.set('lrcred|abcdefghijk', { at: Date.now(), r: old, v: 1 });
+  const red = new LrcRed(store, { durationWaitMs: 0, fetch: (async (url: string) => { urls.push(url); return { ok: true, status: 200, headers: new Headers(), text: async () => ttmlOf(LINES, SENT) }; }) as unknown as FetchLike });
+  assert.deepEqual(Object.values((await red.translations(media, signal))!['en-US']), SENT);
+  await red.translations(media, signal);
+  assert.equal(urls.length, 1);
+  assert.equal((await red.find(media, signal))!.lyricsfile, old.lyricsfile);
 });

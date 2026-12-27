@@ -145,8 +145,10 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .srclogo:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: 2px; }
 .sl-icon { flex: none; width: 1.43em; height: 1.43em; border-radius: 5px; object-fit: contain; display: block; }
 .sl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sl-tr { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-left: 10px; border-left: 1px solid rgba(255, 255, 255, .16); }
 .srclogo svg { flex: none; width: 18px; height: 18px; margin-left: -2px; fill: currentColor; opacity: .65; transition: rotate .16s cubic-bezier(.22, .8, .24, 1); }
 .srclogo.open svg { rotate: 180deg; }
+.srclogo .tr-ic, .srclogo.open .tr-ic { display: inline-block; width: 1.15em; height: 1.15em; margin: 0 6px 0 0; vertical-align: -.22em; opacity: .85; rotate: none; }
 /* The menu: the credit on top, the list scrolling under it, the site and the two other menus at the foot.
    No higher than the room above the icon and name (placeSourceMenu). */
 .lmenu.srcmenu {

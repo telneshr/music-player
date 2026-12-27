@@ -50,7 +50,10 @@
     .replace(' · words from ', ' · riječi s ')
     .replace(' · submitted by ', ' · dodao korisnik ')
     .replace(' · timed by ', ' · sinkronizirao korisnik ')
-    .replace(/ · your pick$/, ' · tvoj odabir')
+    .replace(/ · your pick(?= · | \(|$)/, ' · tvoj odabir')
+    .replace(/Translated by ([^ ]+)/, 'Preveo $1')
+    .replace(/Translation from (.+?)(?=, the rest by| \(|$)/, 'Prijevod iz $1')
+    .replace(', the rest by ', ', ostalo ')
     .replace(/ \(other lyrics, search again\)$/, ' (drugi tekstovi, ponovno traženje)');
 
   // Where a time marked before came from (the end of some of the timing problems).
@@ -433,6 +436,9 @@
         (summary !== undefined ? 'Razumijem: ' + summary : 'Razumijem.')
         + (tail ? (tail.indexOf('Timing') >= 0 ? ' Ponovno sinkroniziram…' : ' Nema ništa za promijeniti.') : '')
         + (left ? ' Tvoje bilješke o ' + (kind === 'lines' ? 'retcima' : 'retku') + ' na ' + at + ' traže nešto što AI ne može (može samo pomicati retke ili riječi ili ih usporiti): ispravi to s “Prilagodi sinkronizaciju…”.' : '')],
+
+    // ---- whose translation is shown
+    [/^Translat(?:ed by|ion from) .+$/, (s) => credit(s)],
 
     // ---- translation notices
     [/^Already in (.+)$/, 'Već je na jeziku: $1'],

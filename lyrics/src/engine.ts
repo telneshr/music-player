@@ -78,12 +78,16 @@ const TRANSLATE_AHEAD_S = 60;
 const EXPLAIN_LIMIT_MS = 90000;
 // LRCLIB can have a translation someone wrote for the song: it's waited for this long before an AI is asked for one.
 const LENT_WAIT_MS = 4000;
+// Who can have one, the first going before the others.
+const LENDERS = ['LRCLIB', 'Better Lyrics', 'lrc.red'] as const;
+type Lender = typeof LENDERS[number];
 // Reading notes on the AI's timing: Gemini may try a few models.
 const NOTES_LIMIT_MS = 60000;
 
 // aiOver: the AI was asked again for this song, so its translation goes before the one in the lyrics.
 type TextItem = { text?: string; tr?: string; aiTr?: string; aiOver?: boolean };
-type SavedTr = { t: Record<string, string>; v?: number; same?: boolean; over?: boolean };
+// by: the AI that translated it ('' when more than one did; not kept before 2026-12-28).
+type SavedTr = { t: Record<string, string>; v?: number; same?: boolean; over?: boolean; by?: string };
 /** An entry of the Translate button's menu. */
 export type TrChoice = { id: 'show' | 'hide' | 'again' | 'own'; label: string };
 // A translation worth showing: one that only repeats the line (or spells it the British or American way) isn't.
@@ -376,9 +380,9 @@ export class LyricsEngine implements LyricsHost {
   private preparedKey = '';
   private trAhead: { key: string; done: Promise<void> } | null = null;
   private trAheadAsked = '';
-  // The lines LRCLIB has a translation for, whichever source's lyrics are shown (see lend), and its answer to come.
-  private lent: { key: string; lines: Line[]; api: Line[]; heard: Promise<unknown> } | null = null;
-  private lentByApi = new WeakSet<LyricsModel>(); // lyrics whose translation is Better Lyrics' (LRCLIB's takes its place)
+  // The lines each has a translation for, whichever source's lyrics are shown (see lend), and their answers to come.
+  private lent: { key: string; lines: Partial<Record<Lender, Line[]>>; heard: Promise<unknown> } | null = null;
+  private lentFrom = new WeakMap<LyricsModel, Lender>(); // whose translation is under lyrics that had none
   // Lyrics reported as wrong are hidden for the rest of that play.
   private reportedKey = '';
   /** Set by the host: sends a report about an LRCLIB upload, and says whether LRCLIB took it. */
@@ -532,7 +536,7 @@ export class LyricsEngine implements LyricsHost {
     if (!this.trFollow || !this.gemini.enabled || this.trAheadAsked === next.key) return;
     if (!(this.media.duration > 0) || this.media.duration - this.position() > TRANSLATE_AHEAD_S) return;
     this.trAheadAsked = next.key;
-    if (this.sentInto(this.betterApi.savedTranslations(this.upcomingMedia))) return; // (Better Lyrics sent one)
+    if ([this.betterApi, this.lrcRed].some((x) => this.sentInto(x.savedTranslations(this.upcomingMedia)))) return; // (one was sent with the lyrics)
     const found = this.store.get<CacheEntry>(cacheKeyOf(next.artist, next.title));
     if (!found || !found.hit || !found.r) return;
     const items = textItemsOf(buildLyrics(found.r, this.upcomingMedia));
@@ -1953,27 +1957,28 @@ export class LyricsEngine implements LyricsHost {
     this.lend(m);
     return m;
   }
-  /** Puts the translation written in LRCLIB's entry under lyrics from another source that have none: it's someone's
-   *  own, and goes before the AI's ("Nân", Alis: Better Lyrics has the word timing, LRCLIB the English, 2026-12-27).
-   *  Only one into English, as nothing says which language an upload's second half is in.
-   *  With none there, the one Better Lyrics sends with its lyrics (the user's choice over the AI's, 2026-12-28). */
+  /** Puts a translation someone wrote under lyrics that have none, before the AI's: LRCLIB's entry's first ("Nân",
+   *  Alis: Better Lyrics has the word timing, LRCLIB the English, 2026-12-27), then the ones Better Lyrics and
+   *  lrc.red send with their lyrics (the user's choice over the AI's, 2026-12-28). LRCLIB's only into English, as
+   *  nothing says which language an upload's second half is in. */
   private lend(m: LyricsModel): boolean {
     const lent = this.lent;
     if (!lent || lent.key !== this.key || m.kind !== 'synced') return false;
-    const items = m.items.filter((it) => !it.gap && it.text), byApi = this.lentByApi.has(m);
-    if (!byApi && items.some((it) => it.tr)) return false;
-    const put = (lines: Line[]) => {
-      const trs = lines.length ? matchTranslations(lines, items.map((it) => ({ t: it.t, text: it.text as string }))) : null;
-      if (!trs || !Object.keys(trs).length) return false;
+    const items = m.items.filter((it) => !it.gap && it.text), had = this.lentFrom.get(m);
+    if (!had && items.some((it) => it.tr)) return false;
+    for (const name of LENDERS) {
+      if (name === had) return false; // (none better came)
+      const lines = lent.lines[name];
+      if (!lines || (name === 'LRCLIB' && norm(this.options.translateTo).split(' ')[0] !== 'english')) continue;
+      const trs = matchTranslations(lines, items.map((it) => ({ t: it.t, text: it.text as string })));
+      if (!trs || !Object.keys(trs).length) continue;
       for (const it of items) it.tr = trs[norm(it.text)] || '';
+      this.lentFrom.set(m, name);
       return true;
-    };
-    if (norm(this.options.translateTo).split(' ')[0] === 'english' && put(lent.lines)) { this.lentByApi.delete(m); return true; }
-    if (byApi || !put(lent.api)) return false;
-    this.lentByApi.add(m);
-    return true;
+    }
+    return false;
   }
-  // The translations Better Lyrics sent in the language asked for, or null.
+  // The translations sent with lyrics in the language asked for, or null.
   private sentInto(all: LrcRecord['sentTrs'] | null): Record<string, string> | null {
     const want = norm(this.options.translateTo).split(' ')[0];
     for (const [lang, t] of Object.entries(all || {})) {
@@ -1981,7 +1986,7 @@ export class LyricsEngine implements LyricsHost {
     }
     return null;
   }
-  // LRCLIB's and Better Lyrics' answers for the song, or a moment without them.
+  // The answers of those that can have a translation, or a moment without them.
   private async lentHeard(): Promise<void> {
     if (!this.lent || this.lent.key !== this.key) return;
     let timer: ReturnType<typeof setTimeout> | 0 = 0;
@@ -2326,6 +2331,8 @@ export class LyricsEngine implements LyricsHost {
     if (!plain.length) return;
     this.picker.stop();
     this.model = { ...emptyModel('plain'), plain, source: m.source, trackId: m.trackId, matchDuration: m.matchDuration };
+    const lender = this.lentFrom.get(m);
+    if (lender) this.lentFrom.set(this.model, lender);
     this.onChange('lyrics');
   }
 
@@ -2454,20 +2461,20 @@ export class LyricsEngine implements LyricsHost {
       .then(async (r) => (l = !r && !failed && timedId > 0 ? await this.uploadById(timedId, signal) : r));
     // (Its translation goes under the lyrics shown, whoever's they are, also when it answers after them.)
     if (this.key === key) {
-      const lent = { key, lines: [] as Line[], api: [] as Line[], heard: Promise.resolve() as Promise<unknown> };
-      const inLrclib = fromLrclib.then((r) => {
-        const lines = r ? translatedLines(r) : [];
-        if (signal.aborted || this.lent !== lent || !translatedToEnglish(lines)) return;
-        lent.lines = lines;
+      const lent = { key, lines: {} as Partial<Record<Lender, Line[]>>, heard: Promise.resolve() as Promise<unknown> };
+      const has = (name: Lender, lines: Line[]) => {
+        if (signal.aborted || this.lent !== lent) return;
+        lent.lines[name] = lines;
         if (this.lend(this.model)) this.onChange('translation');
-      }).catch(() => {});
-      const inApi = fromApi.then(async (r) => {
-        const trs = r && !signal.aborted ? this.sentInto(r.sentTrs || await this.betterApi.translations(this.media, signal)) : null;
-        if (!r || !trs || signal.aborted || this.lent !== lent) return;
-        lent.api = timedLines(r).map((x) => ({ ...x, tr: trs[norm(x.text)] || '' }));
-        if (this.lend(this.model)) this.onChange('translation');
-      }).catch(() => {});
-      lent.heard = Promise.all([inLrclib, inApi]);
+      };
+      const sent = (name: Lender, answer: Promise<LrcRecord | null>, from: BetterLyricsApi | LrcRed) => answer.then(async (r) => {
+        const trs = r && !signal.aborted ? this.sentInto(r.sentTrs || await from.translations(this.media, signal)) : null;
+        if (r && trs) has(name, timedLines(r).map((x) => ({ ...x, tr: trs[norm(x.text)] || '' })));
+      });
+      lent.heard = Promise.allSettled([
+        fromLrclib.then((r) => { const lines = r ? translatedLines(r) : []; if (translatedToEnglish(lines)) has('LRCLIB', lines); }),
+        sent('Better Lyrics', fromApi, this.betterApi), sent('lrc.red', fromRed, this.lrcRed),
+      ]);
       this.lent = lent;
     }
     const dur = () => this.media.duration;
@@ -2556,6 +2563,20 @@ export class LyricsEngine implements LyricsHost {
   /** Is a translation on screen now? */
   translationVisible(): boolean { return this.trShown() && (this.hasBuiltinTr() || this.hasAiTr()); }
 
+  /** Whose translation is on screen: a source's name, the AI's, or both when the AI filled in lines (null: none is). */
+  translationFrom(): { source: string; ai: string } | null {
+    if (!this.translationVisible()) return null;
+    let source = '', ai = '';
+    for (const it of this.textItems()) {
+      const shown = this.trOf(it);
+      if (!shown) continue;
+      if (it.aiOver || !useful(it.text, it.tr)) ai = this.savedTr()?.by || 'AI';
+      else source = this.lentFrom.get(this.model) || (this.showing && !this.showing.mine ? sourceOf(this.showing) : 'LRCLIB');
+      if (source && ai) break;
+    }
+    return source || ai ? { source, ai } : null;
+  }
+
   private trCacheKey(key = this.key) { return 'tr:' + norm(this.options.translateTo || 'English') + ':' + key; }
   // Translations saved by an earlier version (see TR_VERSION) are asked for again.
   private savedTr(key = this.key) {
@@ -2623,7 +2644,8 @@ export class LyricsEngine implements LyricsHost {
     }
     // (Read again: the song may have been translated anew while this was being asked.)
     const now = again ? null : this.savedTr(key);
-    const merged = { t: { ...out.t, ...(now ? now.t : {}) }, at: this.now(), language: out.language, v: TR_VERSION, over: again || !!(now && now.over) };
+    const by = now && Object.keys(now.t).length && now.by !== out.by ? '' : out.by;
+    const merged = { t: { ...out.t, ...(now ? now.t : {}) }, at: this.now(), language: out.language, v: TR_VERSION, over: again || !!(now && now.over), by };
     this.store.set(ck, merged); // only real translations are kept (never the key)
     return merged;
   }

@@ -4408,7 +4408,7 @@ ${exception.mark.snippet}`;
   function lrcRedRecordOf(ttml, hit) {
     const lines = parseTTML(ttml);
     if (!lines.some((l) => l.text)) return null;
-    const timing = timingOf(lines);
+    const timing = timingOf(lines), sentTrs = translationsInTTML(ttml, lines);
     const credit = { id: 0, video: "", name: "", key: "", confidence: "high", timing, api: true, lrcred: hit.isrc };
     const len = Number(hit.duration);
     return {
@@ -4422,7 +4422,8 @@ ${exception.mark.snippet}`;
       plainLyrics: null,
       lyricsfile: toLyricsfile(lines),
       hasWordSync: timing !== "line",
-      unison: credit
+      unison: credit,
+      ...sentTrs ? { sentTrs } : {}
     };
   }
   var LOOK_VERSION2 = 1;
@@ -4475,11 +4476,32 @@ ${exception.mark.snippet}`;
           r = typeof ttml === "string" ? lrcRedRecordOf(ttml, hit) : null;
         }
         if (signal.aborted) return saved ? saved.r : null;
-        this.store.set(key, { at: this.now(), r, v: LOOK_VERSION2 });
+        this.store.set(key, { at: this.now(), r, v: LOOK_VERSION2, tr: true });
         return r;
       } catch {
         return saved ? saved.r : null;
       }
+    }
+    /** The translations in this song's file. For lyrics saved before those were read the file is read once more,
+     *  and only the translations are taken: the lyrics and their timing stay as they are. */
+    async translations(media, signal) {
+      const key = this.keyOf(media), saved = this.store.get(key), isrc = saved?.r?.unison?.lrcred;
+      if (!saved || !saved.r) return null;
+      if (saved.tr || !isIsrc(isrc)) return saved.r.sentTrs || null;
+      if (this.now() < this.pauseUntil) return null;
+      try {
+        const ttml = await this.ask(`/s/${isrc}.ttml`, signal, "text");
+        if (signal.aborted) return null;
+        const sentTrs = typeof ttml === "string" && lrcRedRecordOf(ttml, { isrc })?.sentTrs || void 0;
+        this.store.set(key, { ...saved, r: { ...saved.r, ...sentTrs ? { sentTrs } : {} }, tr: true });
+        return sentTrs || null;
+      } catch {
+        return null;
+      }
+    }
+    /** The same, as far as they're saved. */
+    savedTranslations(media) {
+      return this.store.get(this.keyOf(media))?.r?.sentTrs || null;
     }
     // The answer, or null when lrc.red hasn't got it. Throws when it couldn't be asked.
     async ask(path, signal, as) {
@@ -5138,6 +5160,7 @@ ${exception.mark.snippet}`;
   var MISTRAL_SMALL_FIRST = ["mistral-small-latest", "mistral-medium-latest"];
   var MISTRAL_BIG_FIRST = ["mistral-medium-latest", "mistral-small-latest"];
   var DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
+  var aiTitle = (model) => /^gemini/.test(model || "") ? "Gemini" : /^mistral/.test(model || "") ? "Mistral" : /^deepseek/.test(model || "") ? "DeepSeek" : "";
   var DEEPSEEK_MODELS = ["deepseek-flash", "deepseek-v4-pro"];
   var CHAT_KEY_REST_MS = 10 * 60 * 1e3;
   var CHAT_PAY_REST_MS = 60 * 60 * 1e3;
@@ -5283,7 +5306,7 @@ ${exception.mark.snippet}`;
             const said = typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x && x.type === "text").map((x) => x.text || "").join("") : "";
             const data = JSON.parse(said);
             me.problem = "";
-            return { data: wrapped ? data.items : data };
+            return { data: wrapped ? data.items : data, model: m };
           } catch {
             return { problem: `${name} answer unreadable` };
           }
@@ -5402,7 +5425,7 @@ Identify the song. Return up to 3 likely matches, best first, as the official so
           responseSchema: { type: "ARRAY", items: { type: "OBJECT", properties: { title: { type: "STRING" }, artist: { type: "STRING" } }, required: ["title", "artist"] } }
         }
       }, this.model ? [this.model] : AI_MODELS, NAME_LIMIT_MS, signal);
-      if (out.model) this.model = out.model;
+      if (out.model && aiTitle(out.model) === "Gemini") this.model = out.model;
       if (!Array.isArray(out.data)) return [];
       const list = out.data.filter((x) => !!x && typeof x.title === "string" && x.title.trim()).slice(0, 3).map((x) => ({ t: cleanText(x.title), a: cleanText(x.artist || ""), ai: true }));
       this.store.set(ck, { list, at: this.now() });
@@ -5464,12 +5487,15 @@ The lines to translate:
       const sameLang = (m) => norm(m.language).split(" ").includes(want);
       const out = await ask(lines, TR_MODELS);
       if (!out.data) return { problem: out.problem || "Translation failed" };
-      let map = build(lines, out.data);
+      let map = build(lines, out.data), by = aiTitle(out.model);
       if (!sameLang(map) && Object.keys(map.t).length < lines.length * 0.3) {
         const out2 = await ask(lines, TR_AGAIN_MODELS.filter((m) => m !== out.model));
         if (out2.data) {
           const m2 = build(lines, out2.data);
-          if (Object.keys(m2.t).length > Object.keys(map.t).length) map = m2;
+          if (Object.keys(m2.t).length > Object.keys(map.t).length) {
+            map = m2;
+            by = aiTitle(out2.model);
+          }
         }
       }
       const left = lines.filter((l) => !map.t[l] && !map.already.has(l) && new RegExp("\\p{L}", "u").test(l));
@@ -5492,7 +5518,7 @@ The lines to translate:
         const w = wordsOf2(l);
         if (w.length && !foreign(l) && w.filter((x) => known.has(x)).length >= w.length * 0.8) delete map.t[l];
       }
-      return { t: map.t, language: map.language };
+      return { t: map.t, language: map.language, by };
     }
     /** Reads notes on an AI's word timing: lines to time again and what's wrong with each, who sings
      *  which lines, and what it understood. rows: the lines as shown, numbered from 1 ("(music)" between
@@ -6964,6 +6990,7 @@ ${JSON.stringify(lines)}` }] }],
   var TRANSLATE_AHEAD_S = 60;
   var EXPLAIN_LIMIT_MS2 = 9e4;
   var LENT_WAIT_MS = 4e3;
+  var LENDERS = ["LRCLIB", "Better Lyrics", "lrc.red"];
   var NOTES_LIMIT_MS = 6e4;
   var useful = (text, tr2) => text && tr2 && !sameLine(text, tr2) ? tr2 : "";
   var textItemsOf = (m) => m.kind === "plain" ? m.plain : m.items.filter((it) => !it.gap);
@@ -7154,10 +7181,10 @@ ${JSON.stringify(lines)}` }] }],
     preparedKey = "";
     trAhead = null;
     trAheadAsked = "";
-    // The lines LRCLIB has a translation for, whichever source's lyrics are shown (see lend), and its answer to come.
+    // The lines each has a translation for, whichever source's lyrics are shown (see lend), and their answers to come.
     lent = null;
-    lentByApi = /* @__PURE__ */ new WeakSet();
-    // lyrics whose translation is Better Lyrics' (LRCLIB's takes its place)
+    lentFrom = /* @__PURE__ */ new WeakMap();
+    // whose translation is under lyrics that had none
     // Lyrics reported as wrong are hidden for the rest of that play.
     reportedKey = "";
     /** Set by the host: sends a report about an LRCLIB upload, and says whether LRCLIB took it. */
@@ -7318,7 +7345,7 @@ ${JSON.stringify(lines)}` }] }],
       if (!this.trFollow || !this.gemini.enabled || this.trAheadAsked === next.key) return;
       if (!(this.media.duration > 0) || this.media.duration - this.position() > TRANSLATE_AHEAD_S) return;
       this.trAheadAsked = next.key;
-      if (this.sentInto(this.betterApi.savedTranslations(this.upcomingMedia))) return;
+      if ([this.betterApi, this.lrcRed].some((x) => this.sentInto(x.savedTranslations(this.upcomingMedia)))) return;
       const found = this.store.get(cacheKeyOf(next.artist, next.title));
       if (!found || !found.hit || !found.r) return;
       const items = textItemsOf(buildLyrics(found.r, this.upcomingMedia));
@@ -8869,30 +8896,28 @@ ${JSON.stringify(lines)}` }] }],
       this.lend(m);
       return m;
     }
-    /** Puts the translation written in LRCLIB's entry under lyrics from another source that have none: it's someone's
-     *  own, and goes before the AI's ("Nân", Alis: Better Lyrics has the word timing, LRCLIB the English, 2026-12-27).
-     *  Only one into English, as nothing says which language an upload's second half is in.
-     *  With none there, the one Better Lyrics sends with its lyrics (the user's choice over the AI's, 2026-12-28). */
+    /** Puts a translation someone wrote under lyrics that have none, before the AI's: LRCLIB's entry's first ("Nân",
+     *  Alis: Better Lyrics has the word timing, LRCLIB the English, 2026-12-27), then the ones Better Lyrics and
+     *  lrc.red send with their lyrics (the user's choice over the AI's, 2026-12-28). LRCLIB's only into English, as
+     *  nothing says which language an upload's second half is in. */
     lend(m) {
       const lent = this.lent;
       if (!lent || lent.key !== this.key || m.kind !== "synced") return false;
-      const items = m.items.filter((it) => !it.gap && it.text), byApi = this.lentByApi.has(m);
-      if (!byApi && items.some((it) => it.tr)) return false;
-      const put = (lines) => {
-        const trs = lines.length ? matchTranslations(lines, items.map((it) => ({ t: it.t, text: it.text }))) : null;
-        if (!trs || !Object.keys(trs).length) return false;
+      const items = m.items.filter((it) => !it.gap && it.text), had = this.lentFrom.get(m);
+      if (!had && items.some((it) => it.tr)) return false;
+      for (const name of LENDERS) {
+        if (name === had) return false;
+        const lines = lent.lines[name];
+        if (!lines || name === "LRCLIB" && norm(this.options.translateTo).split(" ")[0] !== "english") continue;
+        const trs = matchTranslations(lines, items.map((it) => ({ t: it.t, text: it.text })));
+        if (!trs || !Object.keys(trs).length) continue;
         for (const it of items) it.tr = trs[norm(it.text)] || "";
-        return true;
-      };
-      if (norm(this.options.translateTo).split(" ")[0] === "english" && put(lent.lines)) {
-        this.lentByApi.delete(m);
+        this.lentFrom.set(m, name);
         return true;
       }
-      if (byApi || !put(lent.api)) return false;
-      this.lentByApi.add(m);
-      return true;
+      return false;
     }
-    // The translations Better Lyrics sent in the language asked for, or null.
+    // The translations sent with lyrics in the language asked for, or null.
     sentInto(all) {
       const want = norm(this.options.translateTo).split(" ")[0];
       for (const [lang, t] of Object.entries(all || {})) {
@@ -8903,7 +8928,7 @@ ${JSON.stringify(lines)}` }] }],
       }
       return null;
     }
-    // LRCLIB's and Better Lyrics' answers for the song, or a moment without them.
+    // The answers of those that can have a translation, or a moment without them.
     async lentHeard() {
       if (!this.lent || this.lent.key !== this.key) return;
       let timer = 0;
@@ -9272,6 +9297,8 @@ ${JSON.stringify(lines)}` }] }],
       if (!plain2.length) return;
       this.picker.stop();
       this.model = { ...emptyModel2("plain"), plain: plain2, source: m.source, trackId: m.trackId, matchDuration: m.matchDuration };
+      const lender = this.lentFrom.get(m);
+      if (lender) this.lentFrom.set(this.model, lender);
       this.onChange("lyrics");
     }
     /* ---------- lookup ---------- */
@@ -9388,22 +9415,24 @@ ${JSON.stringify(lines)}` }] }],
         return null;
       }).then(async (r) => l = !r && !failed && timedId > 0 ? await this.uploadById(timedId, signal) : r);
       if (this.key === key) {
-        const lent = { key, lines: [], api: [], heard: Promise.resolve() };
-        const inLrclib = fromLrclib.then((r) => {
-          const lines = r ? translatedLines(r) : [];
-          if (signal.aborted || this.lent !== lent || !translatedToEnglish(lines)) return;
-          lent.lines = lines;
+        const lent = { key, lines: {}, heard: Promise.resolve() };
+        const has = (name, lines) => {
+          if (signal.aborted || this.lent !== lent) return;
+          lent.lines[name] = lines;
           if (this.lend(this.model)) this.onChange("translation");
-        }).catch(() => {
+        };
+        const sent = (name, answer, from) => answer.then(async (r) => {
+          const trs = r && !signal.aborted ? this.sentInto(r.sentTrs || await from.translations(this.media, signal)) : null;
+          if (r && trs) has(name, timedLines(r).map((x) => ({ ...x, tr: trs[norm(x.text)] || "" })));
         });
-        const inApi = fromApi.then(async (r) => {
-          const trs = r && !signal.aborted ? this.sentInto(r.sentTrs || await this.betterApi.translations(this.media, signal)) : null;
-          if (!r || !trs || signal.aborted || this.lent !== lent) return;
-          lent.api = timedLines(r).map((x) => ({ ...x, tr: trs[norm(x.text)] || "" }));
-          if (this.lend(this.model)) this.onChange("translation");
-        }).catch(() => {
-        });
-        lent.heard = Promise.all([inLrclib, inApi]);
+        lent.heard = Promise.allSettled([
+          fromLrclib.then((r) => {
+            const lines = r ? translatedLines(r) : [];
+            if (translatedToEnglish(lines)) has("LRCLIB", lines);
+          }),
+          sent("Better Lyrics", fromApi, this.betterApi),
+          sent("lrc.red", fromRed, this.lrcRed)
+        ]);
         this.lent = lent;
       }
       const dur = () => this.media.duration;
@@ -9521,6 +9550,19 @@ ${JSON.stringify(lines)}` }] }],
     translationVisible() {
       return this.trShown() && (this.hasBuiltinTr() || this.hasAiTr());
     }
+    /** Whose translation is on screen: a source's name, the AI's, or both when the AI filled in lines (null: none is). */
+    translationFrom() {
+      if (!this.translationVisible()) return null;
+      let source = "", ai = "";
+      for (const it of this.textItems()) {
+        const shown = this.trOf(it);
+        if (!shown) continue;
+        if (it.aiOver || !useful(it.text, it.tr)) ai = this.savedTr()?.by || "AI";
+        else source = this.lentFrom.get(this.model) || (this.showing && !this.showing.mine ? sourceOf(this.showing) : "LRCLIB");
+        if (source && ai) break;
+      }
+      return source || ai ? { source, ai } : null;
+    }
     trCacheKey(key = this.key) {
       return "tr:" + norm(this.options.translateTo || "English") + ":" + key;
     }
@@ -9593,7 +9635,8 @@ ${JSON.stringify(lines)}` }] }],
         return null;
       }
       const now = again ? null : this.savedTr(key);
-      const merged = { t: { ...out.t, ...now ? now.t : {} }, at: this.now(), language: out.language, v: TR_VERSION, over: again || !!(now && now.over) };
+      const by = now && Object.keys(now.t).length && now.by !== out.by ? "" : out.by;
+      const merged = { t: { ...out.t, ...now ? now.t : {} }, at: this.now(), language: out.language, v: TR_VERSION, over: again || !!(now && now.over), by };
       this.store.set(ck, merged);
       return merged;
     }
@@ -9969,6 +10012,7 @@ ${JSON.stringify(lines)}` }] }],
     "Your timing": '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
     "The AI’s words": '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>'
   };
+  var TR_ICON = '<svg class="tr-ic" viewBox="0 -960 960 960" aria-hidden="true"><path d="m603-202-34 97q-4 11-14 18t-22 7q-20 0-32.5-16.5T496-133l152-402q5-11 15-18t22-7h30q12 0 22 7t15 18l152 403q8 19-4 35.5T868-80q-13 0-22.5-7T831-106l-34-96H603ZM362-401 188-228q-11 11-27.5 11.5T132-228q-11-11-11-28t11-28l174-174q-35-35-63.5-80T190-640h84q20 39 40 68t48 58q33-33 68.5-92.5T484-720H80q-17 0-28.5-11.5T40-760q0-17 11.5-28.5T80-800h240v-40q0-17 11.5-28.5T360-880q17 0 28.5 11.5T400-840v40h240q17 0 28.5 11.5T680-760q0 17-11.5 28.5T640-720h-76q-21 72-63 148t-83 116l96 98-30 82-122-125Zm266 129h144l-72-204-72 204Z"/></svg>';
   var CANT_MARK = "That line can’t be matched to the lyrics the AI timed.";
   var ADJUST_STEP = 0.1;
   var MIN_ADJUSTED = 0.05;
@@ -10517,7 +10561,8 @@ ${JSON.stringify(lines)}` }] }],
         if (back) back();
         return;
       }
-      this.menu.replaceChildren(...list.map((c) => this.menuEntry(c.label, () => {
+      const from = this.translationInfo("");
+      this.menu.replaceChildren(...from ? [el("div", "lmenu-note", from.label)] : [], ...list.map((c) => this.menuEntry(c.label, () => {
         this.engine.chooseTr(c.id);
         if (back) back();
       })));
@@ -10771,6 +10816,15 @@ ${JSON.stringify(lines)}` }] }],
       if (e.ownPick) out.text.push(" · your pick");
       return out;
     }
+    // Whose translation is on screen, in words ("Translated by Gemini", "Translation from LRCLIB"), and its short name
+    // ('' when it's from the lyrics' own source); null when none is.
+    translationInfo(source) {
+      const t = this.engine.translationFrom();
+      if (!t) return null;
+      const by = t.source === source ? "" : t.source;
+      if (!t.source) return { label: "Translated by " + t.ai, name: t.ai };
+      return { label: "Translation from " + t.source + (t.ai ? ", the rest by " + t.ai : ""), name: [by, t.ai].filter(Boolean).join(" + ") };
+    }
     /** The lyrics' source for the score card: its name, its icon ('' for none), the credit line as text,
      *  and its page (the link's words and what opens it), or null with no lyrics. */
     creditCard() {
@@ -10793,7 +10847,8 @@ ${JSON.stringify(lines)}` }] }],
         if (open) this.closeMenu();
         return;
       }
-      const label = info.text.map((t) => typeof t === "string" ? t : t.textContent).join("");
+      const tr2 = this.translationInfo(info.name);
+      const label = info.text.map((t) => typeof t === "string" ? t : t.textContent).join("") + (tr2 ? " · " + tr2.label : "");
       const btn = this.button("srclogo", "", () => this.toggleSourceMenu());
       btn.title = label + " (other lyrics, search again)";
       btn.setAttribute("aria-label", label);
@@ -10809,6 +10864,11 @@ ${JSON.stringify(lines)}` }] }],
         btn.append(img);
       }
       btn.append(el("span", "sl-name", info.name));
+      if (tr2) {
+        const from = el("span", "sl-tr", tr2.name);
+        from.insertAdjacentHTML("afterbegin", TR_ICON);
+        btn.append(from);
+      }
       btn.insertAdjacentHTML("beforeend", '<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-528 296-344l-56-56 240-240 240 240-56 56-184-184Z"/></svg>');
       box.append(btn);
     }
@@ -10864,6 +10924,8 @@ ${JSON.stringify(lines)}` }] }],
       const text = el("div", "sm-text");
       text.append(...info.text);
       text.title = info.text.map((t) => typeof t === "string" ? t : t.textContent).join("");
+      const tr2 = this.translationInfo(info.name);
+      if (tr2) text.append(el("div", "sm-tr", tr2.label));
       head.append(text);
       const parts = [head];
       const list = e.choices;

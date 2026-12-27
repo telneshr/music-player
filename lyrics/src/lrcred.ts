@@ -6,7 +6,7 @@
    name and artist, the hit of the same length is taken, and its TTML file read: two requests. */
 import { norm } from './text.ts';
 import { extraGuest, scoreResult } from './match.ts';
-import { lengthKnown, markGuest, nameToAsk, parseTTML, timingOf, toLyricsfile } from './unison.ts';
+import { lengthKnown, markGuest, nameToAsk, parseTTML, timingOf, toLyricsfile, translationsInTTML } from './unison.ts';
 import type { FetchLike } from './lrclib.ts';
 import type { Store } from './cache.ts';
 import type { LrcRecord, Media, UnisonCredit } from './types.ts';
@@ -49,7 +49,7 @@ export function pickHit(hits: Hit[], media: Pick<Media, 'title' | 'artist'>, dur
 export function lrcRedRecordOf(ttml: string, hit: { isrc: string; title?: unknown; artist?: unknown; album?: unknown; duration?: unknown }): LrcRecord | null {
   const lines = parseTTML(ttml);
   if (!lines.some((l) => l.text)) return null;
-  const timing = timingOf(lines);
+  const timing = timingOf(lines), sentTrs = translationsInTTML(ttml, lines);
   const credit: UnisonCredit = { id: 0, video: '', name: '', key: '', confidence: 'high', timing, api: true, lrcred: hit.isrc };
   const len = Number(hit.duration);
   return {
@@ -59,6 +59,7 @@ export function lrcRedRecordOf(ttml: string, hit: { isrc: string; title?: unknow
     albumName: typeof hit.album === 'string' ? hit.album : undefined,
     duration: len > 0 ? Math.round(len * 100) / 100 : undefined, instrumental: false,
     syncedLyrics: null, plainLyrics: null, lyricsfile: toLyricsfile(lines), hasWordSync: timing !== 'line', unison: credit,
+    ...(sentTrs ? { sentTrs } : {}),
   };
 }
 
@@ -70,7 +71,8 @@ export interface LrcRedOptions {
   durationWaitMs?: number;
 }
 // (v: set since another version with a guest isn't taken first: one saved before is looked for again.)
-interface Saved { at: number; r: LrcRecord | null; v?: number }
+// (tr: saved since its translations are read too, 2026-12-28.)
+interface Saved { at: number; r: LrcRecord | null; v?: number; tr?: boolean }
 const LOOK_VERSION = 1;
 
 export class LrcRed {
@@ -121,12 +123,30 @@ export class LrcRed {
         r = typeof ttml === 'string' ? lrcRedRecordOf(ttml, hit as Hit & { isrc: string }) : null;
       }
       if (signal.aborted) return saved ? saved.r : null;
-      this.store.set(key, { at: this.now(), r, v: LOOK_VERSION } satisfies Saved);
+      this.store.set(key, { at: this.now(), r, v: LOOK_VERSION, tr: true } satisfies Saved);
       return r;
     } catch {
       return saved ? saved.r : null;
     }
   }
+
+  /** The translations in this song's file. For lyrics saved before those were read the file is read once more,
+   *  and only the translations are taken: the lyrics and their timing stay as they are. */
+  async translations(media: Media, signal: AbortSignal): Promise<LrcRecord['sentTrs'] | null> {
+    const key = this.keyOf(media), saved = this.store.get<Saved>(key), isrc = saved?.r?.unison?.lrcred;
+    if (!saved || !saved.r) return null;
+    if (saved.tr || !isIsrc(isrc)) return saved.r.sentTrs || null;
+    if (this.now() < this.pauseUntil) return null;
+    try {
+      const ttml = await this.ask(`/s/${isrc}.ttml`, signal, 'text');
+      if (signal.aborted) return null;
+      const sentTrs = (typeof ttml === 'string' && lrcRedRecordOf(ttml, { isrc })?.sentTrs) || undefined;
+      this.store.set(key, { ...saved, r: { ...saved.r, ...(sentTrs ? { sentTrs } : {}) }, tr: true } satisfies Saved);
+      return sentTrs || null;
+    } catch { return null; }
+  }
+  /** The same, as far as they're saved. */
+  savedTranslations(media: Media): LrcRecord['sentTrs'] | null { return this.store.get<Saved>(this.keyOf(media))?.r?.sentTrs || null; }
 
   // The answer, or null when lrc.red hasn't got it. Throws when it couldn't be asked.
   private async ask(path: string, signal: AbortSignal, as: 'json' | 'text'): Promise<unknown> {
