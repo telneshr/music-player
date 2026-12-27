@@ -600,6 +600,8 @@
     'Text colour': 'Boja teksta',
     'Outline, like the telnes logo': 'Obrub, poput telnes logotipa',
     "Use YouTube's cover": 'Koristi YouTube naslovnicu',
+    'Remove this cover': 'Ukloni ovu naslovnicu',
+    'Saved in this app on this PC, for the playlist on both services. Nothing changes on YouTube or Spotify.': 'Sprema se u ovoj aplikaciji na ovom računalu, za playlistu na oba servisa. Na YouTubeu i Spotifyju ništa se ne mijenja.',
     "Use Spotify's cover": 'Koristi Spotify naslovnicu',
     'Save cover': 'Spremi naslovnicu',
 

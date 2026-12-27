@@ -2,7 +2,9 @@
 
 // Playlist covers made in the app. Each is saved as a small recipe (shapes, colours, text) on this
 // PC and drawn when needed. Nothing is changed on YouTube or Spotify, and a cover is never drawn over theirs.
-// Kept by the playlist's id: YouTube's as it is, Spotify's with "sp:" before it.
+// Kept by the playlist's id: YouTube's as it is, Spotify's with "sp:" before it. The two halves of a linked playlist
+// (pllink.js) share theirs: made or taken away for one, it's so for both, and one made before they were linked shows
+// on the other too.
 const Covers = (() => {
   const KEY = 'telnes.covers';
   let saved = {};
@@ -10,6 +12,10 @@ const Covers = (() => {
   // The same playlist is "VL…" on some screens and plain on others: all use the plain id.
   const plainId = (id) => String(id || '').replace(/^VL/, '');
   saved = Object.fromEntries(Object.entries(saved).map(([k, v]) => [plainId(k), v]));
+  // The other half of a linked playlist, or ''.
+  let other = () => '';
+  const twinOf = (id) => plainId(other(id));
+  const designOf = (id) => saved[id] || saved[twinOf(id)];
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* not saved */ } };
 
   const PALETTE = ['#ffd23f', '#ff5c5c', '#f472b6', '#a78bfa', '#5cc8ff', '#34d399', '#f4f4f5', '#121212', '#1e3a5f', '#5b1e3a'];
@@ -181,7 +187,7 @@ const Covers = (() => {
     const id = plainId(rawId);
     img.dataset.coverId = id;
     img.dataset.coverSize = size;
-    const design = saved[id];
+    const design = designOf(id);
     if (!design) return false;
     image(design, size).then((url) => { if (img.dataset.coverId === id) { img.onerror = null; img.src = url; } });
     return true;
@@ -191,9 +197,20 @@ const Covers = (() => {
   const changed = (id) => {
     onChange.forEach((fn) => fn(id));
     document.querySelectorAll('img[data-cover-id]').forEach((img) => {
-      if (img.dataset.coverId === id && saved[id]) apply(img, id, Number(img.dataset.coverSize));
+      if (img.dataset.coverId === id && designOf(id)) apply(img, id, Number(img.dataset.coverSize));
     });
   };
+  // Two playlists were linked: the cover one of them has shows on the other from now on.
+  const joined = (a, b) => { if (designOf(plainId(a))) [a, b].map(plainId).forEach(changed); };
+  // They aren't linked any more: both keep the cover they had.
+  function parted(a, b) {
+    const [x, y] = [a, b].map(plainId), one = saved[x] || saved[y];
+    if (!one || (saved[x] && saved[y])) return;
+    [x, y].forEach((id) => { saved[id] = saved[id] || { ...one }; });
+    persist();
+    [x, y].forEach(changed);
+  }
+  const halves = (id) => [id, twinOf(id)].filter(Boolean);
 
   // ---------- the editor ----------
   const $ = (id) => document.getElementById(id);
@@ -278,32 +295,32 @@ const Covers = (() => {
   $('coverShuffle').addEventListener('click', () => { design.seed = Math.floor(Math.random() * 2 ** 31); refresh(); });
   $('coverCancel').addEventListener('click', () => dialog.close());
   $('coverSave').addEventListener('click', () => {
-    saved[editing] = { ...design };
+    halves(editing).forEach((id) => { saved[id] = { ...design }; });
     persist();
     dialog.close();
-    changed(editing);
+    halves(editing).forEach(changed);
   });
   $('coverRemove').addEventListener('click', () => {
-    delete saved[editing];
+    halves(editing).forEach((id) => { delete saved[id]; });
     persist();
     dialog.close();
-    changed(editing);
+    halves(editing).forEach(changed);
   });
 
   function open(rawId, title) {
     const id = plainId(rawId);
     editing = id;
-    design = saved[id] ? { ...saved[id] } : {
+    design = designOf(id) ? { ...designOf(id) } : {
       style: 'Circles', seed: Math.floor(Math.random() * 2 ** 31), bg: '#121212', fg: '#ffd23f', txt: '#f4f4f5',
       text: title, font: 'Manrope', size: 70, pos: 'bottom', align: 'left', outline: false,
     };
-    const spotify = id.startsWith('sp:');
-    $('coverNote').textContent = spotify ? "Saved in this app on this PC. Your playlist on Spotify doesn't change." : "Saved in this app on this PC. Your playlist on YouTube doesn't change.";
-    $('coverRemove').textContent = spotify ? "Use Spotify's cover" : "Use YouTube's cover";
-    $('coverRemove').hidden = !saved[id];
+    const spotify = id.startsWith('sp:'), linked = !!twinOf(id);
+    $('coverNote').textContent = linked ? "Saved in this app on this PC, for the playlist on both services. Nothing changes on YouTube or Spotify." : spotify ? "Saved in this app on this PC. Your playlist on Spotify doesn't change." : "Saved in this app on this PC. Your playlist on YouTube doesn't change.";
+    $('coverRemove').textContent = linked ? 'Remove this cover' : spotify ? "Use Spotify's cover" : "Use YouTube's cover";
+    $('coverRemove').hidden = !designOf(id);
     dialog.showModal();
     refresh();
   }
 
-  return { apply, open, plainId, has: (id) => !!saved[plainId(id)], onChange: (fn) => onChange.push(fn) };
+  return { apply, open, plainId, has: (id) => !!designOf(plainId(id)), pairedBy: (fn) => { other = fn; }, joined, parted, onChange: (fn) => onChange.push(fn) };
 })();

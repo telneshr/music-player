@@ -46,6 +46,13 @@ test('what the left bar says has its Croatian', () => {
   }
   assert.notEqual(tr('On YouTube Music and Spotify'), 'On YouTube Music and Spotify');
 });
+test('the line about the other half of a linked playlist has its Croatian', () => {
+  assert.equal(tr('Linked with Spotify'), 'Povezano sa Spotifyjem');
+  assert.equal(tr('Linked with YouTube Music'), 'Povezano s YouTube Musicom');
+  assert.equal(tr('Linked with “Road, 2” on Spotify'), 'Povezano s „Road, 2” na Spotifyju');
+  assert.equal(tr('checked today'), 'provjereno danas');
+  assert.equal(tr('not checked yet'), 'još nije provjereno');
+});
 test('counts of plays are whole in Croatian', () => {
   assert.equal(tr('· 5 plays · 12 min'), '· 5 slušanja · 12 min'); // (after the artist's name, a link of its own)
   assert.equal(tr('Artist · 1 play · under a minute').includes('play'), false);

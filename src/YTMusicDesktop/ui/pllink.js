@@ -11,9 +11,18 @@
 const PlLink = (() => {
   const TEST = 'telnes link test';
   const links = () => stored('plLinks', []);
-  const keepLinks = (list) => { store('plLinks', list); if (typeof Playlists !== 'undefined') { Playlists.drawBar(); Playlists.render(); Playlists.markPage(); } if (typeof SpPage !== 'undefined') SpPage.refresh(); };
+  const keepLinks = (list) => {
+    const was = links(), of = (l) => [l.yt.id, 'sp:' + l.sp.id], missing = (from, l) => !from.some((x) => x.yt.id === l.yt.id && x.sp.id === l.sp.id);
+    store('plLinks', list);
+    was.filter((l) => missing(list, l)).forEach((l) => Covers.parted(...of(l)));
+    list.filter((l) => missing(was, l)).forEach((l) => Covers.joined(...of(l)));
+    if (typeof Playlists !== 'undefined') { Playlists.drawBar(); Playlists.render(); Playlists.markPage(); }
+    if (typeof SpPage !== 'undefined') SpPage.refresh();
+  };
   const linkedFrom = (spId) => links().find((l) => l.sp.id === spId) || null;
   const linkFor = (ytId) => links().find((l) => l.yt.id === ytId) || null;
+  // (A linked playlist has one cover, whichever half shows it.)
+  Covers.pairedBy((id) => { const l = id.startsWith('sp:') ? linkedFrom(id.slice(3)) : linkFor(id); return !l ? '' : id.startsWith('sp:') ? l.yt.id : 'sp:' + l.sp.id; });
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---------- asking C# (both ways answer by rid) ----------

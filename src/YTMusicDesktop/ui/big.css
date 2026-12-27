@@ -33,6 +33,8 @@
   .detailgrid .head { position: sticky; top: 8px; flex-direction: column; align-items: stretch; gap: 20px; margin: 4px 0 0; }
   .detailgrid .headart { width: 100%; height: auto; aspect-ratio: 1; }
   .detailgrid .headtxt { flex: none; }
+  .listtools .findbox { flex: 1 1 auto; } /* (as wide as the songs under it) */
+  .detailgrid .listtools { margin-top: 4px; } /* (its top on the cover's) */
   /* (All in one row of their own, so "..." follows the last button wherever the row breaks.) */
   .detailgrid .headrow .headbtns:not([hidden]) { display: contents; }
   .detailgrid .headrow { gap: 8px; } /* (four of them fit beside each other in Croatian too) */

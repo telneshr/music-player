@@ -152,6 +152,7 @@ function page({ world, kept = {}, disk = new Map(), lists = [], heard = {}, spLi
     progress: (body, o) => { shown.progress = o; say(`${o.what} ${o.done} of ${o.total}`); },
     show: (body, model, o) => { shown.review = { model, ...o }; say(o.failed ? o.failed + ' failed' : 'Review'); },
   };
+  context.Covers = { pairedBy() {}, joined() {}, parted() {} };
   context.window = context;
   const api = vm.runInNewContext(`${HELPERS}\n${(code || [...['plsync.js', 'plcopy.js'].map(read), read('plreview.js').split("if (typeof module !== 'undefined'")[0], read('pllink.js')]).map((s) => s.replace("'use strict';", '')).join('\n')}\n;PlLink`, context);
   const foot = (re) => every($('plLinkFoot'), (e) => e.tag === 'button' && re.test(e.textContent))[0];

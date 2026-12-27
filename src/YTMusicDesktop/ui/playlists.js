@@ -553,8 +553,11 @@ else window.Playlists = (() => {
     for (const [id, on] of [['detailSideYt', !item.sp], ['detailSideSp', !!item.sp]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', String(on)); }
     if (link) {
       const at = Math.max(link.checked || 0, link.synced || 0);
-      const other = item.sp ? `Kept the same as “${link.yt.name}” on YouTube Music` : `Kept the same as “${link.sp.name}” on Spotify`;
-      $('detailPairText').textContent = other + (at ? `, checked ${M.when(at, Date.now(), locale())}` : ', not checked yet');
+      // (One line on either half. The other's name is only said when it isn't this one's.)
+      const where = item.sp ? 'YouTube Music' : 'Spotify', name = item.sp ? link.yt.name : link.sp.name;
+      $('detailPairText').textContent = name === item.title ? `Linked with ${where}` : `Linked with “${name}” on ${where}`;
+      $('detailPairText').title = I18N.tr($('detailPairText').textContent); // (a long name is cut off)
+      $('detailPairWhen').textContent = at ? `checked ${M.when(at, Date.now(), locale())}` : 'not checked yet';
     }
     $('detailBack').textContent = visited.length && visited.at(-1).view === 'library' && tab === 'playlists' ? 'Playlists' : 'Back';
     const find = item.mix || item.sp || browseIdOf(item).startsWith('VL') ? 'Find in this playlist' : 'Find in this album';

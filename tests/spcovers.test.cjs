@@ -101,8 +101,53 @@ test('the editor names the service the playlist is on, in Croatian too', () => {
   const youtube = words();
   assert.ok(spotify.every((x) => /Spotify/.test(x) && !/YouTube/.test(x)), String(spotify));
   assert.ok(youtube.every((x) => /YouTube/.test(x) && !/Spotify/.test(x)), String(youtube));
-  for (const x of [...spotify, ...youtube]) assert.ok(w.TELNES_LANG.hr.exact[x], x);
+  linked(t, [PAIR]);
+  t.Covers.open('VLPL1', 'Mine');
+  const both = words();
+  assert.match(both[0], /both services/);
+  for (const x of [...spotify, ...youtube, ...both]) assert.ok(w.TELNES_LANG.hr.exact[x], x);
   assert.ok(html.includes('id="coverNote"') && html.includes(youtube[0]));
+});
+
+// The links as pllink.js keeps them, with its own two lines about covers.
+function linked(t, start = []) {
+  const src = read('pllink.js'), a = src.indexOf('  const links = () =>'), b = src.indexOf('  const pause =', a);
+  assert.ok(a > 0 && b > a);
+  let kept = start;
+  return vm.runInNewContext(`(() => {${src.slice(a, b)}; return { keepLinks }; })()`, { Covers: t.Covers, stored: () => kept, store: (k, v) => { kept = v; } });
+}
+const PAIR = { yt: { id: 'PL1', name: 'Road' }, sp: { id: ROAD, name: 'Road' } };
+
+test('the two halves of a linked playlist have one cover, made or taken away for either', async () => {
+  const t = telnes({ 'telnes.covers': JSON.stringify({ ['sp:' + ROAD]: { style: 'Rings', seed: 1, bg: '#121212', fg: '#ffd23f', txt: '#f4f4f5', text: 'Mine', font: 'Manrope', size: 70, pos: 'bottom', align: 'left' } }) });
+  linked(t, [PAIR]);
+  assert.equal(t.Covers.has('VLPL1'), true, 'one made for the Spotify half before shows on YouTube Music\'s');
+  assert.equal(t.Covers.has('PLother'), false);
+  const img = t.img();
+  t.setItemCover(img, { endpoint: { browseEndpoint: { browseId: 'VLPL1' } }, art: 'https://yt/1' }, 120);
+  await rest(); await rest();
+  assert.match(img.src, /^data:image/);
+  t.Covers.open('VLPL1', 'Road');
+  assert.deepEqual([t.$('coverText').value, t.$('coverRemove').hidden], ['Mine', false], 'the editor opens it from either half');
+  t.$('coverSave').click();
+  assert.deepEqual(Object.keys(JSON.parse(t.saved['telnes.covers'])).sort(), ['PL1', 'sp:' + ROAD].sort());
+  t.Covers.open('sp:' + ROAD, 'Road');
+  t.$('coverRemove').click();
+  assert.equal(t.saved['telnes.covers'], '{}');
+  assert.equal(img.src, 'https://yt/1', 'and YouTube\'s own is back');
+});
+
+test('linking shows the cover on the other half at once, and both keep it when they are parted', async () => {
+  const t = telnes(), links = linked(t), img = t.img();
+  t.setItemCover(img, { sp: ROAD, art: ART }, 120);
+  t.Covers.open('VLPL1', 'Road');
+  t.$('coverSave').click();
+  assert.equal(t.Covers.has('sp:' + ROAD), false);
+  links.keepLinks([PAIR]);
+  await rest(); await rest();
+  assert.match(img.src, /^data:image/);
+  links.keepLinks([]);
+  assert.deepEqual([t.Covers.has('PL1'), t.Covers.has('sp:' + ROAD)], [true, true]);
 });
 
 test('a page never keeps the cover id of the one before it', () => {

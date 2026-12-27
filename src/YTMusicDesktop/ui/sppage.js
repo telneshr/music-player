@@ -105,7 +105,7 @@ else window.SpPage = (() => {
     const view = SpPageModel.view({ on: $('spotifyOn').checked, offline, kept, reading: busy, why: whys.get(id) });
     const songs = view === 'songs' ? kept.songs : [], whole = !!kept && kept.whole;
     const count = whole ? songs.length : item.count;
-    Playlists.says({ songs: count, secs: whole && songs.every((x) => x.dur) ? songs.reduce((sum, x) => sum + x.dur, 0) : 0, note: 'On Spotify.' });
+    Playlists.says({ songs: count, secs: whole && songs.every((x) => x.dur) ? songs.reduce((sum, x) => sum + x.dur, 0) : 0, note: PlLink.linkedFrom(id) ? '' : 'On Spotify.' });
     // (Link and Open in Spotify stay, whatever became of the songs.)
     $('detailBtns').hidden = false;
     $('detailPlay').hidden = $('detailShuffle').hidden = !songs.length && view !== 'loading';

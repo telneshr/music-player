@@ -50,7 +50,7 @@ function page({ testCopy = false, name = LIST.name, create = { ok: true, playlis
     $, make: element, testCopy, console, setTimeout: (fn, ms) => (ms > 5000 ? 0 : setTimeout(fn, 0)), clearTimeout,
     stored: (k, f) => (k in kept ? JSON.parse(kept[k]) : f), store: (k, v) => { kept[k] = JSON.stringify(v); },
     browseIdOf: (i) => (/^vt/.test(i.id) ? '' : i.id), isSpotifyDj: (id) => id.startsWith('37i9dQZF1EYkqdzj'), lengthIn: Number, toast: (t) => toasts.push(t), askConfirm: (q) => confirm.push(q), Lists: { fetchWhole: async () => null, get: () => null, refresh() {} }, PlSync, PlCopy, PlReviewModel, performance,
-    artistOfItem: (i) => i.artists.map((a) => a.name).join(', '), foldName: (s) => String(s).toLowerCase(), SpPage: { songsOf: () => null, refresh() {} },
+    artistOfItem: (i) => i.artists.map((a) => a.name).join(', '), foldName: (s) => String(s).toLowerCase(), Covers: { pairedBy() {}, joined() {}, parted() {} }, SpPage: { songsOf: () => null, refresh() {} },
     // (The two ways to copy: telnes is taken at once.)
     railItems: [], MainList: { songsKept: async () => null }, PlReview: { pill() {}, choose: (b, o) => o.ours(), progress: (b, o) => b.replaceChildren(element('p', '', o.what)), show: (b) => b.replaceChildren(element('p', '', 'Review')) },
     libraryLoaded: true, loadRailLists: () => asked.push('rail'), loadLibrary: () => asked.push('library'), current: 'library', openDetail: (i) => asked.push(['open', i.endpoint.browseEndpoint.browseId]),
