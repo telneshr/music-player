@@ -61,13 +61,15 @@ else window.SpPage = (() => {
   function fill(item, scrollTo = 0) {
     detailItem = item;
     $('detailBody').dataset.req = ''; // (an answer from YouTube still on its way doesn't land here)
-    $('detailCover').hidden = $('detailDelete').hidden = $('detailNone').hidden = true;
+    $('detailDelete').hidden = $('detailNone').hidden = true;
+    $('detailCover').hidden = isSpotifyDj(item.sp);
+    $('detailCover').onclick = () => Covers.open(coverIdOf(item), item.title);
     $('detailFilter').value = '';
     Downloads.showList('');
     MotionCovers.show($('detailArt'), null);
     $('detailTitle').textContent = item.title;
     $('detailArt').hidden = false;
-    if (safeArt(item.art)) setCover($('detailArt'), item.art, 680); else bareCover($('detailArt'), isSpotifyDj(item.sp) ? 'dj' : 'playlists');
+    setItemCover($('detailArt'), item, 680);
     const kept = lists.get(item.sp);
     if (!kept || !kept.whole || Date.now() - kept.at > STALE) read(item.sp);
     drawn = '';

@@ -1,7 +1,8 @@
 'use strict';
 
 // Playlist covers made in the app. Each is saved as a small recipe (shapes, colours, text) on this
-// PC and drawn when needed. Nothing is changed on YouTube.
+// PC and drawn when needed. Nothing is changed on YouTube or Spotify, and a cover is never drawn over theirs.
+// Kept by the playlist's id: YouTube's as it is, Spotify's with "sp:" before it.
 const Covers = (() => {
   const KEY = 'telnes.covers';
   let saved = {};
@@ -296,6 +297,9 @@ const Covers = (() => {
       style: 'Circles', seed: Math.floor(Math.random() * 2 ** 31), bg: '#121212', fg: '#ffd23f', txt: '#f4f4f5',
       text: title, font: 'Manrope', size: 70, pos: 'bottom', align: 'left', outline: false,
     };
+    const spotify = id.startsWith('sp:');
+    $('coverNote').textContent = spotify ? "Saved in this app on this PC. Your playlist on Spotify doesn't change." : "Saved in this app on this PC. Your playlist on YouTube doesn't change.";
+    $('coverRemove').textContent = spotify ? "Use Spotify's cover" : "Use YouTube's cover";
     $('coverRemove').hidden = !saved[id];
     dialog.showModal();
     refresh();
