@@ -278,6 +278,16 @@ public partial class MainWindow
     }
     const string SpDj = "37i9dQZF1EYkqdzj"; // (Spotify's DJ: opening its page starts it)
 
+    /// <summary>Spotify's DJ, clicked (ui/dj.js): started on the hidden Spotify page. Its answer comes as any playlist's (SpotifyPlayed).</summary>
+    void StartSpotifyDj(string? playlist)
+    {
+        if (playlist == null || !SpotifyIdShape.IsMatch(playlist) || !playlist.StartsWith(SpDj, StringComparison.Ordinal)) return;
+        if (!spotifyOn || !spotifySignedIn || Spotify.CoreWebView2 == null) { TellPlayed(false, "off", "", playlist); return; }
+        Log("spotify dj asked for");
+        SpRoom(true); // (its page has to be drawn for its play button)
+        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "playDj", playlist }));
+    }
+
     /// <summary>Home: a Spotify playlist is opened on the Spotify page, {playlist}. Nothing is played.</summary>
     void OpenSpotifyList(string? ask)
     {

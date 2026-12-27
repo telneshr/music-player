@@ -190,7 +190,7 @@ test('the DJ: shown, never started or read by itself, and its menu offers no cop
   p.P.drawBar(); p.P.render();
   assert.deepEqual([p.cardsIn('libSpotify'), p.opened, p.asked], [['sp:dj', 'sp:road'], [], []]);
   p.card('libSpotify', 'sp:dj').children[1].click();
-  assert.deepEqual([...p.menus[0].map((x) => x.label || x)], ['Open on Spotify', '-', 'Pin to the left bar']);
+  assert.deepEqual([...p.menus[0].map((x) => x.label || x)], ['Start Spotify’s DJ', 'Open on Spotify', '-', 'Pin to the left bar']);
   assert.deepEqual([p.opened, p.asked], [[], []]);
   p.card('libSpotify', 'sp:dj').children[0].click();
   assert.deepEqual(p.opened, [DJ]);

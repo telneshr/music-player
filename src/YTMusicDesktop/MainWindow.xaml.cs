@@ -881,6 +881,10 @@ public partial class MainWindow : Window
                 DropHeldPlay();
                 PlayListOnSpotify(id);
                 return;
+            case "spotifyDj":
+                DropHeldPlay();
+                StartSpotifyDj(id);
+                return;
             case "spotifySaved":
                 SpotifySavedIn(id);
                 return;

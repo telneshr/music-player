@@ -374,7 +374,7 @@
     remembered: () => null,
   });
   setInterval(() => sleeper.tick(), 100);
-  const ASKED = ['toggle', 'playTrack', 'playList', 'next', 'prev', 'seek', 'jump', 'resume', 'aiBack', 'djNext'];
+  const ASKED = ['toggle', 'playTrack', 'playList', 'playDj', 'next', 'prev', 'seek', 'jump', 'resume', 'aiBack', 'djNext'];
 
   const commands = {
     // The DJ's button in the bar (its logo, or while it talks the unnamed one before Lyrics): its next pick.
@@ -609,6 +609,46 @@
       if (typeof c.shuffle === 'boolean') await setShuffle(c.shuffle, still);
       reply(true);
     } finally { listBusy--; }
+  };
+
+  // ---------- Spotify's DJ, asked for by a click (ui/dj.js) ----------
+  // Opening its page starts it; when that alone doesn't, as with the page open already, its own play button is pressed.
+  // One that only stands paused goes on. The page isn't left open: loaded again later, it would start the DJ unasked.
+  const djButton = (path) => {
+    if (location.pathname !== path) return null;
+    const own = listSection(path.slice(10)), named = (b) => /\bDJ\b/.test(b.getAttribute('aria-label') || '');
+    return (own && own.querySelector('[data-testid="action-bar-row"] [data-testid="play-button"]')) || [...document.querySelectorAll('main [data-testid="play-button"]')].find(named) || null;
+  };
+  const playDj = async (c) => {
+    const turn = ++playTurn, finds = playFinds, still = () => turn === playTurn && finds === playFinds, path = '/playlist/' + c.playlist;
+    const reply = (ok, why) => { if (still()) post({ type: 'played', list: c.playlist, ok, why: why || '', track: '' }); };
+    const says = (what) => { const b = djButton(path); return !!b && what.test(b.getAttribute('aria-label') || ''); };
+    // (While it talks first, its button on the page says pause already.)
+    const plays = () => playsHere() && (djState() > 0 || says(/^pause\b/i));
+    if (plays()) return reply(true);
+    if (otherDevice() || playsElsewhere()) return reply(false, 'elsewhere');
+    const waits = djState() > 0;
+    const press = () => {
+      if (otherDevice() || plays()) return;
+      if (waits) { if (!playsHere() && !act('play')) click('control-button-playpause'); } else if (says(/^play\b/i)) djButton(path).click();
+    };
+    listBusy++;
+    starting++;
+    try {
+      if (!waits && location.pathname !== path) {
+        await go(path, () => plays() || !!djButton(path), still);
+        await until(() => !still() || plays(), 2500);
+      }
+      if (still()) press();
+      await until(() => !still() || plays(), 4000);
+      if (still() && !playsHere() && !playsElsewhere() && await claimHere() && still()) press();
+      await until(() => !still() || plays(), 8000);
+      reply(plays(), plays() ? '' : otherDevice() ? 'elsewhere' : 'notStarted');
+    } finally {
+      listBusy--;
+      starting--;
+      if (location.pathname === path) { history.pushState({}, '', '/'); dispatchEvent(new PopStateEvent('popstate', { state: {} })); }
+    }
   };
 
   // ---------- a song, played from its own radio (ui/songradio.js) ----------
@@ -1040,7 +1080,7 @@
     post({ type: 'plLists', rid, ok: true, lists: [...seen.values()].slice(0, 500) });
   };
   const plRead = async (c) => {
-    // (The DJ: no songs, and opening its page starts it. Only a click opens it: openPlaylist.)
+    // (The DJ: no songs, and opening its page starts it. Only a click opens it: playDj, openPlaylist.)
     if (c.playlist.startsWith('37i9dQZF1EYkqdzj')) { post({ type: 'plRead', rid: c.rid, ok: false, why: 'notFound', songs: [] }); return; }
     const turn = ++plTurn, path = '/playlist/' + c.playlist, still = () => turn === plTurn;
     const no = (why) => post({ type: 'plRead', rid: c.rid, ok: false, why, songs: [] });
@@ -1247,6 +1287,10 @@
     }
     if (c && c.cmd === 'playTrack' && /^[A-Za-z0-9]{22}$/.test(c.album || '')) {
       playTrack({ ...c, radio: c.radio === true, list: /^[A-Za-z0-9]{22}$/.test(c.list || '') ? c.list : '' }).catch((err) => post({ type: 'played', ok: false, why: 'notStarted', track: '', name: err.name }));
+      return;
+    }
+    if (c && c.cmd === 'playDj' && /^37i9dQZF1EYkqdzj[A-Za-z0-9]{6}$/.test(c.playlist || '')) {
+      playDj({ playlist: c.playlist }).catch(() => post({ type: 'played', list: c.playlist, ok: false, why: 'notStarted', track: '' }));
       return;
     }
     if (c && c.cmd === 'playList' && /^[A-Za-z0-9]{22}$/.test(c.playlist || '') && /^[A-Za-z0-9]{22}$/.test(c.track || '')) {

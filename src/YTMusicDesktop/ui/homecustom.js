@@ -140,7 +140,6 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
     if (key.startsWith('pl:')) { const p = railItems.find((i) => browseIdOf(i) === id && !isHidden(i)); return p && { title: p.title, notr: true, all: true, cards: kept('browse:' + id) }; }
     if (key.startsWith('sp:')) {
       const p = spotifyHomeLists().find((x) => x.id === id), had = (stored('homeSpotifyRows', {}) || {})[id];
-      if (p && isSpotifyDj(id)) return { title: p.name, notr: true, cards: [spListEntry(p)] };
       return p && { title: p.name, notr: true, all: true, cards: had && Array.isArray(had.songs) ? had.songs.map(spSongEntry) : WAIT };
     }
     const s = homeShelves.slice(1).find((x) => x.title === id);
@@ -426,7 +425,7 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
     const groups = [
       ['From telnes', HOME_BUILTIN],
       ['Songs of a playlist', railItems.filter((i) => !isHidden(i)).map((i) => 'pl:' + browseIdOf(i))],
-      ['Songs of a Spotify playlist', spotifyHomeLists().map((p) => 'sp:' + p.id)],
+      ['Songs of a Spotify playlist', spotifySongLists().map((p) => 'sp:' + p.id)],
       ['From YouTube Music', homeShelves.slice(1).filter((s) => s.title).map((s) => 'yt:' + s.title)],
     ].map(([title, keys]) => [title, [...new Set(keys)].filter((k) => !listed.has(k))]).filter(([, keys]) => keys.length);
     const parts = groups.length ? [make('h3', 'hch', 'More rows')] : [];
