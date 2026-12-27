@@ -149,7 +149,7 @@ public partial class MainWindow
         }
         if (type == "found") { SpotifyFound(root); return; }
         if (type == "queued") { SpotifyQueued(root); return; }
-        if (type == "unqueued") { SpotifyUnqueued(root); return; }
+        if (type == "queueChanged") { SpotifyQueueChanged(root); return; }
         if (type == "savedIn") { SpotifySavedInAnswer(root); return; }
         if (type is "plLists" or "plRead" or "plChange") { SpPageAnswer(type, root); return; }
         if (type == "queue")
@@ -440,33 +440,39 @@ public partial class MainWindow
         TellQueued(id.Length <= 40 ? id : "", ok, Array.IndexOf(QueuedWhy, why) >= 0 ? why : "notFound");
     }
 
-    /// <summary>The interface asks to take a song out of Spotify's queue: its place in the list and its id there (place and title).</summary>
-    void UnqueueOnSpotify(string? ask)
+    /// <summary>The interface asks to take a song out of Spotify's queue, or to move it beside another one (`at`). A song is known
+    /// by its place in the list and its id there (place and title).</summary>
+    void ChangeSpotifyQueue(string cmd, string? ask)
     {
-        int index = 0;
-        string id = "";
+        int index = 0, at = 0;
+        string id = "", atId = "";
+        bool below = false;
         try
         {
             using var doc = JsonDocument.Parse(ask ?? "{}");
-            if (doc.RootElement.TryGetProperty("index", out var i) && i.TryGetInt32(out var n)) index = n;
-            if (doc.RootElement.TryGetProperty("id", out var v) && v.ValueKind == JsonValueKind.String) id = v.GetString() ?? "";
+            var r = doc.RootElement;
+            int N(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var x) ? x : 0;
+            string S(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            index = N("index"); id = S("id"); at = N("at"); atId = S("atId");
+            below = r.TryGetProperty("below", out var b) && b.ValueKind == JsonValueKind.True;
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException) { }
-        if (index is < 1 or > 200 || id.Length is 0 or > 320 || !spotifyOn || Spotify.CoreWebView2 == null) { TellUnqueued(false, "off"); return; }
-        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "unqueue", index, id }));
+        static bool Row(int i, string id) => i is >= 1 and <= 200 && id.Length is > 0 and <= 320;
+        if (!Row(index, id) || (cmd == "moveQueued" && !Row(at, atId)) || !spotifyOn || Spotify.CoreWebView2 == null) { TellQueueChanged(false, "off"); return; }
+        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd, index, id, at, atId, below }));
     }
 
-    void SpotifyUnqueued(JsonElement root)
+    void SpotifyQueueChanged(JsonElement root)
     {
         bool ok = root.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
         var why = root.TryGetProperty("why", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() ?? "" : "";
-        TellUnqueued(ok, Array.IndexOf(QueuedWhy, why) >= 0 ? why : "notFound");
+        TellQueueChanged(ok, Array.IndexOf(QueuedWhy, why) >= 0 ? why : "notFound");
     }
 
-    void TellUnqueued(bool ok, string why)
+    void TellQueueChanged(bool ok, string why)
     {
-        Log($"spotify queue {(ok ? "removed" : "not removed: " + why)}");
-        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyUnqueued", ok, why }));
+        Log($"spotify queue {(ok ? "changed" : "not changed: " + why)}");
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyQueueChanged", ok, why }));
     }
 
     void TellQueued(string id, bool ok, string why)

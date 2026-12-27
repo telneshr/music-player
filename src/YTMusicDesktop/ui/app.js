@@ -1376,8 +1376,9 @@ let queueDragging = null, queueWaiting = null, queueShownId = '';
 let autoNow = { on: true, shown: false, items: [] };
 
 function applyQueue(items, autoplay = autoNow) {
-  // A drag in progress keeps its rows; the newest list follows when it ends.
-  if (queueDragging) { queueWaiting = { items, autoplay }; return; }
+  // A drag in progress keeps its rows, and so does a song on its way to its place in Spotify's queue; the newest list
+  // follows when it ends.
+  if (queueDragging || spotifyPlacing) { queueWaiting = { items, autoplay }; return; }
   queueNow = items;
   autoNow = autoplay || { on: true, shown: false, items: [] };
   artistLineKey = '';
@@ -1418,16 +1419,20 @@ function queueRow(t, at) {
   const item = { id: t.spotify ? '' : t.id, title: songName(t.title, t.artist), subtitle: artistName(t.artist), time: t.time, art: t.art, explicit: t.explicit, ...latinLinks(t) };
   const wrap = make('div', 'queuerow');
   wrap.moveKey = queueKey(t);
-  wrap.place = t.index;
-  // Spotify's queue (read from its page) can be played from and taken out of; moving is YouTube's.
+  wrap.place = wrap.was = t.index; // (`was`: as the list says; `place`: also after changes the list doesn't show yet)
+  // Spotify's queue is read from its page, which also carries out what's changed here.
   if (t.spotify) {
     const own = songRow(item, () => { if (!t.selected) send('jump', t.index, t.id); }, t.selected ? { current: true } : {});
     wrap.append(own);
     if (t.selected) { own.classList.add('current'); Vis.markRow(own, true); return wrap; }
-    if (spotifyRemoving.some((r) => r.id === t.id)) wrap.hidden = true; // (waiting its turn to be taken out)
-    const remove = () => removeFromSpotifyQueue(t, wrap);
+    if (spotifyChanges.some((c) => !isSpotifyMove(c) && c.id === t.id)) wrap.hidden = true; // (waiting its turn to be taken out)
+    const remove = () => { takeRowOut(wrap); changeSpotifyQueue({ index: wrap.place, id: spotifyPlace(t.id, wrap.place) }); };
     own.addEventListener('contextmenu', (e) => { e.preventDefault(); SongMenu.open(e.clientX, e.clientY, [{ label: 'Remove from queue', danger: true, run: remove }]); });
     wrap.append(rowAction('Remove from queue', CLOSE_ICON, remove));
+    movable(wrap, item, t, (next, last) => {
+      const by = next || last, titled = queueNow.find((q) => q.index === by.was);
+      changeSpotifyQueue({ index: wrap.place, id: spotifyPlace(t.id, wrap.place), at: by.place, atId: spotifyPlace(titled ? titled.id : '', by.place), below: !next });
+    });
     return wrap;
   }
   const row = songRow(item, () => send('jump', t.index, t.id), t.selected ? { current: true } : {
@@ -1439,30 +1444,36 @@ function queueRow(t, at) {
   wrap.append(row);
   if (t.selected) { row.classList.add('current'); Vis.markRow(row, true); return wrap; }
   wrap.append(rowAction('Remove from queue', CLOSE_ICON, () => removeFromQueue(t, wrap)));
+  movable(wrap, item, t, (next, last) => {
+    const from = t.index, slot = next ? next.place : (last ? last.place : from) + 1, to = from < slot ? slot - 1 : slot;
+    if (to !== from) queueAct({ kind: 'queueMove', index: from, videoId: t.id, to }, 'Could not move this song.');
+  });
+  return wrap;
+}
+// A row that can be dragged to another place in Up next. `move` is told the rows it was let go between: the one below it
+// (none at the end) and the last one.
+function movable(wrap, item, t, move) {
   wrap.classList.add('movable');
   const inQueue = (at) => !!at && $('queue').contains(at);
   Drag.from(wrap, {
-    card: { title: item.title, sub: item.subtitle, art: t.art, id: t.id },
+    card: { title: item.title, sub: item.subtitle, art: t.art, id: item.id },
     scroller: $('queue'),
     begin({ y0 }) {
       // (The song playing stays on top.)
-      const rows = $('queueRows').children, first = [...rows].findIndex((r) => r.classList.contains('movable'));
-      queueDragging = { t, wrap, hold: y0 - wrap.getBoundingClientRect().top, rows: Motion.drag(wrap, first) };
+      const rows = [...$('queueRows').children], first = rows.findIndex((r) => r.classList.contains('movable'));
+      queueDragging = { t, wrap, from: rows.indexOf(wrap), hold: y0 - wrap.getBoundingClientRect().top, rows: Motion.drag(wrap, first) };
       wrap.classList.add('dragging');
     },
     // The others make room for it. Out of the queue, they go back.
     over(at, y) { if (inQueue(at)) queueDragging.rows.over(y - queueDragging.hold); else queueDragging.rows.home(); },
     drop(at) {
       if (!inQueue(at)) return;
-      const { rows } = queueDragging, from = t.index, next = rows.others[rows.to];
-      const slot = next ? next.place : (rows.others.at(-1)?.place ?? from) + 1;
-      const to = from < slot ? slot - 1 : slot;
+      const { rows: { to, others }, from } = queueDragging;
       endQueueDrag(true);
-      if (to !== from) queueAct({ kind: 'queueMove', index: from, videoId: t.id, to }, 'Could not move this song.');
+      if (to !== from) move(others[to], others.at(-1));
     },
     end() { endQueueDrag(); },
   });
-  return wrap;
 }
 
 // A song Autoplay would add. Pressing it plays it, and YouTube moves it into the queue.
@@ -1486,7 +1497,7 @@ function endQueueDrag(keep = false) {
   queueDragging = null;
   wrap.classList.remove('dragging');
   rows.done(queueShown, keep);
-  if (queueWaiting) { const w = queueWaiting; queueWaiting = null; applyQueue(w.items, w.autoplay); }
+  if (queueWaiting && !spotifyPlacing) { const w = queueWaiting; queueWaiting = null; applyQueue(w.items, w.autoplay); }
 }
 
 function takeRowOut(wrap) {
@@ -1499,35 +1510,70 @@ function removeFromQueue(t, wrap) {
   queueAct({ kind: 'queueRemove', index: t.index, videoId: t.id }, 'Could not remove this song.');
 }
 
-// From Spotify's queue: its page does it, from the song's own menu there (removeQueued in spotify-bridge.js).
-// One at a time, as each one taken out moves the ones after it up a place.
-const SPOTIFY_REMOVE_LIMIT_MS = 20000;
-let spotifyRemoving = [], spotifyRemoveTimer = 0; // [{ index, id }], the first is being taken out
+// Spotify's queue: its page makes the change, in its own queue panel (removeQueued and moveQueued in spotify-bridge.js).
+// { index, id } is taken out; with { at, atId, below } too it's moved above (or below) that song. One at a time: each
+// changes the places of others, so those waiting, and the rows here, are counted anew after it.
+const SPOTIFY_CHANGE_LIMIT_MS = 20000;
+let spotifyChanges = [], spotifyChangeTimer = 0; // the first is being made
 const spotifyPlace = (id, index) => id.replace(/^spq:\d+:/, `spq:${index}:`);
-function removeFromSpotifyQueue(t, wrap) {
-  takeRowOut(wrap);
-  if (spotifyRemoving.some((r) => r.id === t.id)) return;
-  spotifyRemoving.push({ index: t.index, id: t.id });
-  if (spotifyRemoving.length === 1) askSpotifyRemove();
+const isSpotifyMove = (c) => !!c.atId;
+// Where the song in place `i` stands after the change `c`.
+function placeAfter(c, i) {
+  if (!isSpotifyMove(c)) return i > c.index ? i - 1 : i;
+  const slot = c.below ? c.at + 1 : c.at, to = slot > c.index ? slot - 1 : slot;
+  if (i === c.index) return to;
+  return i > c.index && i <= to ? i - 1 : i < c.index && i >= to ? i + 1 : i;
 }
-function askSpotifyRemove() {
-  clearTimeout(spotifyRemoveTimer);
-  if (!spotifyRemoving.length) return;
-  spotifyRemoveTimer = setTimeout(() => spotifyUnqueued(false, 'noAnswer'), SPOTIFY_REMOVE_LIMIT_MS);
-  send('spotifyUnqueue', 0, JSON.stringify(spotifyRemoving[0]));
+function changeSpotifyQueue(change) {
+  if (!isSpotifyMove(change) && spotifyChanges.some((c) => !isSpotifyMove(c) && c.id === change.id)) return Promise.resolve(false);
+  return new Promise((done) => {
+    spotifyChanges.push({ ...change, done }); // (true when it's made)
+    if (spotifyChanges.length === 1) askSpotifyChange();
+  });
 }
-function spotifyUnqueued(ok, why) {
-  const gone = spotifyRemoving.shift();
-  if (!gone) return;
-  if (ok) { // (the queue comes again from the page, without it)
-    spotifyRemoving = spotifyRemoving.map((r) => (r.index > gone.index ? { index: r.index - 1, id: spotifyPlace(r.id, r.index - 1) } : r));
-    askSpotifyRemove();
+function askSpotifyChange() {
+  clearTimeout(spotifyChangeTimer);
+  if (!spotifyChanges.length) return;
+  const { done, ...c } = spotifyChanges[0];
+  spotifyChangeTimer = setTimeout(() => spotifyQueueChanged(false, 'noAnswer'), SPOTIFY_CHANGE_LIMIT_MS);
+  send(isSpotifyMove(c) ? 'spotifyMoveQueued' : 'spotifyUnqueue', 0, JSON.stringify(c));
+}
+function spotifyQueueChanged(ok, why) {
+  const made = spotifyChanges.shift();
+  if (!made) return;
+  if (ok) { // (the queue comes again from the page, as it is now)
+    const moved = (i, id) => { const to = placeAfter(made, i); return [to, spotifyPlace(id, to)]; };
+    for (const c of spotifyChanges) {
+      [c.index, c.id] = moved(c.index, c.id);
+      if (isSpotifyMove(c)) [c.at, c.atId] = moved(c.at, c.atId);
+    }
+    for (const row of $('queueRows').children) if (row.place !== undefined) row.place = placeAfter(made, row.place);
+    made.done(true);
+    askSpotifyChange();
     return;
   }
-  clearTimeout(spotifyRemoveTimer);
-  spotifyRemoving = [];
-  toast(why === 'elsewhere' ? 'Spotify is playing on another device, so its queue can\'t be changed here.' : 'Could not remove this song.');
-  if (queueDragging) queueWaiting = queueWaiting || { items: queueNow, autoplay: autoNow }; else applyQueue(queueNow);
+  clearTimeout(spotifyChangeTimer);
+  const dropped = [made, ...spotifyChanges];
+  spotifyChanges = [];
+  toast(why === 'elsewhere' ? 'Spotify is playing on another device, so its queue can\'t be changed here.' : isSpotifyMove(made) ? 'Could not move this song.' : 'Could not remove this song.');
+  dropped.forEach((c) => c.done(false));
+  if (queueDragging || spotifyPlacing) queueWaiting = queueWaiting || { items: queueNow, autoplay: autoNow }; else applyQueue(queueNow);
+}
+
+// A song from Search let go at a place in Spotify's queue. Spotify adds it after the ones added before it, so it goes
+// from there to its place: above `before` ({ index, id }, as Up next showed it), or to the end. The rows here wait.
+const SPOTIFY_ADDED_MS = 5000;
+let spotifyPlacing = null;
+async function placeInSpotifyQueue(before, had) {
+  const list = () => (queueWaiting ? queueWaiting.items : queueNow), added = () => list().filter((t) => t.queued);
+  for (let t = 0; t < SPOTIFY_ADDED_MS && added().length <= had; t += 100) await new Promise((r) => setTimeout(r, 100));
+  const song = added().at(-1);
+  if (!song || added().length <= had) return false; // (it's in the queue, but not to be seen: it stays where Spotify put it)
+  // (The song it goes above, wherever it is by now: the queue may have moved on.)
+  const now = before.index >= song.index ? before.index + 1 : before.index, far = (t) => Math.abs(t.index - now);
+  const at = before.index < 0 ? list().at(-1) : list().filter((t) => t !== song && spotifyPlace(t.id, 0) === spotifyPlace(before.id, 0)).sort((a, b) => far(a) - far(b))[0];
+  if (!at || at === song || (before.index >= 0 && at.index === song.index + 1)) return !!at; // (it's there already, or that song is gone)
+  return changeSpotifyQueue({ index: song.index, id: song.id, at: at.index, atId: at.id, below: before.index < 0 });
 }
 
 // Position reports can arrive slowly while hidden, so the display keeps counting between them.
@@ -1931,7 +1977,7 @@ function onSpotifyFirstPlayed(m) {
 // looked for on Spotify (as above) and added to Spotify's own queue instead.
 const spotifyQueueAsks = new Map();
 let spotifyQueueTurn = 0;
-function addToSpotifyQueue(item, next) {
+function addToSpotifyQueue(item, next, before) {
   const artist = artistOfItem(item);
   if (!item.title || !artist) { toast(`Spotify is playing, and ${item.title || 'this'} can't be looked for there.`); return Promise.resolve(false); }
   const id = 'sq' + (++spotifyQueueTurn);
@@ -1941,7 +1987,14 @@ function addToSpotifyQueue(item, next) {
   spotifyQueueAsks.set(id, ask);
   toast(`Adding to Spotify's queue: ${item.title}`, true);
   send('spotifyFind', 0, JSON.stringify({ q, id }));
-  return new Promise((resolve) => { ask.done = resolve; }); // (true when it's in the queue)
+  const inQueue = new Promise((resolve) => { ask.done = resolve; }); // (true when it's in the queue)
+  if (!before) return inQueue;
+  const mine = spotifyPlacing = {}, had = queueNow.filter((t) => t.queued).length;
+  return inQueue.then((ok) => (ok ? placeInSpotifyQueue(before, had).then(() => true) : false)).finally(() => {
+    if (spotifyPlacing !== mine) return;
+    spotifyPlacing = null;
+    if (queueWaiting && !queueDragging) { const w = queueWaiting; queueWaiting = null; applyQueue(w.items, w.autoplay); }
+  });
 }
 // True when the answer was for one of these.
 function onSpotifyQueueFound(m) {
@@ -4608,7 +4661,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'spotifyFound') { if (!PlLink.onFound(m) && !onSpotifySaveFound(m) && !onSpotifyQueueFound(m)) onSpotifyFound(m); }
   else if (m.type === 'spotifyLoaded') { spotifyLoaded = String(m.id || ''); checkSpotifyWaits(); }
   else if (m.type === 'spotifyQueued') spotifyQueueDone(m.id, m.ok, m.why);
-  else if (m.type === 'spotifyUnqueued') spotifyUnqueued(m.ok, m.why);
+  else if (m.type === 'spotifyQueueChanged') spotifyQueueChanged(m.ok, m.why);
   else if (m.type === 'spotifySaved') onSpotifySaved(m);
   else if (m.type === 'mix') Mixes.onKey(m.cmd);
   else if (m.type === 'data') applyData(m);

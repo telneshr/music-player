@@ -28,27 +28,20 @@ const SongDrag = (() => {
 
   // ---------- the place it would go ----------
   // An empty place among the rows, which make room for it (Motion.drag). While it's there the queue isn't drawn
-  // again (queueDragging, app.js). Spotify takes no place: it plays an added song after the ones added before it,
-  // so there the place opens where Spotify will put it.
-  const onSpotify = () => queueOnSpotify() || queueNow.some((t) => t.spotify);
+  // again (queueDragging, app.js).
   function show(song, y) {
-    if (queueDragging) { if (queueDragging.song && !queueDragging.fixed) queueDragging.rows.over(y - queueDragging.hold); return; }
-    const at = queueNow.findIndex((t) => t.selected), fixed = onSpotify();
-    if (fixed && !queueNow.length) return; // (the DJ has no list)
-    const x = song.sp || song.item, wrap = make('div', 'queuerow dragging');
-    wrap.append(songRow({ id: '', title: x.title, subtitle: '', art: '' }, () => {}));
-    if (fixed) wrap.append(make('span', 'slotnote', 'Spotify adds it here'));
-    rows.append(wrap);
-    // (The song playing stays on top.)
-    queueDragging = { song, wrap, fixed, hold: wrap.offsetHeight / 2, rows: Motion.drag(wrap, at < 0 ? 0 : 1) };
-    wrap.style.transition = 'none'; // (it opens where it belongs, not at the end of the list first)
-    if (fixed) {
-      let after = 1;
-      while ((queueNow[Math.max(0, at) + after] || {}).queued) after++;
-      queueDragging.rows.put(Math.min(after, queueDragging.rows.others.length));
-    } else queueDragging.rows.over(y - queueDragging.hold);
-    void wrap.offsetHeight;
-    wrap.style.transition = '';
+    if (!queueDragging) {
+      const at = queueNow.findIndex((t) => t.selected), x = song.sp || song.item, wrap = make('div', 'queuerow dragging');
+      if (!queueNow.length && queueOnSpotify()) return; // (the DJ has no list)
+      wrap.append(songRow({ id: '', title: x.title, subtitle: '', art: '' }, () => {}));
+      rows.append(wrap);
+      // (The song playing stays on top.)
+      queueDragging = { song, wrap, hold: wrap.offsetHeight / 2, rows: Motion.drag(wrap, at < 0 ? 0 : 1) };
+      wrap.style.transition = 'none'; // (it opens where the mouse is, not at the end of the list first)
+      queueDragging.rows.over(y - queueDragging.hold);
+      void wrap.offsetHeight;
+      wrap.style.transition = '';
+    } else if (queueDragging.song) queueDragging.rows.over(y - queueDragging.hold);
   }
   function hide() {
     if (!queueDragging || !queueDragging.song) return;
@@ -58,7 +51,7 @@ const SongDrag = (() => {
   }
   // The song it was let go above: that song's place and id, or none at the end.
   function beforeWhat({ others, to }) {
-    const next = others[to], t = next && queueNow.find((q) => q.index === next.place);
+    const next = others[to], t = next && queueNow.find((q) => q.index === next.was);
     return t ? { index: t.index, id: t.id } : { index: -1, id: '' };
   }
 
@@ -71,7 +64,7 @@ const SongDrag = (() => {
     if (doorOf(at)) { add(song, false); return; }
     if (!at || !queue.contains(at)) return;
     if (!queueDragging || !queueDragging.song) { add(song, false); return; }
-    const { rows: list, wrap, fixed } = queueDragging, before = fixed ? null : beforeWhat(list);
+    const { rows: list, wrap } = queueDragging, before = beforeWhat(list);
     endQueueDrag(true);
     // (Its place stays until the queue has the song, or until it's known that it doesn't.)
     wrap.classList.add('dragging');

@@ -250,8 +250,6 @@ const Motion = (() => {
         show(Math.max(first, k));
       },
       home() { show(from); },
-      /** Before the `k`-th of the others, wherever the mouse is. */
-      put(k) { show(k); },
       // Let go. `keep`: it stays where it is now; otherwise all go back.
       done(rowsOf, keep) {
         const before = others[to];

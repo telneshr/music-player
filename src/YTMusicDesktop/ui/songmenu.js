@@ -83,7 +83,7 @@ const queueOnSpotify = () => state.source === 'spotify' || spotifyHolds();
 async function addToQueue(target, next, title, item) {
   // While Spotify plays, YouTube Music's queue would start the song there at once.
   if (queueOnSpotify()) {
-    if (item) return addToSpotifyQueue(item, next);
+    if (item) return addToSpotifyQueue(item, next, target.before);
     toast(`Spotify is playing, so a whole playlist can't be added to its queue. Play it to switch to YouTube Music.`);
     return false;
   }
@@ -99,7 +99,7 @@ async function addToQueue(target, next, title, item) {
 // song on YouTube Music, as that's whose queue it is.
 async function addSpotifySong(x, next, before) {
   if (queueOnSpotify()) {
-    return addToSpotifyQueue({ title: x.title, artists: [{ name: x.artist }], time: x.dur ? fmt(x.dur) : '' }, next);
+    return addToSpotifyQueue({ title: x.title, artists: [{ name: x.artist }], time: x.dur ? fmt(x.dur) : '' }, next, before);
   }
   toast(next ? `Adding to play next: ${x.title}` : `Adding to queue: ${x.title}`, true);
   const twin = await youTubeTwin({ source: 'spotify', id: x.id, title: x.title, artist: x.artist, dur: x.dur || 0 });

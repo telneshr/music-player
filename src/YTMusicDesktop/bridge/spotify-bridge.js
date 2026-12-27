@@ -739,26 +739,56 @@
     (item.querySelector('button') || item).click();
     reply(true);
   };
-  // Taken out of the queue: "Remove from queue" in the menu of its row in the panel, if it's still the same song there.
+  // The row of a song in the panel, by its place and title. (One place off is still it: the queue moved on by a song.)
+  const queueRow = (index, id) => {
+    const rows = queueRows(), title = String(id).replace(/^spq:\d+:/, '');
+    return [index, index - 1, index + 1].filter((i) => i > 0 && rows[i]).map((i) => rows[i]).find((r) => rowTitle(r) === title) || null;
+  };
+  const queueTold = (ok, why) => {
+    post({ type: 'queueChanged', ok, why: why || '' });
+    lastQueue = ''; // (said again even if it looks the same)
+    sendQueue();
+  };
+  const queueTitles = () => queueRows().map(rowTitle).join('\n');
+  // Taken out of the queue: "Remove from queue" in the menu of its row, if it's still there.
   const removeQueued = async (c) => {
-    const reply = (ok, why) => post({ type: 'unqueued', ok, why: why || '' });
-    if (otherDevice()) return reply(false, 'elsewhere');
-    const row = () => { const r = queueRows()[c.index]; return r && queueId(c.index, rowTitle(r)) === c.id ? r : null; };
-    const more = row() && row().querySelector('[data-testid="more-button"]');
-    if (!more) return reply(false, 'notFound');
-    const count = queueRows().length;
+    if (otherDevice()) return queueTold(false, 'elsewhere');
+    const row = queueRow(c.index, c.id), more = row && row.querySelector('[data-testid="more-button"]');
+    if (!more) return queueTold(false, 'notFound');
+    const was = queueTitles(), count = queueRows().length;
     if (document.querySelector('#context-menu')) { escape(); await wait(200); }
     more.click();
     await until(() => !!menuItem(/^remove from queue$/i), 3000);
     const item = menuItem(/^remove from queue$/i);
-    if (!item || !row()) { escape(); return reply(false, item ? 'notFound' : 'noMenu'); }
+    if (!item || !row.isConnected) { escape(); return queueTold(false, item ? 'notFound' : 'noMenu'); }
     (item.querySelector('button') || item).click();
-    // (The same song can come right after it, and a full list is filled up again from below.)
-    const gone = await until(() => !row() || queueRows().length < count, 3000);
+    const gone = await until(() => queueTitles() !== was || queueRows().length < count, 3000);
     if (!gone && document.querySelector('#context-menu')) escape();
-    reply(gone, gone ? '' : 'notFound');
-    lastQueue = ''; // (said again even if it looks the same)
-    sendQueue();
+    queueTold(gone, gone ? '' : 'notFound');
+  };
+  // Moved to another place in the queue, as the mouse would: Spotify's rows are dragged onto each other. `at`: the song
+  // it goes above, or below (`below`) at the end. Spotify's first drag after a while can come to nothing: then once more.
+  const moveQueued = async (c) => {
+    if (otherDevice()) return queueTold(false, 'elsewhere');
+    const drag = (type, el, y, data) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: data, clientX: el.getBoundingClientRect().left + 40, clientY: y, buttons: 1 }));
+    for (let turn = 0; turn < 2; turn++) {
+      const row = queueRow(c.index, c.id), at = queueRow(c.at, c.atId);
+      if (!row || !at || row === at) return queueTold(false, 'notFound');
+      const was = queueTitles(), data = new DataTransfer();
+      drag('dragstart', row, row.getBoundingClientRect().top + 10, data);
+      await wait(200);
+      const r = at.getBoundingClientRect(), y = c.below ? r.bottom - 4 : r.top + 4;
+      drag('dragenter', at, y, data);
+      drag('dragover', at, y, data);
+      await wait(200);
+      drag('dragover', at, y, data);
+      await wait(50);
+      const over = at.getAttribute('data-drop-position') === (c.below ? 'after' : 'before');
+      if (over) drag('drop', at, y, data); // (else it isn't where it should be let go)
+      drag('dragend', row, y, data);
+      if (over && await until(() => queueTitles() !== was, 3000)) return queueTold(true);
+    }
+    queueTold(false, 'notFound');
   };
   // One at a time, in the order asked, as they share the page.
   const runQueue = async () => {
@@ -766,8 +796,8 @@
     queueBusy = true;
     while (queueChain.length) {
       const c = queueChain.shift();
-      if (c.cmd === 'unqueue') {
-        try { await removeQueued(c); } catch (err) { post({ type: 'unqueued', ok: false, why: 'notFound' }); }
+      if (c.cmd === 'unqueue' || c.cmd === 'moveQueued') {
+        try { await (c.cmd === 'unqueue' ? removeQueued : moveQueued)(c); } catch (err) { queueTold(false, 'notFound'); }
         continue;
       }
       try { await queueTrack(c); } catch (err) { post({ type: 'queued', id: c.id, ok: false, why: 'notFound' }); }
@@ -1275,7 +1305,8 @@
       findTrack({ q: c.q.trim().slice(0, 200), id: String(c.id || '').slice(0, 40) }).catch(() => post({ type: 'found', id: c.id || '', found: [] }));
       return;
     }
-    if (c && c.cmd === 'unqueue' && Number.isInteger(c.index) && c.index > 0 && typeof c.id === 'string' && queueChain.length < 20) {
+    const place = (i, id) => Number.isInteger(i) && i > 0 && typeof id === 'string';
+    if (c && (c.cmd === 'unqueue' || c.cmd === 'moveQueued') && place(c.index, c.id) && (c.cmd === 'unqueue' || place(c.at, c.atId)) && queueChain.length < 20) {
       queueChain.push(c);
       runQueue();
       return;
