@@ -214,3 +214,13 @@ test('a playlist with more rows than are read says so, though some of them are f
   assert.match(source('SpotifyApi.cs'), /@long = tooLong/); // (and the app hands it on)
   assert.match(source('ui/pllink.js'), /long: m\.long === true \|\|/);
 });
+
+test('Remove is in a song’s menu only for a playlist read whole that isn’t someone else’s', () => {
+  const whole = { songs: [1], whole: true };
+  assert.equal(Model.removable({ mine: false }, whole), false);
+  assert.equal(Model.removable({}, whole), true); // (Spotify's page doesn't say whose it is: it refuses there)
+  assert.equal(Model.removable({}, { songs: [1], whole: false }), false);
+  assert.equal(Model.removable(undefined, undefined), false);
+  assert.match(Model.notOut('noMenu'), /may not be yours/);
+  assert.match(Model.notOut('anything else'), /nothing changed/);
+});

@@ -29,7 +29,7 @@ function load(top, { statsOn = true } = {}) {
     isSpotifyId: (id) => String(id).startsWith('sp:'), coreTitle: (t) => String(t).toLowerCase(), safeArt: (a) => a || '',
     I18N: { tr: (s) => s }, Stats: { top: (days, max) => { assert.equal(days, 30); return { songs: context.top.slice(0, max) }; } },
     current: 'home', detailItem: null, lastStateSeen: null, send: (...a) => sent.push(a), toast() {}, setCover() {}, bareCover() {}, svgIcon: element, rowAction: element,
-    REMOVE_ICON: '', MORE_ICON: '', emptyState: (t) => element('empty', '', t), attachMenu: (el, item) => menus.push(item), songEntry: (x) => ({ item: { id: x.id, title: x.title } }),
+    REMOVE_ICON: '', MORE_ICON: '', emptyState: (t) => element('empty', '', t), attachEntries: (el, entries) => menus.push(entries), entriesButton: () => element('button'), songEntry: (x) => ({ item: { id: x.id, title: x.title } }),
     PlaySort: { order: () => null }, Playlists: { says: (x) => said.push(x), markPage() {}, drawBar() {}, render() {}, forget() {} }, Downloads: { showList() {} }, MotionCovers: { show() {} }, Vis: { markRow() {} }, SongMenu: { open() {} }, askConfirm() {}, fmt: String,
     switchView: (n) => { context.current = n; }, openDetail: (i) => context.Mixes_.fill(i), youTubeTwin: async () => null, lengthIn: () => 0,
   });

@@ -1982,11 +1982,14 @@ function addToSpotifyQueue(item, next, before) {
   if (!item.title || !artist) { toast(`Spotify is playing, and ${item.title || 'this'} can't be looked for there.`); return Promise.resolve(false); }
   const id = 'sq' + (++spotifyQueueTurn);
   const [q, ...more] = spotifyWords(item.title, artist);
-  const ask = { item, artist, next, dur: lengthIn(item.time) || lengthIn(item.subtitle) || 0, more };
+  // (A song from Spotify itself is added by its own place there; it's searched for only when that isn't found.)
+  const place = item.onSpotify && item.onSpotify.album ? item.onSpotify : null;
+  const ask = { item, artist, next, dur: lengthIn(item.time) || lengthIn(item.subtitle) || 0, more, search: place ? q : '' };
   ask.timer = setTimeout(() => spotifyQueueDone(id, false, 'noAnswer'), 20000);
   spotifyQueueAsks.set(id, ask);
   toast(`Adding to Spotify's queue: ${item.title}`, true);
-  send('spotifyFind', 0, JSON.stringify({ q, id }));
+  if (place) send('spotifyQueue', 0, JSON.stringify({ album: place.album, track: place.track, title: place.title, id }));
+  else send('spotifyFind', 0, JSON.stringify({ q, id }));
   const inQueue = new Promise((resolve) => { ask.done = resolve; }); // (true when it's in the queue)
   if (!before) return inQueue;
   const mine = spotifyPlacing = {}, had = queueNow.filter((t) => t.queued).length;
@@ -2009,6 +2012,7 @@ function onSpotifyQueueFound(m) {
 function spotifyQueueDone(id, ok, why) {
   const a = spotifyQueueAsks.get(id);
   if (!a) return;
+  if (!ok && why === 'notFound' && a.search) { const q = a.search; a.search = ''; send('spotifyFind', 0, JSON.stringify({ q, id })); return; }
   clearTimeout(a.timer);
   spotifyQueueAsks.delete(id);
   a.done(ok);
@@ -3519,7 +3523,7 @@ function refreshHomeSpotify() {
       return;
     }
     const lists = r.lists.filter((p) => /^[A-Za-z0-9]{22}$/.test(String(p.id)) && typeof p.name === 'string' && p.name && p.name.length <= 150).slice(0, 200)
-      .map((p) => ({ id: p.id, name: p.name, art: safeArt(p.art) || '', count: Number(p.count) || hadCount(p.id) }));
+      .map((p) => ({ id: p.id, name: p.name, art: safeArt(p.art) || '', count: Number(p.count) || hadCount(p.id), ...(p.mine === false ? { mine: false } : {}) }));
     homeSpotify = { v: SP_HOME_V, at: Date.now(), lists };
     store('homeSpotify', homeSpotify);
     Playlists.drawBar();
@@ -3545,6 +3549,13 @@ function playSpotifyTrack(x) {
   if (MainList.takesSpotify(x, () => playSpotifyTrack(x))) return;
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   startOnSpotify(SongRadio.ask({ album: x.albumId, track: x.id, title: x.title }, SongRadio.wanted(x)), { id: `sp:${x.albumId}:${x.title}`, title: x.title, artist: x.artist || '', dur: x.dur || 0 });
+}
+// "Start radio" in a Spotify song's menu: the song, then Spotify's own radio for it (songradio.js).
+function playSpotifyRadio(x) {
+  const song = { id: x.id, title: x.title, artist: x.artist || '', dur: x.dur || 0 };
+  if (!$('spotifyOn').checked || offline) { playWithoutSpotify(song); return; }
+  if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
+  startOnSpotify(SongRadio.ask(placeOnSpotify(x), true), song);
 }
 const spListItem = (p) => ({ sp: p.id, title: p.name, art: p.art });
 // (`art` is Spotify's own picture, so there's none once a cover was made in telnes: Spotify's rules aren't for that one.

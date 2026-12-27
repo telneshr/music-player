@@ -151,3 +151,58 @@ test('its new words have their Croatian', () => {
   I18N.setLang('hr');
   for (const s of ['Could not move this song.', 'Remove from queue', 'Could not remove this song.', 'Spotify is playing on another device, so its queue can\'t be changed here.', 'Hold it over Playing to open Up next', 'Dark Horse isn\'t on YouTube Music, so it can\'t go in this queue.']) assert.notEqual(I18N.tr(s), s, s);
 });
+
+// The menu of a Spotify song, the same wherever it's shown: Search, a Spotify playlist, a mixed one (ui/songmenu.js).
+function spotifyMenu({ twin = null, failed = false } = {}) {
+  const p = { said: [], opened: [], sent: [], looked: 0, twinSearchFailed: failed, state: { source: 'spotify' }, spotifyHolds: () => false, setTimeout: () => 0, clearTimeout() {}, fmt: String,
+    $: () => ({ classList: { remove() {} } }), youTubeTwin: async () => { p.looked++; return twin; }, toast: (t) => p.said.push(t), safeArt: (u) => u, linkItem: (l) => l,
+    openAddDialog: (...a) => p.opened.push(['add', ...a]), openArtist: (a) => p.opened.push(['artist', a.name]), openDetail: (a) => p.opened.push(['album', a.name]),
+    Search: { run: (q) => p.opened.push(['search', q]) }, playSpotifyRadio: (x) => p.opened.push(['radio', x.title]), addToSpotifyQueue: async (item) => { p.sent.push(item.onSpotify); return true; } };
+  vm.createContext(p);
+  vm.runInContext(cut(read('ui/songmenu.js'), 'const queueOnSpotify', 'const goToEntries').replace(/const goToEntries$/, '') + '; this.entries = spotifySongEntries;', p);
+  p.pick = async (x, label) => { p.entries(x).find((e) => e.label === label).run(); await new Promise((r) => setImmediate(r)); };
+  return p;
+}
+const ALBUM = '0123456789012345678901', TRACK = 'T'.repeat(22);
+const same = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
+
+test('a Spotify song\'s menu has what a YouTube Music song\'s has, and opening it searches for nothing', () => {
+  const p = spotifyMenu();
+  same(p.entries(SONG).map((e) => e.label || e), ['Play next', 'Add to queue', 'Start radio', 'Add to playlist', '-', 'Go to artist', 'Go to album']);
+  same(p.entries({ ...SONG, id: TRACK }, [{ label: 'Remove' }]).map((e) => e.label || e), ['Play next', 'Add to queue', 'Add to playlist', '-', 'Go to artist', 'Go to album', '-', 'Remove']);
+  assert.equal(p.looked, 0);
+});
+test('it goes in Spotify\'s queue by its own place there', async () => {
+  const p = spotifyMenu();
+  await p.pick({ ...SONG, track: TRACK }, 'Play next');
+  same(p.sent, [{ album: ALBUM, track: TRACK, title: 'Dark Horse' }]);
+});
+test('its artist, album and Add to playlist open through its twin; without one it can still go in a mixed playlist', async () => {
+  const p = spotifyMenu({ twin: { id: 'abcdefghijk', artists: [{ name: 'Katy Perry', browseId: 'UC1' }], album: { name: 'PRISM', browseId: 'MPRE1' } } });
+  await p.pick(SONG, 'Go to artist'); await p.pick(SONG, 'Go to album'); await p.pick({ ...SONG, track: TRACK, art: 'c' }, 'Add to playlist');
+  same(p.opened, [['artist', 'Katy Perry'], ['album', 'PRISM'], ['add', 'abcdefghijk', 'Dark Horse', 'Katy Perry, Juicy J',
+    { src: 'sp', album: ALBUM, track: TRACK, title: 'Dark Horse', artist: 'Katy Perry, Juicy J', dur: 215, art: 'c', yt: 'abcdefghijk' }]]);
+  const none = spotifyMenu();
+  await none.pick(SONG, 'Go to artist'); await none.pick(SONG, 'Go to album'); await none.pick(SONG, 'Add to playlist');
+  assert.deepEqual([none.opened[0][0], none.opened[1][1], none.opened[1][4].yt], ['search', '', '']);
+  assert.match(none.said[0], /album of Dark Horse wasn't found/);
+  const silent = spotifyMenu({ failed: true });
+  await silent.pick(SONG, 'Add to playlist');
+  assert.equal(silent.opened.length, 0);
+  assert.match(silent.said[0], /didn't answer/);
+});
+test('Spotify\'s queue: by its place first, then by a search when it isn\'t there, once', async () => {
+  const app = read('ui/app.js'), p = { sent: [], said: [], spotifyQueueTurn: 0, spotifyQueueAsks: new Map(), setTimeout: () => 0, clearTimeout() {}, artistOfItem: () => 'Katy Perry', lengthIn: () => 0,
+    spotifyWords: () => ['words'], toast: (t) => p.said.push(t), send: (cmd, v, id) => p.sent.push([cmd, JSON.parse(id)]) };
+  vm.createContext(p);
+  vm.runInContext(cut(app, 'function addToSpotifyQueue', '\n}\n') + cut(app, 'function spotifyQueueDone', '\n}\n'), p);
+  const done = p.addToSpotifyQueue({ title: 'Dark Horse', onSpotify: { album: ALBUM, track: TRACK, title: 'Dark Horse' } }, true);
+  same(p.sent, [['spotifyQueue', { album: ALBUM, track: TRACK, title: 'Dark Horse', id: 'sq1' }]]);
+  p.spotifyQueueDone('sq1', false, 'notFound');
+  assert.deepEqual([p.sent[1][0], p.sent[1][1].q], ['spotifyFind', 'words']);
+  p.spotifyQueueDone('sq1', false, 'notFound');
+  assert.equal(await done, false);
+  assert.equal(p.sent.length, 2);
+  p.addToSpotifyQueue({ title: 'Numb' }, true);
+  assert.equal(p.sent[2][0], 'spotifyFind', 'a YouTube Music song is searched for as before');
+});

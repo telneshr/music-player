@@ -477,6 +477,12 @@
     'telnes doesn’t keep them the same any more': 'telnes ih više ne usklađuje',
     'Mixed, kept in telnes.': 'Miješana, spremljena u telnesu.',
     'On Spotify.': 'Na Spotifyju.',
+    'telnes is changing a playlist already. Try again when that is done.': 'telnes već mijenja jednu playlistu. Pokušaj ponovno kad završi.',
+    'Spotify isn\'t on, so nothing changed.': 'Spotify nije uključen pa se ništa nije promijenilo.',
+    'Spotify doesn\'t let telnes change this playlist. It may not be yours.': 'Spotify ne dopušta telnesu da mijenja ovu playlistu. Možda nije tvoja.',
+    'Spotify didn\'t find this song in the playlist, so nothing changed.': 'Spotify nije našao ovu pjesmu na playlisti pa se ništa nije promijenilo.',
+    'Spotify didn\'t answer in time. Open the playlist again to see whether the song is still in it.': 'Spotify nije odgovorio na vrijeme. Ponovno otvori playlistu da vidiš je li pjesma još na njoj.',
+    'Spotify didn\'t accept this, so nothing changed. Try again in a moment.': 'Spotify to nije prihvatio pa se ništa nije promijenilo. Pokušaj ponovno za trenutak.',
     'Your most played songs of the last 30 days.': 'Tvoje najslušanije pjesme u zadnjih 30 dana.',
     'telnes can keep it the same as the Spotify playlist, for free. Nothing changes by itself: press “Check for changes” on its page when you want.': 'telnes je može besplatno usklađivati sa Spotify playlistom. Ništa se ne mijenja samo od sebe: pritisni „Provjeri promjene” na njezinoj stranici kad želiš.',
   });
@@ -484,6 +490,10 @@
   L.patterns.unshift(
     [/^([\s\S]+), on (YouTube Music and Spotify|YouTube Music|Spotify)$/, (m, name, on) => name + ', na ' + { 'YouTube Music': 'YouTube Musicu', Spotify: 'Spotifyju' }[on.split(' and ')[0]] + (on.includes(' and ') ? ' i Spotifyju' : '')],
     [/^(\d+) songs?(?:, (.+))?\.$/, (m, n, t) => songs(n) + (t ? ', ' + long(t) : '') + '.'],
+    [/^"([\s\S]+)" will be removed from this playlist on Spotify\.$/, (m, n) => '„' + n + '” bit će uklonjena s ove playliste na Spotifyju.'],
+    [/^([\s\S]+) is in this playlist more than once\. Remove it on Spotify's own page\.$/, (m, n) => n + ' je na ovoj playlisti više puta. Ukloni je na Spotifyjevoj stranici.'],
+    [/^The album of ([\s\S]+) wasn't found on YouTube Music\.$/, (m, n) => 'Album pjesme ' + n + ' nije pronađen na YouTube Musicu.'],
+    [/^Looking for ([\s\S]+) on YouTube Music…$/, (m, n) => 'Tražim ' + n + ' na YouTube Musicu…'],
     [/^Last played (.+)\.$/, (m, t) => 'Zadnji put slušano ' + when(t) + '.'],
     [/^Linked with (Spotify|YouTube Music)$/, (m, s) => 'Povezano ' + (s === 'Spotify' ? 'sa Spotifyjem' : 's YouTube Musicom')],
     [/^Linked with “(.+)” on (Spotify|YouTube Music)$/, (m, name, s) => 'Povezano s „' + name + '” na ' + (s === 'Spotify' ? 'Spotifyju' : 'YouTube Musicu')],

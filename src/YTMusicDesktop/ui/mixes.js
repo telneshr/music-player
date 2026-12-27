@@ -185,8 +185,12 @@ const Mixes = (() => {
     const from = make('span', 't2 album', m.auto ? `${e.plays} plays · ${fromText(e)}` : fromText(e));
     if (m.auto) from.dataset.tr = ''; // (the app's words)
     b.append(make('span', 'num', String(i + 1)), img, txt, from, make('span', 't2 len', e.dur ? fmt(e.dur) : ''));
-    if (m.auto) { // (nothing to move or take out: a song's own menu)
-      if (e.src === 'yt') attachMenu(b, songEntry(e).item);
+    // The song's own menu, wherever it comes from.
+    const own = () => (e.src === 'sp'
+      ? spotifySongEntries({ id: `sp:${e.album}:${e.title}`, track: e.track || '', title: e.title, artist: e.artist, dur: e.dur, art: e.art })
+      : songEntries({ ...songEntry(e).item, time: e.dur ? fmt(e.dur) : '' }));
+    if (m.auto) { // (nothing to move or take out)
+      attachEntries(b, own);
       wrap.append(b);
       return wrap;
     }
@@ -203,16 +207,16 @@ const Mixes = (() => {
     // (Moving a song means nothing while the list is shown sorted.)
     const entries = () => [
       { label: 'Play from here', run: () => play(m.id, i, false, PlaySort.order(m.id)) },
+      ...own(),
+      '-',
       ...(i > 0 && !PlaySort.order(m.id) ? [{ label: 'Move up', run: () => move(-1) }] : []),
       ...(i < m.songs.length - 1 && !PlaySort.order(m.id) ? [{ label: 'Move down', run: () => move(1) }] : []),
-      '-',
       { label: 'Remove from this playlist', danger: true, run: removeIt },
     ];
-    b.addEventListener('contextmenu', (ev) => { ev.preventDefault(); SongMenu.open(ev.clientX, ev.clientY, entries()); });
+    attachEntries(b, entries);
     const actions = make('div', 'rowacts');
     actions.append(rowAction('Remove from this playlist', REMOVE_ICON, removeIt));
-    const more = rowAction('More', MORE_ICON, () => { const r = more.getBoundingClientRect(); SongMenu.open(r.left, r.bottom + 4, entries()); });
-    actions.append(more);
+    actions.append(entriesButton(entries));
     wrap.append(b, actions);
     return wrap;
   }

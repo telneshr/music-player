@@ -815,5 +815,13 @@ const PlLink = (() => {
     if (r.ok) MainList.keep(id, r.songs);
     return r;
   }
-  return { open, openFrom, linkedFrom, linkFor, askUnlink, renamed, forget, showFor, answer, onFound, showSetting, homeLists, homeSongs };
+  // One song out of a Spotify playlist (sppage.js: its menu). Answers '' when it's out, or why it isn't.
+  async function takeOut(p, song) {
+    if (job) return 'busy';
+    if (!spotifyIsOn()) return 'off';
+    if (testCopy && !p.name.toLowerCase().startsWith(TEST)) return 'test';
+    await apiStatus();
+    return (await Sp.change({ sp: p }, [song], false, () => {}, () => false))[0];
+  }
+  return { takeOut, open, openFrom, linkedFrom, linkFor, askUnlink, renamed, forget, showFor, answer, onFound, showSetting, homeLists, homeSongs };
 })();

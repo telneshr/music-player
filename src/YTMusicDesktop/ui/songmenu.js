@@ -95,11 +95,13 @@ async function addToQueue(target, next, title, item) {
   toast(!r.ok ? `Could not add ${title}. YouTube didn't answer, so try again in a moment.` : next ? `Playing next: ${title}` : `Added to queue: ${title}`);
   return r.ok;
 }
-// A song from Spotify ({ id, title, artist, dur }): in Spotify's own queue while Spotify plays, otherwise the same
-// song on YouTube Music, as that's whose queue it is.
+// Where a song from Spotify is there: its album's id (from "sp:album:title") and its own, '' when not known.
+const placeOnSpotify = (x) => ({ album: (/^sp:([A-Za-z0-9]{22}):/.exec(x.id) || ['', ''])[1], track: x.track || '', title: x.title });
+// A song from Spotify ({ id, title, artist, dur, art, track }): in Spotify's own queue while Spotify plays, otherwise
+// the same song on YouTube Music, as that's whose queue it is.
 async function addSpotifySong(x, next, before) {
   if (queueOnSpotify()) {
-    return addToSpotifyQueue({ title: x.title, artists: [{ name: x.artist }], time: x.dur ? fmt(x.dur) : '' }, next, before);
+    return addToSpotifyQueue({ title: x.title, artists: [{ name: x.artist }], time: x.dur ? fmt(x.dur) : '', onSpotify: placeOnSpotify(x) }, next, before);
   }
   toast(next ? `Adding to play next: ${x.title}` : `Adding to queue: ${x.title}`, true);
   const twin = await youTubeTwin({ source: 'spotify', id: x.id, title: x.title, artist: x.artist, dur: x.dur || 0 });
@@ -109,10 +111,42 @@ async function addSpotifySong(x, next, before) {
   }
   return addToQueue({ videoId: twin.id, ...(before ? { before } : {}) }, next, x.title, twin);
 }
-const spotifySongEntries = (x) => [
+// The menu of any song from Spotify; `end` adds what only makes sense in one place. (Its twin is looked for only once
+// something that needs it is picked: YouTube refuses after many searches.)
+const spotifySongEntries = (x, end = []) => [
   { label: 'Play next', run: () => addSpotifySong(x, true) },
   { label: 'Add to queue', run: () => addSpotifySong(x, false) },
+  ...(placeOnSpotify(x).album ? [{ label: 'Start radio', run: () => playSpotifyRadio(x) }] : []),
+  { label: 'Add to playlist', run: () => addSpotifySongToPlaylist(x) },
+  '-',
+  { label: 'Go to artist', run: () => spotifySongTwin(x, (twin) => {
+    const a = twin && (twin.artists || []).find((y) => y.browseId);
+    if (a) openArtist(linkItem(a)); else Search.run(x.artist);
+  }) },
+  { label: 'Go to album', run: () => spotifySongTwin(x, (twin) => {
+    if (twin && twin.album && twin.album.browseId) openDetail(linkItem(twin.album, 'Album'));
+    else toast(`The album of ${x.title} wasn't found on YouTube Music.`);
+  }) },
+  ...(end.length ? ['-', ...end] : []),
 ];
+// The same song on YouTube Music (null: it isn't there), for the thing picked last only.
+let spotifyTwinTurn = 0;
+async function spotifySongTwin(x, then) {
+  const turn = ++spotifyTwinTurn;
+  let said = false;
+  const slow = setTimeout(() => { said = true; toast(`Looking for ${x.title} on YouTube Music…`, true); }, 400);
+  const twin = await youTubeTwin({ source: 'spotify', id: x.id, title: x.title, artist: x.artist, dur: x.dur || 0 });
+  clearTimeout(slow);
+  if (turn !== spotifyTwinTurn) return;
+  if (!twin && twinSearchFailed) { toast('YouTube Music didn\'t answer the search. Try again in a moment.'); return; }
+  if (said) $('toast').classList.remove('on');
+  then(twin);
+}
+const addSpotifySongToPlaylist = (x) => spotifySongTwin(x, (twin) => {
+  const { album, track } = placeOnSpotify(x);
+  openAddDialog(twin ? twin.id : '', x.title, x.artist, album
+    ? { src: 'sp', album, ...(track ? { track } : {}), title: x.title, artist: x.artist || '', dur: Math.round(x.dur || 0), art: safeArt(x.art) || '', yt: twin ? twin.id : '' } : null);
+});
 
 const goToEntries = (item) => [
   ...(item.artists || []).map((a) => ({ label: item.artists.length > 1 ? `Go to ${a.name}` : 'Go to artist', run: () => openArtist(linkItem(a)) })),
@@ -167,21 +201,23 @@ const entriesFor = (item, options) => {
   return own.length && less.length ? [...own, '-', ...less] : [...own, ...less];
 };
 
-function attachMenu(el, item, options) {
+// `entries`: makes the menu's entries when it's opened.
+function attachEntries(el, entries) {
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    SongMenu.open(e.clientX, e.clientY, entriesFor(item, typeof options === 'function' ? options() : options));
+    SongMenu.open(e.clientX, e.clientY, entries());
   });
 }
-
-function menuButton(item, options) {
+function entriesButton(entries) {
   const b = rowAction('More', MORE_ICON, () => {
     const r = b.getBoundingClientRect();
-    SongMenu.open(r.left, r.bottom + 4, entriesFor(item, options));
+    SongMenu.open(r.left, r.bottom + 4, entries());
   });
   return b;
 }
+const attachMenu = (el, item, options) => attachEntries(el, () => entriesFor(item, typeof options === 'function' ? options() : options));
+const menuButton = (item, options) => entriesButton(() => entriesFor(item, options));
 
 // The song on screen, wherever it's shown.
 ['barNow', 'heroOpen'].forEach((id) => {

@@ -26,6 +26,16 @@ const SpPageModel = {
     }[m.why];
     return why || (m.ok ? '' : `Spotify didn't start ${title}. Try again.`);
   },
+  /** Whether a song's menu has "Remove": in the person's own playlist (`mine`: false in one they only follow), read whole. */
+  removable: (list, kept) => !!kept && kept.whole && !(list && list.mine === false),
+  /** What to say when a song wasn't taken out. */
+  notOut: (why) => ({
+    busy: 'telnes is changing a playlist already. Try again when that is done.',
+    off: 'Spotify isn\'t on, so nothing changed.',
+    noMenu: 'Spotify doesn\'t let telnes change this playlist. It may not be yours.',
+    notFound: 'Spotify didn\'t find this song in the playlist, so nothing changed.',
+    slow: 'Spotify didn\'t answer in time. Open the playlist again to see whether the song is still in it.',
+  }[why] || 'Spotify didn\'t accept this, so nothing changed. Try again in a moment.'),
 };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = SpPageModel;
@@ -140,7 +150,31 @@ else window.SpPage = (() => {
     }
   }
 
-  // A song's row. (No menu: what YouTube Music's songs offer there works by YouTube's ids, not Spotify's.)
+  // Taking a song out. Spotify removes every copy of it at once or only the first, so one that is in the list twice is
+  // left to Spotify's own page.
+  function askRemove(item, x, wrap) {
+    const kept = lists.get(item.sp);
+    if (!kept || !kept.songs.includes(x)) return;
+    if (kept.songs.filter((y) => y.id === x.id).length > 1) { toast(`${x.title} is in this playlist more than once. Remove it on Spotify's own page.`); return; }
+    askConfirm({
+      title: 'Remove this song?', yes: 'Remove',
+      text: `"${x.title}" will be removed from this playlist on Spotify.`,
+      run: async () => {
+        const why = await PlLink.takeOut({ id: item.sp, name: item.title }, x);
+        return why ? { ok: false, error: SpPageModel.notOut(why) } : { ok: true };
+      },
+      done: () => {
+        const now = lists.get(item.sp), songs = (now ? now.songs : []).filter((y) => y.id !== x.id);
+        if (now) { lists.set(item.sp, { ...now, songs }); if (now.whole) MainList.keep(item.sp, songs); }
+        if (!showing(item.sp) || !wrap.isConnected) return;
+        const gone = Motion.leaving(wrap);
+        draw($('view-detail').scrollTop);
+        gone();
+      },
+    });
+  }
+
+  // A song's row, with the same buttons and menu as YouTube Music's (songmenu.js: spotifySongEntries).
   function row(item, x, i) {
     const wrap = make('div', 'trackwrap'), b = make('button', 'track');
     b.type = 'button';
@@ -155,7 +189,16 @@ else window.SpPage = (() => {
     txt.append(make('span', 't1', x.title), make('span', 't2', ArtistNames.once(x.artist)));
     b.append(make('span', 'num', String(i + 1)), img, txt, make('span', 't2 album', x.album), make('span', 't2 len', x.dur ? fmt(x.dur) : ''));
     if (b.dataset.id && b.dataset.id === state.id) { b.classList.add('current'); Vis.markRow(b, true); }
-    wrap.append(b);
+    const song = { id: x.albumId ? `sp:${x.albumId}:${x.title}` : x.id, track: x.id, title: x.title, artist: x.artist, dur: x.dur, art: x.art };
+    const remove = () => askRemove(item, x, wrap);
+    const canRemove = () => SpPageModel.removable(spotifyHomeLists().find((p) => p.id === item.sp), lists.get(item.sp));
+    const entries = () => spotifySongEntries(song, canRemove() ? [{ label: 'Remove from this playlist', danger: true, run: remove }] : []);
+    attachEntries(b, entries);
+    const actions = make('div', 'rowacts');
+    actions.append(rowAction('Add to playlist', ADD_ICON, () => addSpotifySongToPlaylist(song)));
+    if (canRemove()) actions.append(rowAction('Remove from this playlist', REMOVE_ICON, remove));
+    actions.append(entriesButton(entries));
+    wrap.append(b, actions);
     return wrap;
   }
 
