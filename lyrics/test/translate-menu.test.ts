@@ -1,7 +1,7 @@
 /* The Translate button's menu, and "Translate again". Demo songs only. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LyricsEngine } from '../src/engine.ts';
+import { LyricsEngine, lengthText } from '../src/engine.ts';
 import { MemoryStorage } from '../src/cache.ts';
 import { fakeFetch, fakeResponse } from '../demo/fake-lrclib.ts';
 import { DEMO_SONGS } from '../demo/songs.ts';
@@ -59,6 +59,10 @@ test('menu: nothing to translate with, then one entry, then show or hide and tra
   assert.deepEqual(e.trChoices(), [{ id: 'hide', label: 'Show the original' }, { id: 'again', label: 'Translate again' }]);
   e.chooseTr('hide');
   assert.deepEqual(ids(e), ['show', 'again']);
+});
+
+test('a song length is rounded before it is written: never 2:60', () => {
+  assert.deepEqual([179.6, 180, 59.7, 61.2, 0, undefined].map(lengthText), ['3:00', '3:00', '1:00', '1:01', '', '']);
 });
 
 test('a saved translation shows again without asking, even with no key', async () => {

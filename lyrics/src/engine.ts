@@ -259,7 +259,8 @@ function mergeAnswer(lines: string[], starts: ((number | null)[] | null)[], ends
 }
 const clockOf = (t: number) => { const c = Math.max(0, Math.round(t * 100) / 100); return Math.floor(c / 60) + ':' + (c % 60).toFixed(2).padStart(5, '0'); };
 const OFFER_MAX = 10;
-const lengthText = (s: number | undefined) => (s && s > 0 ? Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0') : '');
+// (Rounded before it's split up: 179.6 s was "2:60".)
+export const lengthText = (s: number | undefined) => { const r = Math.round(s || 0); return s && s > 0 ? Math.floor(r / 60) + ':' + String(r % 60).padStart(2, '0') : ''; };
 // Tells apart the same upload timed by word and by line.
 export const choiceKeyOf = (r: LrcRecord) => String(r.id) + (hasWordTiming(r) ? ':w' : hasSynced(r) ? ':l' : ':p');
 // How far apart (seconds) the length of the song timed on telnes.de and of the one playing may be, when it was

@@ -1,5 +1,5 @@
 /* The lyrics view: scrolling lines, and the word fill with its soft edge (ported from the wallpaper). */
-import { LINE_LEAD, type LyricsEngine } from './engine.ts';
+import { LINE_LEAD, lengthText, type LyricsEngine } from './engine.ts';
 import { unisonCurator, unisonPage } from './unison.ts';
 import type { Item, Word } from './types.ts';
 import { candidates } from './match.ts';
@@ -605,12 +605,14 @@ export class LyricsView {
     };
   }
 
-  /** The Translate button: a small menu beside `near` (see report), or away with it when it's up.
+  /** The Translate button: a small menu beside `near` (see report), or away with it when it's up. With only one thing
+   *  to choose, as on a song not translated yet, that's done at once.
    *  `back` puts the focus on the button again, after a choice or Esc. */
   translate(near?: Box, back?: () => void): void {
     const open = this.translateMenuOpen(), list = this.engine.trChoices();
     this.closeMenu();
     if (open || !list.length) return;
+    if (list.length === 1) { this.engine.chooseTr(list[0].id); if (back) back(); return; }
     this.menu.replaceChildren(...list.map((c) => this.menuEntry(c.label, () => { this.engine.chooseTr(c.id); if (back) back(); })));
     this.menu.classList.add('trmenu');
     this.menuBack = back || null;
@@ -1053,7 +1055,7 @@ export class LyricsView {
     };
     const title = field('Title', d.trackName, 200), artist = field('Artist', d.artistName, 200), album = field('Album', d.albumName, 200);
     const n = d.plain.split('\n').filter((l) => l.trim()).length;
-    const len = d.duration > 0 ? Math.floor(d.duration / 60) + ':' + String(Math.round(d.duration % 60)).padStart(2, '0') : 'unknown';
+    const len = lengthText(d.duration) || 'unknown';
     // (Timed lyrics: the timing goes too unless it's turned off, the words then going alone.)
     const withTimes = document.createElement('input');
     withTimes.type = 'checkbox';

@@ -6997,7 +6997,10 @@ ${JSON.stringify(lines)}` }] }],
     return Math.floor(c / 60) + ":" + (c % 60).toFixed(2).padStart(5, "0");
   };
   var OFFER_MAX = 10;
-  var lengthText = (s) => s && s > 0 ? Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0") : "";
+  var lengthText = (s) => {
+    const r = Math.round(s || 0);
+    return s && s > 0 ? Math.floor(r / 60) + ":" + String(r % 60).padStart(2, "0") : "";
+  };
   var choiceKeyOf = (r) => String(r.id) + (hasWordTiming(r) ? ":w" : hasSynced(r) ? ":l" : ":p");
   var SHARED_LENGTH_S = 3;
   var SHARED_AGAIN_MS = 5 * 6e4;
@@ -10367,12 +10370,18 @@ ${JSON.stringify(lines)}` }] }],
         genius: { can: has && !!this.onGenius }
       };
     }
-    /** The Translate button: a small menu beside `near` (see report), or away with it when it's up.
+    /** The Translate button: a small menu beside `near` (see report), or away with it when it's up. With only one thing
+     *  to choose, as on a song not translated yet, that's done at once.
      *  `back` puts the focus on the button again, after a choice or Esc. */
     translate(near, back) {
       const open = this.translateMenuOpen(), list = this.engine.trChoices();
       this.closeMenu();
       if (open || !list.length) return;
+      if (list.length === 1) {
+        this.engine.chooseTr(list[0].id);
+        if (back) back();
+        return;
+      }
       this.menu.replaceChildren(...list.map((c) => this.menuEntry(c.label, () => {
         this.engine.chooseTr(c.id);
         if (back) back();
@@ -10878,7 +10887,7 @@ ${JSON.stringify(lines)}` }] }],
       };
       const title = field("Title", d.trackName, 200), artist = field("Artist", d.artistName, 200), album = field("Album", d.albumName, 200);
       const n = d.plain.split("\n").filter((l) => l.trim()).length;
-      const len = d.duration > 0 ? Math.floor(d.duration / 60) + ":" + String(Math.round(d.duration % 60)).padStart(2, "0") : "unknown";
+      const len = lengthText(d.duration) || "unknown";
       const withTimes = document.createElement("input");
       withTimes.type = "checkbox";
       withTimes.checked = d.timing !== "none";
