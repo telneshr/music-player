@@ -203,21 +203,15 @@ test("one of Spotify's comes from its card itself: nothing lies over a cover, an
     assert.ok(p.started.every((a) => a.frames.every((f) => !('opacity' in f))));
   }
 });
-test("the left bar's mark glides from page to page, one at a time, and is not left behind", () => {
-  const p = page(), bar = new p.El('bar'), [a, b, c] = ['nav', 'nav', 'list'].map((n) => new p.El(n)); bar.append(a, b, c);
-  Object.assign(bar, { getBoundingClientRect: () => ({ x: 0, y: 0, top: 0, bottom: 700, width: 88, height: 700 }) });
-  const go = (to) => { const lit = p.Motion.lit(); p.document.lit = to; p.Motion.glide(lit); };
-  const marks = () => bar.kids.filter((k) => k.className?.startsWith('navmark'));
-  go(a); assert.equal(marks().length, 0); // (nowhere to come from)
-  go(b); assert.equal(marks().length, 1);
-  go(c); assert.equal(marks().length, 1); // (on from where it is)
-  assert.equal(marks()[0].className, 'navmark ring');
-  go(null); assert.equal(marks().length, 0);
-  go(a); go(b);
-  for (const x of p.started) if (!x.over) x.finish();
-  assert.equal(marks().length, 0);
-  p.Motion.setOn(false); const n = p.started.length; go(a); go(b);
-  assert.equal(p.started.length, n);
+test("what marks the open page on the left bar fades in its place: nothing slides, and it's off with the animations", () => {
+  const css = read('styles.css'), app = read('app.js');
+  assert.match(css, /:is\(\.nav, \.raillist\)::after \{ opacity: 0; transition: opacity \.2s ease; \}\n:is\(\.nav, \.raillist\)\.on::after \{ opacity: 1; \}/);
+  assert.doesNotMatch(css + read('motion.js') + app, /navmark|Motion\.glide/);
+  const calm = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce) {\n  .ambient, .ambientveil'));
+  assert.match(calm.slice(0, calm.indexOf('\n}\n')), /\.nav::after, \.raillist::after \{ transition: none; \}/);
+  assert.match(read('motion.css'), /\.nomotion \*::after[^{]*\{[^}]*transition: none !important/);
+  // (A cover of Spotify's, 52 px wide, has the frame 2 px outside it.)
+  assert.match(css, /\.raillist::after \{[^}]*inset: -4px; border: 2px solid/);
 });
 test('the ring where a seek bar was let go is gone after a moment', () => {
   const p = page(), seek = new p.El('seek'), canvas = new p.El('canvas'); seek.append(canvas);

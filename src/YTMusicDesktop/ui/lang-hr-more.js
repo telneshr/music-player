@@ -451,6 +451,13 @@
     'Spotify picks the songs': 'Spotify bira pjesme',
     'Updates by itself': 'Ažurira se sama',
     'On both services': 'Na obje usluge',
+    'On YouTube Music and Spotify': 'Na YouTube Musicu i Spotifyju',
+    'Open the Spotify one': 'Otvori onu na Spotifyju',
+    'Open the YouTube Music one': 'Otvori onu na YouTube Musicu',
+    'Show this playlist on': 'Prikaži ovu playlistu na',
+    'Choose the playlists shown here': 'Odaberi playliste koje su ovdje',
+    'Playlists on the left bar': 'Playliste na lijevoj traci',
+    'Tick the ones you want there, from YouTube Music and from Spotify.': 'Označi one koje želiš tamo, s YouTube Musica i sa Spotifyja.',
     'Unpin from the left bar': 'Otkvači s lijeve trake',
     'Pin to the left bar': 'Prikvači na lijevu traku',
     'Hide in telnes': 'Sakrij u telnesu',
@@ -471,7 +478,7 @@
   });
   // (First of all: the older ones know "12 songs" too, without what follows it.)
   L.patterns.unshift(
-    [/^(\d+) songs?, on both services$/, (m, n) => songs(n) + ', na obje usluge'],
+    [/^([\s\S]+), on (YouTube Music and Spotify|YouTube Music|Spotify)$/, (m, name, on) => name + ', na ' + { 'YouTube Music': 'YouTube Musicu', Spotify: 'Spotifyju' }[on.split(' and ')[0]] + (on.includes(' and ') ? ' i Spotifyju' : '')],
     [/^(\d+) songs?(?:, (.+))?\.$/, (m, n, t) => songs(n) + (t ? ', ' + long(t) : '') + '.'],
     [/^Last played (.+)\.$/, (m, t) => 'Zadnji put slušano ' + when(t) + '.'],
     [/^Kept the same as “(.+)” on (Spotify|YouTube Music), (?:checked (.+)|not checked yet)$/, (m, name, s, t) => 'Usklađuje se s „' + name + '” na ' + (s === 'Spotify' ? 'Spotifyju' : 'YouTube Musicu') + ', ' + (t ? 'provjereno ' + when(t) : 'još nije provjereno')],

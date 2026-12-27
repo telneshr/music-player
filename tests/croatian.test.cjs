@@ -35,6 +35,17 @@ test('without internet it isn\'t Spotify that "isn\'t on"', () => {
   assert.equal(say(false), 'Spotify isn\'t on, so this song can\'t play.');
   for (const f of ['app.js', 'sppage.js']) assert.doesNotMatch(read(f), /offline\) \{ toast\('Spotify isn/);
 });
+test('what the left bar says has its Croatian', () => {
+  assert.equal(tr('Road, 2, on Spotify'), 'Road, 2, na Spotifyju');
+  assert.equal(tr('Road, on YouTube Music'), 'Road, na YouTube Musicu');
+  assert.equal(tr('Road, on YouTube Music and Spotify'), 'Road, na YouTube Musicu i Spotifyju');
+  const said = read('playlists.js') + read('index.html');
+  for (const s of ['Open the Spotify one', 'Open the YouTube Music one', 'Choose the playlists shown here', 'Playlists on the left bar', 'Show this playlist on', 'Tick the ones you want there, from YouTube Music and from Spotify.']) {
+    assert.ok(said.includes(s), s);
+    assert.notEqual(tr(s), s, s);
+  }
+  assert.notEqual(tr('On YouTube Music and Spotify'), 'On YouTube Music and Spotify');
+});
 test('counts of plays are whole in Croatian', () => {
   assert.equal(tr('· 5 plays · 12 min'), '· 5 slušanja · 12 min'); // (after the artist's name, a link of its own)
   assert.equal(tr('Artist · 1 play · under a minute').includes('play'), false);

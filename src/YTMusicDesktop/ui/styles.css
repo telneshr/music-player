@@ -51,10 +51,13 @@ body[data-playing=cards]:not(.biglyrics) .npl::-webkit-scrollbar-thumb { border-
 .nav { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; width: 72px; height: 64px; border-radius: 16px; font-size: 12px; font-weight: 600; color: var(--muted); flex: none; }
 .nav:hover { background: var(--hover); }
 .nav.on, .nav.on:hover { background: none; color: var(--accent); }
-/* (What marks the page shown is drawn apart, behind the buttons, so it can glide from one to the next: Motion.glide.) */
+/* What marks the page shown fades out on the button left and in on the new one, each in its place. (It slid from one to
+   the next, up and down the bar, which was restless. 2026-12-27) */
 .nav, .raillist { position: relative; }
-.nav.on::after, .navmark { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 16px; background: var(--hover-2); }
-.raillist.on::after, .navmark.ring { content: ''; position: absolute; inset: -4px; border: 2px solid var(--accent); border-radius: 14px; background: none; pointer-events: none; }
+.nav::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 16px; background: var(--hover-2); }
+.raillist::after { content: ''; position: absolute; inset: -4px; border: 2px solid var(--accent); border-radius: 14px; pointer-events: none; }
+:is(.nav, .raillist)::after { opacity: 0; transition: opacity .2s ease; }
+:is(.nav, .raillist).on::after { opacity: 1; }
 /* Your playlists, as covers under their button. A long list scrolls inside the bar. Its 8 px above and
    below leave room for the open one's ring (4 px), also while a cover grows under the mouse: with 4 px,
    the list cut the ring's top off. */
@@ -1120,7 +1123,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   .choicelist:popover-open { animation: none; }
   .app, .nav.on .ic, [data-iplay], [data-ipause], .menu, .editor[open], .editor[open]::backdrop, .statbar, .addrow .t2 .ic { animation: none; }
   .ib, .btn, .chip, .tab, .pb, input[data-volume]::-webkit-slider-thumb { transition: none; }
-  .nav, .row, .track, .addrow, .menuitem, .btn, .ib, .pb, .chip, .tab, .barnow, .topresult, .stylepick, .themepick, .setnav button, .textbtn, .raillist, .homebtn, .back, .statslot, .wordlink, .tsyncflag, .rowacts, .hide, .cardart { transition: none; }
+  .nav, .row, .track, .addrow, .menuitem, .btn, .ib, .pb, .chip, .tab, .barnow, .topresult, .stylepick, .themepick, .setnav button, .textbtn, .raillist, .homebtn, .back, .statslot, .wordlink, .tsyncflag, .rowacts, .hide, .cardart, .nav::after, .raillist::after { transition: none; }
   .card:hover .cardart, .pb:hover, .raillist:hover, .ib:active, .btn:active, .chip:active, .tab:active, .back:active, .homebtn:active, .pb:active, .nav:active, .raillist:active { translate: none; scale: none; }
 }
 
