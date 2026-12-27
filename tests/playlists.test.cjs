@@ -337,6 +337,21 @@ test('from one half of a linked playlist to the other, in place', () => {
   assert.equal(p.context.visited.length, 0);
 });
 
+test('Home shows a linked pair once too, with both marks, and a click opens the half that songs play from', () => {
+  const crate = fs.readFileSync(path.join(__dirname, '../src/YTMusicDesktop/ui/crate.js'), 'utf8').replace(/\r\n/g, '\n');
+  const code = crate.slice(crate.indexOf('  function playlistEntries() {'), crate.indexOf('  function isPlayingFrom(e) {'));
+  const home = (twin) => {
+    const opened = [], list = vm.runInNewContext(`${code}; playlistEntries()`, {
+      CrateModel: { order: (l) => l }, isPlayingFrom: null, homeRecent: [], browseIdOf: (i) => i.id, isHidden: () => false, railItems: [{ id: 'VLold' }, { id: 'VLnew' }],
+      listEntry: (i) => ({ key: 'l:' + i.id, open: () => opened.push('l:' + i.id) }), spotifySongLists: () => [{ id: 'spo' }, { id: 'chill' }], spListEntry: (x) => ({ key: 'sp:' + x.id, spotify: true }),
+      Playlists: { twinOf: (k) => twin[k] || '', openPairOf: (k) => opened.push('pair ' + k) },
+    });
+    list.filter((x) => x.open).forEach((x) => x.open());
+    return [[...list].map((x) => x.key + (x.pair ? ' both' : '')), opened];
+  };
+  assert.deepEqual(home({ 'l:VLnew': 'sp:spo', 'sp:spo': 'l:VLnew' }), [['l:VLold', 'l:VLnew both', 'sp:chill'], ['l:VLold', 'pair l:VLnew']]);
+  assert.deepEqual(home({})[0], ['l:VLold', 'l:VLnew', 'sp:spo', 'sp:chill']);
+});
 test('the line under a playlist on both services is short enough to be read whole: its marks say the rest', () => {
   const p = twins();
   p.P.render();

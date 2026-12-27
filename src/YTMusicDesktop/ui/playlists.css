@@ -47,7 +47,8 @@ button.pick:hover { background: var(--hover); }
 .libsub { display: flex; align-items: center; gap: 5px; }
 .libsub > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .libsub :is(.ytlogo, .splogo) { width: 15px; height: 15px; }
-.libmark { flex: none; width: 15px; height: 15px; fill: currentColor; }
+.libsub > .libmark { flex: none; display: flex; }
+.libmark > svg { width: 15px; height: 15px; fill: currentColor; }
 #libDownloads { margin-top: 18px; }
 #libHidden { margin-top: 22px; }
 

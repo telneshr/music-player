@@ -232,8 +232,9 @@ else window.Playlists = (() => {
     const text = make('span', '', counted || (e.item && e.item.subtitle) || '');
     if (counted) text.dataset.tr = ''; // (the app's words; else it's YouTube's own line)
     sub.append(text);
-    if (e.downloaded) { const d = svgIcon('downloaded'); d.classList.add('libmark'); sub.append(d); }
-    if (e.kind === 'sp' && isPinned(e.key, pair ? e.twin : '')) { const p = svgIcon('pin'); p.classList.add('libmark'); sub.append(p); }
+    const mark = (icon, says) => { const m = make('span', 'libmark'); m.title = says; m.setAttribute('role', 'img'); m.setAttribute('aria-label', says); m.append(svgIcon(icon)); sub.append(m); };
+    if (e.downloaded) mark('downloaded', 'Downloaded');
+    if (e.kind === 'sp' && isPinned(e.key, pair ? e.twin : '')) mark('pin', 'On the left bar');
     return sub;
   }
   const isSpotifyPicture = (e) => CrateModel.spotifyArt(e.art);
@@ -253,6 +254,7 @@ else window.Playlists = (() => {
   const spListOf = (key) => spotifyHomeLists().find((p) => 'sp:' + p.id === key), ytItemOf = (key) => railItems.find((i) => 'l:' + browseIdOf(i) === key);
   function openTwin(e) { const twin = twinOf(e.key); if (twin.startsWith('sp:')) SpPage.open(spListOf(twin)); else if (twin) openItem(ytItemOf(twin)); }
   const openPair = (e) => (both(e) && (e.kind === 'sp') !== spotifyGoesFirst() ? openTwin(e) : e.open());
+  const openPairOf = (key) => { const e = everything().find((x) => x.key === key); if (e) openPair(e); };
 
   function menuOf(e) {
     if (e.kind === 'yt') return [...listEntries(e.item), ...(both(e) ? [{ label: 'Open the Spotify one', run: () => openTwin(e) }] : []), '-', pinEntry(e.key), hideEntry(e.item)];
@@ -634,7 +636,7 @@ else window.Playlists = (() => {
   }
 
   return {
-    render, marks, shown, took, fresh, drawBar, markBar, onState, onFromSpotify, noteHeard, forget, albumCard, rename, markPage, says, hiddenChanged,
+    render, marks, twinOf, openPairOf, shown, took, fresh, drawBar, markBar, onState, onFromSpotify, noteHeard, forget, albumCard, rename, markPage, says, hiddenChanged,
     comingBack() { back = true; },
   };
 })();

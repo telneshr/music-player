@@ -459,6 +459,7 @@
     'Open the YouTube Music one': 'Otvori onu na YouTube Musicu',
     'Show this playlist on': 'Prikaži ovu playlistu na',
     'Choose the playlists shown here': 'Odaberi playliste koje su ovdje',
+    'On the left bar': 'Na lijevoj traci',
     'Playlists on the left bar': 'Playliste na lijevoj traci',
     'Tick the ones you want there, from YouTube Music and from Spotify.': 'Označi one koje želiš tamo, s YouTube Musica i sa Spotifyja.',
     'Unpin from the left bar': 'Otkvači s lijeve trake',

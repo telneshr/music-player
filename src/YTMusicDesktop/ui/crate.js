@@ -241,8 +241,11 @@ const Crate = typeof document === 'undefined' ? null : (() => {
 
   function playlistEntries() {
     const mixes = typeof Mixes !== 'undefined' ? Mixes.shown().map(mixEntry) : [];
-    const lists = railItems.filter((i) => !isHidden(i)).map(listEntry);
-    return CrateModel.order([...mixes, ...lists, ...spotifySongLists().map(spListEntry)], isPlayingFrom, homeRecent.map((i) => 'l:' + browseIdOf(i)));
+    // (A linked pair is one playlist here too, as on the Playlists page: the YouTube Music one, which opens the half that
+    // songs play from.)
+    const lists = railItems.filter((i) => !isHidden(i)).map(listEntry).map((e) => (Playlists.twinOf(e.key) ? { ...e, pair: true, open: () => Playlists.openPairOf(e.key) } : e));
+    const others = spotifySongLists().map(spListEntry).filter((e) => !Playlists.twinOf(e.key));
+    return CrateModel.order([...mixes, ...lists, ...others], isPlayingFrom, homeRecent.map((i) => 'l:' + browseIdOf(i)));
   }
   function isPlayingFrom(e) {
     if (!state.title || resuming) return false;
@@ -835,7 +838,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     // (Whose playlist it is, by the services' small marks, as on the Playlists page.)
     const t2 = make('span', 't2 libsub'), said = make('span', '', on ? 'Playing from here' : lineOf(e));
     said.dataset.tr = '';
-    t2.append(...Playlists.marks(e.mix ? ['yt', 'sp'] : e.spotify ? ['sp'] : ['yt']), said);
+    t2.append(...Playlists.marks(e.mix || e.pair ? ['yt', 'sp'] : e.spotify ? ['sp'] : ['yt']), said);
     name.append(t1, t2);
     if (on) Vis.markRow(name, true);
     b.append(art, name);
@@ -877,7 +880,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const on = list.find(isPlayingFrom);
     playingKey = on ? on.key : '';
     const now = [across.n, tilesAll, how, offline, lastStateSeen.signedIn, Welcome.missing(), playingKey,
-      list.map((e) => e.key + e.title + lineOf(e) + artOf(e) + drawn(e)).join(',')].join('|');
+      list.map((e) => e.key + e.title + lineOf(e) + artOf(e) + drawn(e) + !!e.pair).join(',')].join('|');
     if (now === tilesSig && tiles) return tiles;
     tilesSig = now;
     let more = null;

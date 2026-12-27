@@ -120,6 +120,7 @@ async function page({ choice = { key: 'yt:PLmain', name: 'Main' }, saved = {}, l
   const element = () => ({ checked: false, value: '', textContent: '', children: [], handlers: {}, append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; }, addEventListener(t, fn) { this.handlers[t] = fn; } });
   const data = { mainList: choice, ...saved };
   const context = vm.createContext({
+    Downloads: { songsIn: (s) => parseInt((/(\d+) (?:tracks|songs)/.exec(s || '') || [])[1] || '0', 10) }, I18N: { tr: (s) => s }, songsText: (n) => `${n} songs`,
     console, Date, module: undefined, document: { hidden: false },
     $: (id) => (elements[id] = elements[id] || element()), make: element, setText: (e, t) => { e.textContent = t; },
     stored: (k, d) => (k in data ? data[k] : d), store: (k, v) => { data[k] = v; }, testCopy: false,
@@ -352,4 +353,11 @@ test('a click asks for the main playlist again at most, and picking one is kept 
   box.value = '';
   box.handlers.change();
   assert.equal(p.data.mainList, null);
+});
+
+test('two playlists of one name are told apart by how many songs they have', async () => {
+  const mix = (id, name, n) => ({ id, name, songs: Array.from({ length: n }, () => ({})) }), p = await page({ mixes: [mix('a', 'All', 466), mix('b', 'All', 480), mix('c', 'Chill', 32)] });
+  p.context.make = (tag, cls, text) => ({ text, children: [], append(...c) { this.children.push(...c); } });
+  p.L.showSetting();
+  assert.deepEqual(p.context.$('mainList').children.at(-1).children.map((o) => o.text), ['All (466 songs)', 'All (480 songs)', 'Chill']);
 });

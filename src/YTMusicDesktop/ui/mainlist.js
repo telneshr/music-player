@@ -397,11 +397,11 @@ else window.MainList = (() => {
   // ---------- the setting ----------
   const box = $('mainList');
   function options() {
-    const yt = ytShown().filter((i) => browseIdOf(i) !== 'VLSE').map((i) => ['yt:' + bare(browseIdOf(i)), i.title]);
+    const yt = ytShown().filter((i) => browseIdOf(i) !== 'VLSE').map((i) => ['yt:' + bare(browseIdOf(i)), i.title, Downloads.songsIn(i.subtitle)]);
     const groups = [
       ['YouTube Music', yt],
-      ['Spotify', spOn() ? spOthers().map((p) => ['sp:' + p.id, p.name]) : []],
-      ['Mixed playlists', Mixes.list().map((m) => ['mix:' + m.id, m.name])],
+      ['Spotify', spOn() ? spOthers().map((p) => ['sp:' + p.id, p.name, p.count]) : []],
+      ['Mixed playlists', Mixes.list().map((m) => ['mix:' + m.id, m.name, m.songs.length])],
     ].filter(([, list]) => list.length);
     // (The one picked stays in the list, though its playlists aren't here yet, or Spotify is off.)
     if (choice && !groups.some(([, list]) => list.some(([key]) => key === choice.key))) groups.unshift(['Picked before', [[choice.key, choice.name]]]);
@@ -418,7 +418,9 @@ else window.MainList = (() => {
       box.replaceChildren(off, ...groups.map(([label, list]) => {
         const g = make('optgroup');
         g.label = label;
-        g.append(...list.map(([key, name]) => { const o = make('option', '', name); o.value = key; return o; }));
+        // (Two of one name are told apart by how many songs they have.)
+        const again = (name) => list.filter((x) => x[1] === name).length > 1;
+        g.append(...list.map(([key, name, count]) => { const o = make('option', '', again(name) && count ? `${name} (${I18N.tr(songsText(count))})` : name); o.value = key; return o; }));
         return g;
       }));
     }
