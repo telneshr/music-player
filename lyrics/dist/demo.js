@@ -10696,7 +10696,7 @@ ${JSON.stringify(lines)}` }] }],
       this.menu.style.left = left ? Math.max(8, r.left) + "px" : "auto";
       this.menu.style.right = left ? "auto" : Math.max(8, innerWidth - r.right) + "px";
       this.menu.style.bottom = Math.max(8, innerHeight - r.top + 8) + "px";
-      this.menu.classList.toggle("from-left", left);
+      this.menu.style.maxHeight = Math.max(0, r.top - 16) + "px";
     }
     // (Opened by itself once "Search again" has every answer, and again after each pick.)
     openChoices() {
@@ -10731,8 +10731,9 @@ ${JSON.stringify(lines)}` }] }],
         b.setAttribute("role", "menuitemradio");
         b.setAttribute("aria-checked", String(ch.current));
         b.title = [ch.source, ch.detail, ch.length].filter(Boolean).join(" · ");
-        b.append(el("span", "dot"), this.sourceIcon(ch.source, "", "sm-ic"), el("b", "", ch.source), el("i", "", ch.detail));
+        b.append(this.sourceIcon(ch.source, "", "sm-ic"), el("b", "", ch.source), el("i", "", ch.detail));
         if (ch.length) b.append(el("span", "sm-len", ch.length));
+        b.insertAdjacentHTML("beforeend", '<svg class="sm-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>');
         listBox.append(b);
       }
       if (e.gathering) listBox.append(el("div", "sm-wait", list ? "Still asking the other sources…" : "Asking every source…"));
@@ -11940,9 +11941,9 @@ ${JSON.stringify(lines)}` }] }],
       return s;
     }
     closeMenu() {
-      this.menu.classList.remove("lmenu-panel", "again", "srcmenu", "from-left", "trmenu");
+      this.menu.classList.remove("lmenu-panel", "again", "srcmenu", "trmenu");
       this.menuBack = null;
-      this.menu.style.right = this.menu.style.bottom = "";
+      this.menu.style.right = this.menu.style.bottom = this.menu.style.maxHeight = "";
       const logo = this.credit.querySelector(".srclogo");
       if (logo) {
         logo.classList.remove("open");

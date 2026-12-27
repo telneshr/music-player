@@ -128,104 +128,87 @@ html.big .lbtns { bottom: 112px; right: 34px; }
 }
 .w.glow, .wg.glow { filter: drop-shadow(0 0 .2em color-mix(in srgb, var(--fill, #fff) calc(var(--g, 0) * 80%), transparent)); }
 /* Who the lyrics are from, under the last line. */
-/* Where the lyrics come from, as the lyrics wallpaper has it: the source's icon and name (Material 3:
-   hover and press lay a thin sheet of white over it, and a pressed one turns a little squarer), and a
-   click opens a small menu above it (.lmenu.srcmenu). */
-@property --sl { syntax: '<number>'; inherits: false; initial-value: 0; }
+/* Where the lyrics come from: the source's icon and name, always in the corner. A click opens a small menu
+   above it (.lmenu.srcmenu), drawn as the other small menus are (.lmenu, .lmenu-item). */
 .credit { position: absolute; right: 10px; bottom: 8px; z-index: 2; max-width: calc(100% - 20px); font-size: 14px; }
 .credit:not([hidden]) { display: flex; }
 html.big .credit { bottom: 106px; left: 28px; right: auto; max-width: calc(100% - 280px); font-size: 16px; transition: bottom .3s var(--ease); } /* the icons have the right-hand corner there */
 html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its place */
 .choosing .credit { display: none; }
 .srclogo {
-  cursor: pointer; font: 700 1em var(--font); letter-spacing: .01em; color: rgba(255, 255, 255, .72);
-  display: inline-flex; align-items: center; gap: .45em; min-width: 0; padding: .32em .4em .32em .5em; border: 0; border-radius: .8em; background: none; white-space: nowrap;
-  box-shadow: inset 0 0 0 100px rgb(255 255 255 / var(--sl));
-  transition: color .15s cubic-bezier(.31, .94, .34, 1), --sl .15s cubic-bezier(.31, .94, .34, 1), border-radius .35s cubic-bezier(.42, 1.67, .21, .9);
+  cursor: pointer; font: 600 1em var(--font); color: rgba(255, 255, 255, .72);
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; padding: 0 8px; border: 0; border-radius: 10px; background: none; white-space: nowrap;
+  transition: color .12s ease, background-color .12s ease;
 }
-.srclogo:hover, .srclogo.open { --sl: .08; color: #fff; }
-.srclogo:active { --sl: .1; border-radius: .45em; }
+.srclogo:hover, .srclogo.open { background: rgba(255, 255, 255, .07); color: #fff; }
+.srclogo:active { background: rgba(255, 255, 255, .11); }
 .srclogo:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: 2px; }
-.sl-icon { flex: none; width: 1.75em; height: 1.75em; margin-block: -.2em; border-radius: .38em; object-fit: contain; display: block; }
+.sl-icon { flex: none; width: 1.43em; height: 1.43em; border-radius: 5px; object-fit: contain; display: block; }
 .sl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.srclogo svg { flex: none; width: 1.25em; height: 1.25em; fill: currentColor; opacity: .65; transition: rotate .35s cubic-bezier(.42, 1.67, .21, .9); }
+.srclogo svg { flex: none; width: 18px; height: 18px; margin-left: -2px; fill: currentColor; opacity: .65; transition: rotate .16s cubic-bezier(.22, .8, .24, 1); }
 .srclogo.open svg { rotate: 180deg; }
+/* The menu: the credit on top, the list scrolling under it, the site and the two other menus at the foot.
+   No higher than the room above the icon and name (placeSourceMenu). */
 .lmenu.srcmenu {
-  font-size: 14px; display: flex; flex-direction: column; align-items: stretch; gap: .55em;
-  padding: .85em .55em .55em; border-radius: 1.1em; width: max-content; min-width: 16em; max-width: min(calc(100vw - 32px), 32em); text-align: left;
-  background: rgba(20, 20, 24, .9); border: 1px solid rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .78);
-  box-shadow: 0 .5em 1.6em rgba(0, 0, 0, .45); transform-origin: bottom right; overflow: hidden;
-  animation: sm-in .35s cubic-bezier(.42, 1.67, .21, .9), sm-fade .15s cubic-bezier(.31, .94, .34, 1);
+  display: flex; flex-direction: column; width: max-content; min-width: min(280px, calc(100vw - 32px)); max-width: min(calc(100vw - 32px), 448px);
+  overflow: hidden; color: rgba(255, 255, 255, .66); font: 500 13px/1.4 var(--font); text-align: left;
 }
 .lmenu.srcmenu[hidden] { display: none; }
-.lmenu.srcmenu.from-left { transform-origin: bottom left; }
 .lmenu.srcmenu.again { animation: none; }
-@keyframes sm-in { from { scale: .94; translate: 0 6px; } }
-@keyframes sm-fade { from { opacity: 0; } }
-.sm-head { display: flex; align-items: center; gap: .6em; padding: 0 .5em .1em; }
-.sm-head-ic { flex: none; width: 1.9em; height: 1.9em; border-radius: .45em; object-fit: contain; }
-.sm-head-ic.drawn { display: grid; place-items: center; background: rgba(255, 255, 255, .08); }
-.sm-head-ic.drawn svg { width: 1.2em; height: 1.2em; }
-.sm-text { min-width: 0; font: 500 1em var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sm-text b { font-weight: 700; color: #fff; }
-.sm-link { all: unset; cursor: pointer; font-weight: 700; color: #fff; text-decoration: underline; text-underline-offset: 2px; }
-.sm-link:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: 2px; }
-/* Every source's lyrics for this song: the one shown has its radio filled; the pick stays for this song. */
-.sm-list { display: flex; flex-direction: column; gap: 2px; padding: .35em 0; max-height: min(45vh, 22em); overflow-y: auto; border-block: 1px solid rgba(255, 255, 255, .08); }
-.sm-ic { flex: none; width: 1.25em; height: 1.25em; border-radius: .3em; object-fit: contain; }
+.sm-head, .sm-row, .sm-site { flex: none; }
+.sm-head { display: flex; align-items: flex-start; gap: 12px; padding: 8px 12px 10px; }
+.sm-head-ic { flex: none; width: 18px; height: 18px; border-radius: 4px; object-fit: contain; }
+.sm-text { min-width: 0; overflow-wrap: anywhere; }
+.sm-text b { font-weight: 600; color: #fff; }
+.sm-link { all: unset; display: inline-block; max-width: 100%; vertical-align: bottom; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; font-weight: 600; color: #fff; text-decoration: underline rgba(255, 255, 255, .35) 1px; text-underline-offset: 3px; transition: text-decoration-color .12s ease; }
+.sm-link:hover { text-decoration-color: currentColor; }
+.sm-link:focus-visible { border-radius: 4px; outline: 2px solid var(--accent, #ffd23f); outline-offset: -1px; }
+/* Every source's lyrics for this song, in columns: icon, source, how they're timed, length, and a tick on the
+   one shown. The pick stays for this song.
+   (The first and last column hold the rows' 12 px of padding too.) */
+.sm-list {
+  flex: 0 1 auto; min-height: 36px; display: grid; grid-template-columns: 30px minmax(0, max-content) minmax(0, 1fr) max-content 28px; column-gap: 12px; align-content: start;
+  max-height: min(50vh, 350px); padding: 6px 0; overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid rgba(255, 255, 255, .08);
+}
+.sm-ic { width: 18px; height: 18px; border-radius: 4px; object-fit: contain; }
 .sm-ic.drawn, .sm-head-ic.drawn { color: rgba(255, 255, 255, .72); }
 .drawn svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.sm-len { flex: none; margin-left: auto; padding-left: .75em; color: rgba(255, 255, 255, .55); font-variant-numeric: tabular-nums; }
-.sm-wait { padding: .45em .6em; color: rgba(255, 255, 255, .55); font: 500 .93em var(--font); }
-.sm-site { max-width: 32em; line-height: 1.45; }
+.sm-len { grid-column: 4; text-align: right; font-variant-numeric: tabular-nums; }
+.sm-tick { grid-column: 5; width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
+.sm-wait { grid-column: 1 / -1; padding: 8px 12px; }
+.sm-site { max-width: 448px; border-bottom: 1px solid rgba(255, 255, 255, .08); }
 .smItem {
-  all: unset; cursor: pointer; display: flex; align-items: center; gap: .65em; padding: .5em .6em; border-radius: .7em; white-space: nowrap;
-  font: 500 1em var(--font);
-  box-shadow: inset 0 0 0 100px rgb(255 255 255 / var(--sl));
-  transition: --sl .15s cubic-bezier(.31, .94, .34, 1), border-radius .35s cubic-bezier(.42, 1.67, .21, .9), background .15s cubic-bezier(.31, .94, .34, 1);
+  all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center;
+  height: 36px; padding: 0 12px; border-radius: 10px; white-space: nowrap; transition: background-color .12s ease;
 }
-.smItem:hover { --sl: .08; }
-.smItem:active { --sl: .1; border-radius: .45em; }
+.smItem:hover { background: rgba(255, 255, 255, .07); }
+.smItem:active { background: rgba(255, 255, 255, .11); }
 .smItem:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: -2px; }
-.smItem .dot { flex: none; width: 1em; height: 1em; border-radius: 50%; box-sizing: border-box; border: 2px solid rgba(255, 255, 255, .5); }
-.smItem[aria-checked="true"] { background: rgba(255, 255, 255, .09); }
-.smItem[aria-checked="true"] .dot { border-color: var(--accent, #ffd23f); background: radial-gradient(circle, var(--accent, #ffd23f) 0 36%, transparent 40%); }
-.smItem b { flex: none; color: #fff; font-weight: 650; }
-.smItem i { min-width: 0; font-style: normal; color: rgba(255, 255, 255, .55); overflow: hidden; text-overflow: ellipsis; }
+.smItem[aria-checked="true"] { background: rgba(255, 255, 255, .05); }
+.smItem[aria-checked="true"]:hover { background: rgba(255, 255, 255, .1); }
+.smItem[aria-checked="true"] .sm-tick { visibility: visible; }
+.smItem b { min-width: 0; color: rgba(255, 255, 255, .92); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.smItem i { min-width: 0; font-style: normal; overflow: hidden; text-overflow: ellipsis; }
 .smItem.doubt i { color: #ff9a9a; }
-.sm-row { display: flex; align-items: center; gap: .5em; padding: 0 .15em; }
-.sm-btn {
-  cursor: pointer; font: 600 1em var(--font); color: rgba(255, 255, 255, .82);
-  display: inline-flex; align-items: center; padding: .35em .85em; border-radius: 1.2em;
-  background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .1);
-  box-shadow: inset 0 0 0 100px rgb(255 255 255 / var(--sl));
-  transition: background .25s cubic-bezier(.31, .94, .34, 1), --sl .15s cubic-bezier(.31, .94, .34, 1), border-radius .35s cubic-bezier(.42, 1.67, .21, .9);
-}
-.sm-btn:hover { --sl: .08; }
-.sm-btn:active { --sl: .1; border-radius: .6em; }
-.sm-btn:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: 2px; }
-.sm-btn:disabled { cursor: default; opacity: .5; --sl: 0; }
-.sm-btn svg { width: 1.1em; height: 1.1em; margin-right: .45em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .7; }
-/* The lyrics and the word timing: round icon buttons at the end of the row. */
+/* The foot: the source's site, then the lyrics and the word timing (each opens its own menu). */
+.sm-row { display: flex; align-items: center; gap: 4px; padding-top: 6px; }
 .sm-gap { flex: 1; }
-.sm-icbtn {
-  cursor: pointer; flex: none; display: grid; place-items: center; width: 2.25em; height: 2.25em; padding: 0; border-radius: 50%;
-  color: rgba(255, 255, 255, .82); background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .1);
-  box-shadow: inset 0 0 0 100px rgb(255 255 255 / var(--sl));
-  transition: --sl .15s cubic-bezier(.31, .94, .34, 1);
+.sm-btn, .sm-icbtn {
+  cursor: pointer; flex: none; display: flex; align-items: center; justify-content: center; height: 36px; border: 0; border-radius: 10px; background: none;
+  color: rgba(255, 255, 255, .72); font: 600 13px var(--font); transition: color .12s ease, background-color .12s ease;
 }
-.sm-icbtn:hover { --sl: .08; }
-.sm-icbtn:active { --sl: .1; }
-.sm-icbtn:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: 2px; }
-.sm-icbtn:disabled { cursor: default; opacity: .5; --sl: 0; }
-.sm-icbtn.busy { opacity: .8; }
-.sm-icbtn svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.sm-icbtn.busy svg { animation: sm-spin 1s linear infinite; }
-@keyframes sm-spin { to { rotate: 360deg; } }
+.sm-btn { gap: 12px; padding: 0 12px; }
+.sm-icbtn { width: 36px; padding: 0; }
+.sm-btn:hover, .sm-icbtn:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+.sm-btn:active, .sm-icbtn:active { background: rgba(255, 255, 255, .11); }
+.sm-btn:focus-visible, .sm-icbtn:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: -2px; }
+.sm-btn:disabled, .sm-icbtn:disabled { cursor: default; opacity: .5; background: none; }
+.sm-btn svg, .sm-icbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sm-icbtn.busy svg { animation: sm-busy 1.4s ease-in-out infinite; }
+@keyframes sm-busy { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) {
-  .srclogo, .smItem, .sm-btn, .sm-icbtn, .srclogo svg { transition: none; }
-  .sm-icbtn.busy svg { animation: none; }
-  .lmenu.srcmenu { animation: none; }
+  .srclogo, .srclogo svg, .smItem, .sm-link, .sm-btn, .sm-icbtn { transition: none; }
+  .sm-icbtn.busy svg { animation: none; opacity: .5; }
 }
 /* Background vocals (in parentheses): no word highlight, a little quieter. */
 .line .bgv { display: inline-block; opacity: .55; font-size: .86em; }
