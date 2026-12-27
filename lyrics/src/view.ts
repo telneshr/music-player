@@ -900,7 +900,7 @@ export class LyricsView {
     this.menu.style.left = left ? Math.max(8, r.left) + 'px' : 'auto';
     this.menu.style.right = left ? 'auto' : Math.max(8, innerWidth - r.right) + 'px';
     this.menu.style.bottom = Math.max(8, innerHeight - r.top + 8) + 'px';
-    this.menu.classList.toggle('from-left', left);
+    this.menu.style.maxHeight = Math.max(0, r.top - 16) + 'px'; // (its list scrolls sooner in a low window)
   }
 
   // (Opened by itself once "Search again" has every answer, and again after each pick.)
@@ -928,7 +928,7 @@ export class LyricsView {
     text.title = info.text.map((t) => (typeof t === 'string' ? t : t.textContent)).join('');
     head.append(text);
     const parts: HTMLElement[] = [head];
-    // Every lyrics found: the one shown has its radio filled; a pick stays for this song.
+    // Every lyrics found: the one shown has a tick; a pick stays for this song.
     const list = e.choices;
     const listBox = el('div', 'sm-list');
     listBox.setAttribute('role', 'group');
@@ -938,8 +938,9 @@ export class LyricsView {
       b.setAttribute('role', 'menuitemradio');
       b.setAttribute('aria-checked', String(ch.current));
       b.title = [ch.source, ch.detail, ch.length].filter(Boolean).join(' · ');
-      b.append(el('span', 'dot'), this.sourceIcon(ch.source, '', 'sm-ic'), el('b', '', ch.source), el('i', '', ch.detail));
+      b.append(this.sourceIcon(ch.source, '', 'sm-ic'), el('b', '', ch.source), el('i', '', ch.detail));
       if (ch.length) b.append(el('span', 'sm-len', ch.length));
+      b.insertAdjacentHTML('beforeend', '<svg class="sm-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>');
       listBox.append(b);
     }
     if (e.gathering) listBox.append(el('div', 'sm-wait', list ? 'Still asking the other sources…' : 'Asking every source…'));
@@ -2032,9 +2033,9 @@ export class LyricsView {
 
   private closeMenu() {
     // (The lyrics' choice is a panel in a fixed place; the other menus open where they're asked for.)
-    this.menu.classList.remove('lmenu-panel', 'again', 'srcmenu', 'from-left', 'trmenu');
+    this.menu.classList.remove('lmenu-panel', 'again', 'srcmenu', 'trmenu');
     this.menuBack = null;
-    this.menu.style.right = this.menu.style.bottom = '';
+    this.menu.style.right = this.menu.style.bottom = this.menu.style.maxHeight = '';
     const logo = this.credit.querySelector('.srclogo');
     if (logo) { logo.classList.remove('open'); logo.setAttribute('aria-expanded', 'false'); }
     if (this.menu.hidden) return;
