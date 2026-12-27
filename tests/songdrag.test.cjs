@@ -23,23 +23,31 @@ test('a dragged song goes before the song it was let go above, wherever that is 
   assert.equal(place({ next: false }, ids, 1), 5, 'Add to queue as before');
 });
 
-function menuPage({ source, twin = null, failed = false }) {
-  const p = { said: [], acts: [], spotify: [], state: { source }, twinSearchFailed: failed, fmt: String, QUEUE_ANSWER_LIMIT_MS: 1000,
+function menuPage({ source, twin = null, failed = false, holds = false, elsewhere = false }) {
+  const p = { said: [], acts: [], spotify: [], state: { source }, spotifyHolds: () => holds, twinSearchFailed: failed, fmt: String, QUEUE_ANSWER_LIMIT_MS: 1000,
     setTimeout: () => 0, youTubeTwin: async (s) => { p.asked = s; return twin; }, act: async (q) => { p.acts.push(q); return { ok: true }; },
-    toast: (t) => p.said.push(t), addToSpotifyQueue: (item, next) => p.spotify.push([item, next]) };
+    toast: (t) => p.said.push(t), addToSpotifyQueue: async (item, next) => { p.spotify.push([item, next]); return !elsewhere; } };
   vm.createContext(p);
-  vm.runInContext(cut(read('ui/songmenu.js'), 'async function addToQueue(', 'const spotifySongEntries') .replace(/const spotifySongEntries$/, ''), p);
+  vm.runInContext(cut(read('ui/songmenu.js'), 'const queueOnSpotify', 'const spotifySongEntries') .replace(/const spotifySongEntries$/, ''), p);
   return p;
 }
 const SONG = { id: 'sp:0123456789012345678901:Dark Horse', title: 'Dark Horse', artist: 'Katy Perry, Juicy J', dur: 215 };
 
 test('a Spotify song goes in Spotify\'s queue while Spotify plays', async () => {
   const p = menuPage({ source: 'spotify' });
-  await p.addSpotifySong(SONG, true);
+  assert.equal(await p.addSpotifySong(SONG, true), true);
+  assert.equal(await menuPage({ source: 'spotify', elsewhere: true }).addSpotifySong(SONG, true), false, 'its place in Up next closes again');
   assert.equal(p.acts.length, 0);
   assert.equal(p.spotify[0][0].title, 'Dark Horse');
   assert.equal(p.spotify[0][0].artists[0].name, 'Katy Perry, Juicy J');
   assert.equal(p.spotify[0][1], true);
+});
+test('after a restart, a Spotify song waiting there means Up next is Spotify\'s: nothing goes to YouTube Music', async () => {
+  const p = menuPage({ source: 'youtube', holds: true, twin: { id: 'abcdefghijk' } });
+  await p.addSpotifySong(SONG, false);
+  assert.equal(await p.addToQueue({ videoId: 'abcdefghijk' }, false, 'Dark Horse', { id: 'abcdefghijk', title: 'Dark Horse' }), true);
+  assert.equal(p.acts.length, 0);
+  assert.equal(p.spotify.length, 2);
 });
 test('otherwise its twin goes in YouTube Music\'s, in its place', async () => {
   const p = menuPage({ source: 'youtube', twin: { id: 'abcdefghijk', title: 'Dark Horse' } });
@@ -55,6 +63,43 @@ test('no twin, and no answer, are said apart', async () => {
   assert.match(silent.said.at(-1), /YouTube didn't answer/);
 });
 
+// Up next's own part: taking songs out of Spotify's queue (ui/app.js).
+function removing() {
+  const p = { sent: [], said: [], drawn: 0, queueNow: [], queueDragging: null, queueWaiting: null, autoNow: {}, takeRowOut() {}, setTimeout: () => 1, clearTimeout() {},
+    send: (cmd, v, id) => p.sent.push([cmd, JSON.parse(id)]), toast: (t) => p.said.push(t), applyQueue: () => p.drawn++ };
+  vm.createContext(p);
+  const code = read('ui/app.js'), a = code.indexOf('const SPOTIFY_REMOVE_LIMIT_MS'), b = code.indexOf('// Position reports can arrive slowly', a);
+  assert.ok(a > 0 && b > a);
+  vm.runInContext(code.slice(a, b), p);
+  return p;
+}
+const row = (index, title) => ({ index, id: `spq:${index}:${title}` });
+test('several songs taken out of Spotify\'s queue quickly go one at a time, each from where it is by then', () => {
+  const p = removing();
+  p.removeFromSpotifyQueue(row(2, 'B'));
+  p.removeFromSpotifyQueue(row(4, 'D: live'));
+  p.removeFromSpotifyQueue(row(1, 'A'));
+  assert.deepEqual(p.sent, [['spotifyUnqueue', row(2, 'B')]]);
+  p.spotifyUnqueued(true, '');
+  assert.deepEqual(p.sent[1][1], row(3, 'D: live'));
+  p.spotifyUnqueued(true, '');
+  assert.deepEqual(p.sent[2][1], row(1, 'A'));
+  p.spotifyUnqueued(true, '');
+  assert.equal(p.sent.length, 3);
+  assert.equal(p.said.length, 0);
+});
+test('one that Spotify doesn\'t take out comes back, and says so', () => {
+  const p = removing();
+  p.removeFromSpotifyQueue(row(1, 'A'));
+  p.removeFromSpotifyQueue(row(2, 'B'));
+  p.spotifyUnqueued(false, 'notFound');
+  assert.equal(p.drawn, 1);
+  assert.deepEqual(p.said, ['Could not remove this song.']);
+  assert.equal(p.sent.length, 1);
+  p.spotifyUnqueued(true, ''); // (a late answer)
+  assert.equal(p.sent.length, 1);
+});
+
 test('its new words have their Croatian', () => {
   const w = {}; w.window = w;
   const c = vm.createContext({ window: w, document: { documentElement: {}, addEventListener() {} }, MutationObserver: class { observe() {} takeRecords() { return []; } } });
@@ -62,5 +107,5 @@ test('its new words have their Croatian', () => {
   vm.runInContext(read('ui/i18n.js'), c);
   const I18N = w.I18N || vm.runInContext('I18N', c);
   I18N.setLang('hr');
-  for (const s of ['Hold it over Playing to open Up next', 'Dark Horse isn\'t on YouTube Music, so it can\'t go in this queue.']) assert.notEqual(I18N.tr(s), s, s);
+  for (const s of ['Spotify adds it here', 'Remove from queue', 'Could not remove this song.', 'Spotify is playing on another device, so its queue can\'t be changed here.', 'Hold it over Playing to open Up next', 'Dark Horse isn\'t on YouTube Music, so it can\'t go in this queue.']) assert.notEqual(I18N.tr(s), s, s);
 });

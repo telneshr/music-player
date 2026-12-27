@@ -149,6 +149,7 @@ public partial class MainWindow
         }
         if (type == "found") { SpotifyFound(root); return; }
         if (type == "queued") { SpotifyQueued(root); return; }
+        if (type == "unqueued") { SpotifyUnqueued(root); return; }
         if (type == "savedIn") { SpotifySavedInAnswer(root); return; }
         if (type is "plLists" or "plRead" or "plChange") { SpPageAnswer(type, root); return; }
         if (type == "queue")
@@ -427,6 +428,35 @@ public partial class MainWindow
         var why = root.TryGetProperty("why", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() ?? "" : "";
         var id = root.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.String ? i.GetString() ?? "" : "";
         TellQueued(id.Length <= 40 ? id : "", ok, Array.IndexOf(QueuedWhy, why) >= 0 ? why : "notFound");
+    }
+
+    /// <summary>The interface asks to take a song out of Spotify's queue: its place in the list and its id there (place and title).</summary>
+    void UnqueueOnSpotify(string? ask)
+    {
+        int index = 0;
+        string id = "";
+        try
+        {
+            using var doc = JsonDocument.Parse(ask ?? "{}");
+            if (doc.RootElement.TryGetProperty("index", out var i) && i.TryGetInt32(out var n)) index = n;
+            if (doc.RootElement.TryGetProperty("id", out var v) && v.ValueKind == JsonValueKind.String) id = v.GetString() ?? "";
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { }
+        if (index is < 1 or > 200 || id.Length is 0 or > 320 || !spotifyOn || Spotify.CoreWebView2 == null) { TellUnqueued(false, "off"); return; }
+        Spotify.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { cmd = "unqueue", index, id }));
+    }
+
+    void SpotifyUnqueued(JsonElement root)
+    {
+        bool ok = root.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
+        var why = root.TryGetProperty("why", out var w) && w.ValueKind == JsonValueKind.String ? w.GetString() ?? "" : "";
+        TellUnqueued(ok, Array.IndexOf(QueuedWhy, why) >= 0 ? why : "notFound");
+    }
+
+    void TellUnqueued(bool ok, string why)
+    {
+        Log($"spotify queue {(ok ? "removed" : "not removed: " + why)}");
+        if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyUnqueued", ok, why }));
     }
 
     void TellQueued(string id, bool ok, string why)

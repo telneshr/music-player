@@ -735,16 +735,25 @@ img[src$="/sddefault.jpg"] { object-view-box: inset(12.5% 0); }
 
 /* ---------- up next: drag to reorder, remove with the X ---------- */
 .queuerow, .rowwrap { position: relative; border-radius: 10px; }
-.queuerow[draggable=true] { cursor: grab; }
+.queuerow.movable { cursor: grab; }
 .queuerow .ib, .rowwrap .ib { position: absolute; top: 50%; right: 8px; width: 36px; height: 36px; transform: translateY(-50%); opacity: 0; background: var(--raise); }
 .queuerow:hover .ib, .queuerow .ib:focus-visible, .rowwrap:hover .ib, .rowwrap .ib:focus-visible { opacity: 1; }
 .queuerow .ic, .rowwrap .ic { width: 16px; height: 16px; }
 .artistrow .thumb { border-radius: 50%; } /* (Top artists: people are round) */
 /* A row with an X keeps room for it, so it never covers the song's length. */
 .queuerow:has(> .ib) > .row, .rowwrap:has(> .ib) > .row { padding-right: 52px; }
-.queuerow.dragging { opacity: .4; }
+/* The place a carried song would go (drag.js): empty, as the song itself is under the mouse. */
+.queuerow[hidden] { display: none; }
+.queuerow.dragging { background: var(--hover); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .22); }
+.queuerow.dragging > :not(.slotnote) { visibility: hidden; }
+.slotnote { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--muted); }
+.dragcard { position: fixed; top: 0; left: 0; z-index: 40; display: flex; align-items: center; gap: 12px; width: 280px; padding: 8px 16px 8px 8px; border-radius: 10px; background: var(--raise); box-shadow: 0 16px 48px rgba(0, 0, 0, .55); pointer-events: none; }
+.dragcard .thumb { flex: none; }
+.dragcard .txt { min-width: 0; }
+.carrying, .carrying * { cursor: grabbing !important; user-select: none; }
+.carrying iframe { pointer-events: none; } /* (the mouse stays the page's over the lyrics) */
 /* A song from Search held over "Playing" or "Up next": it opens (songdrag.js). */
-.nav.dropon, .tab.dropon { color: var(--accent); background: var(--hover-2); }
+.nav.dropon, .tab.dropon:not(.on) { color: var(--text); background: var(--hover-2); }
 @media (prefers-reduced-motion: no-preference) {
   /* Paused, the cover settles a little smaller (motion.css). Independent of the new-song scale animation. */
   #view-playing :is(img, video).npart { transition: transform .32s var(--ease); }

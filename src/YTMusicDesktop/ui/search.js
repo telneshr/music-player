@@ -281,17 +281,15 @@ const Search = (() => {
     }, WAIT_MS);
   }
 
-  // The list stays while one of its rows is pressed or has its menu open, though the box loses the focus then.
+  // The list stays while one of its rows is pressed or has its menu open, and the box has the focus again after.
   let pressing = false, quiet = false;
   box.addEventListener('focus', () => { if (quiet) return; Mine.ready(); showDrop(); });
   box.addEventListener('input', typing);
   box.addEventListener('blur', () => { if (!pressing && !SongMenu.isOpen()) closeDrop(); });
-  // (A click in the list doesn't take the box's focus away. A song's row has to let the press through, or it couldn't
-  // be dragged: there the box gets its focus back when the button is let go.)
+  // (A click in the list doesn't take the box's focus away, which would close the list before the click lands.)
   drop.addEventListener('pointerdown', (e) => {
     pressing = true;
-    const row = e.target.closest('.sdrow');
-    if (!row || !row.draggable || e.target.closest('button')) e.preventDefault();
+    e.preventDefault();
     SongMenu.close();
   });
   window.addEventListener('pointerup', () => {
@@ -302,7 +300,7 @@ const Search = (() => {
     box.focus({ preventScroll: true });
     quiet = false;
   });
-  window.addEventListener('pointercancel', () => { pressing = false; }); // (a drag began: the row closes the list itself)
+  window.addEventListener('pointercancel', () => { pressing = false; });
   // Clicking into the box selects what's there, ready to type over it.
   let justFocused = false;
   box.addEventListener('focus', () => { justFocused = !quiet; });

@@ -887,6 +887,9 @@ public partial class MainWindow : Window
             case "spotifyQueue":
                 QueueOnSpotify(id);
                 return;
+            case "spotifyUnqueue":
+                UnqueueOnSpotify(id);
+                return;
             case "spotifyBack":
                 SpotifyBack(id);
                 return;

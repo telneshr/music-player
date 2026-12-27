@@ -77,11 +77,14 @@ function toast(message, stay) {
 // gives up by itself after 20 seconds; this limit is for a page that can't answer at all.
 // (`target.before`: where in the queue, for a song dragged there: songdrag.js. True when it was added.)
 const QUEUE_ANSWER_LIMIT_MS = 25000;
+// Whether Up next is Spotify's queue: while Spotify plays, and after a restart while a Spotify song waits there to be
+// continued. (Then telnes still counts as YouTube Music, whose empty queue would start the song at once, 2026-12-27.)
+const queueOnSpotify = () => state.source === 'spotify' || spotifyHolds();
 async function addToQueue(target, next, title, item) {
   // While Spotify plays, YouTube Music's queue would start the song there at once.
-  if (state.source === 'spotify') {
-    if (item) addToSpotifyQueue(item, next);
-    else toast(`Spotify is playing, so a whole playlist can't be added to its queue. Play it to switch to YouTube Music.`);
+  if (queueOnSpotify()) {
+    if (item) return addToSpotifyQueue(item, next);
+    toast(`Spotify is playing, so a whole playlist can't be added to its queue. Play it to switch to YouTube Music.`);
     return false;
   }
   toast(next ? `Adding to play next: ${title}` : `Adding to queue: ${title}`, true);
@@ -95,9 +98,8 @@ async function addToQueue(target, next, title, item) {
 // A song from Spotify ({ id, title, artist, dur }): in Spotify's own queue while Spotify plays, otherwise the same
 // song on YouTube Music, as that's whose queue it is.
 async function addSpotifySong(x, next, before) {
-  if (state.source === 'spotify') {
-    addToSpotifyQueue({ title: x.title, artists: [{ name: x.artist }], time: x.dur ? fmt(x.dur) : '' }, next);
-    return false;
+  if (queueOnSpotify()) {
+    return addToSpotifyQueue({ title: x.title, artists: [{ name: x.artist }], time: x.dur ? fmt(x.dur) : '' }, next);
   }
   toast(next ? `Adding to play next: ${x.title}` : `Adding to queue: ${x.title}`, true);
   const twin = await youTubeTwin({ source: 'spotify', id: x.id, title: x.title, artist: x.artist, dur: x.dur || 0 });

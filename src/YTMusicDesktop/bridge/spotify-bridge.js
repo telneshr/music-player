@@ -299,6 +299,8 @@
         artist: [...r.querySelectorAll('a[href*="/artist/"]')].map((a) => a.textContent.trim()).filter(Boolean).join(', '),
         art: img && /^https:\/\/i\.scdn\.co\//.test(img.src) ? sharper(img.src) : '',
         time: '', explicit: lines.includes('E'), selected: i === 0 && !!now && title === now, spotify: true,
+        // (Added by hand: these play before the rest of the list.)
+        queued: (r.closest('[role="treegrid"]').getAttribute('aria-label') || '') === 'Next in queue',
       };
     }).filter((t) => t.title);
   };
@@ -697,12 +699,37 @@
     (item.querySelector('button') || item).click();
     reply(true);
   };
+  // Taken out of the queue: "Remove from queue" in the menu of its row in the panel, if it's still the same song there.
+  const removeQueued = async (c) => {
+    const reply = (ok, why) => post({ type: 'unqueued', ok, why: why || '' });
+    if (otherDevice()) return reply(false, 'elsewhere');
+    const row = () => { const r = queueRows()[c.index]; return r && queueId(c.index, rowTitle(r)) === c.id ? r : null; };
+    const more = row() && row().querySelector('[data-testid="more-button"]');
+    if (!more) return reply(false, 'notFound');
+    const count = queueRows().length;
+    if (document.querySelector('#context-menu')) { escape(); await wait(200); }
+    more.click();
+    await until(() => !!menuItem(/^remove from queue$/i), 3000);
+    const item = menuItem(/^remove from queue$/i);
+    if (!item || !row()) { escape(); return reply(false, item ? 'notFound' : 'noMenu'); }
+    (item.querySelector('button') || item).click();
+    // (The same song can come right after it, and a full list is filled up again from below.)
+    const gone = await until(() => !row() || queueRows().length < count, 3000);
+    if (!gone && document.querySelector('#context-menu')) escape();
+    reply(gone, gone ? '' : 'notFound');
+    lastQueue = ''; // (said again even if it looks the same)
+    sendQueue();
+  };
   // One at a time, in the order asked, as they share the page.
   const runQueue = async () => {
     if (queueBusy) return;
     queueBusy = true;
     while (queueChain.length) {
       const c = queueChain.shift();
+      if (c.cmd === 'unqueue') {
+        try { await removeQueued(c); } catch (err) { post({ type: 'unqueued', ok: false, why: 'notFound' }); }
+        continue;
+      }
       try { await queueTrack(c); } catch (err) { post({ type: 'queued', id: c.id, ok: false, why: 'notFound' }); }
     }
     queueBusy = false;
@@ -1206,6 +1233,11 @@
     if (c && c.cmd === 'findTrack' && typeof c.q === 'string' && c.q.trim()) {
       if (/^sf\d/.test(c.id || '')) playFinds++; // (a song clicked: app.js, spotifyFirst)
       findTrack({ q: c.q.trim().slice(0, 200), id: String(c.id || '').slice(0, 40) }).catch(() => post({ type: 'found', id: c.id || '', found: [] }));
+      return;
+    }
+    if (c && c.cmd === 'unqueue' && Number.isInteger(c.index) && c.index > 0 && typeof c.id === 'string' && queueChain.length < 20) {
+      queueChain.push(c);
+      runQueue();
       return;
     }
     if (c && c.cmd === 'queueTrack' && /^[A-Za-z0-9]{22}$/.test(c.album || '') && queueChain.length < 20) {

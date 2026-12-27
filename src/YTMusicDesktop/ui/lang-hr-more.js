@@ -33,6 +33,8 @@
     'Go to album': 'Idi na album',
     'Play next': 'Pusti sljedeće',
     'Add to queue': 'Dodaj u red',
+    'Spotify adds it here': 'Spotify je dodaje ovdje',
+    'Spotify is playing on another device, so its queue can\'t be changed here.': 'Spotify svira na drugom uređaju, pa se njegov red ne može mijenjati ovdje.',
     'Hold it over Playing to open Up next': 'Zadrži je iznad „Svira“ da se otvori „Sljedeće“',
     'Start radio': 'Pokreni radio',
     'Add to playlist': 'Dodaj na playlistu',
