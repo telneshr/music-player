@@ -245,6 +245,13 @@ test('the bar opens the half that songs play from, and the other one is in the m
   p.saved.spotifyFirst = false;
   barOf(p, 'l:VLnew').click();
   assert.equal(p.opened.at(-1), 'VLnew');
+  // Without internet: YouTube Music's, whose downloaded songs play.
+  p.saved.spotifyFirst = p.context.offline = true;
+  barOf(p, 'l:VLnew').click();
+  assert.equal(p.opened.at(-1), 'VLnew');
+  p.context.offline = false;
+  barOf(p, 'l:VLnew').click();
+  assert.equal(p.opened.at(-1), 'spo');
   // Spotify switched off: YouTube Music's, and not a word about the other.
   p.saved.spotifyFirst = true;
   p.context.$('spotifyOn').checked = false;
@@ -261,7 +268,7 @@ test('the window behind the bar’s last button: every playlist once, and a clic
   p.$('railLists').children.at(-1).click();
   const rows = p.$('barList').children.filter((r) => r.dataset.key), row = (k) => rows.find((r) => r.dataset.key === k);
   assert.equal(p.shown, true);
-  assert.deepEqual(rows.map((r) => [r.dataset.key, r.classList.contains('on')]), [['l:VLLM', false], ['l:VLold', true], ['l:VLnew', false], ['sp:chill', false]]);
+  assert.deepEqual(rows.map((r) => [r.dataset.key, r.classList.contains('on')]), [['l:VLnew', false], ['l:VLLM', false], ['l:VLold', true], ['sp:chill', false]]);
   row('sp:chill').click(); row('l:VLnew').click(); row('l:VLold').click();
   assert.deepEqual(p.saved.pinnedLists, ['sp:chill', 'l:VLnew']);
   assert.deepEqual(p.cardsIn('railLists'), ['l:VLnew', 'sp:chill']);

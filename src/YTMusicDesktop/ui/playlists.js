@@ -246,8 +246,9 @@ else window.Playlists = (() => {
   }
 
   // The two halves of a linked playlist: each has its page. Where the two stand as one, a click opens the one that songs
-  // play from: Spotify's with "Play songs from Spotify when it has them" on, else YouTube Music's.
-  const spotifyGoesFirst = () => $('spotifyOn').checked && !!stored('spotifyFirst', false);
+  // play from: Spotify's with "Play songs from Spotify when it has them" on, else YouTube Music's. (Without internet that
+  // one too: its downloaded songs play.)
+  const spotifyGoesFirst = () => !offline && $('spotifyOn').checked && !!stored('spotifyFirst', false);
   const spListOf = (key) => spotifyHomeLists().find((p) => 'sp:' + p.id === key), ytItemOf = (key) => railItems.find((i) => 'l:' + browseIdOf(i) === key);
   function openTwin(e) { const twin = twinOf(e.key); if (twin.startsWith('sp:')) SpPage.open(spListOf(twin)); else if (twin) openItem(ytItemOf(twin)); }
   const openPair = (e) => (both(e) && (e.kind === 'sp') !== spotifyGoesFirst() ? openTwin(e) : e.open());
@@ -353,8 +354,8 @@ else window.Playlists = (() => {
       show();
       return b;
     };
-    const group = (kind, head) => { const some = list.filter((e) => e.kind === kind); return some.length ? [make('h3', 'addfrom', head), ...some.map(row)] : []; };
-    $('barList').replaceChildren(...group('yt', 'On YouTube Music'), ...group('sp', 'On Spotify'), ...group('mix', 'Mixed playlists, kept in telnes'));
+    const group = (kind, head) => { const some = list.filter((e) => (both(e) ? 'both' : e.kind) === kind); return some.length ? [make('h3', 'addfrom', head), ...some.map(row)] : []; };
+    $('barList').replaceChildren(...group('both', 'On ' + ON.both), ...group('yt', 'On YouTube Music'), ...group('sp', 'On Spotify'), ...group('mix', 'Mixed playlists, kept in telnes'));
     $('barList').scrollTop = 0;
     $('barDialog').showModal();
   }
