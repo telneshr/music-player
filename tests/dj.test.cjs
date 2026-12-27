@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const read = (f) => fs.readFileSync(path.join(__dirname, '../src/YTMusicDesktop', f), 'utf8');
+const read = (f) => fs.readFileSync(path.join(__dirname, '../src/YTMusicDesktop', f), 'utf8').replace(/\r\n/g, '\n');
 const app = read('ui/app.js');
 const between = (text, from, to) => { const a = text.indexOf(from), b = text.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return text.slice(a, b); };
 const DJ = '37i9dQZF1EYkqdzj48dyYq';
@@ -45,7 +45,7 @@ test('a row of the DJ chosen before is left out, from the order too; the rest st
 });
 
 test('Home’s tiles and Customize Home take the list without the DJ', () => {
-  const lists = vm.runInNewContext(`${isDj}${between(app, 'const spotifySongLists', '\n')}; spotifySongLists()`, { spotifyHomeLists: () => [{ id: DJ }, { id: ROAD }] });
+  const lists = vm.runInNewContext(`${isDj}${between(app, 'const spotifySongLists', '\n')}\n; spotifySongLists()`, { spotifyHomeLists: () => [{ id: DJ }, { id: ROAD }] });
   assert.deepEqual([...lists].map((p) => p.id), [ROAD]);
   assert.match(between(read('ui/crate.js'), 'function playlistEntries', 'function isPlayingFrom'), /spotifySongLists\(\)/);
   assert.doesNotMatch(between(read('ui/crate.js'), 'function playlistEntries', 'function isPlayingFrom'), /spotifyHomeLists/);
