@@ -644,6 +644,16 @@
   // upcoming songs, and a song just added goes with them.
   const keepQueueEdits = () => queueStore().dispatch({ type: 'SET_IS_RAAR_ENABLED', payload: false });
 
+  // Where an added song goes. One dragged into Up next goes before the song it was let go above (`before`: its place
+  // and id then, no id for the end), wherever that one is by now: the answer from YouTube can take seconds.
+  function addPlace(q, ids, current) {
+    if (!q.before) return q.next ? current + 1 : ids.length;
+    const { index, id } = q.before;
+    let at = -1;
+    ids.forEach((x, i) => { if (id && x === id && i > current && (at < 0 || Math.abs(i - index) < Math.abs(at - index))) at = i; });
+    return at < 0 ? ids.length : at;
+  }
+
   const LOCAL_ACTIONS = {
     download: async (q) => {
       const make = DOWNLOADS[q.what], endpoint = make && make(q);
@@ -667,7 +677,7 @@
       const res = await Promise.race([
         waitForNetwork().then((net) => net.fetch('/music/get_queue', {
           queueContextParams: store.getState().queue.queueContextParams,
-          queueInsertPosition: q.next ? 'INSERT_AFTER_CURRENT_VIDEO' : 'INSERT_AT_END',
+          queueInsertPosition: q.next || (q.before && q.before.id) ? 'INSERT_AFTER_CURRENT_VIDEO' : 'INSERT_AT_END',
           ...(q.videoId ? { videoIds: [q.videoId] } : { playlistId: q.playlistId }),
         })),
         new Promise((resolve) => setTimeout(resolve, QUEUE_ADD_LIMIT_MS)),
@@ -679,7 +689,7 @@
       keepQueueEdits();
       const now = queueItems(), current = now.findIndex((it) => { const r = renderer(it); return r && r.selected; });
       store.dispatch({ type: 'ADD_ITEMS', payload: {
-        nextQueueItemId: store.getState().queue.nextQueueItemId, index: q.next ? current + 1 : now.length,
+        nextQueueItemId: store.getState().queue.nextQueueItemId, index: addPlace(q, now.map((it) => (renderer(it) || {}).videoId), current),
         items: added, shuffleEnabled: false, shouldAssignIds: true,
       } });
       return queueItems().length === now.length + added.length; // (never "added" unless it's really there)

@@ -8,6 +8,7 @@ const SongMenu = (() => {
   document.body.append(box);
 
   let opener = null; // (what had the keyboard before: it gets it back)
+  let closed = null; // (what to do once it's gone)
   const isOpen = () => !box.hidden;
   const close = () => {
     if (box.hidden) return false;
@@ -15,11 +16,15 @@ const SongMenu = (() => {
     opener = null;
     box.hidden = true;
     if (back && back.isConnected) back.focus({ preventScroll: true });
+    const then = closed;
+    closed = null;
+    if (then) then();
     return true;
   };
 
-  function open(x, y, entries) {
+  function open(x, y, entries, onClosed = null) {
     if (!entries.length || document.querySelector('dialog[open]')) return;
+    closed = onClosed;
     if (!box.contains(document.activeElement)) opener = document.activeElement;
     box.replaceChildren(...entries.map((entry) => {
       if (entry === '-') { const line = make('div', 'menuline'); line.setAttribute('role', 'separator'); return line; }
@@ -70,13 +75,14 @@ function toast(message, stay) {
 
 // YouTube has to answer first, which can take a while on a bad line, so it says so at once. The page
 // gives up by itself after 20 seconds; this limit is for a page that can't answer at all.
+// (`target.before`: where in the queue, for a song dragged there: songdrag.js. True when it was added.)
 const QUEUE_ANSWER_LIMIT_MS = 25000;
 async function addToQueue(target, next, title, item) {
   // While Spotify plays, YouTube Music's queue would start the song there at once.
   if (state.source === 'spotify') {
     if (item) addToSpotifyQueue(item, next);
     else toast(`Spotify is playing, so a whole playlist can't be added to its queue. Play it to switch to YouTube Music.`);
-    return;
+    return false;
   }
   toast(next ? `Adding to play next: ${title}` : `Adding to queue: ${title}`, true);
   const r = await Promise.race([
@@ -84,7 +90,27 @@ async function addToQueue(target, next, title, item) {
     new Promise((resolve) => setTimeout(() => resolve({ ok: false }), QUEUE_ANSWER_LIMIT_MS)),
   ]);
   toast(!r.ok ? `Could not add ${title}. YouTube didn't answer, so try again in a moment.` : next ? `Playing next: ${title}` : `Added to queue: ${title}`);
+  return r.ok;
 }
+// A song from Spotify ({ id, title, artist, dur }): in Spotify's own queue while Spotify plays, otherwise the same
+// song on YouTube Music, as that's whose queue it is.
+async function addSpotifySong(x, next, before) {
+  if (state.source === 'spotify') {
+    addToSpotifyQueue({ title: x.title, artists: [{ name: x.artist }], time: x.dur ? fmt(x.dur) : '' }, next);
+    return false;
+  }
+  toast(next ? `Adding to play next: ${x.title}` : `Adding to queue: ${x.title}`, true);
+  const twin = await youTubeTwin({ source: 'spotify', id: x.id, title: x.title, artist: x.artist, dur: x.dur || 0 });
+  if (!twin) {
+    toast(twinSearchFailed ? `Could not add ${x.title}. YouTube didn't answer, so try again in a moment.` : `${x.title} isn't on YouTube Music, so it can't go in this queue.`);
+    return false;
+  }
+  return addToQueue({ videoId: twin.id, ...(before ? { before } : {}) }, next, x.title, twin);
+}
+const spotifySongEntries = (x) => [
+  { label: 'Play next', run: () => addSpotifySong(x, true) },
+  { label: 'Add to queue', run: () => addSpotifySong(x, false) },
+];
 
 const goToEntries = (item) => [
   ...(item.artists || []).map((a) => ({ label: item.artists.length > 1 ? `Go to ${a.name}` : 'Go to artist', run: () => openArtist(linkItem(a)) })),

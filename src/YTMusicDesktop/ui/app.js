@@ -1444,13 +1444,13 @@ function queueRow(t, at) {
 }
 // A song dragged over the queue: the others make room for it. Out of the queue, they go back.
 ['dragenter', 'dragover'].forEach((type) => $('queue').addEventListener(type, (e) => { // (either one says it can be let go here)
-  if (!queueDragging) return;
+  if (!queueDragging || queueDragging.song) return; // (`song`: one from Search, which songdrag.js looks after)
   e.preventDefault();
   queueDragging.rows.over(e.clientY - queueDragging.hold);
 }));
-$('queue').addEventListener('dragleave', (e) => { if (queueDragging && !$('queue').contains(e.relatedTarget)) queueDragging.rows.home(); });
+$('queue').addEventListener('dragleave', (e) => { if (queueDragging && !queueDragging.song && !$('queue').contains(e.relatedTarget)) queueDragging.rows.home(); });
 $('queue').addEventListener('drop', (e) => {
-  if (!queueDragging) return;
+  if (!queueDragging || queueDragging.song) return;
   e.preventDefault();
   const { t, rows } = queueDragging, from = t.index, next = rows.others[rows.to];
   const slot = next ? next.place : (rows.others.at(-1)?.place ?? from) + 1;
@@ -3251,7 +3251,8 @@ const mixEntry = (m) => {
 // (A mixed playlist's cover is its first song's: a row or tile kept from before is made again when it changes.)
 const coverKey = (m) => (Mixes.coverOf(m) || { url: '' }).url;
 function songEntry(x) {
-  if (isSpotifyId(x.id)) return { key: 's:' + x.id, sp: true, title: x.title, sub: ArtistNames.once(x.artist), cover: (img, size) => setCover(img, x.art, size), open: () => playSpotifyId(x), play: () => playSpotifyId(x) };
+  // (`song`, not `item`: its id means nothing to YouTube Music.)
+  if (isSpotifyId(x.id)) return { key: 's:' + x.id, sp: true, song: x, title: x.title, sub: ArtistNames.once(x.artist), cover: (img, size) => setCover(img, x.art, size), open: () => playSpotifyId(x), play: () => playSpotifyId(x) };
   const item = { id: x.id, title: x.title, subtitle: x.artist, art: x.art, artists: x.artists || [], album: null, endpoint: { watchEndpoint: { videoId: x.id } } };
   return { key: 's:' + x.id, item, title: x.title, cover: (img, size) => setCover(img, x.art, size, x.id), open: () => playItem(item), play: () => playItem(item) };
 }

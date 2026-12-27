@@ -743,6 +743,8 @@ img[src$="/sddefault.jpg"] { object-view-box: inset(12.5% 0); }
 /* A row with an X keeps room for it, so it never covers the song's length. */
 .queuerow:has(> .ib) > .row, .rowwrap:has(> .ib) > .row { padding-right: 52px; }
 .queuerow.dragging { opacity: .4; }
+/* A song from Search held over "Playing" or "Up next": it opens (songdrag.js). */
+.nav.dropon, .tab.dropon { color: var(--accent); background: var(--hover-2); }
 @media (prefers-reduced-motion: no-preference) {
   /* Paused, the cover settles a little smaller (motion.css). Independent of the new-song scale animation. */
   #view-playing :is(img, video).npart { transition: transform .32s var(--ease); }

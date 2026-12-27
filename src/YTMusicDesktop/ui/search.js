@@ -57,7 +57,7 @@ const Search = (() => {
       Lists.entries().forEach(([key, kept]) => { const name = key.startsWith('browse:') && names.get(key.slice(7)); if (name) fromList(kept, name, false); });
       Mixes.list().forEach((m) => m.songs.forEach((x) => {
         const id = x.src === 'sp' ? `sp:${x.album}:${x.title}` : x.id;
-        addSong('s:' + id, songEntry({ id, title: x.title, artist: x.artist, art: x.art }), x.title, x.artist, m.name, false);
+        addSong('s:' + id, songEntry({ id, title: x.title, artist: x.artist, art: x.art, dur: x.dur }), x.title, x.artist, m.name, false);
       }));
       const artists = new Map();
       Object.entries(plays).sort((a, b) => b[1].s - a[1].s).forEach(([id, x]) => {
@@ -147,6 +147,20 @@ const Search = (() => {
     box.blur();
     box.value = current === 'search' ? lastQuery : '';
   }
+  // The menu of something from your own music. (A mixed playlist has none here; a Spotify song has its own.)
+  const menuOf = (e) => (e.mix ? null : e.item ? () => entriesFor(e.item) : e.song ? () => spotifySongEntries(e.song) : null);
+  // The song it is, for dragging it into Up next (songdrag.js).
+  const songOf = (e) => (e.item && e.item.id && !browseIdOf(e.item) ? { item: e.item } : e.song ? { sp: e.song } : null);
+  // A song of the results.
+  function resultRow(i) {
+    const row = trackRow(i, null);
+    if (i.id && !browseIdOf(i)) SongDrag.from(row.matches('.track') ? row : row.querySelector('.track'), { item: i });
+    return row;
+  }
+  // Picked from a row's menu: the list has done its job, as after a click on the row.
+  const doneWithBox = () => { closeDrop(); box.blur(); box.value = current === 'search' ? lastQuery : ''; };
+  const leaving = (entry) => (entry === '-' ? entry : { ...entry, run: () => { doneWithBox(); entry.run(); } });
+
   function rowOf(o) {
     const b = make('div', 'sdrow');
     b.setAttribute('role', 'option');
@@ -179,6 +193,13 @@ const Search = (() => {
       x.addEventListener('click', (e) => { e.stopPropagation(); o.forget(); showDrop(); });
       b.append(x);
     }
+    if (o.menu) b.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setActive(rows.indexOf(o));
+      SongMenu.open(e.clientX, e.clientY, o.menu().map(leaving), () => { if (!pressing && document.activeElement !== box) closeDrop(); });
+    });
+    if (o.song) SongDrag.from(b, o.song, () => { pressing = false; doneWithBox(); });
     o.el = b;
     return b;
   }
@@ -186,12 +207,12 @@ const Search = (() => {
   // (Something with no picture gets the square with a note.)
   const filled = (cover) => (img, size) => { cover(img, size); if (!img.getAttribute('src')) img.src = NO_COVER; };
   const mineRow = (e) => ({
-    key: e.key, title: e.title, by: e.by, where: e.where, tr: e.tr, icon: e.entry.icon, round: e.kind === 'artist', run: e.entry.open,
+    key: e.key, title: e.title, by: e.by, where: e.where, tr: e.tr, icon: e.entry.icon, round: e.kind === 'artist', run: e.entry.open, menu: menuOf(e.entry), song: songOf(e.entry),
     cover: e.entry.cover ? filled(e.entry.cover) : e.entry.item ? filled((img, size) => setItemCover(img, e.entry.item, size)) : null,
   });
   const itemRow = (i) => {
     const kind = kindOf(i), word = { artist: 'Artist', album: 'Album', playlist: 'Playlist', song: 'Song', video: 'Video' }[kind];
-    return { key: (i.id ? 's:' + i.id : 'l:' + browseIdOf(i)), title: i.title, by: kind === 'artist' ? '' : artistOfItem(i), where: word, tr: true, round: kind === 'artist', cover: filled((img, size) => setItemCover(img, i, size)), run: () => openItem(i) };
+    return { key: (i.id ? 's:' + i.id : 'l:' + browseIdOf(i)), title: i.title, by: kind === 'artist' ? '' : artistOfItem(i), where: word, tr: true, round: kind === 'artist', cover: filled((img, size) => setItemCover(img, i, size)), run: () => openItem(i), menu: menuOf({ item: i }), song: songOf({ item: i }) };
   };
 
   function rowsNow() {
@@ -222,7 +243,7 @@ const Search = (() => {
     if (rows[n]) { box.setAttribute('aria-activedescendant', rows[n].el.id); rows[n].el.scrollIntoView({ block: 'nearest' }); } else box.removeAttribute('aria-activedescendant');
   }
   function showDrop() {
-    if (document.activeElement !== box) return;
+    if (document.activeElement !== box || pressing) return; // (a row pressed stays the one that's clicked or dragged)
     const was = rows[active] && rows[active].key;
     rows = rowsNow();
     drop.replaceChildren(...rows.map(rowOf));
@@ -260,14 +281,31 @@ const Search = (() => {
     }, WAIT_MS);
   }
 
-  box.addEventListener('focus', () => { Mine.ready(); showDrop(); });
+  // The list stays while one of its rows is pressed or has its menu open, though the box loses the focus then.
+  let pressing = false, quiet = false;
+  box.addEventListener('focus', () => { if (quiet) return; Mine.ready(); showDrop(); });
   box.addEventListener('input', typing);
-  box.addEventListener('blur', closeDrop);
-  // (A click in the list doesn't take the box's focus away, which would close the list before the click lands.)
-  drop.addEventListener('pointerdown', (e) => e.preventDefault());
+  box.addEventListener('blur', () => { if (!pressing && !SongMenu.isOpen()) closeDrop(); });
+  // (A click in the list doesn't take the box's focus away. A song's row has to let the press through, or it couldn't
+  // be dragged: there the box gets its focus back when the button is let go.)
+  drop.addEventListener('pointerdown', (e) => {
+    pressing = true;
+    const row = e.target.closest('.sdrow');
+    if (!row || !row.draggable || e.target.closest('button')) e.preventDefault();
+    SongMenu.close();
+  });
+  window.addEventListener('pointerup', () => {
+    if (!pressing) return;
+    pressing = false;
+    if (!dropOpen() || document.activeElement === box) return;
+    quiet = true;
+    box.focus({ preventScroll: true });
+    quiet = false;
+  });
+  window.addEventListener('pointercancel', () => { pressing = false; }); // (a drag began: the row closes the list itself)
   // Clicking into the box selects what's there, ready to type over it.
   let justFocused = false;
-  box.addEventListener('focus', () => { justFocused = true; });
+  box.addEventListener('focus', () => { justFocused = !quiet; });
   box.addEventListener('click', () => { if (justFocused) box.select(); justFocused = false; if (!dropOpen()) showDrop(); });
   box.addEventListener('keydown', (e) => {
     justFocused = false;
@@ -381,7 +419,7 @@ const Search = (() => {
     const b = make('button', 'row');
     b.type = 'button';
     b.addEventListener('click', o.run);
-    if (e.entry.item && !e.entry.mix) attachMenu(b, e.entry.item);
+    if (o.menu) b.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); SongMenu.open(ev.clientX, ev.clientY, o.menu()); });
     const pic = coverBox({ cover: o.cover, icon: o.icon }, 'thumb' + (o.round ? ' round' : ''), 140);
     const txt = make('span', 'txt'), sub = make('span', 't2');
     if (e.by) sub.append(e.by + ' · ');
@@ -390,6 +428,7 @@ const Search = (() => {
     sub.append(w);
     txt.append(make('span', 't1', e.title), sub);
     b.append(pic, txt);
+    if (o.song) SongDrag.from(b, o.song);
     return b;
   }
   function ownSection(query) {
@@ -471,7 +510,7 @@ const Search = (() => {
         side.replaceChildren(head('Top songs', () => openItem(r.top)), list);
         const its = best.items.filter((i) => i.id);
         its.forEach((i) => shown.add(i.id));
-        list.replaceChildren(...its.map((i) => trackRow(i, null)), ...songs(r.songs.filter((g) => g.related && !its.some((i) => plainWords(i.title).join() === plainWords(g.item.title).join()))).slice(0, Math.max(0, songRows() - its.length)));
+        list.replaceChildren(...its.map(resultRow), ...songs(r.songs.filter((g) => g.related && !its.some((i) => plainWords(i.title).join() === plainWords(g.item.title).join()))).slice(0, Math.max(0, songRows() - its.length)));
       } else rest();
       const seeAll = (s) => (s.seeAll ? () => openDetail({ title: s.title, subtitle: r.top.title, art: '', endpoint: s.seeAll, notYours: true }) : () => openItem(r.top));
       const theirs = albumShelves.map((s) => homeRow(s.title || 'Albums', s.items.slice(0, 20).map(entryOfItem), { seeAll: seeAll(s) }));
@@ -525,6 +564,7 @@ const Search = (() => {
     }
     if (!isArtist) { const more = menuButton(top); more.classList.add('round'); buttons.append(more); }
     el.append(make('span', 'lab', 'Top result'), open, sub, buttons);
+    if (isSong) SongDrag.from(el, { item: top });
     return { el, artist: (header) => { artistPlay = header.play || null; if (!safeArt(top.art) && header.art) setCover(img, header.art, 680); } };
   }
 
@@ -536,7 +576,7 @@ const Search = (() => {
     b.append(svgIcon('expand'), make('span', '', label));
     list.hidden = true;
     b.addEventListener('click', () => {
-      if (!list.children.length) list.append(...items.map((i) => trackRow(i, null)));
+      if (!list.children.length) list.append(...items.map(resultRow));
       list.hidden = !list.hidden;
       b.setAttribute('aria-expanded', String(!list.hidden));
       if (!list.hidden) Motion.reveal(wrap);
@@ -545,7 +585,7 @@ const Search = (() => {
     return wrap;
   }
   function songGroup(g) {
-    const row = trackRow(g.item, null);
+    const row = resultRow(g.item);
     if (!g.versions.length) return row;
     const wrap = make('div', 'songgroup');
     wrap.append(row, versionsOf(g.versions, g.versions.length === 1 ? '1 more version' : `${g.versions.length} more versions`));
@@ -572,7 +612,7 @@ const Search = (() => {
     const items = answered.flat().flatMap((s) => s.items).filter(fits);
     if (!items.length) { slot.replaceChildren(emptyState('No results', 'Try another spelling, or fewer words.')); return; }
     const list = make('div', kind === 'video' ? 'tracks' : 'sqgrid');
-    const put = (more) => list.append(...more.map((i) => (kind === 'video' ? trackRow(i, null) : sqCard(entryOfItem(i)))));
+    const put = (more) => list.append(...more.map((i) => (kind === 'video' ? resultRow(i) : sqCard(entryOfItem(i)))));
     put(items);
     slot.replaceChildren(list);
     more(list, answered[answered.length - 1], (next) => put(next.filter(fits)), account);
