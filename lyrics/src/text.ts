@@ -208,3 +208,15 @@ export function plainlyNotIn(lang: string, line: string, names = ''): boolean {
   const skip = new Set(words(names));
   return words(line).some((w) => !skip.has(w) && NOT_ENGLISH.test(w));
 }
+
+/** Are these lines' translations English, and the lines themselves not? An upload doesn't say what it holds beside
+    each line: it can be English words with Spanish beside them, or the same words in Latin letters. Told by the
+    small words nearly every English line has. Lines that are the same on both sides don't count. */
+const ENGLISH_SMALL = /(?:^| )(?:the|you|your|and|my|are|with|that|this|what|have|of|it|we|not|when|will|from|i m|don t|can t)(?= |$)/;
+export function translatedToEnglish(lines: { text: string; tr?: string }[]): boolean {
+  const L = lines.filter((l) => l.tr && !sameLine(l.text, l.tr));
+  if (L.length < 4) return false;
+  const share = (f: (l: { text: string; tr?: string }) => string) => L.filter((l) => ENGLISH_SMALL.test(norm(f(l)))).length / L.length;
+  const tr = share((l) => l.tr as string);
+  return tr >= 0.4 && share((l) => l.text) < tr / 2;
+}

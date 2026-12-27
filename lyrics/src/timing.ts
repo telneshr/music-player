@@ -1,5 +1,5 @@
 /* Comparing the timings of different uploads of a song, and fitting one version's timing to another. */
-import { parseLRC, parseLyricsfile, splitTranslations } from './parse.ts';
+import { borrowedTr, parseLRC, parseLyricsfile, splitTranslations } from './parse.ts';
 import { backgroundFlags, lyricsLang, mostlyMain, syllables } from './estimate.ts';
 import { cleanText, lineLike, lowerBound, norm, SECTION } from './text.ts';
 import { hasSynced } from './record.ts';
@@ -397,13 +397,27 @@ export function timingsAgree(A: number[], B: number[]): boolean {
 }
 // Another upload's translations matched to our lines (same words at about the same time), or null.
 export function translationsFrom(x: LrcRecord, p: LrcRecord): Record<string, string> | null {
-  const X = splitTranslations(timedLines(x), true).filter((l) => l.tr);
+  return matchTranslations(translatedLines(x), timedLines(p));
+}
+/** An upload's lines that have a translation: written beside them, or borrowed from another upload (trs). */
+export function translatedLines(x: LrcRecord): Line[] {
+  const sh = x.shift || 0;
+  return borrowedTr(splitTranslations(timedLines(x), true), x).filter((l) => l.tr).map((l) => (sh ? { ...l, t: l.t + sh } : l));
+}
+export function matchTranslations(X: Line[], lines: { t: number; text: string }[]): Record<string, string> | null {
   if (X.length < 4) return null;
-  const P = timedLines(p).filter((l) => norm(l.text));
+  const P = lines.filter((l) => norm(l.text));
   const trs: Record<string, string> = {}; let n = 0;
   for (const l of P) {
     const m = X.find((y) => Math.abs(y.t - l.t) <= 2 && lineLike(y.text, l.text) >= 0.8);
     if (m && m.tr) { trs[norm(l.text)] = m.tr; n++; }
   }
-  return n >= P.length * 0.6 ? trs : null;
+  if (n < P.length * 0.6) return null;
+  // (The same song line for line: one written a little differently, or with its background words, still has its own.)
+  for (const l of P) {
+    if (trs[norm(l.text)]) continue;
+    const m = X.find((y) => Math.abs(y.t - l.t) <= 0.7 && lineLike(y.text, l.text) >= 0.6);
+    if (m && m.tr) trs[norm(l.text)] = m.tr;
+  }
+  return trs;
 }

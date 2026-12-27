@@ -474,6 +474,14 @@
     const skip = new Set(words2(names));
     return words2(line).some((w) => !skip.has(w) && NOT_ENGLISH.test(w));
   }
+  var ENGLISH_SMALL = /(?:^| )(?:the|you|your|and|my|are|with|that|this|what|have|of|it|we|not|when|will|from|i m|don t|can t)(?= |$)/;
+  function translatedToEnglish(lines) {
+    const L = lines.filter((l) => l.tr && !sameLine(l.text, l.tr));
+    if (L.length < 4) return false;
+    const share = (f) => L.filter((l) => ENGLISH_SMALL.test(norm(f(l)))).length / L.length;
+    const tr2 = share((l) => l.tr);
+    return tr2 >= 0.4 && share((l) => l.text) < tr2 / 2;
+  }
 
   // src/record.ts
   function hasSynced(r) {
@@ -3784,9 +3792,15 @@ ${exception.mark.snippet}`;
     return Math.max(x.med, y.med) < 0.4 && Math.max(x.bad, y.bad) < 0.1;
   }
   function translationsFrom(x, p) {
-    const X = splitTranslations(timedLines(x), true).filter((l) => l.tr);
+    return matchTranslations(translatedLines(x), timedLines(p));
+  }
+  function translatedLines(x) {
+    const sh = x.shift || 0;
+    return borrowedTr(splitTranslations(timedLines(x), true), x).filter((l) => l.tr).map((l) => sh ? { ...l, t: l.t + sh } : l);
+  }
+  function matchTranslations(X, lines) {
     if (X.length < 4) return null;
-    const P = timedLines(p).filter((l) => norm(l.text));
+    const P = lines.filter((l) => norm(l.text));
     const trs = {};
     let n = 0;
     for (const l of P) {
@@ -3796,7 +3810,13 @@ ${exception.mark.snippet}`;
         n++;
       }
     }
-    return n >= P.length * 0.6 ? trs : null;
+    if (n < P.length * 0.6) return null;
+    for (const l of P) {
+      if (trs[norm(l.text)]) continue;
+      const m = X.find((y) => Math.abs(y.t - l.t) <= 0.7 && lineLike(y.text, l.text) >= 0.6);
+      if (m && m.tr) trs[norm(l.text)] = m.tr;
+    }
+    return trs;
   }
 
   // src/match.ts
@@ -6898,6 +6918,7 @@ ${JSON.stringify(lines)}` }] }],
   var PREPARE_AFTER_S = 15;
   var TRANSLATE_AHEAD_S = 60;
   var EXPLAIN_LIMIT_MS2 = 9e4;
+  var LENT_WAIT_MS = 4e3;
   var NOTES_LIMIT_MS = 6e4;
   var useful = (text, tr2) => text && tr2 && !sameLine(text, tr2) ? tr2 : "";
   var textItemsOf = (m) => m.kind === "plain" ? m.plain : m.items.filter((it) => !it.gap);
@@ -7088,6 +7109,8 @@ ${JSON.stringify(lines)}` }] }],
     preparedKey = "";
     trAhead = null;
     trAheadAsked = "";
+    // The lines LRCLIB has a translation for, whichever source's lyrics are shown (see lend), and its answer to come.
+    lent = null;
     // Lyrics reported as wrong are hidden for the rest of that play.
     reportedKey = "";
     /** Set by the host: sends a report about an LRCLIB upload, and says whether LRCLIB took it. */
@@ -8795,7 +8818,34 @@ ${JSON.stringify(lines)}` }] }],
       const sh = this.handShiftOf(r);
       const m = buildLyrics(r && sh ? { ...r, shift: (r.shift || 0) + sh } : r, this.media, this.speakersFor(this.key), this.musicFor(this.key));
       if (r && sh) m.shift = r.shift || 0;
+      this.lend(m);
       return m;
+    }
+    /** Puts the translation written in LRCLIB's entry under lyrics from another source that have none: it's someone's
+     *  own, and goes before the AI's ("Nân", Alis: Better Lyrics has the word timing, LRCLIB the English, 2026-12-27).
+     *  Only one into English, as nothing says which language an upload's second half is in. */
+    lend(m) {
+      const lent = this.lent;
+      if (!lent || lent.key !== this.key || !lent.lines.length || m.kind !== "synced") return false;
+      if (norm(this.options.translateTo).split(" ")[0] !== "english") return false;
+      const items = m.items.filter((it) => !it.gap && it.text);
+      if (items.some((it) => it.tr)) return false;
+      const trs = matchTranslations(lent.lines, items.map((it) => ({ t: it.t, text: it.text })));
+      if (!trs) return false;
+      for (const it of items) {
+        const tr2 = trs[norm(it.text)];
+        if (tr2) it.tr = tr2;
+      }
+      return true;
+    }
+    // LRCLIB's answer for the song, or a moment without it.
+    async lentHeard() {
+      if (!this.lent || this.lent.key !== this.key) return;
+      let timer = 0;
+      await Promise.race([this.lent.heard, new Promise((done) => {
+        timer = setTimeout(done, LENT_WAIT_MS);
+      })]);
+      if (timer) clearTimeout(timer);
     }
     // ---------- a whole entry moved by hand (Fireball's lrc.red lines all came late, 2026-12-12) ----------
     // Kept per song, for one entry (its id): other entries of the song, and other songs, aren't moved.
@@ -9272,6 +9322,17 @@ ${JSON.stringify(lines)}` }] }],
         failure = e;
         return null;
       }).then(async (r) => l = !r && !failed && timedId > 0 ? await this.uploadById(timedId, signal) : r);
+      if (this.key === key) {
+        const lent = { key, lines: [], heard: Promise.resolve() };
+        lent.heard = fromLrclib.then((r) => {
+          const lines = r ? translatedLines(r) : [];
+          if (signal.aborted || this.lent !== lent || !translatedToEnglish(lines)) return;
+          lent.lines = lines;
+          if (this.lend(this.model)) this.onChange("translation");
+        }).catch(() => {
+        });
+        this.lent = lent;
+      }
       const dur = () => this.media.duration;
       const curated = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur());
       const marked = () => this.checkedSource(key);
@@ -9484,7 +9545,7 @@ ${JSON.stringify(lines)}` }] }],
       this.asking.add(song);
       this.onChange("status");
       const ahead = this.trAhead && this.trAhead.key === song ? this.trAhead.done : Promise.resolve();
-      void ahead.then(() => this.key === song ? this.aiTranslate(true) : false).catch(() => false).then((ok) => {
+      void ahead.then(() => this.lentHeard()).then(() => this.key === song ? this.hasBuiltinTr() || this.aiTranslate(true) : false).catch(() => false).then((ok) => {
         this.asking.delete(song);
         if (this.key !== song) return;
         this.onChange(ok ? "translation" : "status");
@@ -9513,7 +9574,8 @@ ${JSON.stringify(lines)}` }] }],
         this.onChange("status");
         let ok = false;
         try {
-          ok = await this.aiTranslate(false);
+          await this.lentHeard();
+          ok = this.key === song && (this.hasBuiltinTr() || await this.aiTranslate(false));
         } catch (e) {
           console.warn("Translation failed", e);
           this.onNotice("Translation failed");

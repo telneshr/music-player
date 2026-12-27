@@ -5,7 +5,7 @@ import { BetterLyricsApi } from './betterlyrics.ts';
 import { LrcRed } from './lrcred.ts';
 import { Amll } from './amll.ts';
 import { FIRST_AMLL, FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics, rankOf } from './unison.ts';
-import { asLineTimed } from './timing.ts';
+import { asLineTimed, matchTranslations, translatedLines } from './timing.ts';
 import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming, type WordTime } from './owntiming.ts';
 import { readReview, readShift, readSpeakers, sharedTiming, sharedUpload, type SharedTiming, siteSong, SHIFT_ENTRY, SHIFT_MAX_MS, type SiteReview, type SiteShift, type SiteSpeakers } from './telnesde.ts';
 import { toLyricsfile } from './unison.ts';
@@ -20,7 +20,7 @@ import { VersionPicker } from './picker.ts';
 import { hasAny, hasSynced, hasWordTiming } from './record.ts';
 import { hasOtherLetters, toLatin } from './latin.ts';
 import { HEADING, UNSUNG } from './text.ts';
-import { cleanText, lineLike, norm, plainlyNotIn, sameLine, sungPart } from './text.ts';
+import { cleanText, lineLike, norm, plainlyNotIn, sameLine, sungPart, translatedToEnglish } from './text.ts';
 import type { LyricsHost, LyricsOptions, PlaybackInfo, TrackInfo } from './host.ts';
 import type { Item, Line, LrcRecord, LyricsModel, Media, Word } from './types.ts';
 
@@ -76,6 +76,8 @@ const OLDEST_TR = 6;
 const PREPARE_AFTER_S = 15;
 const TRANSLATE_AHEAD_S = 60;
 const EXPLAIN_LIMIT_MS = 90000;
+// LRCLIB can have a translation someone wrote for the song: it's waited for this long before an AI is asked for one.
+const LENT_WAIT_MS = 4000;
 // Reading notes on the AI's timing: Gemini may try a few models.
 const NOTES_LIMIT_MS = 60000;
 
@@ -374,6 +376,8 @@ export class LyricsEngine implements LyricsHost {
   private preparedKey = '';
   private trAhead: { key: string; done: Promise<void> } | null = null;
   private trAheadAsked = '';
+  // The lines LRCLIB has a translation for, whichever source's lyrics are shown (see lend), and its answer to come.
+  private lent: { key: string; lines: Line[]; heard: Promise<void> } | null = null;
   // Lyrics reported as wrong are hidden for the rest of that play.
   private reportedKey = '';
   /** Set by the host: sends a report about an LRCLIB upload, and says whether LRCLIB took it. */
@@ -1944,7 +1948,29 @@ export class LyricsEngine implements LyricsHost {
     const sh = this.handShiftOf(r);
     const m = buildLyrics(r && sh ? { ...r, shift: (r.shift || 0) + sh } : r, this.media, this.speakersFor(this.key), this.musicFor(this.key));
     if (r && sh) m.shift = r.shift || 0; // (moved by hand, not fitted to another version: not said as such)
+    this.lend(m);
     return m;
+  }
+  /** Puts the translation written in LRCLIB's entry under lyrics from another source that have none: it's someone's
+   *  own, and goes before the AI's ("Nân", Alis: Better Lyrics has the word timing, LRCLIB the English, 2026-12-27).
+   *  Only one into English, as nothing says which language an upload's second half is in. */
+  private lend(m: LyricsModel): boolean {
+    const lent = this.lent;
+    if (!lent || lent.key !== this.key || !lent.lines.length || m.kind !== 'synced') return false;
+    if (norm(this.options.translateTo).split(' ')[0] !== 'english') return false;
+    const items = m.items.filter((it) => !it.gap && it.text);
+    if (items.some((it) => it.tr)) return false;
+    const trs = matchTranslations(lent.lines, items.map((it) => ({ t: it.t, text: it.text as string })));
+    if (!trs) return false;
+    for (const it of items) { const tr = trs[norm(it.text)]; if (tr) it.tr = tr; }
+    return true;
+  }
+  // LRCLIB's answer for the song, or a moment without it.
+  private async lentHeard(): Promise<void> {
+    if (!this.lent || this.lent.key !== this.key) return;
+    let timer: ReturnType<typeof setTimeout> | 0 = 0;
+    await Promise.race([this.lent.heard, new Promise<void>((done) => { timer = setTimeout(done, LENT_WAIT_MS); })]);
+    if (timer) clearTimeout(timer);
   }
 
   // ---------- a whole entry moved by hand (Fireball's lrc.red lines all came late, 2026-12-12) ----------
@@ -2410,6 +2436,17 @@ export class LyricsEngine implements LyricsHost {
     const timedId = this.key === key ? this.ownTimingUpload() : 0;
     const fromLrclib = this.finder.lookup({ title, artist, album: this.media.album }, signal).catch((e) => { failed = true; failure = e; return null; })
       .then(async (r) => (l = !r && !failed && timedId > 0 ? await this.uploadById(timedId, signal) : r));
+    // (Its translation goes under the lyrics shown, whoever's they are, also when it answers after them.)
+    if (this.key === key) {
+      const lent = { key, lines: [] as Line[], heard: Promise.resolve() };
+      lent.heard = fromLrclib.then((r) => {
+        const lines = r ? translatedLines(r) : [];
+        if (signal.aborted || this.lent !== lent || !translatedToEnglish(lines)) return;
+        lent.lines = lines;
+        if (this.lend(this.model)) this.onChange('translation');
+      }).catch(() => {});
+      this.lent = lent;
+    }
     const dur = () => this.media.duration;
     const curated = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur());
     // (Read each time: it can be marked while the sources still answer.)
@@ -2589,7 +2626,7 @@ export class LyricsEngine implements LyricsHost {
     this.asking.add(song);
     this.onChange('status');
     const ahead = this.trAhead && this.trAhead.key === song ? this.trAhead.done : Promise.resolve();
-    void ahead.then(() => (this.key === song ? this.aiTranslate(true) : false)).catch(() => false).then((ok) => {
+    void ahead.then(() => this.lentHeard()).then(() => (this.key === song ? this.hasBuiltinTr() || this.aiTranslate(true) : false)).catch(() => false).then((ok) => {
       this.asking.delete(song);
       if (this.key !== song) return;
       this.onChange(ok ? 'translation' : 'status');
@@ -2613,7 +2650,10 @@ export class LyricsEngine implements LyricsHost {
       this.trFollow = true;
       this.asking.add(song); this.onChange('status');
       let ok = false;
-      try { ok = await this.aiTranslate(false); } catch (e) { console.warn('Translation failed', e); this.onNotice('Translation failed'); }
+      try {
+        await this.lentHeard();
+        ok = this.key === song && (this.hasBuiltinTr() || await this.aiTranslate(false));
+      } catch (e) { console.warn('Translation failed', e); this.onNotice('Translation failed'); }
       this.asking.delete(song);
       if (this.key !== song || !ok) { this.onChange('status'); return; }
     }

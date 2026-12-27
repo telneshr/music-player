@@ -418,7 +418,8 @@ const Mixes = (() => {
     run.at = at;
     redraw();
   }
-  // Shuffle: every song that hasn't had its turn yet comes in a random order, also those further up in the playlist. Off: on from the song playing, in the playlist's order.
+  // Shuffle: every song that hasn't had its turn yet comes in a random order, also those further up in the
+  // playlist. Off: on from the song playing, in the playlist's order.
   function setShuffle(on) {
     if (!run || run.shuffled === on) return;
     run.shuffled = on;
