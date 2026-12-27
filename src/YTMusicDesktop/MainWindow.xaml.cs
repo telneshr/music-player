@@ -860,6 +860,7 @@ public partial class MainWindow : Window
                 return;
             case "mix":
                 mixOn = value != 0;
+                mixShuffled = value == 2;
                 return;
             case "sleep":
                 SleepAsked(id, value);
@@ -1893,7 +1894,7 @@ public partial class MainWindow : Window
             open.Text = Lang.T("Open");
             miniItem.Text = Lang.T("Mini player");
             quit.Text = Lang.T("Quit");
-            shuffle.Text = Lang.T(shuffled ? "Shuffle: on" : "Shuffle: off");
+            shuffle.Text = Lang.T((mixOn ? mixShuffled : shuffled) ? "Shuffle: on" : "Shuffle: off");
             repeat.Text = Lang.T(repeatMode switch { "ONE" => "Repeat: this song", "ALL" => "Repeat: this queue", _ => "Repeat: off" });
         };
         using var source = new System.Drawing.Bitmap(Path.Combine(AppContext.BaseDirectory, "ui", "icon.png"));

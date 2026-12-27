@@ -49,10 +49,13 @@ test('shuffle and repeat that are on can always be turned off', () => {
   assert.deepEqual(off(s, ctx({ mix: { at: 0, count: 5 } })), []);
 });
 
-test('a mixed playlist: its own order, and no next on its last song', () => {
+test('a mixed playlist: its own order and shuffle, and no next on its last song', () => {
   const s = song({ page: page({ items: 1, at: 0, stops: true, off: ['next'] }) });
-  assert.deepEqual(off(s, ctx({ mix: { at: 1, count: 5 } })), ['shuffle', 'repeat']);
-  assert.deepEqual(off(s, ctx({ mix: { at: 4, count: 5 } })), ['shuffle', 'next', 'repeat']);
+  assert.deepEqual(off(s, ctx({ mix: { at: 1, count: 5 } })), ['repeat']);
+  assert.deepEqual(off(s, ctx({ mix: { at: 4, count: 5 } })), ['next', 'repeat']);
+  // (Two songs have no order to change; shuffle on the page itself says nothing about the playlist's.)
+  assert.equal(C.check(song({ shuffle: true }), ctx({ mix: { at: 0, count: 2 } })).shuffle, 'Nothing to shuffle');
+  assert.equal(C.check(s, ctx({ mix: { at: 0, count: 1, size: 9 } })).shuffle, '');
 });
 
 test('a song waiting to continue: the page’s own queue is not about it', () => {

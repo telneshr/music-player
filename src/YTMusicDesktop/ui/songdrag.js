@@ -32,11 +32,11 @@ const SongDrag = (() => {
   function show(song, y) {
     if (!queueDragging) {
       const at = queueNow.findIndex((t) => t.selected), x = song.sp || song.item, wrap = make('div', 'queuerow dragging');
-      if (!queueNow.length && queueOnSpotify()) return; // (the DJ has no list)
+      if (!queueOfMix() && !queueNow.length && queueOnSpotify()) return; // (the DJ has no list)
       wrap.append(songRow({ id: '', title: x.title, subtitle: '', art: '' }, () => {}));
       rows.append(wrap);
       // (The song playing stays on top.)
-      queueDragging = { song, wrap, hold: wrap.offsetHeight / 2, rows: Motion.drag(wrap, at < 0 ? 0 : 1) };
+      queueDragging = { song, wrap, hold: wrap.offsetHeight / 2, rows: Motion.drag(wrap, at < 0 && !queueOfMix() ? 0 : 1) };
       wrap.style.transition = 'none'; // (it opens where the mouse is, not at the end of the list first)
       queueDragging.rows.over(y - queueDragging.hold);
       void wrap.offsetHeight;
@@ -51,7 +51,9 @@ const SongDrag = (() => {
   }
   // The song it was let go above: that song's place and id, or none at the end.
   function beforeWhat({ others, to }) {
-    const next = others[to], t = next && queueNow.find((q) => q.index === next.was);
+    const next = others[to];
+    if (queueOfMix()) return { index: next ? next.was : -1, id: '' };
+    const t = next && queueNow.find((q) => q.index === next.was);
     return t ? { index: t.index, id: t.id } : { index: -1, id: '' };
   }
 

@@ -13,9 +13,9 @@ const ALBUM = 'A'.repeat(22);
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const songs = (n, plays = 5) => Array.from({ length: n }, (_, i) => ({ id: 'yt' + i, title: 'Song ' + i, artist: 'Demo Band', art: 'https://example.com/' + i, artists: [], plays: plays + n - i }));
 
-function load(top, { statsOn = true } = {}) {
-  const saved = new Map([['mixes', JSON.stringify([{ id: 'm1', name: 'Mine', songs: [{ src: 'yt', id: 'yt0', title: 'Song 0', artist: 'Demo Band' }] }])], ['statsOn', JSON.stringify(statsOn)]]);
-  const sent = [], menus = [], said = [];
+function load(top, { statsOn = true, spotifyFirst = false } = {}) {
+  const saved = new Map([['mixes', JSON.stringify([{ id: 'm1', name: 'Mine', songs: [{ src: 'yt', id: 'yt0', title: 'Song 0', artist: 'Demo Band' }] }])], ['statsOn', JSON.stringify(statsOn)], ['spotifyFirst', JSON.stringify(spotifyFirst)]]);
+  const sent = [], menus = [], said = [], covers = [], asked = [];
   const element = (tag = '', cls = '', text = '') => ({
     tag, cls, textContent: text, classList: { add() {}, toggle(c, v) { this[c] = v; } }, dataset: {}, children: [], hidden: false, handlers: {},
     append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; }, addEventListener(t, f) { this.handlers[t] = f; }, setAttribute() {},
@@ -26,7 +26,9 @@ function load(top, { statsOn = true } = {}) {
     $: (id) => (elements[id] = elements[id] || element()),
     make: (tag, cls, text) => { const e = element(tag, cls, text); if (/mixrow/.test(cls)) rows.push(e); return e; },
     stored: (k, d) => (saved.has(k) ? JSON.parse(saved.get(k)) : d), store: (k, v) => saved.set(k, JSON.stringify(v)),
-    isSpotifyId: (id) => String(id).startsWith('sp:'), coreTitle: (t) => String(t).toLowerCase(), safeArt: (a) => a || '',
+    isSpotifyId: (id) => String(id).startsWith('sp:'), coreTitle: (t) => String(t).toLowerCase(), safeArt: (a) => a || '', offline: false, resumeTo: null, setTimeout: () => 0,
+    setItemCover: (img, item) => { img.item = item; }, Covers: { open: (...a) => covers.push(a), forget: (id) => covers.push(['forgotten', id]) }, redrawQueue: () => context.drawn++, drawn: 0, showShuffle() {},
+    spotifyPlaceOf: async (e) => { asked.push(e.id); return context.onSpotify(e); }, onSpotify: () => null,
     I18N: { tr: (s) => s }, Stats: { top: (days, max) => { assert.equal(days, 30); return { songs: context.top.slice(0, max) }; } },
     current: 'home', detailItem: null, lastStateSeen: null, send: (...a) => sent.push(a), toast() {}, setCover() {}, bareCover() {}, svgIcon: element, rowAction: element,
     REMOVE_ICON: '', MORE_ICON: '', emptyState: (t) => element('empty', '', t), attachEntries: (el, entries) => menus.push(entries), entriesButton: () => element('button'), songEntry: (x) => ({ item: { id: x.id, title: x.title } }),
@@ -34,8 +36,9 @@ function load(top, { statsOn = true } = {}) {
     switchView: (n) => { context.current = n; }, openDetail: (i) => context.Mixes_.fill(i), youTubeTwin: async () => null, lengthIn: () => 0,
   });
   context.top = top;
+  if (spotifyFirst) context.$('spotifyOn').checked = true;
   vm.runInContext(read('ui/onrepeat.js') + read('ui/mixes.js') + ';globalThis.Mixes_ = Mixes; globalThis.OnRepeat_ = OnRepeat;', context);
-  return { said, M: context.Mixes_, O: context.OnRepeat_, context, sent, rows, menus, el: (id) => context.$(id), saved: () => JSON.parse(saved.get('mixes')) };
+  return { covers, asked, said, M: context.Mixes_, O: context.OnRepeat_, context, sent, rows, menus, el: (id) => context.$(id), saved: () => JSON.parse(saved.get('mixes')) };
 }
 const playedIds = (app) => app.sent.filter((s) => s[0] === 'play').map((s) => JSON.parse(s[2]).watchEndpoint.videoId);
 
@@ -94,6 +97,117 @@ test('one made here still opens with its own buttons', () => {
   app.context.openDetail({ mix: 'm1', title: 'Mine' });
   assert.equal(app.el('detailRename').hidden || app.el('detailDelete').hidden, false);
   assert.deepEqual([app.said[0].songs, app.said[0].note], [1, 'Mixed, kept in telnes.']);
+});
+
+// ---------- its order, and where its songs play from ----------
+const heardAt = (id, pos, more = {}) => ({ source: 'youtube', id, title: 'Song ' + id.slice(2), pos, dur: 200, playing: true, ...more });
+const order = (app) => plain(app.M.running.songs.map((e) => e.id));
+const turn = () => new Promise((r) => setImmediate(r));
+
+test('shuffled, it plays its own songs, each once, in the order Up next shows', () => {
+  const app = load(songs(12));
+  app.M.play('onrepeat', 0, true);
+  const list = order(app);
+  assert.deepEqual([...list].sort(), songs(12).map((x) => x.id).sort());
+  assert.equal(app.M.running.shuffled, true);
+  for (const id of list.slice(0, 11)) { app.M.onState(heardAt(id, 1)); app.M.onState(heardAt(id, 198)); app.M.onState(heardAt('other', 0)); }
+  assert.deepEqual(playedIds(app), list);
+  assert.ok(app.context.drawn >= 12, 'Up next is drawn again with each song');
+});
+
+test('Shuffle pressed while it plays: the rest is mixed; pressed again, on from this song in the playlist\'s order', () => {
+  const app = load(songs(30));
+  app.M.play('onrepeat');
+  app.M.jumpTo(3);
+  const kept = app.M.running.songs;
+  app.M.onKey('shuffle');
+  assert.deepEqual([order(app).slice(0, 2), app.M.running.at], [['yt0', 'yt3'], 1], 'those jumped over still come');
+  assert.notDeepEqual(order(app).slice(2), songs(30).map((x) => x.id).filter((id) => !/^yt[03]$/.test(id)));
+  assert.equal(new Set(order(app)).size, 30);
+  assert.equal(app.M.running.songs, kept); // (playing.js knows the playlist by its list)
+  assert.deepEqual(app.sent.at(-1).slice(0, 2), ['mix', 2]);
+  app.M.jumpTo(10);
+  const now = order(app)[10];
+  app.M.onKey('shuffle');
+  assert.deepEqual([order(app)[app.M.running.at], order(app)], [now, songs(30).map((x) => x.id)]);
+  assert.deepEqual(app.sent.at(-1).slice(0, 2), ['mix', 1]);
+  app.M.onKey('shuffle');
+  assert.deepEqual([order(app).slice(0, 3), order(app).length, app.M.running.at], [['yt0', 'yt3', now], 30, 2], 'on again: only the three heard are over');
+});
+
+test('songs in Up next can be moved, taken out and added; the one playing stays', () => {
+  const app = load(songs(5));
+  app.M.play('onrepeat');
+  app.M.move(4, 1); app.M.takeOut(2); app.M.takeOut(0); app.M.move(1, 0);
+  assert.deepEqual(order(app), ['yt0', 'yt4', 'yt2', 'yt3']);
+  app.M.insert({ src: 'yt', id: 'n1', title: 'N1' }, true);
+  app.M.insert({ src: 'yt', id: 'n2', title: 'N2' }, false);
+  app.M.insert({ src: 'yt', id: 'n3', title: 'N3' }, false, { index: 2 });
+  assert.deepEqual(order(app), ['yt0', 'n1', 'n3', 'yt4', 'yt2', 'yt3', 'n2']);
+  app.M.onKey('shuffle'); app.M.onKey('shuffle');
+  assert.deepEqual(order(app).slice().sort(), ['n1', 'n2', 'n3', 'yt0', 'yt2', 'yt3', 'yt4'], 'one taken out stays out');
+});
+
+test('it goes on after an update as it was, also from an older telnes', () => {
+  const app = load(songs(8)), later = load(songs(8));
+  app.M.play('onrepeat', 0, true);
+  const told = plain(app.M.handOver());
+  later.M.carryOn(told, { id: '', pos: 0 });
+  assert.deepEqual([order(later), later.M.running.shuffled], [order(app), true]);
+  const { all, base, shuffled, ...old } = told;
+  later.M.carryOn({ ...old, places: null }, { id: '', pos: 0 });
+  assert.deepEqual(order(later), order(app));
+});
+
+test('Spotify going on with the album: the playlist\'s next song plays, also when 0:00 comes before the new name or a report is late', () => {
+  const spotify = [1, 2].map((n) => ({ id: `sp:${ALBUM}:S${n}`, title: 'S' + n, artist: 'Demo Band', plays: 9 - n }));
+  const state = (title, pos) => ({ source: 'spotify', id: `sp:${ALBUM}:${title}`, title, pos, dur: 200, playing: true });
+  const asks = (app) => app.sent.filter((s) => s[0] === 'spotifyPlay').map((s) => JSON.parse(s[2]).title);
+  const run = (...states) => { const app = load([...spotify, ...songs(4, 1)]); app.M.play('onrepeat'); states.forEach((s) => app.M.onState(s)); return app; };
+  assert.deepEqual(asks(run(state('S1', 1), state('S1', 199), state('Album song', 0))), ['S1', 'S2']);
+  assert.deepEqual(asks(run(state('S1', 1), state('S1', 199), state('S1', 0), state('Album song', 0.5))), ['S1', 'S2']);
+  const loading = run(state('S1', 1), state('S1', 50), { ...state('', 0), id: '' });
+  assert.equal(loading.M.playing, true);
+  loading.M.onState(state('Picked by hand', 1));
+  assert.equal(loading.M.playing, false);
+});
+
+test('"Play songs from Spotify when it has them": from where it was heard there, else looked for, else from YouTube Music', async () => {
+  const [known, found, none, ...rest] = songs(6);
+  const app = load([{ ...known, sp: `sp:${ALBUM}:Song 0 there` }, found, none, ...rest], { spotifyFirst: true });
+  app.context.onSpotify = (e) => (e.id === 'yt1' ? { album: 'B'.repeat(22), track: 'T'.repeat(22), title: 'Song 1' } : null);
+  const last = () => { const s = app.sent.filter((x) => /^(play|spotifyPlay)$/.test(x[0])).at(-1), v = JSON.parse(s[2]); return [s[0], v.title || v.watchEndpoint.videoId]; };
+  const heard = (album, title, pos) => app.M.onState({ source: 'spotify', id: `sp:${album}:${title}`, title, pos, dur: 200, playing: true });
+  app.M.play('onrepeat');
+  assert.deepEqual(last(), ['spotifyPlay', 'Song 0 there']);
+  assert.deepEqual(app.asked, []);
+  heard(ALBUM, 'Song 0 there', 1); heard(ALBUM, 'Song 0 there', 60);
+  await turn();
+  assert.deepEqual(app.asked, ['yt1'], 'the next one is looked for ahead');
+  heard(ALBUM, 'Song 0 there', 199); heard(ALBUM, 'Album song', 0);
+  assert.deepEqual(last(), ['spotifyPlay', 'Song 1'], 'at once');
+  app.M.jumpTo(2);
+  await turn(); await turn();
+  assert.deepEqual(last(), ['play', 'yt2']);
+  app.M.jumpTo(1);
+  app.M.onSpotifyPlayed({ ok: false, why: 'unavailable' });
+  assert.deepEqual(last(), ['play', 'yt1']);
+  assert.deepEqual(app.asked, ['yt1', 'yt2'], 'each is looked for once');
+  // Off, nothing goes to Spotify.
+  const off = load([{ ...known, sp: `sp:${ALBUM}:Song 0 there` }, ...songs(6).slice(1)]);
+  off.M.play('onrepeat');
+  assert.deepEqual([playedIds(off), off.sent.some((s) => s[0] === 'spotifyPlay')], [['yt0'], false]);
+});
+
+test('its cover can be edited, and so can one of a playlist made here, which goes with it', () => {
+  const app = load(songs(6));
+  app.context.openDetail({ mix: 'onrepeat', title: 'On repeat' });
+  assert.equal(app.el('detailCover').hidden, false);
+  assert.equal(app.el('detailArt').item.mix, 'onrepeat');
+  app.el('detailCover').onclick();
+  app.context.openDetail({ mix: 'm1', title: 'Mine' });
+  app.el('detailCover').onclick();
+  assert.deepEqual(plain(app.covers), [['m:onrepeat', 'On repeat'], ['m:m1', 'Mine']]);
 });
 
 // ---------- Spotify playlists' covers ----------

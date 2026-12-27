@@ -58,6 +58,16 @@ test('otherwise its twin goes in YouTube Music\'s, in its place', async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(p.acts)), [{ kind: 'queueAdd', next: false, videoId: 'abcdefghijk', before: { index: 3, id: 'x' } }]);
   assert.equal(p.asked.source, 'spotify');
 });
+test('while a playlist telnes plays itself is on, songs go in that one, in their place', async () => {
+  const p = menuPage({ source: 'spotify' }), put = [];
+  Object.assign(p, { safeArt: (u) => u || '', artistOfItem: () => 'Katy Perry', Mixes: { playing: true, entryOfVideo: (id, title, artist) => ({ src: 'yt', id, title, artist }), insert: (...a) => put.push(a) } });
+  assert.equal(await p.addSpotifySong(SONG, true), true);
+  assert.equal(await p.addToQueue({ videoId: 'abcdefghijk', before: { index: 4, id: '' } }, false, 'Numb', { title: 'Numb' }), true);
+  assert.equal(await p.addToQueue({ playlistId: 'PL1' }, false, 'A list'), false);
+  assert.deepEqual(put.map(([e, next, before]) => [e.src, e.title, next, before && before.index]), [['sp', 'Dark Horse', true, undefined], ['yt', 'Numb', false, 4]]);
+  assert.deepEqual([p.spotify.length, p.acts.length], [0, 0]);
+  assert.match(p.said.at(-1), /^Only single songs/);
+});
 test('no twin, and no answer, are said apart', async () => {
   const none = menuPage({ source: 'youtube' }), silent = menuPage({ source: 'youtube', failed: true });
   assert.equal(await none.addSpotifySong(SONG, false), false);

@@ -501,12 +501,12 @@ public partial class MainWindow
         if (uiReady) Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyPlayed", ok, why, track, list, radio, radioWhy }));
     }
 
-    // While a mixed playlist plays, the next and previous song are its own: the keys, Windows' controls,
+    // While a mixed playlist plays, the next and previous song and shuffle are its own: the keys, Windows' controls,
     // the mini player and the interface's buttons all go to it.
-    bool mixOn;
+    bool mixOn, mixShuffled;
     bool MixTakes(string cmd)
     {
-        if (!mixOn || cmd is not ("next" or "prev") || !uiReady) return false;
+        if (!mixOn || cmd is not ("next" or "prev" or "shuffle") || !uiReady) return false;
         Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "mix", cmd }));
         return true;
     }

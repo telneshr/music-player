@@ -119,7 +119,7 @@ window.addEventListener('resize', () => {
 async function prepareNextCover() {
   const now = state.art && nowCovers.get(nowCoverUrl(state.art));
   if (!now || !now.ready || offline) return;
-  const next = queueNow[queueNow.findIndex((t) => t.selected) + 1];
+  const mix = mixPlaying(), next = mix ? mix.songs[mix.at + 1] : queueNow[queueNow.findIndex((t) => t.selected) + 1];
   const art = next && safeArt(next.art);
   if (!art || isVideoStill(art) || nowCovers.has(nowCoverUrl(art)) || await SavedCovers.find(art)) return;
   fetchNowCover(nowCoverUrl(art));
@@ -128,8 +128,8 @@ async function prepareNextCover() {
 // A cover made in the app wins over YouTube's. When it's removed, the original comes back.
 const browseIdOf = (item) => (item.endpoint && item.endpoint.browseEndpoint && item.endpoint.browseEndpoint.browseId) || '';
 // Home sometimes offers a playlist as "play this" instead of "open this", with the id elsewhere.
-// (A Spotify playlist's is kept under "sp:" and its id.)
-const coverIdOf = (item) => (item.sp ? 'sp:' + item.sp : '') || browseIdOf(item)
+// (A Spotify playlist's is kept under "sp:" and its id, one of telnes' own under "m:".)
+const coverIdOf = (item) => (item.mix ? 'm:' + item.mix : '') || (item.sp ? 'sp:' + item.sp : '') || browseIdOf(item)
   || (item.play && item.play.watchPlaylistEndpoint && item.play.watchPlaylistEndpoint.playlistId)
   || (item.endpoint && item.endpoint.watchPlaylistEndpoint && item.endpoint.watchPlaylistEndpoint.playlistId) || '';
 function setItemCover(img, item, size) {
@@ -676,6 +676,13 @@ function reportToLrclib(trackId) {
 function tellUpcomingSong() {
   const api = lyricsApi();
   if (!api) return;
+  const mix = mixPlaying();
+  if (mix) {
+    if (coreTitle(mix.songs[mix.at].title) !== coreTitle(state.title || '')) return;
+    const x = mix.songs[mix.at + 1];
+    api.engine.setUpcoming(x ? { title: x.title, artist: x.artist, album: '', duration: x.dur || 0, ...(x.src === 'yt' ? { videoId: x.id } : {}) } : null);
+    return;
+  }
   const at = queueNow.findIndex((t) => t.selected);
   // At a song change the queue and the player can disagree for a moment, and "the song after this
   // one" would be a song too far. This waits until they agree (feedLyrics asks again).
@@ -1352,14 +1359,14 @@ let shuffleAsked = 0;
 // The note sits beside the tabs, so it never moves the queue. A repeating song shows under the song instead.
 function showShuffle() {
   if (state.shuffle) shuffleAsked = 0;
-  const on = state.shuffle || performance.now() < shuffleAsked;
+  const mix = mixPlaying(), on = mix ? mix.shuffled : state.shuffle || performance.now() < shuffleAsked;
   all('[data-shuffle]').forEach((b) => {
     if (b.hasAttribute('aria-pressed') && b.classList.contains('active') !== on) Motion.pop(b.querySelector('svg'));
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', String(on));
     nameButton(b, on ? 'Shuffle: on' : 'Shuffle: off');
   });
-  const looping = state.repeat === 'ALL';
+  const looping = !mix && state.repeat === 'ALL';
   $('tabNote').textContent = on && looping ? 'Shuffled, repeating queue' : on ? 'Shuffled' : looping ? 'Repeating queue' : '';
 }
 
@@ -1389,9 +1396,25 @@ function applyQueue(items, autoplay = autoNow) {
   tellUpcomingSong();
   if (typeof Crate !== 'undefined') Crate.render();
 }
+// A playlist telnes plays itself, while it plays ("On repeat" or a mixed one: mixes.js). The page plays one song at a
+// time for it, so the page's own queue (that song's album, or its radio) says nothing about what comes next.
+const mixPlaying = () => (typeof Mixes !== 'undefined' ? Mixes.running : null);
+// (It began, went on, changed or ended.)
+function redrawQueue() {
+  if (queueDragging || spotifyPlacing) queueWaiting = queueWaiting || { items: queueNow, autoplay: autoNow }; else applyQueue(queueNow);
+}
 // (Its rows from top to bottom, for the ones that change places.)
 const queueShown = () => [...$('queueRows').children, $('autoplayRow'), ...$('autoRows').children];
 function drawQueue(items, at) {
+  const mix = mixPlaying();
+  if (mix) {
+    $('queueRows').replaceChildren(...mix.songs.slice(mix.at).map((e, i) => mixQueueRow(e, mix.at + i, mix.at)));
+    $('autoplayRow').hidden = true;
+    $('autoRows').replaceChildren();
+    const now = 'mix ' + mix.id + ' ' + mix.at;
+    if (now !== queueShownId) { queueShownId = now; $('queue').scrollTop = 0; }
+    return;
+  }
   $('queueRows').replaceChildren(...items.slice(at).map((t) => queueRow(t, at)));
   // Only the rows are rebuilt, so the switch keeps its focus.
   $('autoplayRow').hidden = !autoNow.shown;
@@ -1447,6 +1470,30 @@ function queueRow(t, at) {
   movable(wrap, item, t, (next, last) => {
     const from = t.index, slot = next ? next.place : (last ? last.place : from) + 1, to = from < slot ? slot - 1 : slot;
     if (to !== from) queueAct({ kind: 'queueMove', index: from, videoId: t.id, to }, 'Could not move this song.');
+  });
+  return wrap;
+}
+// A song of the playlist telnes plays itself, in place `i` of it. What's changed here is only the order it plays in now.
+function mixQueueRow(e, i, at) {
+  const sp = e.src === 'sp', selected = i === at;
+  const item = { id: sp ? '' : e.id, title: songName(e.title, e.artist), subtitle: artistName(e.artist), time: e.dur ? fmt(e.dur) : '', art: e.art };
+  const wrap = make('div', 'queuerow');
+  wrap.moveKey = [e.src, e.id || e.album, e.title].join('|');
+  wrap.place = wrap.was = i;
+  const remove = () => { takeRowOut(wrap); Mixes.takeOut(i); };
+  const first = { label: 'Play next', run: () => Mixes.move(i, at + 1) }, last = { label: 'Remove from queue', danger: true, run: remove };
+  const row = songRow(item, () => { if (!selected) Mixes.jumpTo(i); }, selected ? { current: true } : { top: [first], end: [last] });
+  if (sp) {
+    // (Its menu without adding it to the queue: it's there.)
+    const own = (end) => spotifySongEntries({ id: `sp:${e.album}:${e.title}`, track: e.track || '', title: e.title, artist: e.artist, dur: e.dur, art: e.art }, end).filter((x) => !/^(Play next|Add to queue)$/.test(x.label));
+    attachEntries(row, () => (selected ? own([]) : [first, ...own([last])]));
+  }
+  wrap.append(row);
+  if (selected) { row.classList.add('current'); Vis.markRow(row, true); return wrap; }
+  wrap.append(rowAction('Remove from queue', CLOSE_ICON, remove));
+  movable(wrap, item, e, (below, end) => {
+    const slot = below ? below.was : (end ? end.was : i) + 1;
+    Mixes.move(i, i < slot ? slot - 1 : slot);
   });
   return wrap;
 }
@@ -3345,11 +3392,11 @@ function playList(item) {
 const listEntry = (item) => ({ key: 'l:' + browseIdOf(item), item, title: item.title, cover: (img, size) => setItemCover(img, item, size), open: () => openItem(item), play: isArtistItem(item) ? null : () => playList(item) });
 const mixEntry = (m) => {
   const item = { mix: m.id, title: m.name, subtitle: '', art: '' };
-  const cover = (img, size) => { const c = Mixes.coverOf(m); if (c && c.url) setCover(img, c.url, size, c.video); };
-  return { key: 'm:' + m.id, item, mix: m, title: m.name, cover, sub: (m.auto ? 'Updates by itself · ' : 'Mixed · ') + songsText(m.songs.length), open: () => Mixes.open(m), play: m.songs.length ? () => Mixes.play(m.id) : null };
+  const cover = (img, size) => setItemCover(img, Mixes.coverItem(m), size);
+  return { key: 'm:' + m.id, item, mix: m, get drawn() { return Covers.has('m:' + m.id); }, title: m.name, cover, sub: (m.auto ? 'Updates by itself · ' : 'Mixed · ') + songsText(m.songs.length), open: () => Mixes.open(m), play: m.songs.length ? () => Mixes.play(m.id) : null };
 };
 // (A mixed playlist's cover is its first song's: a row or tile kept from before is made again when it changes.)
-const coverKey = (m) => (Mixes.coverOf(m) || { url: '' }).url;
+const coverKey = (m) => (Covers.has('m:' + m.id) ? 'made here' : (Mixes.coverOf(m) || { url: '' }).url);
 function songEntry(x) {
   // (`song`, not `item`: its id means nothing to YouTube Music.)
   if (isSpotifyId(x.id)) return { key: 's:' + x.id, sp: true, song: x, title: x.title, sub: ArtistNames.once(x.artist), cover: (img, size) => setCover(img, x.art, size), open: () => playSpotifyId(x), play: () => playSpotifyId(x) };
@@ -4172,6 +4219,23 @@ $('offset').addEventListener('change', () => {
   applyLyricsOptions();
 });
 $('startup').addEventListener('change', () => send('setStartup', $('startup').checked ? 1 : 0));
+// Where a YouTube Music song is on Spotify ({ album, track, title }), for a playlist telnes plays itself (mixes.js):
+// null when Spotify doesn't have it, undefined when it didn't answer.
+async function spotifyPlaceOf(song) {
+  for (const q of spotifyWords(song.title, song.artist)) {
+    const m = await new Promise((resolve) => {
+      const id = 'sv' + (++spotifyFindTurn);
+      const timer = setTimeout(() => { spotifyFinds.delete(id); resolve(null); }, 15000);
+      spotifyFinds.set(id, (x) => { clearTimeout(timer); resolve(x); });
+      send('spotifyFind', 0, JSON.stringify({ q, id }));
+    });
+    if (!m || m.unavailable) return undefined;
+    // (Its album isn't known; said as a blank, or an album whose page is open would count as the song's.)
+    const hit = spotifyHit(m.found, { title: song.title, album: { name: ' ' } }, song.artist, song.dur || 0);
+    if (hit) return { album: hit.album, track: hit.track || '', title: hit.title };
+  }
+  return null;
+}
 // ---------- telnes.de: the song's Spotify track and whether it has an animated cover go along ----------
 // (The site keeps them for later; they aren't shown there yet.)
 let appVersion = '';

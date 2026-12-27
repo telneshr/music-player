@@ -10,6 +10,8 @@
     'No next song': 'Nema sljedeće pjesme',
     'Press play first': 'Najprije pritisni pusti',
     'Mixed playlists keep their own order': 'Miješani popisi imaju svoj redoslijed',
+    'Only single songs can be added while this playlist plays.': 'Dok svira ova playlista, mogu se dodavati samo pojedinačne pjesme.',
+    'Saved in this app on this PC.': 'Sprema se u ovoj aplikaciji na ovom računalu.',
     'Not available right now': 'Trenutno nije dostupno',
     'Not during an advert': 'Ne tijekom oglasa',
     'Not on YouTube Music': 'Nema na YouTube Musicu',

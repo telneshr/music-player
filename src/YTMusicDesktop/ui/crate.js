@@ -232,7 +232,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   const itemRecord = (i) => ({ id: i.id || '', key: i.id || browseIdOf(i), title: i.title, artist: i.subtitle || '', art: i.art || '', item: i });
   // The picture a playlist has, or none: then it gets a panel with its name.
   function artOf(e) {
-    if (e.mix) return (Mixes.coverOf(e.mix) || {}).url || '';
+    if (e.mix) return e.drawn ? '' : (Mixes.coverOf(e.mix) || {}).url || '';
     if (e.spotify) return e.art || '';
     return safeArt(e.item && e.item.art);
   }

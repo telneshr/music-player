@@ -23,13 +23,14 @@ const Controls = (() => {
     const ad = !!page.ad;
 
     // Shuffle and repeat that are on stay usable, so they can always be turned off.
-    const shuffled = !!s.shuffle || !!ctx.shuffleAsked;
+    // (A mixed playlist has a shuffle of its own: the page's says nothing about it.)
+    const shuffled = ctx.mix ? !!ctx.mix.shuffled : !!s.shuffle || !!ctx.shuffleAsked;
     const repeating = s.repeat === 'ONE' || s.repeat === 'ALL';
     if (ctx.dj) why.shuffle = why.repeat = 'Spotify’s DJ picks the songs';
     else {
       if (!shuffled) {
         if (ctx.resuming) why.shuffle = 'Press play first';
-        else if (ctx.mix) why.shuffle = 'Mixed playlists keep their own order';
+        else if (ctx.mix) why.shuffle = (ctx.mix.size ?? ctx.mix.count) < 3 ? 'Nothing to shuffle' : '';
         else if (off.has('shuffle')) why.shuffle = OTHERWISE;
         // (With one other song or none there's no order to change.)
         else if (page.items > 0 && page.items < 3 && !page.endless) why.shuffle = 'Nothing to shuffle';

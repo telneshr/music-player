@@ -180,10 +180,10 @@ else window.Playlists = (() => {
     };
   }
   function mixEntryOf(m) {
-    const c = Mixes.coverOf(m) || { url: '', video: '' };
+    const c = Mixes.coverOf(m) || { url: '', video: '' }, drawn = Covers.has('m:' + m.id);
     return {
       key: 'm:' + m.id, kind: 'mix', title: m.name, mix: m, auto: !!m.auto, find: plainWords(m.name).join(' '), count: m.songs.length,
-      art: safeArt(c.url) || '', cover: (img, size) => setCover(img, c.url, size, c.video), open: () => Mixes.open(m),
+      art: drawn ? '' : safeArt(c.url) || '', drawn, cover: (img, size) => setItemCover(img, Mixes.coverItem(m), size), open: () => Mixes.open(m),
     };
   }
   function spEntryOf(p) {
@@ -259,7 +259,8 @@ else window.Playlists = (() => {
   function menuOf(e) {
     if (e.kind === 'yt') return [...listEntries(e.item), ...(both(e) ? [{ label: 'Open the Spotify one', run: () => openTwin(e) }] : []), '-', pinEntry(e.key), hideEntry(e.item)];
     if (e.kind === 'mix') {
-      return [{ label: 'Open', run: () => e.open() }, ...(e.count ? [{ label: 'Play', run: () => Mixes.play(e.mix.id) }, { label: 'Shuffle', run: () => Mixes.play(e.mix.id, 0, true) }] : []), '-', pinEntry(e.key)];
+      return [{ label: 'Open', run: () => e.open() }, ...(e.count ? [{ label: 'Play', run: () => Mixes.play(e.mix.id) }, { label: 'Shuffle', run: () => Mixes.play(e.mix.id, 0, true) }] : []), '-',
+        { label: 'Edit cover', icon: 'palette', run: () => Covers.open(e.key, e.title) }, pinEntry(e.key)];
     }
     // (The DJ is only ever started by a click that says so: it has no songs to show or copy.)
     if (e.dj) return [{ label: 'Start Spotify’s DJ', run: () => e.open() }, { label: 'Open on Spotify', run: () => openSpotifyList(e.list.id) }, '-', pinEntry(e.key)];
@@ -544,7 +545,7 @@ else window.Playlists = (() => {
   function markPage() {
     if (current !== 'detail' || !detailItem) return;
     const item = detailItem, link = linkOf(item), key = keyOf(item);
-    const url = item.sp ? (Covers.has(key) ? '' : item.art) : item.mix ? (Mixes.coverOf(Mixes.shown().find((m) => m.id === item.mix) || { songs: [] }) || { url: '' }).url : '';
+    const url = Covers.has(key) ? '' : item.sp ? item.art : item.mix ? (Mixes.coverOf(Mixes.shown().find((m) => m.id === item.mix) || { songs: [] }) || { url: '' }).url : '';
     $('detailArt').classList.toggle('sp', CrateModel.spotifyArt(url));
     const last = M.lastOf(heard, key, link && (item.sp ? 'l:VL' + link.yt.id : 'sp:' + link.sp.id));
     $('detailLast').textContent = last ? `Last played ${M.when(last, Date.now(), locale())}.` : '';
@@ -615,7 +616,7 @@ else window.Playlists = (() => {
 
   // A cover was made, changed or taken away: a picture that's Spotify's own is shown in another way than one made here.
   Covers.onChange((id) => {
-    ['tile', 'card'].forEach((shape) => made.delete(shape + (id.startsWith('sp:') ? id : 'l:VL' + id)));
+    ['tile', 'card'].forEach((shape) => made.delete(shape + (/^(sp|m):/.test(id) ? id : 'l:VL' + id)));
     drawBar();
     render();
     markPage();

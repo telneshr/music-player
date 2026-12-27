@@ -80,7 +80,19 @@ const QUEUE_ANSWER_LIMIT_MS = 25000;
 // Whether Up next is Spotify's queue: while Spotify plays, and after a restart while a Spotify song waits there to be
 // continued. (Then telnes still counts as YouTube Music, whose empty queue would start the song at once, 2026-12-27.)
 const queueOnSpotify = () => state.source === 'spotify' || spotifyHolds();
+// (While a playlist telnes plays itself is on, Up next is that playlist's, whichever service plays the song: mixes.js.)
+const queueOfMix = () => typeof Mixes !== 'undefined' && Mixes.playing;
+function addToMix(entry, next, title, before) {
+  Mixes.insert(entry, next, before);
+  toast(next ? `Playing next: ${title}` : `Added to queue: ${title}`);
+  return true;
+}
 async function addToQueue(target, next, title, item) {
+  if (queueOfMix()) {
+    if (item) return addToMix(Mixes.entryOfVideo(target.videoId, item.title, artistOfItem(item), item), next, title, target.before);
+    toast('Only single songs can be added while this playlist plays.');
+    return false;
+  }
   // While Spotify plays, YouTube Music's queue would start the song there at once.
   if (queueOnSpotify()) {
     if (item) return addToSpotifyQueue(item, next, target.before);
@@ -100,7 +112,10 @@ const placeOnSpotify = (x) => ({ album: (/^sp:([A-Za-z0-9]{22}):/.exec(x.id) || 
 // A song from Spotify ({ id, title, artist, dur, art, track }): in Spotify's own queue while Spotify plays, otherwise
 // the same song on YouTube Music, as that's whose queue it is.
 async function addSpotifySong(x, next, before) {
-  if (queueOnSpotify()) {
+  if (queueOfMix() && placeOnSpotify(x).album) {
+    return addToMix({ src: 'sp', ...placeOnSpotify(x), artist: x.artist || '', dur: Math.round(x.dur || 0), art: safeArt(x.art) || '', yt: '' }, next, x.title, before);
+  }
+  if (!queueOfMix() && queueOnSpotify()) {
     return addToSpotifyQueue({ title: x.title, artists: [{ name: x.artist }], time: x.dur ? fmt(x.dur) : '', onSpotify: placeOnSpotify(x) }, next, before);
   }
   toast(next ? `Adding to play next: ${x.title}` : `Adding to queue: ${x.title}`, true);

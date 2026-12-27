@@ -359,7 +359,7 @@ const Stats = (() => {
   function top(days, max = 20) {
     const sum = summary(days);
     const songs = sum.songs.filter((x) => x.p > 0).sort((a, b) => b.p - a.p || b.s - a.s).slice(0, max)
-      .map((x) => ({ id: x.id, title: x.song.t, artist: x.song.a || '', art: x.song.art || '', artists: linksOf(x.song), plays: x.p }));
+      .map((x) => ({ id: x.id, title: x.song.t, artist: x.song.a || '', art: x.song.art || '', artists: linksOf(x.song), plays: x.p, ...(x.sp ? { sp: x.sp.id } : {}) })); // (`sp`: heard from Spotify too, its id there)
     const artists = sum.artists.slice(0, max).map((a) => ({ name: a.name, browseId: a.browseId || '', art: a.art || '', secs: a.s }));
     return { songs, artists };
   }

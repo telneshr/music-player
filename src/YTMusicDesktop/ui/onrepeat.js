@@ -2,16 +2,19 @@
 
 // "On repeat": a playlist telnes makes by itself, from the songs the person using it played most in the last
 // 30 days (their own listening stats, on their PC). It is worked out each time it's shown and never saved among
-// the mixed playlists, which it's shown and played beside (mixes.js): no renaming, no taking songs out.
+// the mixed playlists, which it's shown and played beside (mixes.js): no renaming, no taking songs out. Its cover can be one made here (covers.js).
 const OnRepeat = (() => {
   const ID = 'onrepeat', DAYS = 30, MOST_SONGS = 50, LEAST_SONGS = 5, LEAST_PLAYS = 2;
 
   // A song of the stats as a mixed playlist keeps one: a Spotify song's id there is "sp:<album>:<title>".
   function entryOf(x) {
     const base = { title: x.title, artist: x.artist || '', dur: 0, art: x.art || '', plays: x.plays, artists: x.artists || [] };
-    if (!isSpotifyId(x.id)) return x.id ? { src: 'yt', id: x.id, ...base } : null;
-    const m = /^sp:([A-Za-z0-9]{22}):(.+)$/.exec(x.id);
-    return m ? { src: 'sp', album: m[1], ...base, yt: '' } : null;
+    const placeOf = (id) => { const m = /^sp:([A-Za-z0-9]{22}):(.+)$/.exec(id || ''); return m ? { album: m[1], title: m[2] } : null; };
+    // (Heard on both services, it's counted as YouTube Music's: where it is on Spotify goes along, for who plays from there first.)
+    const sp = placeOf(x.sp);
+    if (!isSpotifyId(x.id)) return x.id ? { src: 'yt', id: x.id, ...base, ...(sp ? { sp: { ...sp, track: '' } } : {}) } : null;
+    const at = placeOf(x.id);
+    return at ? { src: 'sp', album: at.album, ...base, yt: '' } : null;
   }
 
   const counting = () => stored('statsOn', true);

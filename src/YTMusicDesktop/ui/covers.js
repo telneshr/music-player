@@ -2,7 +2,7 @@
 
 // Playlist covers made in the app. Each is saved as a small recipe (shapes, colours, text) on this
 // PC and drawn when needed. Nothing is changed on YouTube or Spotify, and a cover is never drawn over theirs.
-// Kept by the playlist's id: YouTube's as it is, Spotify's with "sp:" before it. The two halves of a linked playlist
+// Kept by the playlist's id: YouTube's as it is, Spotify's with "sp:" before it, telnes' own (mixes.js) with "m:". The two halves of a linked playlist
 // (pllink.js) share theirs: made or taken away for one, it's so for both, and one made before they were linked shows
 // on the other too.
 const Covers = (() => {
@@ -314,13 +314,16 @@ const Covers = (() => {
       style: 'Circles', seed: Math.floor(Math.random() * 2 ** 31), bg: '#121212', fg: '#ffd23f', txt: '#f4f4f5',
       text: title, font: 'Manrope', size: 70, pos: 'bottom', align: 'left', outline: false,
     };
-    const spotify = id.startsWith('sp:'), linked = !!twinOf(id);
-    $('coverNote').textContent = linked ? "Saved in this app on this PC, for the playlist on both services. Nothing changes on YouTube or Spotify." : spotify ? "Saved in this app on this PC. Your playlist on Spotify doesn't change." : "Saved in this app on this PC. Your playlist on YouTube doesn't change.";
-    $('coverRemove').textContent = linked ? 'Remove this cover' : spotify ? "Use Spotify's cover" : "Use YouTube's cover";
+    const spotify = id.startsWith('sp:'), own = id.startsWith('m:'), linked = !!twinOf(id);
+    $('coverNote').textContent = own ? 'Saved in this app on this PC.' : linked ? "Saved in this app on this PC, for the playlist on both services. Nothing changes on YouTube or Spotify." : spotify ? "Saved in this app on this PC. Your playlist on Spotify doesn't change." : "Saved in this app on this PC. Your playlist on YouTube doesn't change.";
+    $('coverRemove').textContent = linked || own ? 'Remove this cover' : spotify ? "Use Spotify's cover" : "Use YouTube's cover";
     $('coverRemove').hidden = !designOf(id);
     dialog.showModal();
     refresh();
   }
 
-  return { apply, open, plainId, has: (id) => !!designOf(plainId(id)), pairedBy: (fn) => { other = fn; }, joined, parted, onChange: (fn) => onChange.push(fn) };
+  /** The playlist is gone, so its cover goes too. */
+  const forget = (rawId) => { const id = plainId(rawId); if (saved[id]) { delete saved[id]; persist(); } };
+
+  return { apply, open, forget, plainId, has: (id) => !!designOf(plainId(id)), pairedBy: (fn) => { other = fn; }, joined, parted, onChange: (fn) => onChange.push(fn) };
 })();
