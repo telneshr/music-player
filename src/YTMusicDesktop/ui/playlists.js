@@ -36,7 +36,7 @@ const PlaylistsModel = {
       yt: (e) => e.kind === 'yt', sp: (e) => e.kind === 'sp', mixed: (e) => e.kind === 'mix', downloaded: (e) => !!e.downloaded,
     }[chip];
     const shown = list.filter((e) => among(e) && words.every((w) => e.find.includes(w)));
-    const pinAt = (e) => { const at = [pins.indexOf(e.key), chip === 'all' && e.kind === 'yt' && e.twin ? pins.indexOf(e.twin) : -1].filter((i) => i >= 0); return at.length ? Math.min(...at) : -1; };
+    const pinAt = (e) => { const at = [pins.indexOf(e.key), e.twin && there.has(e.twin) ? pins.indexOf(e.twin) : -1].filter((i) => i >= 0); return at.length ? Math.min(...at) : -1; };
     const apart = (e) => !free && chip === 'all' && e.kind === 'sp';
     const pinnedFirst = (some) => [...some.filter((e) => pinAt(e) >= 0).sort((a, b) => pinAt(a) - pinAt(b)), ...some.filter((e) => pinAt(e) < 0)];
     const own = shown.filter((e) => !apart(e));
@@ -45,6 +45,21 @@ const PlaylistsModel = {
       rest: own.filter((e) => pinAt(e) < 0),
       spotify: pinnedFirst(shown.filter(apart)),
     };
+  },
+
+  /** What the left bar shows for these pins, in their order. A linked pair is one playlist there too, whichever of
+   *  the two was pinned: the YouTube Music one stands for both. */
+  bar(list, pins) {
+    const by = new Map(list.map((e) => [e.key, e])), shown = pins.map((k) => by.get(k)).filter(Boolean);
+    return [...new Set(shown.map((e) => (e.kind === 'sp' && by.get(e.twin)) || e))];
+  },
+
+  /** When a playlist was played last: a linked one also counts when it was played on the other service. */
+  lastOf: (heard, key, twin) => Math.max(heard[key] || 0, (twin && heard[twin]) || 0),
+  /** The key of the playlist a YouTube Music song plays from ('' for a radio, an album or none). */
+  listKey(playlistId) {
+    const id = String(playlistId || '').replace(/^VL/, '');
+    return id && !/^(RD|OLAK|PPSV)/.test(id) ? 'l:VL' + id : '';
   },
 
   /** How lately a playlist's songs were heard, for ordering only: the place of its third in `recent` (song id ->
@@ -105,10 +120,22 @@ else window.Playlists = (() => {
     render();
     markPage();
   }
-  const isPinned = (key) => pinsNow().includes(key);
+  // The other half of a linked playlist ('' when there's none, or when it can't be shown now: hidden, gone, Spotify off).
+  function twinOf(key) {
+    const sp = key.startsWith('sp:'), link = sp ? PlLink.linkedFrom(key.slice(3)) : key.startsWith('l:VL') ? PlLink.linkFor(key.slice(4)) : null;
+    if (!link) return '';
+    const there = sp ? railItems.some((i) => browseIdOf(i) === 'VL' + link.yt.id && !isHidden(i)) : spotifyHomeLists().some((p) => p.id === link.sp.id);
+    return !there ? '' : sp ? 'l:VL' + link.yt.id : 'sp:' + link.sp.id;
+  }
+  // (A linked pair is one playlist: pinned when either is, and unpinned as one.)
+  const isPinned = (key, twin = twinOf(key)) => { const now = pinsNow(); return now.includes(key) || (!!twin && now.includes(twin)); };
+  function pin(key, on) {
+    const twin = twinOf(key), others = pinsNow().filter((k) => k !== key && k !== twin);
+    keepPins(on ? [...others, key] : others);
+  }
   const pinEntry = (key) => (isPinned(key)
-    ? { label: 'Unpin from the left bar', icon: 'pin', run: () => keepPins(pinsNow().filter((k) => k !== key)) }
-    : { label: 'Pin to the left bar', icon: 'pin', run: () => keepPins([...pinsNow(), key]) });
+    ? { label: 'Unpin from the left bar', icon: 'pin', run: () => pin(key, false) }
+    : { label: 'Pin to the left bar', icon: 'pin', run: () => pin(key, true) });
   /** YouTube Music answered with the playlists there are (never from a list kept from before). */
   function fresh(items) {
     if (!answered) { answered = true; render(); }
@@ -121,14 +148,20 @@ else window.Playlists = (() => {
     const keys = Object.keys(heard);
     if (keys.length > MOST_HEARD) keys.sort((a, b) => heard[a] - heard[b]).slice(0, keys.length - MOST_HEARD).forEach((k) => delete heard[k]);
     store('listHeard', heard);
-    if (current === 'detail' && keyOf(detailItem) === key) markPage();
+    if (current === 'detail' && [key, twinOf(key)].includes(keyOf(detailItem))) markPage();
   }
   // Which playlist the song playing comes from. (Spotify's are noted as they are started: SpPage.onPlayed.)
   function onState(s) {
     if (!s.playing) return;
-    const mix = Mixes.running, list = String(s.playlistId || '').replace(/^VL/, '');
-    const key = mix ? 'm:' + mix.id : s.source !== 'spotify' && list && !/^(RD|OLAK|PPSV)/.test(list) ? 'l:VL' + list : '';
+    const mix = Mixes.running;
+    const key = mix ? 'm:' + mix.id : s.source !== 'spotify' ? M.listKey(s.playlistId) : '';
     if (key && Date.now() - (heard[key] || 0) > NOTE_AGAIN) noteHeard(key);
+  }
+  /** A song picked in a YouTube Music playlist plays from Spotify ("Play songs from Spotify when it has them"): the
+   *  playlist was played all the same. */
+  function onFromSpotify(playlistId) {
+    const key = M.listKey(playlistId);
+    if (key) noteHeard(key);
   }
   /** A playlist is gone for good: its pin and its time go too. */
   function forget(key) {
@@ -187,16 +220,20 @@ else window.Playlists = (() => {
   // ---------- a playlist as a cover, a tile, or on the left bar ----------
   const markOf = { yt: () => document.querySelector('#openPage .ytlogo').cloneNode(true), sp: () => document.querySelector('#openSpotify .splogo').cloneNode(true) };
   const marks = (of) => of.map((s) => markOf[s]());
+  const ON = { yt: 'YouTube Music', sp: 'Spotify', both: 'YouTube Music and Spotify' };
+  const both = (e) => !!e.twin && !!twinOf(e.key);
+  // (Both services' marks say that it's on both. As words after the count they were cut off.)
   function under(e) {
-    const sub = make('span', 't2 libsub'), two = e.kind === 'mix' || !!e.twin;
+    const sub = make('span', 't2 libsub'), pair = both(e), two = e.kind === 'mix' || pair;
+    if (pair) sub.title = I18N.tr('On ' + ON.both);
     sub.append(...(e.kind === 'sp' ? ['sp', ...(two ? ['yt'] : [])] : ['yt', ...(two ? ['sp'] : [])]).map((s) => markOf[s]()));
     const nothing = e.kind === 'mix' ? 'No songs yet' : e.kind === 'yt' && e.item && e.item.subtitle ? '' : 'Playlist';
-    const counted = e.auto ? 'Updates by itself' : e.dj ? 'Spotify picks the songs' : e.count ? songsText(e.count) + (e.twin ? ', on both services' : '') : e.twin ? 'On both services' : nothing;
+    const counted = e.auto ? 'Updates by itself' : e.dj ? 'Spotify picks the songs' : e.count ? songsText(e.count) : pair ? 'On both services' : nothing;
     const text = make('span', '', counted || (e.item && e.item.subtitle) || '');
     if (counted) text.dataset.tr = ''; // (the app's words; else it's YouTube's own line)
     sub.append(text);
     if (e.downloaded) { const d = svgIcon('downloaded'); d.classList.add('libmark'); sub.append(d); }
-    if (e.kind === 'sp' && isPinned(e.key)) { const p = svgIcon('pin'); p.classList.add('libmark'); sub.append(p); }
+    if (e.kind === 'sp' && isPinned(e.key, pair ? e.twin : '')) { const p = svgIcon('pin'); p.classList.add('libmark'); sub.append(p); }
     return sub;
   }
   const isSpotifyPicture = (e) => CrateModel.spotifyArt(e.art);
@@ -209,15 +246,23 @@ else window.Playlists = (() => {
     return img;
   }
 
+  // The two halves of a linked playlist: each has its page. Where the two stand as one, a click opens the one that songs
+  // play from: Spotify's with "Play songs from Spotify when it has them" on, else YouTube Music's. (Without internet that
+  // one too: its downloaded songs play.)
+  const spotifyGoesFirst = () => !offline && $('spotifyOn').checked && !!stored('spotifyFirst', false);
+  const spListOf = (key) => spotifyHomeLists().find((p) => 'sp:' + p.id === key), ytItemOf = (key) => railItems.find((i) => 'l:' + browseIdOf(i) === key);
+  function openTwin(e) { const twin = twinOf(e.key); if (twin.startsWith('sp:')) SpPage.open(spListOf(twin)); else if (twin) openItem(ytItemOf(twin)); }
+  const openPair = (e) => (both(e) && (e.kind === 'sp') !== spotifyGoesFirst() ? openTwin(e) : e.open());
+
   function menuOf(e) {
-    if (e.kind === 'yt') return [...listEntries(e.item), '-', pinEntry(e.key), hideEntry(e.item)];
+    if (e.kind === 'yt') return [...listEntries(e.item), ...(both(e) ? [{ label: 'Open the Spotify one', run: () => openTwin(e) }] : []), '-', pinEntry(e.key), hideEntry(e.item)];
     if (e.kind === 'mix') {
       return [{ label: 'Open', run: () => e.open() }, ...(e.count ? [{ label: 'Play', run: () => Mixes.play(e.mix.id) }, { label: 'Shuffle', run: () => Mixes.play(e.mix.id, 0, true) }] : []), '-', pinEntry(e.key)];
     }
     // (The DJ is only ever started by a click that says so: it has no songs to show or copy.)
     if (e.dj) return [{ label: 'Start Spotify’s DJ', run: () => e.open() }, { label: 'Open on Spotify', run: () => openSpotifyList(e.list.id) }, '-', pinEntry(e.key)];
     return [
-      { label: 'Open', run: () => e.open() }, { label: 'Open in Spotify', run: () => openSpotifyList(e.list.id) }, '-',
+      { label: 'Open', run: () => e.open() }, ...(both(e) ? [{ label: 'Open the YouTube Music one', run: () => openTwin(e) }] : []), { label: 'Open in Spotify', run: () => openSpotifyList(e.list.id) }, '-',
       e.twin ? { label: 'Check for changes', run: () => PlLink.openFrom(e.list, true) } : { label: 'Make it on YouTube Music', run: () => PlLink.openFrom(e.list) },
       { label: 'Edit cover', icon: 'palette', run: () => Covers.open(e.key, e.title) }, pinEntry(e.key),
     ];
@@ -233,7 +278,7 @@ else window.Playlists = (() => {
 
   const made = new Map(); // shape and key -> { sig, node }: a cover that hasn't changed isn't drawn again
   function node(e, shape) {
-    const sig = JSON.stringify([e.title, e.count, e.twin, e.downloaded, e.art, e.drawn, e.dj, e.auto, e.kind === 'sp' && isPinned(e.key), SpotifyCovers.free, e.item && e.item.subtitle]);
+    const sig = JSON.stringify([e.title, e.count, e.twin, both(e), e.downloaded, e.art, e.drawn, e.dj, e.auto, e.kind === 'sp' && isPinned(e.key, both(e) ? e.twin : ''), SpotifyCovers.free, e.item && e.item.subtitle]);
     const id = shape + e.key, kept = made.get(id);
     if (kept) { Object.assign(kept.e, e); if (kept.sig === sig) return kept.node; }
     const mine = { ...e }; // (kept up to date, so an old card never opens an old list)
@@ -243,7 +288,7 @@ else window.Playlists = (() => {
     const art = picture(e, shape === 'tile' ? 'cardart libthumb' : 'cardart', shape === 'tile' ? 180 : 480);
     if (art.classList.contains('sp')) wrap.classList.add('plain');
     if (e.dj) b.title = 'Start Spotify’s DJ';
-    b.addEventListener('click', () => mine.open());
+    b.addEventListener('click', () => (chip === 'all' ? openPair(mine) : mine.open()));
     b.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); SongMenu.open(ev.clientX, ev.clientY, menuOf(mine)); });
     const txt = make('span', 'txt'), t1 = make('span', 't1', e.title);
     t1.title = e.title;
@@ -255,29 +300,67 @@ else window.Playlists = (() => {
   }
 
   // The pins on the left bar. Spotify's stand together below the others, as on the page.
+  const openNow = (e) => current === 'detail' && [e.key, e.twin].filter(Boolean).includes(keyOf(detailItem));
+  let onBar = [];
   function drawBar() {
-    const all = new Map(everything().filter((e) => !e.hidden).map((e) => [e.key, e]));
-    const list = pinsNow().map((k) => all.get(k)).filter(Boolean);
+    const there = everything().filter((e) => !e.hidden), list = onBar = M.bar(there, pinsNow());
     const apart = SpotifyCovers.free ? [] : list.filter((e) => e.kind === 'sp'), own = list.filter((e) => !apart.includes(e));
     const button = (e) => {
       const b = make('button', 'raillist');
       b.type = 'button';
       b.dataset.key = e.key;
-      b.title = e.title;
-      b.setAttribute('aria-label', e.title);
-      b.classList.toggle('on', current === 'detail' && keyOf(detailItem) === e.key);
+      // (Two of one name, one on each service, are told apart by this.)
+      b.title = e.title + (e.kind === 'mix' ? '' : ', on ' + ON[both(e) ? 'both' : e.kind]);
+      b.setAttribute('aria-label', b.title);
+      b.classList.toggle('on', openNow(e));
       const art = picture(e, 'railart', 120);
       if (art.classList.contains('sp')) b.classList.add('plain');
-      b.addEventListener('click', () => e.open());
+      b.addEventListener('click', () => openPair(e));
       b.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); SongMenu.open(ev.clientX, ev.clientY, menuOf(e)); });
       b.append(art);
+      // (On Spotify too. Never over a cover of Spotify's.)
+      if (both(e) && !isSpotifyPicture(e)) { const m = make('span', 'railtoo'); m.setAttribute('aria-hidden', 'true'); m.append(markOf.sp()); b.append(m); }
       return b;
     };
     const line = make('span', 'railline');
     line.setAttribute('aria-hidden', 'true');
-    $('railLists').replaceChildren(...own.map(button), ...(own.length && apart.length ? [line] : []), ...apart.map(button));
+    $('railLists').replaceChildren(...own.map(button), ...(own.length && apart.length ? [line] : []), ...apart.map(button), ...(there.length ? [chooseButton()] : []));
   }
-  const markBar = () => all('.raillist').forEach((b) => b.classList.toggle('on', current === 'detail' && keyOf(detailItem) === b.dataset.key));
+  const markBar = () => all('.raillist').forEach((b) => { const e = onBar.find((x) => x.key === b.dataset.key); b.classList.toggle('on', !!e && openNow(e)); });
+
+  // The last button on the bar, and its window: every playlist there is, ticked when it's on the bar.
+  function chooseButton() {
+    const b = make('button', 'railadd');
+    b.type = 'button';
+    b.title = 'Choose the playlists shown here';
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-haspopup', 'dialog');
+    b.append(svgIcon('add'));
+    b.addEventListener('click', choose);
+    return b;
+  }
+  function choose() {
+    const there = everything().filter((e) => !e.hidden), keys = new Set(there.map((e) => e.key));
+    const list = there.filter((e) => !(e.kind === 'sp' && keys.has(e.twin))); // (a linked pair once)
+    const row = (e) => {
+      const b = make('button', 'addrow saverow barpick'), txt = make('span', 'txt'), tick = make('span', 'tick');
+      b.type = 'button';
+      b.dataset.key = e.key;
+      b.setAttribute('role', 'checkbox');
+      tick.append(svgIcon('check'));
+      txt.append(make('span', 't1', e.title), under({ ...e, downloaded: false }));
+      b.append(picture(e, 'cardart libthumb', 120), txt, tick);
+      const show = () => { const on = isPinned(e.key); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); };
+      b.addEventListener('click', () => { pin(e.key, !isPinned(e.key)); show(); });
+      show();
+      return b;
+    };
+    const group = (kind, head) => { const some = list.filter((e) => (both(e) ? 'both' : e.kind) === kind); return some.length ? [make('h3', 'addfrom', head), ...some.map(row)] : []; };
+    $('barList').replaceChildren(...group('both', 'On ' + ON.both), ...group('yt', 'On YouTube Music'), ...group('sp', 'On Spotify'), ...group('mix', 'Mixed playlists, kept in telnes'));
+    $('barList').scrollTop = 0;
+    $('barDialog').showModal();
+  }
+  $('barDone').addEventListener('click', () => $('barDialog').close());
 
   // ---------- the page ----------
   let tab = 'playlists', chip = 'all', words = [], was = [], ytWhy = '', answered = false, showingHidden = false;
@@ -315,7 +398,9 @@ else window.Playlists = (() => {
     $('libSort').querySelector('b').textContent = M.SORTS.find(([id]) => id === sort)[1];
 
     const there = everything(), list = there.filter((e) => !e.hidden);
-    const ordered = M.order(list, { sort, heard, opened: homeRecent.map((i) => 'l:' + browseIdOf(i)), lately: sort === 'played' ? lately(list) : undefined, was });
+    const last = { ...heard };
+    for (const e of list) if (e.twin) last[e.key] = M.lastOf(heard, e.key, e.twin);
+    const ordered = M.order(list, { sort, heard: last, opened: homeRecent.map((i) => 'l:' + browseIdOf(i)), lately: sort === 'played' ? lately(list) : undefined, was });
     was = ordered.map((e) => e.key);
     const g = M.groups(ordered, { pins: pinsNow(), chip, words, free: SpotifyCovers.free });
     put($('libPinned'), g.pinned.map((e) => node(e, 'tile')));
@@ -459,10 +544,13 @@ else window.Playlists = (() => {
     const item = detailItem, link = linkOf(item), key = keyOf(item);
     const url = item.sp ? (Covers.has(key) ? '' : item.art) : item.mix ? (Mixes.coverOf(Mixes.shown().find((m) => m.id === item.mix) || { songs: [] }) || { url: '' }).url : '';
     $('detailArt').classList.toggle('sp', CrateModel.spotifyArt(url));
-    $('detailLast').textContent = heard[key] ? `Last played ${M.when(heard[key], Date.now(), locale())}.` : '';
+    const last = M.lastOf(heard, key, link && (item.sp ? 'l:VL' + link.yt.id : 'sp:' + link.sp.id));
+    $('detailLast').textContent = last ? `Last played ${M.when(last, Date.now(), locale())}.` : '';
     // A Spotify playlist that isn't on YouTube Music yet says so with a button of its own.
     $('detailMake').hidden = !item.sp || !!link;
     $('detailPair').hidden = !link;
+    $('detailSides').hidden = !link || !twinOf(key);
+    for (const [id, on] of [['detailSideYt', !item.sp], ['detailSideSp', !!item.sp]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', String(on)); }
     if (link) {
       const at = Math.max(link.checked || 0, link.synced || 0);
       const other = item.sp ? `Kept the same as “${link.yt.name}” on YouTube Music` : `Kept the same as “${link.sp.name}” on Spotify`;
@@ -480,6 +568,14 @@ else window.Playlists = (() => {
   }
 
   $('detailMore').addEventListener('click', () => showMenu($('detailMore'), pageMenu()));
+  // From one half of a linked playlist to the other, in place: Back still leads to where the first was opened from.
+  function otherSide(sp) {
+    if (!!detailItem.sp === sp) return;
+    const twin = twinOf(keyOf(detailItem)), p = sp && spListOf(twin), item = sp ? p && { sp: p.id, title: p.name, art: p.art, count: p.count || 0 } : ytItemOf(twin);
+    if (item) fillDetail(item);
+  }
+  $('detailSideYt').addEventListener('click', () => otherSide(false));
+  $('detailSideSp').addEventListener('click', () => otherSide(true));
   $('detailMake').addEventListener('click', () => $('detailLink').click());
   $('detailCheck').addEventListener('click', () => {
     if (detailItem.sp) PlLink.openFrom({ id: detailItem.sp, name: detailItem.title }, true); else PlLink.open(detailItem, true);
@@ -535,7 +631,7 @@ else window.Playlists = (() => {
   }
 
   return {
-    render, marks, shown, took, fresh, drawBar, markBar, onState, noteHeard, forget, albumCard, rename, markPage, says, hiddenChanged,
+    render, marks, shown, took, fresh, drawBar, markBar, onState, onFromSpotify, noteHeard, forget, albumCard, rename, markPage, says, hiddenChanged,
     comingBack() { back = true; },
   };
 })();

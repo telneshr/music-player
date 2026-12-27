@@ -61,6 +61,19 @@ button.pick:hover { background: var(--hover); }
 .raillist .railart { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; border-radius: 10px; background: var(--panel); color: var(--muted); }
 .raillist .railart.sp { border-radius: 4px; }
 .raillist.plain:hover { filter: none; }
+.raillist.plain::after { border-radius: 8px; } /* (around a cover with small corners, and clear of them) */
+/* (A linked playlist is on Spotify too.) */
+.railtoo { position: absolute; right: -5px; bottom: -5px; z-index: 1; padding: 2px; border-radius: 50%; background: var(--bg); }
+.railtoo .splogo { width: 16px; height: 16px; }
+.railadd { display: grid; place-items: center; flex: none; width: 52px; height: 40px; border-radius: 10px; color: var(--muted); transition: background-color .16s ease, color .16s ease; }
+.railadd:hover { background: var(--hover); color: var(--text); }
+.railadd:active { background: var(--press); }
+.barlist { max-height: min(560px, calc(100vh - 260px)); margin: 12px -10px 0; }
+.barlist .addfrom { margin-left: 10px; }
+.barpick { justify-content: flex-start; min-height: 60px; }
+.barpick .txt { flex: 1; min-width: 0; }
+.barpick .txt .t1 { display: block; }
+.barpick .libthumb { width: 48px; height: 48px; }
 .railline { flex: none; width: 32px; height: 1px; margin: 4px 0; background: var(--hover-2); }
 
 /* ---------- one playlist or album ---------- */
@@ -79,6 +92,12 @@ button.pick:hover { background: var(--hover); }
 .pairline > span { min-width: 0; overflow-wrap: anywhere; }
 .pairline button { border-radius: 6px; font-weight: 700; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .pairline button:hover { color: #fff; }
+.pairbox { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pairbox .chip { display: inline-flex; align-items: center; gap: 8px; padding: 0 16px; }
+.pairbox .chip :is(.ytlogo, .splogo) { width: 16px; height: 16px; }
+.pairbox:not(:has(> :not([hidden]))) { display: none; }
+.sides { display: flex; gap: 8px; }
+.sides[hidden] { display: none; }
 .listtools { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .listtools .findbox { flex: 0 1 320px; }
 .listtools button.pick { margin-left: auto; }
@@ -104,4 +123,4 @@ button.pick:hover { background: var(--hover); }
   .detailgrid .head { flex-direction: column; align-items: flex-start; }
   .detailgrid .headtxt { flex: none; width: 100%; }
 }
-@media (prefers-reduced-motion: reduce) { .btn.dlbusy .ic { animation: none; } .libtab, .libtile { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .btn.dlbusy .ic { animation: none; } .libtab, .libtile, .railadd { transition: none; } }

@@ -109,7 +109,7 @@ function element(tag = '', cls = '', text = '') {
   };
   return x;
 }
-function page({ kept = {}, items = ['VLa', 'VLb'], sp = [], mixes = [], free = false, covers = new Set() } = {}) {
+function page({ kept = {}, items = ['VLa', 'VLb'], sp = [], mixes = [], free = false, covers = new Set(), links = [] } = {}) {
   const els = {}, saved = { ...kept }, opened = [], menus = [], asked = [], onCover = [];
   const yt = (id) => ({ title: id, subtitle: 'me • 12 tracks', art: 'https://yt/' + id, endpoint: { browseEndpoint: { browseId: id } } });
   const window = {}, idOf = (i) => (i.endpoint ? i.endpoint.browseEndpoint.browseId : '');
@@ -123,7 +123,7 @@ function page({ kept = {}, items = ['VLa', 'VLb'], sp = [], mixes = [], free = f
     setItemCover() {}, setCover() {}, bareCover() {}, openItem: (i) => opened.push(idOf(i)), renderHomeLocal() {}, showHiddenStatus() {}, loadAlbums() {}, loadHistory() {}, loadLibrary() {}, loadRailLists() {}, showView() {}, toast() {}, goBack() {}, lengthIn: () => 0, testCopy: false, act: async (q) => { asked.push(q); return { ok: true }; },
     SongMenu: { open: (x, y, list) => menus.push(list) }, Covers: { has: (id) => covers.has(id), onChange: (f) => onCover.push(f), open: (id, name) => asked.push(['cover', id, name]) }, spListItem: (p) => ({ sp: p.id, art: p.art }), Downloads: { songsIn: () => 12, listState: () => null }, SpotifyCovers: { free }, CrateModel: { spotifyArt: (u) => !free && /spotify/.test(u) },
     Mixes: { shown: () => mixes, coverOf: () => null, open: (m) => opened.push(m.id), running: null, askName: (t, now, done) => done('Fresh') }, OnRepeat: { missing: () => 'not yet' }, Lists: { get: () => null, version: 0 }, Stats: { on: true, recent: () => [] },
-    PlLink: { linkFor: () => null, linkedFrom: () => null, openFrom: (p) => asked.push('make ' + p.id) }, SpLists: { why: () => null }, SpPage: { open: (p) => opened.push(p.id) }, I18N: { lang: 'en', tr: (x) => x }, Motion: {}, Search: {},
+    PlLink: { linkFor: (id) => links.find((l) => l.yt.id === id) || null, linkedFrom: (id) => links.find((l) => l.sp.id === id) || null, openFrom: (p) => asked.push('make ' + p.id) }, SpLists: { why: () => null }, SpPage: { open: (p) => opened.push(p.id) }, I18N: { lang: 'en', tr: (x) => x }, Motion: {}, Search: {},
   });
   context.isHidden = (i) => context.hiddenPlaylists.includes(idOf(i));
   vm.runInContext(fs.readFileSync(path.join(root, 'ui/playlists.js'), 'utf8'), context);
@@ -242,6 +242,106 @@ test('which playlist is playing is noted, once in a while: not a radio, not unde
   p.context.Mixes.running = { id: 'mine' };
   on({ playlistId: 'PLq' });
   assert.deepEqual(Object.keys(p.saved.listHeard), ['l:VLPLz', 'm:mine']);
+});
+
+// ---------- a playlist on both services ----------
+// Like the person's own: a playlist without a link, another of the same name linked with Spotify's, and Spotify's.
+const twins = (more = {}) => page({
+  items: ['VLold', 'VLnew'], sp: [{ id: 'spo', name: 'All', art: 'https://spotify/a', count: 489 }, { id: 'chill', name: 'Chill', art: 'https://spotify/c', count: 31 }],
+  links: [{ yt: { id: 'new', name: 'All' }, sp: { id: 'spo', name: 'All' } }], ...more,
+});
+const barOf = (p, key) => p.$('railLists').children.find((b) => b.dataset.key === key);
+
+test('the bar takes Spotify’s playlists, and shows a linked pair once, whichever of the two was pinned', () => {
+  const both = [e('l:a', { twin: 'sp:s' }), e('sp:s', { twin: 'l:a' }), e('sp:t'), e('l:b')];
+  assert.equal(keys(M.bar(both, ['sp:s', 'l:b', 'l:a', 'sp:t', 'l:gone'])), 'l:a l:b sp:t');
+  assert.equal(keys(M.bar(both.slice(1), ['sp:s'])), 'sp:s'); // (the other one is hidden or gone)
+  const p = twins({ kept: { pinnedLists: ['l:VLold', 'sp:spo', 'sp:chill'] } });
+  p.P.drawBar();
+  assert.deepEqual(p.cardsIn('railLists'), ['l:VLold', 'l:VLnew', 'sp:chill']);
+  assert.deepEqual(['l:VLold', 'l:VLnew', 'sp:chill'].map((k) => barOf(p, k).title), ['VLold, on YouTube Music', 'VLnew, on YouTube Music and Spotify', 'Chill, on Spotify']);
+  // Only the linked one has Spotify's mark, and nothing is ever drawn over a cover of Spotify's.
+  assert.deepEqual(['l:VLold', 'l:VLnew', 'sp:chill'].map((k) => barOf(p, k).children.some((c) => c.className === 'railtoo')), [false, true, false]);
+});
+
+test('a linked pair is pinned and unpinned as one', () => {
+  const p = twins({ kept: { pinnedLists: ['l:VLold', 'l:VLnew'] } });
+  barOf((p.P.drawBar(), p), 'l:VLnew').listeners.contextmenu({ preventDefault() {}, stopPropagation() {} });
+  assert.ok(p.menus[0].some((x) => x.label === 'Open the Spotify one'));
+  p.menus[0].find((x) => x.label === 'Unpin from the left bar').run();
+  assert.deepEqual(p.saved.pinnedLists, ['l:VLold']);
+});
+
+test('the bar opens the half that songs play from, and the other one is in the menu', () => {
+  const p = twins({ kept: { pinnedLists: ['l:VLnew', 'l:VLold'], spotifyFirst: true } });
+  p.P.drawBar();
+  barOf(p, 'l:VLnew').click(); barOf(p, 'l:VLold').click();
+  assert.deepEqual(p.opened, ['spo', 'VLold']);
+  p.saved.spotifyFirst = false;
+  barOf(p, 'l:VLnew').click();
+  assert.equal(p.opened.at(-1), 'VLnew');
+  // Without internet: YouTube Music's, whose downloaded songs play.
+  p.saved.spotifyFirst = p.context.offline = true;
+  barOf(p, 'l:VLnew').click();
+  assert.equal(p.opened.at(-1), 'VLnew');
+  p.context.offline = false;
+  barOf(p, 'l:VLnew').click();
+  assert.equal(p.opened.at(-1), 'spo');
+  // Spotify switched off: YouTube Music's, and not a word about the other.
+  p.saved.spotifyFirst = true;
+  p.context.$('spotifyOn').checked = false;
+  p.context.spotifyHomeLists = () => [];
+  p.P.drawBar();
+  barOf(p, 'l:VLnew').click();
+  assert.deepEqual([p.opened.at(-1), barOf(p, 'l:VLnew').title], ['VLnew', 'VLnew, on YouTube Music']);
+});
+
+test('the window behind the bar’s last button: every playlist once, and a click puts it on the bar or takes it off', () => {
+  const p = twins({ kept: { pinnedLists: ['l:VLold'] } });
+  p.$('barDialog').showModal = () => { p.shown = true; };
+  p.P.drawBar();
+  p.$('railLists').children.at(-1).click();
+  const rows = p.$('barList').children.filter((r) => r.dataset.key), row = (k) => rows.find((r) => r.dataset.key === k);
+  assert.equal(p.shown, true);
+  assert.deepEqual(rows.map((r) => [r.dataset.key, r.classList.contains('on')]), [['l:VLnew', false], ['l:VLLM', false], ['l:VLold', true], ['sp:chill', false]]);
+  row('sp:chill').click(); row('l:VLnew').click(); row('l:VLold').click();
+  assert.deepEqual(p.saved.pinnedLists, ['sp:chill', 'l:VLnew']);
+  assert.deepEqual(p.cardsIn('railLists'), ['l:VLnew', 'sp:chill']);
+  assert.equal(row('l:VLold').classList.contains('on'), false);
+});
+
+test('last played counts for both halves of a linked playlist, not for another one of the same name', () => {
+  assert.equal(M.lastOf({ 'l:a': 5, 'sp:s': 9 }, 'l:a', 'sp:s'), 9);
+  assert.equal(M.lastOf({ 'l:a': 5 }, 'l:a', ''), 5);
+  assert.equal(M.lastOf({}, 'l:a', 'sp:s'), 0);
+  const now = Date.now(), p = twins({ kept: { pinnedLists: ['l:VLold'], listHeard: { 'l:VLnew': now - 3 * 86400000, 'l:VLold': now - 3 * 86400000, 'sp:spo': now } } });
+  p.context.current = 'detail';
+  const says = (id) => { p.context.detailItem = p.context.railItems.find((i) => i.title === id); p.P.markPage(); return p.$('detailLast').textContent; };
+  assert.equal(says('VLnew'), 'Last played today.');
+  assert.equal(p.$('detailSides').hidden, false);
+  assert.equal(says('VLold'), 'Last played 3 days ago.');
+  assert.equal(p.$('detailSides').hidden, true);
+  // A song picked in a playlist that plays from Spotify counts as the playlist played; a radio or an album doesn't.
+  p.P.onFromSpotify('old'); p.P.onFromSpotify('RDx'); p.P.onFromSpotify('OLAKx'); p.P.onFromSpotify(undefined);
+  assert.equal(says('VLold'), 'Last played today.');
+  assert.deepEqual(Object.keys(p.saved.listHeard).sort(), ['l:VLnew', 'l:VLold', 'sp:spo']);
+  assert.match(fs.readFileSync(path.join(root, 'ui/app.js'), 'utf8'), /if \(m\.ok\) \{ clearTimeout\(a\.timer\); spotifyAsk = null; Playlists\.onFromSpotify\(/);
+});
+
+test('from one half of a linked playlist to the other, in place', () => {
+  const p = twins(), went = [];
+  Object.assign(p.context, { current: 'detail', fillDetail: (i) => { went.push(i.sp || i.title); p.context.detailItem = i; } });
+  p.context.detailItem = p.context.railItems[1];
+  p.$('detailSideYt').click(); p.$('detailSideSp').click(); p.$('detailSideSp').click(); p.$('detailSideYt').click();
+  assert.deepEqual(went, ['spo', 'VLnew']);
+  assert.equal(p.context.visited.length, 0);
+});
+
+test('the line under a playlist on both services is short enough to be read whole: its marks say the rest', () => {
+  const p = twins();
+  p.P.render();
+  assert.match(p.card('libPinned', 'l:VLnew').textContent, /12 songs/);
+  assert.doesNotMatch(p.card('libPinned', 'l:VLnew').textContent, /both services/);
 });
 
 // ---------- what is asked of YouTube Music ----------

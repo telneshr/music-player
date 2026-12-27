@@ -11,7 +11,7 @@
 const PlLink = (() => {
   const TEST = 'telnes link test';
   const links = () => stored('plLinks', []);
-  const keepLinks = (list) => { store('plLinks', list); if (typeof Playlists !== 'undefined') { Playlists.render(); Playlists.markPage(); } if (typeof SpPage !== 'undefined') SpPage.refresh(); };
+  const keepLinks = (list) => { store('plLinks', list); if (typeof Playlists !== 'undefined') { Playlists.drawBar(); Playlists.render(); Playlists.markPage(); } if (typeof SpPage !== 'undefined') SpPage.refresh(); };
   const linkedFrom = (spId) => links().find((l) => l.sp.id === spId) || null;
   const linkFor = (ytId) => links().find((l) => l.yt.id === ytId) || null;
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
