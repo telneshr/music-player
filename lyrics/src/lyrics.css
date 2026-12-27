@@ -190,6 +190,13 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .smItem b { min-width: 0; color: rgba(255, 255, 255, .92); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .smItem i { min-width: 0; font-style: normal; overflow: hidden; text-overflow: ellipsis; }
 .smItem.doubt i { color: #ff9a9a; }
+/* Too narrow for columns: how they're timed follows each name. */
+@media (max-width: 460px) {
+  .smItem { display: flex; gap: 8px; }
+  .smItem b { flex: none; }
+  .smItem i { flex: 1; }
+  .sm-tick { flex: none; }
+}
 /* The foot: the source's site, then the lyrics and the word timing (each opens its own menu). */
 .sm-row { display: flex; align-items: center; gap: 4px; padding-top: 6px; }
 .sm-gap { flex: 1; }
