@@ -186,6 +186,7 @@ else window.Playlists = (() => {
 
   // ---------- a playlist as a cover, a tile, or on the left bar ----------
   const markOf = { yt: () => document.querySelector('#openPage .ytlogo').cloneNode(true), sp: () => document.querySelector('#openSpotify .splogo').cloneNode(true) };
+  const marks = (of) => of.map((s) => markOf[s]());
   function under(e) {
     const sub = make('span', 't2 libsub'), two = e.kind === 'mix' || !!e.twin;
     sub.append(...(e.kind === 'sp' ? ['sp', ...(two ? ['yt'] : [])] : ['yt', ...(two ? ['sp'] : [])]).map((s) => markOf[s]()));
@@ -214,7 +215,7 @@ else window.Playlists = (() => {
       return [{ label: 'Open', run: () => e.open() }, ...(e.count ? [{ label: 'Play', run: () => Mixes.play(e.mix.id) }, { label: 'Shuffle', run: () => Mixes.play(e.mix.id, 0, true) }] : []), '-', pinEntry(e.key)];
     }
     // (The DJ is only ever started by a click that says so: it has no songs to show or copy.)
-    if (e.dj) return [{ label: 'Open on Spotify', run: () => e.open() }, '-', pinEntry(e.key)];
+    if (e.dj) return [{ label: 'Start Spotify’s DJ', run: () => e.open() }, '-', pinEntry(e.key)];
     return [
       { label: 'Open', run: () => e.open() }, { label: 'Open in Spotify', run: () => openSpotifyList(e.list.id) }, '-',
       e.twin ? { label: 'Check for changes', run: () => PlLink.openFrom(e.list, true) } : { label: 'Make it on YouTube Music', run: () => PlLink.openFrom(e.list) },
@@ -241,7 +242,7 @@ else window.Playlists = (() => {
     b.dataset.key = e.key;
     const art = picture(e, shape === 'tile' ? 'cardart libthumb' : 'cardart', shape === 'tile' ? 180 : 480);
     if (art.classList.contains('sp')) wrap.classList.add('plain');
-    if (e.dj) b.title = 'Open on Spotify';
+    if (e.dj) b.title = 'Start Spotify’s DJ';
     b.addEventListener('click', () => mine.open());
     b.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); SongMenu.open(ev.clientX, ev.clientY, menuOf(mine)); });
     const txt = make('span', 'txt'), t1 = make('span', 't1', e.title);
@@ -526,7 +527,7 @@ else window.Playlists = (() => {
   }
 
   return {
-    render, shown, took, fresh, drawBar, markBar, onState, noteHeard, forget, albumCard, rename, markPage, says, hiddenChanged,
+    render, marks, shown, took, fresh, drawBar, markBar, onState, noteHeard, forget, albumCard, rename, markPage, says, hiddenChanged,
     comingBack() { back = true; },
   };
 })();

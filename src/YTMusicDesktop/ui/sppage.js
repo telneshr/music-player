@@ -36,7 +36,7 @@ else window.SpPage = (() => {
   const showing = (id) => !!detailItem && detailItem.sp === id;
 
   function open(p) {
-    if (isSpotifyDj(p.id)) { openSpotifyList(p.id); return; }
+    if (isSpotifyDj(p.id)) { SpotifyDj.start(p.id); return; }
     openDetail({ sp: p.id, title: p.name, art: p.art, count: p.count || 0 });
   }
 

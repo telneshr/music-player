@@ -84,8 +84,15 @@
 .crateafter { color: var(--muted); font-size: 13px; }
 .cratenext { overflow: hidden; font-size: 15px; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
 /* The arrows of Home's rows, under the covers: on one they could stand over Spotify's. (Low enough for a cover tipping out.) */
-.cratebrowse { display: flex; align-items: center; gap: 8px; padding-top: 8px; }
-.cratecap.loading .cratebrowse { visibility: hidden; }
+.cratetools { display: flex; align-items: center; gap: 16px; padding-top: 8px; }
+.cratebrowse { display: flex; align-items: center; gap: 8px; }
+.cratecap.loading .cratetools { visibility: hidden; }
+/* Spotify's DJ, one click away (dj.js). While it plays its name is in the accent, as whatever is playing. */
+.djstart { height: 40px; padding: 0 16px 0 8px; border-radius: 20px; font-size: 14px; white-space: nowrap; }
+.djstart .djic { width: 28px; height: 28px; }
+.djstart:hover { background: var(--press); }
+.djstart[data-mode=on] { color: var(--accent); }
+.djstart[data-mode=starting] { color: var(--muted); cursor: default; }
 .cratecap.loading .cratenow, .cratecap.loading .cratethen { visibility: hidden; }
 .cratecap.bare { min-height: 0; margin-top: 6px; }
 .cratecap.bare .cratenow, .cratecap.bare .cratethen { visibility: hidden; height: 0; }
@@ -105,25 +112,38 @@
 .cratepls { margin-top: 18px; }
 .cratepls .empty { padding-top: 4px; padding-bottom: 8px; }
 .cratepls .emptydots { display: none; }
-.pltiles { display: grid; grid-template-columns: repeat(var(--pc, 4), minmax(0, 1fr)); gap: 10px 12px; }
+/* A cover with its name and number of songs beside it, or under it on a wide window. Nothing behind them: the panel
+   that was there cut the cover's lower corners off and looked like a bar of its own (2026-12-27). */
+.pltiles { display: grid; grid-template-columns: repeat(var(--pc, 4), minmax(0, 1fr)); gap: 12px 20px; }
 .pltile { position: relative; min-width: 0; }
-.plopen { display: flex; align-items: center; gap: 12px; width: 100%; height: 56px; padding: 0 12px 0 0; overflow: hidden; border-radius: 10px; background: color-mix(in srgb, var(--panel) 82%, transparent); color: var(--text); text-align: left; transition: background-color .12s ease; }
-.plopen:hover { background: var(--raise); }
-.plart { flex: none; width: 56px; height: 56px; object-fit: cover; }
-.plname { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.plname .t1 { display: block; overflow: hidden; font-size: 14px; white-space: nowrap; text-overflow: ellipsis; }
-.plname .t2 { display: block; overflow: hidden; font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.plopen { display: flex; align-items: center; gap: 12px; width: 100%; padding: 0; border-radius: 10px; color: var(--text); text-align: left; }
+.plopen:hover .t1 { text-decoration: underline; }
+.plart { flex: none; width: 56px; height: 56px; object-fit: cover; border-radius: 10px; background: var(--panel); transition: translate .24s var(--ease), filter .24s ease; }
+.plopen:hover .plart:not(.sp) { filter: brightness(1.08); }
+/* (Spotify's covers: whole, with the corners its rules give them, and left as they are under the mouse.) */
+.plart.sp { object-fit: contain; border-radius: 4px; }
+.plname { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.plname .t1 { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.plname .t2 { display: flex; }
 .pltile.on .t1 { color: var(--accent); }
-.plplay { position: absolute; right: 8px; bottom: 8px; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; background: var(--text); color: var(--ink); opacity: 0; transition: opacity .12s ease; }
+.plplay { position: absolute; right: 0; bottom: 8px; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; background: var(--text); color: var(--ink); opacity: 0; transition: opacity .12s ease; }
 .pltile:hover .plplay, .plplay:focus-visible { opacity: 1; }
-.pltile:hover .plplay ~ *, .pltile:has(.plplay):hover .plname, .pltile:has(.plplay:focus-visible) .plname { padding-right: 40px; }
-.pltiles.cards .plopen { flex-direction: column; align-items: stretch; gap: 8px; height: auto; padding: 0 0 10px; }
+.pltile:has(.plplay):hover .plname, .pltile:has(.plplay:focus-visible) .plname { padding-right: 48px; }
+.pltiles.cards { gap: 24px 20px; }
+.pltiles.cards .plopen { flex-direction: column; align-items: stretch; gap: 9px; }
 .pltiles.cards .plart { width: 100%; height: auto; aspect-ratio: 1; }
-.pltiles.cards .plname { flex: none; padding-left: 10px; padding-right: 10px; }
-.pltiles.cards .pltile:has(.plplay):hover .plname, .pltiles.cards .pltile:has(.plplay:focus-visible) .plname { padding-right: 52px; }
-.plskel { height: 56px; border-radius: 10px; background: var(--panel); opacity: .6; }
-.pltiles.cards .plskel { height: auto; aspect-ratio: .8; }
+.pltiles.cards .plart.sp { border-radius: 8px; }
+.pltiles.cards .plopen:hover .plart:not(.sp) { translate: 0 -4px; }
+.pltiles.cards .plname { flex: none; }
+.pltiles.cards .plplay { bottom: 0; }
+.plskel { display: flex; align-items: center; gap: 12px; }
+.plskel > span { flex: 1; min-width: 0; }
+.plskel .skelln:first-child { margin-top: 0; }
+.plskel .skelart { flex: none; width: 56px; height: 56px; }
+.pltiles.cards .plskel { display: block; }
+.pltiles.cards .plskel .skelart { width: 100%; height: auto; aspect-ratio: 1; margin-bottom: 10px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .sleeve, .crate.browsing .sleeve, .sleeve.leaving, .face, .sleeve.out .face, .sleeve .shade, .tag, .sleeve.out .tag, .cratethen, .plopen, .plplay { transition: none; }
+  .sleeve, .crate.browsing .sleeve, .sleeve.leaving, .face, .sleeve.out .face, .sleeve .shade, .tag, .sleeve.out .tag, .cratethen, .plart, .plplay { transition: none; }
+  .pltiles.cards .plopen:hover .plart:not(.sp) { translate: none; }
 }

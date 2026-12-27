@@ -184,7 +184,16 @@ const CrateModel = (() => {
   // How many tiles go across, and whether they're big square cards, from the width of Home.
   const columns = (width) => (width >= 2200 ? { n: 9, cards: true } : width >= 1200 ? { n: 7, cards: true } : { n: width > 900 ? 4 : width > 640 ? 3 : 2, cards: false });
 
-  return { MOST, STORE, spotifyArt, frontSize, layout, track, spot, stretch, spring, hold, slide, keyOf, same, stack, after, beside, order, columns };
+  // The line under a playlist's name: how many songs. (YouTube Music's own line says whose it is first, "telnes • 135
+  // tracks", which on somebody's own playlists is only the name of their channel, over and over.)
+  function tileLine({ count, said, auto }) {
+    if (auto) return 'Updates by itself';
+    if (count) return count === 1 ? '1 song' : `${count} songs`;
+    const [first, ...rest] = String(said || '').split(/\s*•\s*/);
+    return rest.join(' • ') || (/playlist/i.test(first) ? first : 'Playlist');
+  }
+
+  return { MOST, STORE, tileLine, spotifyArt, frontSize, layout, track, spot, stretch, spring, hold, slide, keyOf, same, stack, after, beside, order, columns };
 })();
 
 if (typeof module !== 'undefined') module.exports = CrateModel;
@@ -233,7 +242,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   function playlistEntries() {
     const mixes = typeof Mixes !== 'undefined' ? Mixes.shown().map(mixEntry) : [];
     const lists = railItems.filter((i) => !isHidden(i)).map(listEntry);
-    return CrateModel.order([...mixes, ...lists, ...spotifyHomeLists().map(spListEntry)], isPlayingFrom, homeRecent.map((i) => 'l:' + browseIdOf(i)));
+    return CrateModel.order([...mixes, ...lists, ...spotifySongLists().map(spListEntry)], isPlayingFrom, homeRecent.map((i) => 'l:' + browseIdOf(i)));
   }
   function isPlayingFrom(e) {
     if (!state.title || resuming) return false;
@@ -798,6 +807,8 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   let tiles = null, tilesSig = '', playingKey = '', waitTimer = 0;
   const width = () => $('homeWrap').clientWidth || 968;
 
+  const lineOf = (e) => CrateModel.tileLine(e.mix ? { count: e.mix.songs.length, auto: e.mix.auto }
+    : e.spotify ? { count: e.count } : { count: Downloads.songsIn(e.item.subtitle), said: e.item.subtitle });
   function tile(e, on) {
     const wrap = make('div', 'pltile' + (on ? ' on' : ''));
     const b = make('button', 'plopen');
@@ -821,9 +832,10 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const t1 = make('span', 't1', e.title);
     t1.dataset.notr = '';
     t1.title = e.title;
-    const sub = on ? 'Playing from here' : e.mix || e.spotify ? e.sub : (e.item && e.item.subtitle) || '';
-    const t2 = make('span', 't2', sub);
-    if (on || e.mix || e.spotify) t2.dataset.tr = '';
+    // (Whose playlist it is, by the services' small marks, as on the Playlists page.)
+    const t2 = make('span', 't2 libsub'), said = make('span', '', on ? 'Playing from here' : lineOf(e));
+    said.dataset.tr = '';
+    t2.append(...Playlists.marks(e.mix ? ['yt', 'sp'] : e.spotify ? ['sp'] : ['yt']), said);
     name.append(t1, t2);
     if (on) Vis.markRow(name, true);
     b.append(art, name);
@@ -865,7 +877,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const on = list.find(isPlayingFrom);
     playingKey = on ? on.key : '';
     const now = [across.n, tilesAll, how, offline, lastStateSeen.signedIn, Welcome.missing(), playingKey,
-      list.map((e) => e.key + e.title + (e.sub || '') + artOf(e) + drawn(e)).join(',')].join('|');
+      list.map((e) => e.key + e.title + lineOf(e) + artOf(e) + drawn(e)).join(',')].join('|');
     if (now === tilesSig && tiles) return tiles;
     tilesSig = now;
     let more = null;
@@ -892,7 +904,12 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     if (how === 'loading') {
       sec.setAttribute('aria-busy', 'true');
       const grid = make('div', 'pltiles' + (across.cards ? ' cards' : ''));
-      for (let i = 0; i < across.n; i++) grid.append(make('i', 'plskel'));
+      for (let i = 0; i < across.n; i++) {
+        const c = make('div', 'skelcard plskel'), lines = make('span');
+        lines.append(make('i', 'skelln'), make('i', 'skelln short'));
+        c.append(make('i', 'skelart'), lines);
+        grid.append(c);
+      }
       sec.append(grid);
     } else if (how) sec.append(tilesEmpty(how === 'failed' ? 'failed' : ''));
     else {

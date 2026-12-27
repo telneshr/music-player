@@ -374,5 +374,5 @@ else window.Welcome = (() => {
 
   $('welcomeAgain').addEventListener('click', () => open());
 
-  return { take, open, close, refresh, back: () => { if (M.beside(step, -1)) move(-1); }, signIn, question, missing, get without() { return account.without; }, get spotifyOnly() { return !account.signedIn && account.spotifySignedIn; }, get isOpen() { return !box.hidden; } };
+  return { take, open, close, refresh, back: () => { if (M.beside(step, -1)) move(-1); }, signIn, question, missing, get without() { return account.without; }, get spotifySignedIn() { return account.spotifySignedIn; }, get spotifyOnly() { return !account.signedIn && account.spotifySignedIn; }, get isOpen() { return !box.hidden; } };
 })();

@@ -135,6 +135,20 @@ test('tiles: the one playing first, then those opened lately', () => {
   assert.deepEqual(C.order(entries, (e) => e.key === 'c', ['d']).map((e) => e.key), ['c', 'd', 'a', 'b']);
 });
 
+test('under a playlist: how many songs, never whose it is', () => {
+  // (YouTube Music's own line starts with the owner: "telnes" stood under every playlist of the channel telnes.)
+  assert.equal(C.tileLine({ count: 135, said: 'telnes • 135 tracks' }), '135 songs');
+  assert.equal(C.tileLine({ count: 1, said: 'telnes • 1 track' }), '1 song');
+  assert.equal(C.tileLine({ count: 0, said: 'telnes • No tracks' }), 'No tracks');
+  assert.equal(C.tileLine({ count: 0, said: 'telnes • 135 pjesama' }), '135 pjesama');
+  assert.equal(C.tileLine({ count: 0, said: 'telnes' }), 'Playlist');
+  assert.equal(C.tileLine({ count: 0, said: 'Auto playlist' }), 'Auto playlist');
+  // Spotify's and mixed ones in the same words; Spotify doesn't always say how many.
+  assert.equal(C.tileLine({ count: 48 }), '48 songs');
+  assert.equal(C.tileLine({ count: 0 }), 'Playlist');
+  assert.equal(C.tileLine({ count: 20, auto: true }), 'Updates by itself');
+});
+
 test('a record pointed at slides out whole, and the others stay in sight', () => {
   for (const [width, f] of [[1136, 318], [968, 278], [1790, 460], [800, 280]]) {
     const places = C.layout(width, f, Array.from({ length: 8 }, () => ({})), false);

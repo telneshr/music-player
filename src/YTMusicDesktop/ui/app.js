@@ -878,7 +878,7 @@ function onSpotifyDirectPlayed(m) {
 }
 // Something else is played: a song still being looked for or started on Spotify doesn't come after all, over the
 // one picked after it (2026-12-24).
-const NEW_CHOICE = ['play', 'spotifyPlay', 'spotifyPlayList', 'jump', 'jumpAuto', 'next', 'prev'];
+const NEW_CHOICE = ['play', 'spotifyPlay', 'spotifyPlayList', 'spotifyDj', 'jump', 'jumpAuto', 'next', 'prev'];
 function onNewerChoice(cmd) {
   if (!askingSpotify && NEW_CHOICE.includes(cmd)) dropStarting();
 }
@@ -887,6 +887,7 @@ function dropStarting() {
   twinTurn++;
   dropSpotifyAsk();
   dropSpotifyDirect();
+  if (typeof SpotifyDj !== 'undefined') SpotifyDj.drop();
 }
 
 // The twin of the Spotify song playing, once found (item: null while looking, or when there is none).
@@ -1249,6 +1250,7 @@ function applyState(s) {
   if (real) { Stats.note(s); Playlists.onState(s); }
   updateControls(s, dj);
   if (typeof PlayingScreen !== 'undefined') PlayingScreen.onState(s, dj);
+  if (typeof SpotifyDj !== 'undefined') SpotifyDj.onState(s, dj);
 }
 
 // Home and the playlists, once it's known who is signed in to YouTube Music; and again after signing in or out, as they
@@ -3137,6 +3139,9 @@ function homeEntries(item) {
 // each playlist (YouTube's by id, Spotify's by id) and YouTube's other rows (by title) are off until switched
 // on. `order` is the order set in "Customize Home" (rows not in it follow in the usual order).
 const HOME_BUILTIN = ['myLists', 'forgotten', 'listenAgain', 'recent', 'topSongs', 'topArtists', 'liked'];
+// Spotify lists its DJ among the playlists. It has no songs, and opening its page starts it, so it's no row and no tile
+// on Home: it has a button there (dj.js). A row of it chosen before that (until 2026-12-27) is left out.
+const isSpotifyDj = (id) => /^37i9dQZF1EYkqdzj/.test(String(id));
 function homeChoice(saved = stored('homeRows', null)) {
   const c = saved || {};
   const list = (v) => (Array.isArray(v) ? v : []);
@@ -3151,9 +3156,9 @@ function homeChoice(saved = stored('homeRows', null)) {
     myLists: c.myLists !== false,
     topAll: c.topAll === true,
     playlists: list(c.playlists),
-    spPlaylists: list(c.spPlaylists),
+    spPlaylists: list(c.spPlaylists).filter((id) => !isSpotifyDj(id)),
     shelves: list(c.shelves),
-    order: list(c.order),
+    order: list(c.order).filter((k) => !isSpotifyDj(String(k).replace(/^sp:/, ''))),
   };
 }
 const orderedKeys = (keys, saved) => {
@@ -3392,6 +3397,7 @@ const SP_HOME_V = 4; // (lists kept before 4 are short and have no covers: asked
 let homeSpotify = stored('homeSpotify', { at: 0, lists: [] });
 let spHomeAsking = false, spHomeTried = 0, spHomeEarly = 0, spHomeWhy = '';
 const spotifyHomeLists = () => ($('spotifyOn').checked && homeSpotify && Array.isArray(homeSpotify.lists) ? homeSpotify.lists : []);
+const spotifySongLists = () => spotifyHomeLists().filter((p) => !isSpotifyDj(p.id)); // (those with songs: all but the DJ)
 // How many songs one has: Spotify's page doesn't say in its list, so telnes remembers it from the last time the whole
 // playlist was read (its own page, a row on Home). 0: not known.
 const hadCount = (id) => ((homeSpotify.lists || []).find((p) => p.id === id) || {}).count || 0;
@@ -3437,7 +3443,7 @@ function askSpotifyListsAgain() {
   SpLists.render();
   refreshHomeSpotify();
 }
-// A Spotify playlist on Spotify's own page: the DJ, and "Open in Spotify". The others open in telnes (sppage.js).
+// A Spotify playlist on Spotify's own page: "Open in Spotify", and the DJ when it didn't start by itself. The others open in telnes (sppage.js).
 function openSpotifyList(id) {
   if (!$('spotifyOn').checked || offline) { toast(noSpotify('this playlist can\'t open')); return; }
   send('spotifyList', 0, JSON.stringify({ playlist: id }));
@@ -3449,7 +3455,7 @@ function playSpotifyTrack(x) {
   startOnSpotify(SongRadio.ask({ album: x.albumId, track: x.id, title: x.title }, SongRadio.wanted(x)), { id: `sp:${x.albumId}:${x.title}`, title: x.title, artist: x.artist || '', dur: x.dur || 0 });
 }
 const spListEntry = (p) => ({
-  key: 'sp:' + p.id, art: p.art, title: p.name, sub: 'Spotify' + (p.count ? ' · ' + songsText(p.count) : ''), tr: true, spotify: true, icon: 'spotify',
+  key: 'sp:' + p.id, art: p.art, title: p.name, sub: 'Spotify' + (p.count ? ' · ' + songsText(p.count) : ''), tr: true, spotify: true, count: p.count || 0, icon: 'spotify',
   cover: p.art ? (img, size) => setCover(img, p.art, size) : null, open: () => SpPage.open(p), play: null,
 });
 const spSongEntry = (x) => ({ key: 'sps:' + x.id, title: x.title, sub: ArtistNames.once(x.artist), icon: 'spotify', cover: x.art ? (img, size) => setCover(img, x.art, size) : null, open: () => playSpotifyTrack(x), play: () => playSpotifyTrack(x) });
@@ -3519,12 +3525,8 @@ function likedRow() {
     return { row: m.ok ? make20(songsOfShelves(m.shelves).filter((i) => i.id).slice(0, HOME_ROW_ITEMS)) : null, failed: !m.ok };
   });
 }
-// Spotify's DJ is listed among the playlists, but has no songs to show, and its page is never opened unasked:
-// as a row on Home it was opened there again every half minute, which kept starting the DJ (2026-12-23). So
-// its row is the DJ alone, to click.
-const isSpotifyDj = (id) => /^37i9dQZF1EYkqdzj/.test(String(id));
 function spotifyListRow(p) {
-  if (isSpotifyDj(p.id)) return cachedRow('sp:' + p.id, p.name + p.art, () => homeRow(p.name, [spListEntry(p)], { notr: true }));
+  if (isSpotifyDj(p.id)) return null; // (reading its page would start it)
   return lazyRow('sp:' + p.id, p.name, true, async () => {
     const kept = (stored('homeSpotifyRows', {}) || {})[p.id];
     let songs = kept && kept.v === SP_HOME_V && Date.now() - kept.at < SP_ROWS_STALE ? kept.songs : null, failed = false;
@@ -4556,7 +4558,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'uiSize') { Size.take(m); Welcome.refresh(); }
   else if (m.type === 'account') Welcome.take(m); // (who is signed in, and whether the welcome is due)
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
-  else if (m.type === 'spotifyPlayed') { if (m.ok && !m.why && m.list) Playlists.noteHeard('sp:' + m.list); SongRadio.onPlayed(m); if (!MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyDirectPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
+  else if (m.type === 'spotifyPlayed') { if (m.ok && !m.why && m.list) Playlists.noteHeard('sp:' + m.list); SongRadio.onPlayed(m); if (!SpotifyDj.onPlayed(m) && !MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyDirectPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
   else if (m.type === 'spotifyStuck') onSpotifyStuck(m);
   else if (m.type === 'spApi' || m.type === 'spPage') PlLink.answer(m);
   else if (m.type === 'spotifyFound') { if (!PlLink.onFound(m) && !onSpotifySaveFound(m) && !onSpotifyQueueFound(m)) onSpotifyFound(m); }

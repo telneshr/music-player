@@ -322,7 +322,7 @@ else window.MainList = (() => {
     return true;
   }
   // Something else was asked for meanwhile: the song waited for isn't started after all (app.js: send).
-  const PLAYS = ['play', 'spotifyPlay', 'spotifyPlayList', 'spotifyFind', 'jump', 'jumpAuto', 'next', 'prev', 'toggle'];
+  const PLAYS = ['play', 'spotifyPlay', 'spotifyPlayList', 'spotifyDj', 'spotifyFind', 'jump', 'jumpAuto', 'next', 'prev', 'toggle'];
   let askedAt = 0;
   function onSend(cmd) {
     if (!PLAYS.includes(cmd)) return;
