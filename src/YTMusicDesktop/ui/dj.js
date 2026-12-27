@@ -14,14 +14,14 @@ const SpotifyDjModel = {
   says: (why) => ({
     elsewhere: 'Spotify is set to play on another device, so the DJ can\'t start here.',
     off: 'Spotify isn\'t on, so the DJ can\'t start.',
-  }[why] || 'Spotify didn\'t start the DJ. Press play on its page.'),
+  }[why] || 'Spotify didn\'t start the DJ. Try again.'),
 };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = SpotifyDjModel;
 else window.SpotifyDj = (() => {
   const M = SpotifyDjModel, WAIT_MS = 45000; // (longer than Spotify's page takes to say that it can't)
   const button = $('djStart'), words = button.querySelector('span');
-  let starting = 0, asked = '', now = { dj: 0, playing: false };
+  let starting = 0, now = { dj: 0, playing: false };
 
   const ready = () => M.ready({ on: $('spotifyOn').checked, signedIn: Welcome.spotifySignedIn, offline, lists: spotifyHomeLists() }, isSpotifyDj);
   const mode = () => M.mode({ ...now, starting: !!starting });
@@ -41,11 +41,10 @@ else window.SpotifyDj = (() => {
   function start(id = ready()) {
     if (starting) return;
     if (!id || !$('spotifyOn').checked || offline) { toast(noSpotify('the DJ can\'t start')); return; }
-    if (!Welcome.spotifySignedIn) { openSpotifyList(id); return; } // (its page asks to sign in)
+    if (!Welcome.spotifySignedIn) { Welcome.signIn('spotify'); return; }
     Mixes.onPlayAsked();
     if (current !== 'home') toast('Starting the DJ…');
     send('spotifyDj', 0, id); // (this drops whatever was still being started, an earlier ask for the DJ included)
-    asked = id;
     starting = setTimeout(() => failed('notStarted'), WAIT_MS);
     draw();
   }
@@ -55,10 +54,10 @@ else window.SpotifyDj = (() => {
     starting = 0;
     draw();
   }
+  // (Only said. Opening the DJ's page here would start it, maybe over something picked since.)
   function failed(why) {
     drop();
     toast(M.says(why));
-    if (M.says(why) === M.says()) openSpotifyList(asked); // (its page, where Spotify's own play button is)
   }
 
   /** Spotify's answer: true when it was about the DJ. */
@@ -70,7 +69,7 @@ else window.SpotifyDj = (() => {
   /** Twice a second: what plays, and so also whether Spotify was switched on, signed in to or lost its internet. */
   function onState(s, dj) {
     now = { dj, playing: !!s.playing };
-    draw();
+    if (starting && mode() === 'on') drop(); else draw(); // (it plays: whatever became of the answer)
   }
 
   button.addEventListener('click', () => {

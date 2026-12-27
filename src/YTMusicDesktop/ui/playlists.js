@@ -215,7 +215,7 @@ else window.Playlists = (() => {
       return [{ label: 'Open', run: () => e.open() }, ...(e.count ? [{ label: 'Play', run: () => Mixes.play(e.mix.id) }, { label: 'Shuffle', run: () => Mixes.play(e.mix.id, 0, true) }] : []), '-', pinEntry(e.key)];
     }
     // (The DJ is only ever started by a click that says so: it has no songs to show or copy.)
-    if (e.dj) return [{ label: 'Start Spotify’s DJ', run: () => e.open() }, '-', pinEntry(e.key)];
+    if (e.dj) return [{ label: 'Start Spotify’s DJ', run: () => e.open() }, { label: 'Open on Spotify', run: () => openSpotifyList(e.list.id) }, '-', pinEntry(e.key)];
     return [
       { label: 'Open', run: () => e.open() }, { label: 'Open in Spotify', run: () => openSpotifyList(e.list.id) }, '-',
       e.twin ? { label: 'Check for changes', run: () => PlLink.openFrom(e.list, true) } : { label: 'Make it on YouTube Music', run: () => PlLink.openFrom(e.list) },

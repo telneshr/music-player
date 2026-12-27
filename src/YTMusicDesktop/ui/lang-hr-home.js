@@ -22,7 +22,7 @@
     'Spotify is set to play on another device, so the DJ can\'t start here.': 'Spotify je postavljen da svira na drugom uređaju pa se DJ ne može pokrenuti ovdje.',
     'Spotify isn\'t on, so the DJ can\'t start.': 'Spotify nije uključen pa se DJ ne može pokrenuti.',
     'You\'re offline, so the DJ can\'t start.': 'Nisi na internetu pa se DJ ne može pokrenuti.',
-    'Spotify didn\'t start the DJ. Press play on its page.': 'Spotify nije pokrenuo DJ-a. Pritisni play na njegovoj stranici.',
+    'Spotify didn\'t start the DJ. Try again.': 'Spotify nije pokrenuo DJ-a. Pokušaj ponovno.',
     'Show all': 'Prikaži sve',
     'Show fewer': 'Prikaži manje',
     'No playlists here': 'Ovdje nema playlista',

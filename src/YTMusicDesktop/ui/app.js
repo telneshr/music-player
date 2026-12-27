@@ -880,6 +880,8 @@ function onSpotifyDirectPlayed(m) {
 // one picked after it (2026-12-24).
 const NEW_CHOICE = ['play', 'spotifyPlay', 'spotifyPlayList', 'spotifyDj', 'jump', 'jumpAuto', 'next', 'prev'];
 function onNewerChoice(cmd) {
+  // (A song started on Spotify counts too: the DJ asked for before it doesn't come over it.)
+  if (NEW_CHOICE.includes(cmd) && typeof SpotifyDj !== 'undefined') SpotifyDj.drop();
   if (!askingSpotify && NEW_CHOICE.includes(cmd)) dropStarting();
 }
 // (Paused by the person too, from anywhere, or Spotify switched off: nothing starts by itself seconds later.)
@@ -3443,7 +3445,7 @@ function askSpotifyListsAgain() {
   SpLists.render();
   refreshHomeSpotify();
 }
-// A Spotify playlist on Spotify's own page: "Open in Spotify", and the DJ when it didn't start by itself. The others open in telnes (sppage.js).
+// A Spotify playlist on Spotify's own page: "Open in Spotify". A click on one opens it in telnes (sppage.js). (The DJ's page starts it.)
 function openSpotifyList(id) {
   if (!$('spotifyOn').checked || offline) { toast(noSpotify('this playlist can\'t open')); return; }
   send('spotifyList', 0, JSON.stringify({ playlist: id }));

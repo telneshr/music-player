@@ -618,7 +618,7 @@
     return (own && own.querySelector('[data-testid="action-bar-row"] [data-testid="play-button"]')) || [...document.querySelectorAll('main [data-testid="play-button"]')].find(named) || null;
   };
   const playDj = async (c) => {
-    const turn = ++playTurn, still = () => turn === playTurn, path = '/playlist/' + c.playlist;
+    const turn = ++playTurn, finds = playFinds, still = () => turn === playTurn && finds === playFinds, path = '/playlist/' + c.playlist;
     const reply = (ok, why) => { if (still()) post({ type: 'played', list: c.playlist, ok, why: why || '', track: '' }); };
     const says = (what) => { const b = djButton(path); return !!b && what.test(b.getAttribute('aria-label') || ''); };
     // (While it talks first, its button on the page says pause already.)
