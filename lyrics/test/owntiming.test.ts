@@ -362,7 +362,7 @@ test('a song with no lyrics: the AI can write its words down, kept until a sourc
     { t: 6, end: 7.5, text: 'drift away', starts: null },
   ], 'boats', 'en'), true);
   assert.equal(e.model.kind, 'synced');
-  assert.equal(e.statusText(), 'Words written by AI · a test, may be wrong');
+  assert.equal(e.aiWordsShown(), true);
   assert.equal(e.model.items.filter((l) => (l.text || '').trim()).length, 2);
   assert.equal(e.aiWriteRequest()!.hint, 'boats'); // (to write them again)
   assert.equal(e.aiRequest(), null); // (not LRCLIB's: the AI times its own words as it writes them)
@@ -370,7 +370,7 @@ test('a song with no lyrics: the AI can write its words down, kept until a sourc
   const again = engine(storage, null);
   again.setTrack(song);
   await until(() => again.model.kind === 'synced');
-  assert.equal(again.statusText(), 'Words written by AI · a test, may be wrong');
+  assert.equal(again.aiWordsShown(), true);
   // A source has lyrics: those are shown, never the AI's words over them.
   const found = engine();
   found.setTrack(song);

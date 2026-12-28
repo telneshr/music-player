@@ -41,6 +41,7 @@
   // The source credit, as one string (title and aria-label of its button, the menu's heading).
   const credit = (s) => s
     .replace(/^Lyrics from /, 'Tekst iz ')
+    .replace(/^Words written by AI · a test, may be wrong/, 'Riječi je napisao AI · test, može biti pogrešno')
     .replace(/^Timed by AI and you/, 'Sinkronizacija: AI i ti')
     .replace(/^Timed by AI/, 'Sinkronizacija: AI')
     .replace(/^Timed by you/, 'Sinkronizacija: ti')
@@ -70,7 +71,9 @@
     'Your lyrics · not timed yet': 'Tvoj tekst · još nije sinkroniziran',
     'Unsynced lyrics': 'Nesinkronizirani tekst',
     'Waiting for LRCLIB…': 'Čekam LRCLIB…',
-    'Words written by AI · a test, may be wrong': 'Riječi je napisao AI · test, može biti pogrešno',
+    'Written by AI, may be wrong': 'Napisao AI, može biti pogrešno',
+    'Words written by AI': 'Riječi je napisao AI',
+    '· a test, may be wrong': '· test, može biti pogrešno',
     'Your lyrics · words timed by AI': 'Tvoj tekst · riječi sinkronizirao AI',
     'Timing fitted from another version': 'Sinkronizacija prilagođena iz druge verzije',
     'Lyrics from a longer version': 'Tekst iz duže verzije',
@@ -85,7 +88,7 @@
     'Translating…': 'Prevodim…',
     'Show translation': 'Prikaži prijevod',
     'Translate again': 'Prevedi ponovno',
-    'Use the translation from the lyrics': 'Koristi prijevod iz teksta pjesme',
+    'Translate with AI instead': 'Radije prevedi s AI-jem',
     'Translated again': 'Prevedeno ponovno',
     'Add an AI key in Settings to translate lyrics.': 'Dodaj AI ključ u Postavkama za prevođenje tekstova.',
     'Original': 'Original',
@@ -205,6 +208,9 @@
 
     // ---- the credit and the lyrics menu
     'Lyrics from': 'Tekst iz',
+    'Translation from': 'Prijevod iz',
+    'Translated by': 'Preveo',
+    'The rest translated by': 'Ostalo preveo',
     '· submitted by': '· dodao korisnik',
     '· timed by': '· sinkronizirao korisnik',
     '· words from': '· riječi s',
@@ -438,6 +444,8 @@
         + (left ? ' Tvoje bilješke o ' + (kind === 'lines' ? 'retcima' : 'retku') + ' na ' + at + ' traže nešto što AI ne može (može samo pomicati retke ili riječi ili ih usporiti): ispravi to s “Prilagodi sinkronizaciju…”.' : '')],
 
     // ---- whose translation is shown
+    [/^Use the translation from Your lyrics$/, 'Koristi prijevod iz tvog teksta'],
+    [/^Use the translation from (.+)$/, 'Koristi prijevod iz $1'],
     [/^Translat(?:ed by|ion from) .+$/, (s) => credit(s)],
 
     // ---- translation notices
@@ -449,6 +457,6 @@
     [new RegExp('^(?:' + SRCS + ') · ' + DETAIL + '(?: · \\d+:\\d\\d)?$'), (s) => joined(s)],
 
     // ---- the credit as one string (the button's title and aria-label, the menu's heading)
-    [/^(?:Lyrics from (?!a longer version$|another version)|Timed by AI|Timed by you|Your lyrics(?= · )).*$/, (s) => credit(s)],
+    [/^(?:Lyrics from (?!a longer version$|another version)|Words written by AI(?= · )|Timed by AI|Timed by you|Your lyrics(?= · )).*$/, (s) => credit(s)],
   );
 })();

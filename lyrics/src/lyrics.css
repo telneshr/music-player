@@ -97,6 +97,9 @@ html.big .lbtns { bottom: 112px; right: 34px; }
 /* The app shows the song beside the lyrics, so here only a status message stays. */
 .lyrics-root.has-lyrics .np { background: none; }
 .lyrics-root.has-lyrics .np-title, .lyrics-root.has-lyrics .np-artist { display: none; }
+/* In one row with the credit, which has the right-hand corner; full screen has room for it in the middle. */
+html:not(.big) .lyrics-root.has-lyrics .np { left: 12px; right: calc(var(--credit, 0px) + 18px); bottom: 8px; min-height: 36px; padding: 0; justify-content: center; align-items: flex-start; text-align: left; }
+html:not(.big) .lyrics-root.has-lyrics .np-status:not(:empty) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 
 .w { display: inline-block; transition: transform .45s var(--ease), filter .5s ease; } /* (a glow fades out with its line) */
 .line.words.active .w {
@@ -145,10 +148,13 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .srclogo:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: 2px; }
 .sl-icon { flex: none; width: 1.43em; height: 1.43em; border-radius: 5px; object-fit: contain; display: block; }
 .sl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.sl-tr { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-left: 10px; border-left: 1px solid rgba(255, 255, 255, .16); }
+.sl-icon.drawn { color: currentColor; }
+/* Between the lyrics' source and the translation's: the Translate icon. In a narrow panel the second goes by its icon alone. */
+@media (max-width: 560px) { .sl-by { display: none; } }
 .srclogo svg { flex: none; width: 18px; height: 18px; margin-left: -2px; fill: currentColor; opacity: .65; transition: rotate .16s cubic-bezier(.22, .8, .24, 1); }
 .srclogo.open svg { rotate: 180deg; }
-.srclogo .tr-ic, .srclogo.open .tr-ic { display: inline-block; width: 1.15em; height: 1.15em; margin: 0 6px 0 0; vertical-align: -.22em; opacity: .85; rotate: none; }
+.srclogo .tr-ic, .srclogo.open .tr-ic { width: 1.3em; height: 1.3em; margin: 0 2px; opacity: .6; rotate: none; }
+.srclogo .drawn svg, .srclogo.open .drawn svg { width: 100%; height: 100%; margin: 0; fill: none; opacity: 1; rotate: none; }
 /* The menu: the credit on top, the list scrolling under it, the site and the two other menus at the foot.
    No higher than the room above the icon and name (placeSourceMenu). */
 .lmenu.srcmenu {
@@ -158,7 +164,7 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .lmenu.srcmenu[hidden] { display: none; }
 .lmenu.srcmenu.again { animation: none; }
 .sm-head, .sm-row, .sm-site { flex: none; }
-.sm-head { display: flex; align-items: flex-start; gap: 12px; padding: 8px 12px 10px; }
+.sm-head { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 8px 12px; padding: 8px 12px 10px; }
 .sm-head-ic { flex: none; width: 18px; height: 18px; border-radius: 4px; object-fit: contain; }
 .sm-text { min-width: 0; overflow-wrap: anywhere; }
 .sm-text b { font-weight: 600; color: #fff; }

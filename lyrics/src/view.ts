@@ -95,8 +95,9 @@ const OWN_ICONS: Record<string, string> = {
   Automatic: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
   'Your lyrics': '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   'Your timing': '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
-  'The AI’s words': '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+  'The AI’s words': '<path d="M12 5l1.8 5.2L19 12l-5.2 1.8L12 19l-1.8-5.2L5 12l5.2-1.8z"/>',
 };
+const AIS = ['AI', 'Gemini', 'Mistral', 'DeepSeek']; // (who can have translated the lyrics, see translationFrom)
 // The app's Translate icon, before who a translation is from.
 const TR_ICON = '<svg class="tr-ic" viewBox="0 -960 960 960" aria-hidden="true"><path d="m603-202-34 97q-4 11-14 18t-22 7q-20 0-32.5-16.5T496-133l152-402q5-11 15-18t22-7h30q12 0 22 7t15 18l152 403q8 19-4 35.5T868-80q-13 0-22.5-7T831-106l-34-96H603ZM362-401 188-228q-11 11-27.5 11.5T132-228q-11-11-11-28t11-28l174-174q-35-35-63.5-80T190-640h84q20 39 40 68t48 58q33-33 68.5-92.5T484-720H80q-17 0-28.5-11.5T40-760q0-17 11.5-28.5T80-800h240v-40q0-17 11.5-28.5T360-880q17 0 28.5 11.5T400-840v40h240q17 0 28.5 11.5T680-760q0 17-11.5 28.5T640-720h-76q-21 72-63 148t-83 116l96 98-30 82-122-125Zm266 129h144l-72-204-72 204Z"/></svg>';
 const CANT_MARK = 'That line can’t be matched to the lyrics the AI timed.';
@@ -359,6 +360,8 @@ export class LyricsView {
     buttons.append(this.rpbtn, this.gnbtn, this.latbtn, this.trbtn);
     this.credit = el('div', 'credit');
     this.credit.hidden = true;
+    // (A note at the bottom keeps to the room beside the credit, however wide that is.)
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.root.style.setProperty('--credit', this.credit.offsetWidth + 'px')).observe(this.credit);
     this.toastEl = el('div', 'toast');
     this.menu = el('div', 'lmenu');
     // Keys typed in a menu (a name, a note) go no further than it.
@@ -615,7 +618,7 @@ export class LyricsView {
     this.closeMenu();
     if (open || !list.length) return;
     if (list.length === 1) { this.engine.chooseTr(list[0].id); if (back) back(); return; }
-    const from = this.translationInfo('');
+    const from = this.translationInfo();
     this.menu.replaceChildren(...(from ? [el('div', 'lmenu-note', from.label)] : []), ...list.map((c) => this.menuEntry(c.label, () => { this.engine.chooseTr(c.id); if (back) back(); })));
     this.menu.classList.add('trmenu');
     this.menuBack = back || null;
@@ -812,8 +815,8 @@ export class LyricsView {
   // page, and "Search again".
   private sourceInfo(): { name: string; icon: string; text: (HTMLElement | string)[]; page: [string, () => void] | null } | null {
     const e = this.engine, m = e.model, c = m.credit, id = Number(m.trackId), mine = m.mine;
-    const yours = e.yourWordsShown();
-    if (!(m.kind === 'synced' || m.kind === 'plain') || (!c && !(id > 0) && !mine && !yours)) return null;
+    const yours = e.yourWordsShown(), ais = e.aiWordsShown();
+    if (!(m.kind === 'synced' || m.kind === 'plain') || (!c && !(id > 0) && !mine && !yours && !ais)) return null;
     const b = (t: string) => el('b', '', t);
     const link = (text: string, title: string, open: () => void) => {
       const x = this.button('sm-link', text, () => { this.closeMenu(); open(); });
@@ -824,6 +827,7 @@ export class LyricsView {
     const lrclib = (n: number) => () => { if (this.onLrclib) this.onLrclib(n); };
     let out: { name: string; icon: string; text: (HTMLElement | string)[]; page: [string, () => void] | null };
     if (yours) out = { name: 'Your lyrics', icon: '', text: [b('Your lyrics'), yours.timed ? ' · words timed by AI' : ' · kept on this PC'], page: null };
+    else if (ais) out = { name: 'The AI’s words', icon: '', text: [b('Words written by AI'), ' · a test, may be wrong'], page: null };
     else if (mine) out = { name: 'LRCLIB', icon: SOURCE_ICONS.lrclib, page: ['Open on LRCLIB', lrclib(mine)],
       text: [e.ownTimingMade(e.key) === 'ai' ? (e.handFixedLines() ? 'Timed by AI and you' : 'Timed by AI') : 'Timed by you', ' · words from ', b('LRCLIB')] };
     else if (c && c.amll != null) {
@@ -842,14 +846,14 @@ export class LyricsView {
     return out;
   }
 
-  // Whose translation is on screen, in words ("Translated by Gemini", "Translation from LRCLIB"), and its short name
-  // ('' when it's from the lyrics' own source); null when none is.
-  private translationInfo(source: string): { label: string; name: string } | null {
+  // Whose translation is on screen: in words ("Translated by Gemini", "Translation from LRCLIB"), and each one's
+  // part of it, as what's said before the name; null when none is.
+  private translationInfo(): { label: string; by: [string, string][] } | null {
     const t = this.engine.translationFrom();
     if (!t) return null;
-    const by = t.source === source ? '' : t.source;
-    if (!t.source) return { label: 'Translated by ' + t.ai, name: t.ai };
-    return { label: 'Translation from ' + t.source + (t.ai ? ', the rest by ' + t.ai : ''), name: [by, t.ai].filter(Boolean).join(' + ') };
+    if (!t.source) return { label: 'Translated by ' + t.ai, by: [['Translated by ', t.ai]] };
+    return { label: 'Translation from ' + t.source + (t.ai ? ', the rest by ' + t.ai : ''),
+      by: [['Translation from ', t.source], ...(t.ai ? [['The rest translated by ', t.ai] as [string, string]] : [])] };
   }
 
   /** The lyrics' source for the score card: its name, its icon ('' for none), the credit line as text,
@@ -867,7 +871,7 @@ export class LyricsView {
     box.textContent = '';
     box.hidden = !info;
     if (!info) { if (open) this.closeMenu(); return; }
-    const tr = this.translationInfo(info.name);
+    const tr = this.translationInfo();
     const label = info.text.map((t) => (typeof t === 'string' ? t : t.textContent)).join('') + (tr ? ' · ' + tr.label : '');
     const btn = this.button('srclogo', '', () => this.toggleSourceMenu());
     btn.title = label + ' (other lyrics, search again)';
@@ -875,19 +879,12 @@ export class LyricsView {
     btn.setAttribute('aria-haspopup', 'true');
     btn.setAttribute('aria-expanded', String(open));
     btn.classList.toggle('open', open);
-    if (info.icon) {
-      const img = el('img', 'sl-icon');
-      img.alt = '';
-      img.referrerPolicy = 'no-referrer';
-      img.addEventListener('error', () => img.remove());
-      img.src = info.icon;
-      btn.append(img);
-    }
-    btn.append(el('span', 'sl-name', info.name));
+    btn.append(this.sourceIcon(info.name, info.icon, 'sl-icon'));
+    btn.append(el('span', 'sl-name', this.engine.aiWordsShown() ? 'Written by AI, may be wrong' : info.name));
     if (tr) {
-      const from = el('span', 'sl-tr', tr.name);
-      from.insertAdjacentHTML('afterbegin', TR_ICON);
-      btn.append(from);
+      // The Translate icon, then who it's from as the lyrics' source is shown (nobody more when all of it is from there).
+      btn.insertAdjacentHTML('beforeend', TR_ICON);
+      for (const [, name] of tr.by) if (name !== info.name || tr.by.length > 1) btn.append(this.sourceIcon(name, '', 'sl-icon'), el('span', 'sl-name sl-by', name));
     }
     btn.insertAdjacentHTML('beforeend', '<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-528 296-344l-56-56 240-240 240 240-56 56-184-184Z"/></svg>');
     box.append(btn);
@@ -900,12 +897,12 @@ export class LyricsView {
       const img = el('img', cls);
       img.alt = '';
       img.referrerPolicy = 'no-referrer';
-      img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
+      img.addEventListener('error', () => { if (cls === 'sl-icon') img.remove(); else img.style.visibility = 'hidden'; }); // (the menu's names stay in line)
       img.src = src;
       return img;
     }
     const drawn = el('span', cls + ' drawn');
-    drawn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (OWN_ICONS[name] || OWN_ICONS.Automatic) + '</svg>';
+    drawn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (OWN_ICONS[AIS.includes(name) ? 'The AI’s words' : name] || OWN_ICONS.Automatic) + '</svg>';
     return drawn;
   }
 
@@ -947,9 +944,12 @@ export class LyricsView {
     const text = el('div', 'sm-text');
     text.append(...info.text);
     text.title = info.text.map((t) => (typeof t === 'string' ? t : t.textContent)).join('');
-    const tr = this.translationInfo(info.name);
-    if (tr) text.append(el('div', 'sm-tr', tr.label));
     head.append(text);
+    for (const [said, name] of this.translationInfo()?.by || []) {
+      const by = el('div', 'sm-text', said);
+      by.append(el('b', '', name));
+      head.append(this.sourceIcon(name, '', 'sm-head-ic'), by);
+    }
     const parts: HTMLElement[] = [head];
     // Every lyrics found: the one shown has a tick; a pick stays for this song.
     const list = e.choices;

@@ -381,7 +381,7 @@ export class LyricsEngine implements LyricsHost {
   private trAhead: { key: string; done: Promise<void> } | null = null;
   private trAheadAsked = '';
   // The lines each has a translation for, whichever source's lyrics are shown (see lend), and their answers to come.
-  private lent: { key: string; lines: Partial<Record<Lender, Line[]>>; heard: Promise<unknown> } | null = null;
+  private lent: { key: string; lines: Partial<Record<Lender, () => Line[]>>; heard: Promise<unknown> } | null = null;
   private lentFrom = new WeakMap<LyricsModel, Lender>(); // whose translation is under lyrics that had none
   // Lyrics reported as wrong are hidden for the rest of that play.
   private reportedKey = '';
@@ -564,6 +564,7 @@ export class LyricsEngine implements LyricsHost {
 
   setOptions(o: LyricsOptions): void {
     if (!o) return;
+    const lang = this.options.translateTo;
     if (typeof o.translateTo === 'string' && o.translateTo.trim()) this.options.translateTo = o.translateTo.trim();
     if (typeof o.showTranslations === 'boolean') this.options.showTranslations = o.showTranslations;
     if (typeof o.offsetMs === 'number' && Number.isFinite(o.offsetMs)) this.options.offsetMs = o.offsetMs;
@@ -571,6 +572,7 @@ export class LyricsEngine implements LyricsHost {
     if (typeof o.lineByLine === 'boolean') this.options.lineByLine = o.lineByLine;
     if (typeof o.speakerColours === 'boolean') this.options.speakerColours = o.speakerColours;
     if (o.letterEffect === 'off' || o.letterEffect === 'pop' || o.letterEffect === 'trail') this.options.letterEffect = o.letterEffect;
+    if (this.options.translateTo !== lang) this.newLanguage();
     this.onChange('translation');
   }
 
@@ -630,7 +632,7 @@ export class LyricsEngine implements LyricsHost {
       case 'instrumental': return 'Instrumental';
       case 'plain': return this.showing && this.showing.yourWords ? 'Your lyrics · not timed yet' : 'Unsynced lyrics';
       case 'error': return 'Waiting for LRCLIB…';
-      case 'synced': return this.showing && this.showing.aiWritten ? 'Words written by AI · a test, may be wrong'
+      case 'synced': return this.aiWordsShown() ? '' // (the credit says that they are, and may be wrong)
         : this.showing && this.showing.yourWords ? (this.showing.hasWordSync ? 'Your lyrics · words timed by AI' : 'Your lyrics')
         : m.fit ? 'Timing fitted from another version'
         : this.longerVersion() ? 'Lyrics from a longer version'
@@ -1898,6 +1900,8 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('lyrics');
     return true;
   }
+  /** The words shown were written down by the AI. */
+  aiWordsShown(): boolean { return !!this.showing && !!this.showing.aiWritten; }
   yourWordsShown(): { timed: boolean } | null {
     const s = this.showing;
     return s && s.yourWords ? { timed: !!s.hasWordSync } : null;
@@ -1968,8 +1972,8 @@ export class LyricsEngine implements LyricsHost {
     if (!had && items.some((it) => it.tr)) return false;
     for (const name of LENDERS) {
       if (name === had) return false; // (none better came)
-      const lines = lent.lines[name];
-      if (!lines || (name === 'LRCLIB' && norm(this.options.translateTo).split(' ')[0] !== 'english')) continue;
+      const lines = lent.lines[name]?.() || [];
+      if (!lines.length || (name === 'LRCLIB' && norm(this.options.translateTo).split(' ')[0] !== 'english')) continue;
       const trs = matchTranslations(lines, items.map((it) => ({ t: it.t, text: it.text as string })));
       if (!trs || !Object.keys(trs).length) continue;
       for (const it of items) it.tr = trs[norm(it.text)] || '';
@@ -1977,6 +1981,16 @@ export class LyricsEngine implements LyricsHost {
       return true;
     }
     return false;
+  }
+  // Another language to translate into: the translations in the one before go, and those there are in the new one come.
+  private newLanguage() {
+    const lent = this.lentFrom.has(this.model);
+    for (const it of this.textItems()) { delete it.aiTr; it.aiOver = false; if (lent) it.tr = ''; }
+    this.lentFrom.delete(this.model);
+    if (!this.key) return;
+    this.lend(this.model);
+    this.applyCachedTr();
+    this.followTranslation();
   }
   // The translations sent with lyrics in the language asked for, or null.
   private sentInto(all: LrcRecord['sentTrs'] | null): Record<string, string> | null {
@@ -2461,18 +2475,19 @@ export class LyricsEngine implements LyricsHost {
       .then(async (r) => (l = !r && !failed && timedId > 0 ? await this.uploadById(timedId, signal) : r));
     // (Its translation goes under the lyrics shown, whoever's they are, also when it answers after them.)
     if (this.key === key) {
-      const lent = { key, lines: {} as Partial<Record<Lender, Line[]>>, heard: Promise.resolve() as Promise<unknown> };
-      const has = (name: Lender, lines: Line[]) => {
+      const lent = { key, lines: {} as Partial<Record<Lender, () => Line[]>>, heard: Promise.resolve() as Promise<unknown> };
+      const has = (name: Lender, lines: () => Line[]) => {
         if (signal.aborted || this.lent !== lent) return;
         lent.lines[name] = lines;
         if (this.lend(this.model)) this.onChange('translation');
       };
       const sent = (name: Lender, answer: Promise<LrcRecord | null>, from: BetterLyricsApi | LrcRed) => answer.then(async (r) => {
-        const trs = r && !signal.aborted ? this.sentInto(r.sentTrs || await from.translations(this.media, signal)) : null;
-        if (r && trs) has(name, timedLines(r).map((x) => ({ ...x, tr: trs[norm(x.text)] || '' })));
+        const all = r && !signal.aborted ? r.sentTrs || await from.translations(this.media, signal) : null;
+        // (Read each time: the language can be changed while the song plays.)
+        if (r && all) has(name, () => { const trs = this.sentInto(all); return trs ? timedLines(r).map((x) => ({ ...x, tr: trs[norm(x.text)] || '' })) : []; });
       });
       lent.heard = Promise.allSettled([
-        fromLrclib.then((r) => { const lines = r ? translatedLines(r) : []; if (translatedToEnglish(lines)) has('LRCLIB', lines); }),
+        fromLrclib.then((r) => { const lines = r ? translatedLines(r) : []; if (translatedToEnglish(lines)) has('LRCLIB', () => lines); }),
         sent('Better Lyrics', fromApi, this.betterApi), sent('lrc.red', fromRed, this.lrcRed),
       ]);
       this.lent = lent;
@@ -2563,6 +2578,8 @@ export class LyricsEngine implements LyricsHost {
   /** Is a translation on screen now? */
   translationVisible(): boolean { return this.trShown() && (this.hasBuiltinTr() || this.hasAiTr()); }
 
+  // Where the translation someone wrote is from: lent to these lyrics, or in them.
+  private writtenBy(): string { return this.lentFrom.get(this.model) || (this.showing && !this.showing.mine ? sourceOf(this.showing) : 'LRCLIB'); }
   /** Whose translation is on screen: a source's name, the AI's, or both when the AI filled in lines (null: none is). */
   translationFrom(): { source: string; ai: string } | null {
     if (!this.translationVisible()) return null;
@@ -2571,7 +2588,7 @@ export class LyricsEngine implements LyricsHost {
       const shown = this.trOf(it);
       if (!shown) continue;
       if (it.aiOver || !useful(it.text, it.tr)) ai = this.savedTr()?.by || 'AI';
-      else source = this.lentFrom.get(this.model) || (this.showing && !this.showing.mine ? sourceOf(this.showing) : 'LRCLIB');
+      else source = this.writtenBy();
       if (source && ai) break;
     }
     return source || ai ? { source, ai } : null;
@@ -2654,9 +2671,11 @@ export class LyricsEngine implements LyricsHost {
   private songNames(): { title: string; artist: string } { return { title: this.media.title, artist: this.media.artist }; }
 
   private async aiTranslate(quiet: boolean): Promise<boolean> {
-    const song = this.key;
+    const song = this.key, lang = this.options.translateTo;
     const map = await this.askTr(song, this.textItems(), this.songNames(), quiet, false);
-    if (!map || this.key !== song) return false;
+    if (this.key !== song) return false;
+    if (this.options.translateTo !== lang) return this.hasBuiltinTr() || this.hasAiTr() || this.aiTranslate(quiet); // (another language was picked meanwhile)
+    if (!map) return false;
     this.putSaved(map);
     return this.hasAiTr();
   }
@@ -2712,13 +2731,13 @@ export class LyricsEngine implements LyricsHost {
   async retranslate(): Promise<void> {
     if (this.translating || !this.key) return;
     if (!this.gemini.enabled) { this.onNotice('Add an AI key in Settings to translate lyrics.'); return; }
-    const song = this.key;
+    const song = this.key, lang = this.options.translateTo;
     this.asking.add(song); this.onChange('status');
     let map: SavedTr | null = null;
     try { map = await this.askTr(song, this.textItems(), this.songNames(), false, false, true); }
     catch (e) { console.warn('Translation failed', e); this.onNotice('Translation failed'); }
     this.asking.delete(song);
-    if (this.key !== song || !map) { this.onChange('status'); return; }
+    if (this.key !== song || !map || this.options.translateTo !== lang) { this.onChange('status'); return; }
     for (const it of this.textItems()) delete it.aiTr; // (no line keeps the old one's)
     this.putSaved(map);
     this.tr = { key: song, on: true };
@@ -2742,8 +2761,10 @@ export class LyricsEngine implements LyricsHost {
     if (!this.key || this.translating || !this.canTranslate()) return [];
     const list: TrChoice[] = [this.translationVisible() ? { id: 'hide', label: 'Show the original' } : { id: 'show', label: 'Show translation' }];
     // (Also when the AI said it needs none: it can be wrong.)
-    if (this.hasBuiltinTr() || this.hasAiTr() || this.savedTr()) list.push({ id: 'again', label: 'Translate again' });
-    if (this.hasBuiltinTr() && this.textItems().some((it) => it.aiOver)) list.push({ id: 'own', label: 'Use the translation from the lyrics' });
+    // (With a translation someone wrote on the lines, the AI hasn't been asked yet: not "again".)
+    const written = this.hasBuiltinTr(), over = this.textItems().some((it) => it.aiOver);
+    if (written || this.hasAiTr() || this.savedTr()) list.push({ id: 'again', label: written && !over ? 'Translate with AI instead' : 'Translate again' });
+    if (written && over) list.push({ id: 'own', label: 'Use the translation from ' + this.writtenBy() });
     return list;
   }
 

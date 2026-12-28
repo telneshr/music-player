@@ -15,7 +15,7 @@ function page() {
     isConnected: true, id: '', classList: ['herotitle'], parentElement: null, textContent: 'Numb', childNodes: [1], attributes: [],
     style: { cssText: '', setProperty() {} }, getAttribute: () => null, removeAttribute() {}, getAnimations: () => [], checkVisibility: () => false,
     getBoundingClientRect: () => ({ x: 0, y: 0, width: 100, height: 28 }),
-    closest: (list) => list.split(',').some((s) => { const c = s.trim().split('.').filter(Boolean); return s.trim()[0] === '.' && c.every((x) => cap.has(x)); }) || null,
+    closest: (list) => list.split(',').some((s) => { const c = s.trim().split('.').map((x) => x.trim()).filter(Boolean); return s.trim()[0] === '.' && c.every((x) => cap.has(x)); }) || null,
   };
   const c = vm.createContext({
     performance: { now: () => now }, all: () => [title], state: { source: 'youtube', id: 'n' }, current: 'home', lightDrawing: false, document: { body: null, getAnimations: () => [] },
@@ -36,4 +36,15 @@ test('hidden on purpose while Home loads or is empty: no line; still hidden afte
   p.check(); p.check();
   assert.equal(p.notes.length, 1);
   assert.match(p.notes[0], /^title unseen /);
+});
+
+test('the full-screen bar, away while the mouse rests: no line; unseen with the bar there: one', () => {
+  const p = page();
+  p.cap.clear();
+  for (const c of ['biglyrics', 'bigidle', 'bigbar']) p.cap.add(c);
+  p.check();
+  assert.deepEqual(p.notes, []);
+  p.cap.delete('bigidle');
+  p.check();
+  assert.equal(p.notes.length, 1);
 });

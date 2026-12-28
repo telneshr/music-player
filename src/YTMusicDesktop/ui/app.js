@@ -280,8 +280,9 @@ function checkTitleShown(text) {
   if (now - titleCheckAt < 1000) return;
   titleCheckAt = now;
   for (const e of all('[data-title]')) {
-    // (Home's caption is kept out of sight while Home loads, or has nothing in front: crate.css.)
-    if (e.closest('.view.off, .pane.off, [hidden], .cratecap.loading, .cratecap.bare') || !e.isConnected) continue;
+    // (Home's caption is kept out of sight while Home loads, or has nothing in front: crate.css. The full-screen bar
+    // goes away while the mouse rests: about half of all the notes were only that, 2026-12-28.)
+    if (e.closest('.view.off, .pane.off, [hidden], .cratecap.loading, .cratecap.bare, .biglyrics.bigidle .bigbar') || !e.isConnected) continue;
     // (a place switched off on purpose, like the full-screen bar when it isn't showing)
     let off = false;
     for (let p = e.parentElement; p && !off; p = p.parentElement) off = getComputedStyle(p).display === 'none';
@@ -2350,7 +2351,7 @@ function fillSyncPop(focus) {
   else logo.append(svgIcon('lyrics'));
   const what = make('span', 'scsrctext');
   what.append(make('span', 'scsrcname', card ? card.name : source));
-  if (card && card.label && card.label !== 'Lyrics from ' + card.name) what.append(make('span', 'scmuted', card.label));
+  if (card && card.label && card.label !== card.name && card.label !== 'Lyrics from ' + card.name) what.append(make('span', 'scmuted', card.label));
   from.append(logo, what);
   if (card && card.open) {
     // (Short, so a long source name keeps its room: the full words are its tooltip.)

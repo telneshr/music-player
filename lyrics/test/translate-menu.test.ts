@@ -177,8 +177,8 @@ test('the lyrics’ own translation comes back after the language was changed, t
   await playing(e, 'papersun');
   const own = shown(e);
   await e.retranslate();
-  e.setOptions({ translateTo: 'German' });
   assert.deepEqual(ids(e), ['hide', 'again', 'own']);
-  e.chooseTr('own');
+  e.setOptions({ translateTo: 'German' }); // (the AI's was in the language before, so it goes)
+  assert.deepEqual(ids(e), ['hide', 'again']);
   assert.deepEqual(shown(e), own);
 });

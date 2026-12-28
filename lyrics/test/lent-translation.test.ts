@@ -190,3 +190,36 @@ test('lrc.red sends them too: read for lyrics saved before with one request, and
   assert.equal(urls.length, 1);
   assert.equal((await red.find(media, signal))!.lyricsfile, old.lyricsfile);
 });
+
+test('another language while the song plays: the translation in the one before goes', async () => {
+  const { e, asked } = setup([record(LINES)], { sent: SENT });
+  await ready(e);
+  await until(() => e.hasBuiltinTr());
+  e.setOptions({ translateTo: 'Croatian' });
+  assert.equal(e.translationFrom(), null);
+  await e.toggleTranslation();
+  assert.deepEqual(e.translationFrom(), { source: '', ai: 'Gemini' });
+  assert.equal(asked.ai, 1);
+  e.setOptions({ translateTo: 'English' });
+  assert.deepEqual(shown(e), SENT);
+  assert.deepEqual(e.translationFrom(), { source: 'Better Lyrics', ai: '' });
+  assert.deepEqual(e.trChoices().map((c) => c.label), ['Show the original', 'Translate with AI instead']);
+  await e.retranslate();
+  assert.deepEqual(e.trChoices().map((c) => c.label), ['Show the original', 'Translate again', 'Use the translation from Better Lyrics']);
+});
+
+test('another language while the AI is answering: it is asked again in the new one, and only that shows', async () => {
+  const { e, asked } = setup([record(LINES)], { lang: 'fr', sent: SENT });
+  await ready(e);
+  e.setOptions({ translateTo: 'Croatian' });
+  const first = e.toggleTranslation();
+  await until(() => asked.ai === 1);
+  e.setOptions({ translateTo: 'German' });
+  await first;
+  await until(() => !e.translating);
+  assert.equal(asked.ai, 2);
+  assert.deepEqual(e.translationFrom(), { source: '', ai: 'Gemini' });
+  e.setOptions({ translateTo: 'Croatian' }); // (its answer was kept)
+  assert.deepEqual(e.translationFrom(), { source: '', ai: 'Gemini' });
+  assert.equal(asked.ai, 2);
+});

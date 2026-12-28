@@ -7371,6 +7371,7 @@ ${JSON.stringify(lines)}` }] }],
     }
     setOptions(o) {
       if (!o) return;
+      const lang = this.options.translateTo;
       if (typeof o.translateTo === "string" && o.translateTo.trim()) this.options.translateTo = o.translateTo.trim();
       if (typeof o.showTranslations === "boolean") this.options.showTranslations = o.showTranslations;
       if (typeof o.offsetMs === "number" && Number.isFinite(o.offsetMs)) this.options.offsetMs = o.offsetMs;
@@ -7378,6 +7379,7 @@ ${JSON.stringify(lines)}` }] }],
       if (typeof o.lineByLine === "boolean") this.options.lineByLine = o.lineByLine;
       if (typeof o.speakerColours === "boolean") this.options.speakerColours = o.speakerColours;
       if (o.letterEffect === "off" || o.letterEffect === "pop" || o.letterEffect === "trail") this.options.letterEffect = o.letterEffect;
+      if (this.options.translateTo !== lang) this.newLanguage();
       this.onChange("translation");
     }
     /** Text as it's shown: in Latin letters when that's turned on. Only ever for showing, never for looking up lyrics. */
@@ -7443,7 +7445,7 @@ ${JSON.stringify(lines)}` }] }],
         case "error":
           return "Waiting for LRCLIB…";
         case "synced":
-          return this.showing && this.showing.aiWritten ? "Words written by AI · a test, may be wrong" : this.showing && this.showing.yourWords ? this.showing.hasWordSync ? "Your lyrics · words timed by AI" : "Your lyrics" : m.fit ? "Timing fitted from another version" : this.longerVersion() ? "Lyrics from a longer version" : this.media.duration > 0 && m.matchDuration > 0 && Math.abs(this.media.duration - m.matchDuration) > 3 ? m.shift ? "Lyrics from another version · moved to fit" : "Lyrics from another version · timing may differ" : "";
+          return this.aiWordsShown() ? "" : this.showing && this.showing.yourWords ? this.showing.hasWordSync ? "Your lyrics · words timed by AI" : "Your lyrics" : m.fit ? "Timing fitted from another version" : this.longerVersion() ? "Lyrics from a longer version" : this.media.duration > 0 && m.matchDuration > 0 && Math.abs(this.media.duration - m.matchDuration) > 3 ? m.shift ? "Lyrics from another version · moved to fit" : "Lyrics from another version · timing may differ" : "";
         default:
           return "";
       }
@@ -8833,6 +8835,10 @@ ${JSON.stringify(lines)}` }] }],
       this.onChange("lyrics");
       return true;
     }
+    /** The words shown were written down by the AI. */
+    aiWordsShown() {
+      return !!this.showing && !!this.showing.aiWritten;
+    }
     yourWordsShown() {
       const s = this.showing;
       return s && s.yourWords ? { timed: !!s.hasWordSync } : null;
@@ -8907,8 +8913,8 @@ ${JSON.stringify(lines)}` }] }],
       if (!had && items.some((it) => it.tr)) return false;
       for (const name of LENDERS) {
         if (name === had) return false;
-        const lines = lent.lines[name];
-        if (!lines || name === "LRCLIB" && norm(this.options.translateTo).split(" ")[0] !== "english") continue;
+        const lines = lent.lines[name]?.() || [];
+        if (!lines.length || name === "LRCLIB" && norm(this.options.translateTo).split(" ")[0] !== "english") continue;
         const trs = matchTranslations(lines, items.map((it) => ({ t: it.t, text: it.text })));
         if (!trs || !Object.keys(trs).length) continue;
         for (const it of items) it.tr = trs[norm(it.text)] || "";
@@ -8916,6 +8922,20 @@ ${JSON.stringify(lines)}` }] }],
         return true;
       }
       return false;
+    }
+    // Another language to translate into: the translations in the one before go, and those there are in the new one come.
+    newLanguage() {
+      const lent = this.lentFrom.has(this.model);
+      for (const it of this.textItems()) {
+        delete it.aiTr;
+        it.aiOver = false;
+        if (lent) it.tr = "";
+      }
+      this.lentFrom.delete(this.model);
+      if (!this.key) return;
+      this.lend(this.model);
+      this.applyCachedTr();
+      this.followTranslation();
     }
     // The translations sent with lyrics in the language asked for, or null.
     sentInto(all) {
@@ -9422,13 +9442,16 @@ ${JSON.stringify(lines)}` }] }],
           if (this.lend(this.model)) this.onChange("translation");
         };
         const sent = (name, answer, from) => answer.then(async (r) => {
-          const trs = r && !signal.aborted ? this.sentInto(r.sentTrs || await from.translations(this.media, signal)) : null;
-          if (r && trs) has(name, timedLines(r).map((x) => ({ ...x, tr: trs[norm(x.text)] || "" })));
+          const all2 = r && !signal.aborted ? r.sentTrs || await from.translations(this.media, signal) : null;
+          if (r && all2) has(name, () => {
+            const trs = this.sentInto(all2);
+            return trs ? timedLines(r).map((x) => ({ ...x, tr: trs[norm(x.text)] || "" })) : [];
+          });
         });
         lent.heard = Promise.allSettled([
           fromLrclib.then((r) => {
             const lines = r ? translatedLines(r) : [];
-            if (translatedToEnglish(lines)) has("LRCLIB", lines);
+            if (translatedToEnglish(lines)) has("LRCLIB", () => lines);
           }),
           sent("Better Lyrics", fromApi, this.betterApi),
           sent("lrc.red", fromRed, this.lrcRed)
@@ -9550,6 +9573,10 @@ ${JSON.stringify(lines)}` }] }],
     translationVisible() {
       return this.trShown() && (this.hasBuiltinTr() || this.hasAiTr());
     }
+    // Where the translation someone wrote is from: lent to these lyrics, or in them.
+    writtenBy() {
+      return this.lentFrom.get(this.model) || (this.showing && !this.showing.mine ? sourceOf(this.showing) : "LRCLIB");
+    }
     /** Whose translation is on screen: a source's name, the AI's, or both when the AI filled in lines (null: none is). */
     translationFrom() {
       if (!this.translationVisible()) return null;
@@ -9558,7 +9585,7 @@ ${JSON.stringify(lines)}` }] }],
         const shown = this.trOf(it);
         if (!shown) continue;
         if (it.aiOver || !useful(it.text, it.tr)) ai = this.savedTr()?.by || "AI";
-        else source = this.lentFrom.get(this.model) || (this.showing && !this.showing.mine ? sourceOf(this.showing) : "LRCLIB");
+        else source = this.writtenBy();
         if (source && ai) break;
       }
       return source || ai ? { source, ai } : null;
@@ -9645,9 +9672,11 @@ ${JSON.stringify(lines)}` }] }],
       return { title: this.media.title, artist: this.media.artist };
     }
     async aiTranslate(quiet) {
-      const song = this.key;
+      const song = this.key, lang = this.options.translateTo;
       const map = await this.askTr(song, this.textItems(), this.songNames(), quiet, false);
-      if (!map || this.key !== song) return false;
+      if (this.key !== song) return false;
+      if (this.options.translateTo !== lang) return this.hasBuiltinTr() || this.hasAiTr() || this.aiTranslate(quiet);
+      if (!map) return false;
       this.putSaved(map);
       return this.hasAiTr();
     }
@@ -9714,7 +9743,7 @@ ${JSON.stringify(lines)}` }] }],
         this.onNotice("Add an AI key in Settings to translate lyrics.");
         return;
       }
-      const song = this.key;
+      const song = this.key, lang = this.options.translateTo;
       this.asking.add(song);
       this.onChange("status");
       let map = null;
@@ -9725,7 +9754,7 @@ ${JSON.stringify(lines)}` }] }],
         this.onNotice("Translation failed");
       }
       this.asking.delete(song);
-      if (this.key !== song || !map) {
+      if (this.key !== song || !map || this.options.translateTo !== lang) {
         this.onChange("status");
         return;
       }
@@ -9748,8 +9777,9 @@ ${JSON.stringify(lines)}` }] }],
     trChoices() {
       if (!this.key || this.translating || !this.canTranslate()) return [];
       const list = [this.translationVisible() ? { id: "hide", label: "Show the original" } : { id: "show", label: "Show translation" }];
-      if (this.hasBuiltinTr() || this.hasAiTr() || this.savedTr()) list.push({ id: "again", label: "Translate again" });
-      if (this.hasBuiltinTr() && this.textItems().some((it) => it.aiOver)) list.push({ id: "own", label: "Use the translation from the lyrics" });
+      const written = this.hasBuiltinTr(), over = this.textItems().some((it) => it.aiOver);
+      if (written || this.hasAiTr() || this.savedTr()) list.push({ id: "again", label: written && !over ? "Translate with AI instead" : "Translate again" });
+      if (written && over) list.push({ id: "own", label: "Use the translation from " + this.writtenBy() });
       return list;
     }
     chooseTr(id) {
@@ -10010,8 +10040,9 @@ ${JSON.stringify(lines)}` }] }],
     Automatic: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
     "Your lyrics": '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
     "Your timing": '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
-    "The AI’s words": '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>'
+    "The AI’s words": '<path d="M12 5l1.8 5.2L19 12l-5.2 1.8L12 19l-1.8-5.2L5 12l5.2-1.8z"/>'
   };
+  var AIS = ["AI", "Gemini", "Mistral", "DeepSeek"];
   var TR_ICON = '<svg class="tr-ic" viewBox="0 -960 960 960" aria-hidden="true"><path d="m603-202-34 97q-4 11-14 18t-22 7q-20 0-32.5-16.5T496-133l152-402q5-11 15-18t22-7h30q12 0 22 7t15 18l152 403q8 19-4 35.5T868-80q-13 0-22.5-7T831-106l-34-96H603ZM362-401 188-228q-11 11-27.5 11.5T132-228q-11-11-11-28t11-28l174-174q-35-35-63.5-80T190-640h84q20 39 40 68t48 58q33-33 68.5-92.5T484-720H80q-17 0-28.5-11.5T40-760q0-17 11.5-28.5T80-800h240v-40q0-17 11.5-28.5T360-880q17 0 28.5 11.5T400-840v40h240q17 0 28.5 11.5T680-760q0 17-11.5 28.5T640-720h-76q-21 72-63 148t-83 116l96 98-30 82-122-125Zm266 129h144l-72-204-72 204Z"/></svg>';
   var CANT_MARK = "That line can’t be matched to the lyrics the AI timed.";
   var ADJUST_STEP = 0.1;
@@ -10268,6 +10299,7 @@ ${JSON.stringify(lines)}` }] }],
       buttons.append(this.rpbtn, this.gnbtn, this.latbtn, this.trbtn);
       this.credit = el("div", "credit");
       this.credit.hidden = true;
+      if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => this.root.style.setProperty("--credit", this.credit.offsetWidth + "px")).observe(this.credit);
       this.toastEl = el("div", "toast");
       this.menu = el("div", "lmenu");
       this.menu.addEventListener("keydown", (ev) => ev.stopPropagation());
@@ -10561,7 +10593,7 @@ ${JSON.stringify(lines)}` }] }],
         if (back) back();
         return;
       }
-      const from = this.translationInfo("");
+      const from = this.translationInfo();
       this.menu.replaceChildren(...from ? [el("div", "lmenu-note", from.label)] : [], ...list.map((c) => this.menuEntry(c.label, () => {
         this.engine.chooseTr(c.id);
         if (back) back();
@@ -10761,8 +10793,8 @@ ${JSON.stringify(lines)}` }] }],
     // page, and "Search again".
     sourceInfo() {
       const e = this.engine, m = e.model, c = m.credit, id = Number(m.trackId), mine = m.mine;
-      const yours = e.yourWordsShown();
-      if (!(m.kind === "synced" || m.kind === "plain") || !c && !(id > 0) && !mine && !yours) return null;
+      const yours = e.yourWordsShown(), ais = e.aiWordsShown();
+      if (!(m.kind === "synced" || m.kind === "plain") || !c && !(id > 0) && !mine && !yours && !ais) return null;
       const b = (t) => el("b", "", t);
       const link = (text, title, open) => {
         const x = this.button("sm-link", text, () => {
@@ -10780,6 +10812,7 @@ ${JSON.stringify(lines)}` }] }],
       };
       let out;
       if (yours) out = { name: "Your lyrics", icon: "", text: [b("Your lyrics"), yours.timed ? " · words timed by AI" : " · kept on this PC"], page: null };
+      else if (ais) out = { name: "The AI’s words", icon: "", text: [b("Words written by AI"), " · a test, may be wrong"], page: null };
       else if (mine) out = {
         name: "LRCLIB",
         icon: SOURCE_ICONS.lrclib,
@@ -10816,14 +10849,16 @@ ${JSON.stringify(lines)}` }] }],
       if (e.ownPick) out.text.push(" · your pick");
       return out;
     }
-    // Whose translation is on screen, in words ("Translated by Gemini", "Translation from LRCLIB"), and its short name
-    // ('' when it's from the lyrics' own source); null when none is.
-    translationInfo(source) {
+    // Whose translation is on screen: in words ("Translated by Gemini", "Translation from LRCLIB"), and each one's
+    // part of it, as what's said before the name; null when none is.
+    translationInfo() {
       const t = this.engine.translationFrom();
       if (!t) return null;
-      const by = t.source === source ? "" : t.source;
-      if (!t.source) return { label: "Translated by " + t.ai, name: t.ai };
-      return { label: "Translation from " + t.source + (t.ai ? ", the rest by " + t.ai : ""), name: [by, t.ai].filter(Boolean).join(" + ") };
+      if (!t.source) return { label: "Translated by " + t.ai, by: [["Translated by ", t.ai]] };
+      return {
+        label: "Translation from " + t.source + (t.ai ? ", the rest by " + t.ai : ""),
+        by: [["Translation from ", t.source], ...t.ai ? [["The rest translated by ", t.ai]] : []]
+      };
     }
     /** The lyrics' source for the score card: its name, its icon ('' for none), the credit line as text,
      *  and its page (the link's words and what opens it), or null with no lyrics. */
@@ -10847,7 +10882,7 @@ ${JSON.stringify(lines)}` }] }],
         if (open) this.closeMenu();
         return;
       }
-      const tr2 = this.translationInfo(info.name);
+      const tr2 = this.translationInfo();
       const label = info.text.map((t) => typeof t === "string" ? t : t.textContent).join("") + (tr2 ? " · " + tr2.label : "");
       const btn = this.button("srclogo", "", () => this.toggleSourceMenu());
       btn.title = label + " (other lyrics, search again)";
@@ -10855,19 +10890,11 @@ ${JSON.stringify(lines)}` }] }],
       btn.setAttribute("aria-haspopup", "true");
       btn.setAttribute("aria-expanded", String(open));
       btn.classList.toggle("open", open);
-      if (info.icon) {
-        const img = el("img", "sl-icon");
-        img.alt = "";
-        img.referrerPolicy = "no-referrer";
-        img.addEventListener("error", () => img.remove());
-        img.src = info.icon;
-        btn.append(img);
-      }
-      btn.append(el("span", "sl-name", info.name));
+      btn.append(this.sourceIcon(info.name, info.icon, "sl-icon"));
+      btn.append(el("span", "sl-name", this.engine.aiWordsShown() ? "Written by AI, may be wrong" : info.name));
       if (tr2) {
-        const from = el("span", "sl-tr", tr2.name);
-        from.insertAdjacentHTML("afterbegin", TR_ICON);
-        btn.append(from);
+        btn.insertAdjacentHTML("beforeend", TR_ICON);
+        for (const [, name] of tr2.by) if (name !== info.name || tr2.by.length > 1) btn.append(this.sourceIcon(name, "", "sl-icon"), el("span", "sl-name sl-by", name));
       }
       btn.insertAdjacentHTML("beforeend", '<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-528 296-344l-56-56 240-240 240 240-56 56-184-184Z"/></svg>');
       box.append(btn);
@@ -10880,13 +10907,14 @@ ${JSON.stringify(lines)}` }] }],
         img.alt = "";
         img.referrerPolicy = "no-referrer";
         img.addEventListener("error", () => {
-          img.style.visibility = "hidden";
+          if (cls === "sl-icon") img.remove();
+          else img.style.visibility = "hidden";
         });
         img.src = src;
         return img;
       }
       const drawn = el("span", cls + " drawn");
-      drawn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (OWN_ICONS[name] || OWN_ICONS.Automatic) + "</svg>";
+      drawn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (OWN_ICONS[AIS.includes(name) ? "The AI’s words" : name] || OWN_ICONS.Automatic) + "</svg>";
       return drawn;
     }
     toggleSourceMenu() {
@@ -10924,9 +10952,12 @@ ${JSON.stringify(lines)}` }] }],
       const text = el("div", "sm-text");
       text.append(...info.text);
       text.title = info.text.map((t) => typeof t === "string" ? t : t.textContent).join("");
-      const tr2 = this.translationInfo(info.name);
-      if (tr2) text.append(el("div", "sm-tr", tr2.label));
       head.append(text);
+      for (const [said, name] of this.translationInfo()?.by || []) {
+        const by = el("div", "sm-text", said);
+        by.append(el("b", "", name));
+        head.append(this.sourceIcon(name, "", "sm-head-ic"), by);
+      }
       const parts = [head];
       const list = e.choices;
       const listBox = el("div", "sm-list");
