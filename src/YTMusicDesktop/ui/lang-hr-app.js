@@ -383,6 +383,7 @@
     'Word Synced': 'Usklađeno po riječima',
     'Syllable Synced': 'Usklađeno po slogovima',
     'Each word lights up as it’s sung.': 'Svaka riječ zasvijetli kad se otpjeva.',
+    'Long words light up syllable by syllable as they’re sung, the others as a whole.': 'Duge riječi osvjetljavaju se slog po slog dok se pjevaju, ostale odjednom.',
     'Each syllable lights up as it’s sung.': 'Svaki slog zasvijetli kad se otpjeva.',
     'Not yet': 'Još ne',
     'Yes': 'Da',

@@ -2322,7 +2322,9 @@ function showLocalSync(api = lyricsApi(), wordSynced = false) {
     if (syncPop.sig !== sig) { syncPop.sig = sig; fillSyncPop(); }
   }
 }
-const bySyllable = (lyrics) => !!(lyrics && lyrics.credit && lyrics.credit.timing === 'syllable');
+// (Of a source timed so, or with long words the AI here timed so: "Long words by syllable".)
+const longBySyllable = (lyrics) => !!(settings.syllables && lyrics && lyrics.items && lyrics.items.some((i) => i.words && i.words.some((w) => w.syl)));
+const bySyllable = (lyrics) => !!(lyrics && lyrics.credit && lyrics.credit.timing === 'syllable') || longBySyllable(lyrics);
 const syncSig = (e) => JSON.stringify(e ? [state.id, bySyllable(e.model), e.model && e.model.fit, e.handShift && e.handShift(), settings.devMode, e.shownSource && e.shownSource(), e.localSync && e.localSync(), e.review && e.review(), e.siteReview && e.siteReview(), siteSilent(e)] : null);
 // telnes.de doesn't answer telnes: then "not checked" isn't known, and the cards say so.
 const siteSilent = (e) => !!(e && e.siteSilent && e.siteSilent());
@@ -2507,7 +2509,7 @@ function fillSyncPop(focus) {
 // known about this timing. Only to read (scoring is on the t✓'s card).
 function fillWordInfo(e, body, local) {
   const m = e.model, syllable = bySyllable(m);
-  body.append(make('p', 'scmuted scwhat', syllable ? 'Each syllable lights up as it’s sung.' : 'Each word lights up as it’s sung.'));
+  body.append(make('p', 'scmuted scwhat', syllable ? (longBySyllable(m) ? 'Long words light up syllable by syllable as they’re sung, the others as a whole.' : 'Each syllable lights up as it’s sung.') : 'Each word lights up as it’s sung.'));
   const review = settings.devMode ? (e.review ? e.review() : null) : (e.siteReview ? e.siteReview() : null);
   const checked = local ? local.checked : !!(review && review.current);
   const facts = [['Checked', checked ? 'Yes' : !settings.devMode && !local && !review && siteSilent(e) ? 'telnes.de isn’t answering' : 'Not yet']];

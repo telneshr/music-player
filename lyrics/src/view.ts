@@ -1048,7 +1048,7 @@ export class LyricsView {
     const before = e.yourWordsText(), draft = e.yourWordsDraft();
     this.textMenu(near, {
       note: (draft && !before ? 'These are the lyrics shown: put right what’s wrong, or paste others. ' : 'Paste the song’s lyrics, a line of the song per line. ')
-        + 'Lines that start with a time, like [01:23.45], show timed. They stay on this PC and show for this song from then on.',
+        + 'Lines that start with a time, like [01:23.45], show timed. Press Enter inside a line to split it: words already timed keep their times. They stay on this PC and show for this song from then on.',
       value: draft, rows: 12, max: 20000, wide: true, placeholder: 'The song’s lyrics',
       label: 'The song’s lyrics', go: before ? 'Save the lyrics' : 'Add the lyrics',
       onGo: (text) => {

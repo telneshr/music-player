@@ -126,13 +126,21 @@ interface AiWrittenEntry { at: number; r: LrcRecord; hint: string; language: str
 /** Lyrics the person gave for a song with none: their text as given, what the AI timed of it (per line,
  *  as a timing file has it), and the lyrics shown. Kept for good, like a timing ("yourwords:…"). */
 // hand: lines of the AI's timing of them fixed by hand since (it leaves them as they are, unless marked).
-interface YourWordsEntry { at: number; text: string; timed: OwnTiming['lines'] | null; r: LrcRecord; checked?: boolean; hand?: number[] }
+// (guess: the rows of the text whose time telnes guessed, see withLineTimes.)
+interface YourWordsEntry { at: number; text: string; timed: OwnTiming['lines'] | null; r: LrcRecord; checked?: boolean; hand?: number[]; guess?: string[] }
 /** A note on the lyrics, as a bullet point: something good, or a problem. */
 // timing/words: out of 10, 0 = not scored. (Older scores kept two notes, timingNote/wordsNote: read as bullets.)
 // The person's score of a song's lyrics (v 2, 2026-12-08: one score; older ones with a timing and a words score are dropped).
 interface SongReview { v: 2; source: string; score: number; notes: string[]; explicit: boolean | null; at: number }
 // A line starting with a time, as in an .lrc file: [01:23.45]
+// (joinedRow: lines joined in the box leave the second one's time in the middle: it goes, a space stays.)
+const joinedRow = (row: string) => {
+  const lead = row.match(/^(?:\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\])*/)![0], rest = row.slice(lead.length);
+  const clean = rest.replace(/\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]\s*/g, ' ');
+  return clean === rest ? row : lead + clean.trim();
+};
 const LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
+const lrcTime = (t: number) => { const c = Math.max(0, Math.round(t * 100)); return `[${String(Math.floor(c / 6000)).padStart(2, '0')}:${String(Math.floor(c / 100) % 60).padStart(2, '0')}.${String(c % 100).padStart(2, '0')}]`; };
 /** A line the AI wrote: when it starts and ends, its words, each word's start (null: not placed) and
  *  when its last word ends. */
 export interface AiWrittenLine { t: number; end: number; text: string; starts: (number | null)[] | null; ends?: (number | null)[] | null; letters?: LettersHeard[number] | null }
@@ -157,32 +165,82 @@ const withEnds = (st: (number | null)[], en: (number | null)[]): { t: number | n
 const wordKey = (w: string) => w.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 // A word's timing for the word it's put on: its syllables only when it's written just the same (they start at letters of it).
 const timeFor = (w: WordTime, was: string, now: string): WordTime => (w.syl && was.trim() !== now.trim() ? { t: w.t, end: w.end } : { ...w });
+const SUNG_PER_LETTER = 0.12; // seconds, about: where the second half of a line cut in two starts, when no word is timed
+const REBROKEN_MAX = 4; // lines looked at together, where a line was cut in two (or more) or lines were joined
+const REBROKEN_LIKE = 0.7; // and how many of their words must be the same, when some were changed as well
 /** Word timing kept through a change of the lyrics: each new line takes the timing of the old line it
  *  is (the same line, or a like one, in order), word for word where the words are the same; words
- *  added get none, and a line with no word kept gets none (the AI can time those). */
+ *  added get none, and a line with no word kept gets none (the AI can time those). A line cut in two, or
+ *  lines joined, keep every word's time too (Enter pressed in a line too long: 2026-12-30, its second half
+ *  lost its times). */
 export function carryTiming(oldLines: string[], oldTimed: (WordTime[] | null)[], newLines: string[]): (WordTime[] | null)[] {
-  let p = 0;
-  return newLines.map((l) => {
-    if (HEADING.test(l)) return null;
-    const nws = wordsOf(l), nw = nws.map(wordKey);
-    for (let j = p; j < Math.min(oldLines.length, p + 6); j++) {
-      const o = oldLines[j], ot = oldTimed[j];
-      if (HEADING.test(o) || !(norm(o) === norm(l) || lineLike(o, l) >= 0.5)) continue;
-      p = j + 1;
-      const ows = wordsOf(o), ow = ows.map(wordKey);
-      if (!ot || ot.length !== ow.length) return null;
-      // The words both have, in order (longest common run of words).
-      const L = Array.from({ length: nw.length + 1 }, () => new Array<number>(ow.length + 1).fill(0));
-      for (let a = nw.length - 1; a >= 0; a--) for (let b = ow.length - 1; b >= 0; b--)
-        L[a][b] = nw[a] && nw[a] === ow[b] ? L[a + 1][b + 1] + 1 : Math.max(L[a + 1][b], L[a][b + 1]);
-      const out: WordTime[] = nw.map(() => ({ t: null, end: null }));
-      for (let a = 0, b = 0; a < nw.length && b < ow.length;) {
-        if (nw[a] && nw[a] === ow[b]) { out[a] = timeFor(ot[b], ows[b], nws[a]); a++; b++; } else if (L[a + 1][b] >= L[a][b + 1]) a++; else b++;
-      }
-      return out.some((w) => w.t != null) ? out : null;
+  return carryLines(oldLines, oldTimed, newLines).map((l) => l.timed);
+}
+/** The same, with the old lines each new one comes from: its first and its last word kept (-1: none). */
+function carryLines(oldLines: string[], oldTimed: (WordTime[] | null)[], newLines: string[]): { timed: WordTime[] | null; from: number; to: number }[] {
+  type W = { key: string; line: number; at: number; text: string };
+  const wordsIn = (ls: string[], i: number): W[] => wordsOf(ls[i]).map((text, at) => ({ key: wordKey(text), line: i, at, text })).filter((w) => w.key);
+  const olds = oldLines.map((_, i) => i).filter((i) => !HEADING.test(oldLines[i])), news = newLines.map((_, i) => i).filter((i) => !HEADING.test(newLines[i]));
+  const ow = olds.map((i) => wordsIn(oldLines, i)), nw = news.map((i) => wordsIn(newLines, i));
+  const out: { timed: WordTime[] | null; from: number; to: number }[] = newLines.map(() => ({ timed: null, from: -1, to: -1 }));
+  // The words both have, in order (longest common run of words).
+  const common = (n: W[], o: W[]): [W, W][] => {
+    const L = Array.from({ length: n.length + 1 }, () => new Array<number>(o.length + 1).fill(0)), pairs: [W, W][] = [];
+    for (let a = n.length - 1; a >= 0; a--) for (let b = o.length - 1; b >= 0; b--)
+      L[a][b] = n[a].key === o[b].key ? L[a + 1][b + 1] + 1 : Math.max(L[a + 1][b], L[a][b + 1]);
+    for (let a = 0, b = 0; a < n.length && b < o.length;) {
+      if (n[a].key === o[b].key) pairs.push([n[a++], o[b++]]); else if (L[a + 1][b] >= L[a][b + 1]) a++; else b++;
     }
-    return null;
-  });
+    return pairs;
+  };
+  const take = (pairs: [W, W][]) => {
+    for (const [n, o] of pairs) {
+      const l = out[n.line], ot = oldTimed[o.line];
+      if (l.from < 0) l.from = o.line;
+      l.to = o.line;
+      if (!ot || ot.length !== wordsOf(oldLines[o.line]).length || ot[o.at].t == null) continue;
+      l.timed ??= wordsOf(newLines[n.line]).map(() => ({ t: null, end: null }));
+      l.timed[n.at] = timeFor(ot[o.at], o.text, n.text);
+    }
+  };
+  // Lines from i (new) and j (old) with the same words but for where the lines end: how many of each, or null.
+  const rebroken = (i: number, j: number): { n: number; o: number; pairs: [W, W][] } | null => {
+    const joined = (ws: W[][], from: number, n: number) => ws.slice(from, from + n).flat();
+    const sizes: [number, number][] = [];
+    for (let n = 1; n <= REBROKEN_MAX && i + n <= nw.length; n++) for (let o = 1; o <= REBROKEN_MAX && j + o <= ow.length; o++) if (n + o > 2) sizes.push([n, o]);
+    sizes.sort((x, y) => x[0] + x[1] - y[0] - y[1]);
+    for (const [n, o] of sizes) {
+      const a = joined(nw, i, n), b = joined(ow, j, o);
+      if (a.length > 1 && a.length === b.length && a.every((w, k) => w.key === b[k].key)) return { n, o, pairs: a.map((w, k) => [w, b[k]]) };
+    }
+    // Some words changed as well: more alike together than the first line is alone.
+    const share = (a: W[], b: W[], pairs: unknown[]) => pairs.length / Math.max(1, a.length, b.length);
+    let best: { n: number; o: number; pairs: [W, W][] } | null = null, most = Math.max(REBROKEN_LIKE, share(nw[i], ow[j], common(nw[i], ow[j])) + 0.1);
+    for (const [n, o] of sizes) {
+      if (n > 1 && o > 1) continue;
+      const a = joined(nw, i, n), b = joined(ow, j, o), pairs = common(a, b), like = share(a, b, pairs);
+      const all = n > 1 ? new Set(pairs.map((x) => x[0].line)).size === n : new Set(pairs.map((x) => x[1].line)).size === o;
+      if (all && like >= most) { best = { n, o, pairs }; most = like + 0.01; }
+    }
+    return best;
+  };
+  // Only the line breaks changed: word for word, one after the other.
+  const every = (ls: string[], on: number[]): W[] => on.flatMap((line) => wordsOf(ls[line]).map((t, at) => ({ key: t.trim(), line, at, text: t })));
+  const was = every(oldLines, olds), now = every(newLines, news);
+  if (was.length === now.length && was.every((w, k) => w.key === now[k].key)) { take(now.map((w, k) => [w, was[k]])); return out; }
+  let p = 0;
+  for (let i = 0; i < news.length; i++) {
+    const l = newLines[news[i]];
+    for (let j = p; j < Math.min(olds.length, p + 6); j++) {
+      const o = oldLines[olds[j]], same = norm(o) === norm(l), cut = same ? null : rebroken(i, j);
+      if (cut) { take(cut.pairs); i += cut.n - 1; p = j + cut.o; break; }
+      if (!same && !(lineLike(o, l) >= 0.5)) continue;
+      take(common(nw[i], ow[j]));
+      p = j + 1;
+      break;
+    }
+  }
+  return out;
 }
 
 /** Timing the words by hand: a line is picked, then a word, then where it starts and ends. */
@@ -1045,7 +1103,7 @@ export class LyricsEngine implements LyricsHost {
     const applied = applyTiming(s.base, f);
     if (!applied) return false;
     const r: LrcRecord = { ...applied, id: 'your-words', mine: undefined, yourWords: true };
-    this.store.set(this.yourKey(s.key), { at: this.now(), text: y.text, timed, r, ...(hand.length ? { hand } : {}) } satisfies YourWordsEntry);
+    this.store.set(this.yourKey(s.key), { at: this.now(), text: y.text, timed, r, ...(y.guess ? { guess: y.guess } : {}), ...(hand.length ? { hand } : {}) } satisfies YourWordsEntry);
     this.timing = null;
     this.showing = r;
     this.model = this.build(r);
@@ -1634,42 +1692,55 @@ export class LyricsEngine implements LyricsHost {
     const f = s.lyricsfile ? parseLyricsfile(s.lyricsfile) : null;
     const ls = f ? f.lines : s.syncedLyrics ? parseLRC(s.syncedLyrics) : null, sh = s.shift || 0;
     if (ls && ls.length) {
-      const at = (t: number) => { const c = Math.max(0, Math.round(t * 100)); return `[${String(Math.floor(c / 6000)).padStart(2, '0')}:${String(Math.floor(c / 100) % 60).padStart(2, '0')}.${String(c % 100).padStart(2, '0')}]`; };
-      return ls.filter((l) => l.t + sh >= 0).map((l) => (at(l.t + sh) + l.text.replace(/\s+/g, ' ')).trimEnd()).join('\n');
+      return ls.filter((l) => l.t + sh >= 0).map((l) => (lrcTime(l.t + sh) + l.text.replace(/\s+/g, ' ')).trimEnd()).join('\n');
     }
     return textLines(s).join('\n');
   }
-  // The AI's word timing of the lyrics shown, with their lines: of the person's lyrics, or of LRCLIB's.
-  private aiTimingShown(key: string): { lines: string[]; timed: OwnTiming['lines'] } | null {
+  // The word timing made here (by the AI or by hand) of the lyrics shown, with their lines: of the person's lyrics, or of LRCLIB's.
+  // (hand: its lines fixed by hand. checked: the person said it's right.)
+  private aiTimingShown(key: string): { lines: string[]; timed: OwnTiming['lines']; hand: number[]; checked: boolean } | null {
     const s = this.showing;
     if (!s) return null;
     if (s.yourWords) {
       const y = this.yourWordsFor(key);
-      return y && y.timed ? { lines: textLines(this.yourRecord(y.text)), timed: y.timed } : null;
+      return y && y.timed ? { lines: textLines(this.yourRecord(y.text)), timed: y.timed, hand: y.hand || [], checked: !!y.checked } : null;
     }
-    if (!s.mine || this.ownTimingMade(key) !== 'ai') return null;
+    if (!s.mine) return null;
     const e = this.store.get<OwnTimingEntry>(this.timingKey(key)), f = e ? parseTiming(e.file) : null, lines = e ? textLines(e.r) : [];
-    return f && f.lines.length === lines.length ? { lines, timed: f.lines } : null;
+    return f && f.lines.length === lines.length ? { lines, timed: f.lines, hand: f.made === 'ai' ? f.hand || [] : f.lines.flatMap((l, i) => (l ? [i] : [])), checked: !!e!.checked } : null;
   }
   /** Keeps the lyrics the person gave for this song, and shows them: from then on over any source's (a
    *  source can still be chosen in "Choose lyrics"). Empty: forgets them. False when there's nothing to keep. */
   saveYourWords(text: string): boolean {
     const key = this.key;
     if (!this.canGiveWords()) return false;
-    const clean = String(text || '').replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 20000);
+    let clean = String(text || '').replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 20000).split('\n').map(joinedRow).join('\n');
     if (!clean) { if (this.yourWordsFor(key)) this.deleteYourWords(); return false; }
+    const before = this.aiTimingShown(key);
+    const guess = [...(this.yourWordsFor(key)?.guess || [])];
+    if (!before) clean = this.withLineTimes(clean, [], guess);
     let r = this.yourRecord(clean), timed: OwnTiming['lines'] | null = null;
     const lines = textLines(r);
     if (!lines.length) return false;
-    // The AI's word timing of the lyrics shown stays for the words that stay.
-    const before = this.aiTimingShown(key);
+    // The word timing made here of the lyrics shown stays for the words that stay.
+    let hand: number[] = [], checked = false;
     if (before) {
-      const carried = carryTiming(before.lines, before.timed, lines);
+      const kept = carryLines(before.lines, before.timed, lines), carried = kept.map((l) => l.timed);
       const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: r.duration || 0, lrclib: 0, check: textCheck(lines), made: 'ai', lines: carried };
       const applied = carried.some((l) => l) ? applyTiming(r, f) : null;
-      if (applied) { r = { ...applied, id: 'your-words', mine: undefined, yourWords: true }; timed = carried; }
+      if (applied) {
+        r = { ...applied, id: 'your-words', mine: undefined, yourWords: true };
+        timed = carried;
+        hand = kept.flatMap((l, i) => (l.timed && before.hand.includes(l.from) ? [i] : []));
+        // Only the line breaks changed: every word is where the person said it's right.
+        const flat = (ls: string[]) => ls.join(' ').replace(/\s+/g, ' ').trim(), times = (ls: OwnTiming['lines']) => JSON.stringify(ls.flatMap((l) => l || []));
+        checked = before.checked && flat(before.lines) === flat(lines) && times(before.timed) === times(carried);
+        clean = this.withLineTimes(clean, carried, guess);
+        this.carryLineSettings(key, before.lines, lines, kept);
+      }
     }
-    this.store.set(this.yourKey(key), { at: this.now(), text: clean, timed, r } satisfies YourWordsEntry);
+    const rows = new Set(clean.split('\n')), guessed = guess.filter((x) => rows.has(x)); // (one the person changed is theirs)
+    this.store.set(this.yourKey(key), { at: this.now(), text: clean, timed, r, ...(guessed.length ? { guess: guessed } : {}), ...(hand.length ? { hand } : {}), ...(checked ? { checked } : {}) } satisfies YourWordsEntry);
     this.store.remove(this.pickKey(key)); // (a source picked before would hide them)
     this.ownPick = false;
     this.picker.stop();
@@ -1680,6 +1751,53 @@ export class LyricsEngine implements LyricsHost {
     this.applyCachedTr();
     this.onChange('lyrics');
     return true;
+  }
+  // Lyrics with a time at each line's start: a line without one (the second half of a line cut in two) gets
+  // its first word's, or, with no word timed, a guess by how long the lines are, up to the next one's time.
+  // (Without a time it would be left out, and the AI wouldn't know where to look for it.)
+  private withLineTimes(text: string, timed: OwnTiming['lines'], guess: string[]): string {
+    if (!this.yourRecord(text).syncedLyrics) return text;
+    const rows = text.split('\n'), isText = (row: string) => textLines({ ...this.yourRecord(row), syncedLyrics: row }).length > 0;
+    let i = 0;
+    const out = rows.map((row) => {
+      if (!isText(row)) return row;
+      const t = timed[i++]?.find((w) => w.t != null)?.t;
+      return t == null || LRC_TIME.test(row) ? row : lrcTime(t) + row.trimStart();
+    });
+    const at = (row: string) => parseLRC(row)[0]?.t ?? null, size = (row: string) => wordKey(row.replace(LRC_TIME, '')).length;
+    for (let a = 0; a < out.length; a++) {
+      const from = LRC_TIME.test(out[a]) ? at(out[a]) : null;
+      if (from == null || !isText(out[a])) continue;
+      let b = a + 1;
+      while (b < out.length && !LRC_TIME.test(out[b])) b++;
+      const loose = [];
+      for (let k = a + 1; k < b; k++) { if (!isText(out[k]) || HEADING.test(out[k])) break; loose.push(k); } // (the lines right under it)
+      if (!loose.length) continue;
+      const all = size(out[a]) + loose.reduce((n, k) => n + size(out[k]), 0), next = b < out.length ? at(out[b]) : null;
+      const span = Math.min(all * SUNG_PER_LETTER, next != null ? Math.max(0, next - from) : Infinity); // (music may follow)
+      let sung = size(out[a]);
+      for (const k of loose) { const n = size(out[k]); out[k] = lrcTime(from + (span * sung) / Math.max(1, all)) + out[k].trimStart(); guess.push(out[k]); sung += n; }
+    }
+    return out.join('\n');
+  }
+  // A line cut in two, or lines joined: what was set by hand for the line before (who sings it, the side of
+  // its words in brackets, music after it) goes for what it became.
+  private carryLineSettings(key: string, before: string[], lines: string[], kept: { from: number; to: number }[]): void {
+    const old = speakerKeys(before.map((text) => ({ text }))), now = speakerKeys(lines.map((text) => ({ text })));
+    const carry = <T>(k: string, set: Record<string, T> | null, from: (l: { from: number; to: number }, i: number) => number) => {
+      if (!set) return;
+      const next = { ...set };
+      // (Every line's own, or none: a line that comes again is counted, and the count may have moved.)
+      kept.forEach((l, i) => {
+        if (l.from < 0 || !now[i]) return;
+        const j = from(l, i), v = j >= 0 && old[j] ? set[old[j]] : undefined;
+        if (v != null) next[now[i]] = v; else delete next[now[i]];
+      });
+      if (JSON.stringify(next) !== JSON.stringify(set)) this.store.set(k, { at: this.now(), set: next });
+    };
+    carry(this.speakersKey(key), this.speakersFor(key), (l) => l.from);
+    carry(this.bracketsKey(key), this.bracketSidesFor(key), (l) => l.from);
+    carry(this.musicKey(key), this.musicFor(key), (l, i) => (kept[i + 1]?.from === l.to ? -1 : l.to)); // (after its last part)
   }
   /** Forgets the lyrics the person gave for this song, and looks it up as usual. */
   deleteYourWords(): void {
@@ -1717,9 +1835,10 @@ export class LyricsEngine implements LyricsHost {
     if (s.yourWords) {
       const y = this.yourWordsFor(key);
       if (!y) return null;
-      const given = this.yourRecord(y.text);
-      // (The AI timed only some lines: they go as given.)
-      const lines = complete(given, y.timed) ? timedLines(s) : timedLines(given);
+      const given = this.yourRecord(y.text), guess = new Set(y.guess || []);
+      const bare = guess.size ? this.yourRecord(y.text.split('\n').map((row) => (guess.has(row) ? row.replace(LRC_TIME, '') : row)).join('\n')) : given;
+      // (The AI timed only some lines: they go as given, and without times if telnes guessed one.)
+      const lines = complete(bare, y.timed) ? timedLines(s) : guess.size ? null : timedLines(given);
       return {
         trackName: asked.title, artistName: asked.artist, albumName: this.media.album || '', duration: this.media.duration || 0,
         plain: textLines(given).join('\n'), lines, timing: kind(lines), update: false,
@@ -1949,7 +2068,7 @@ export class LyricsEngine implements LyricsHost {
     this.forgetAiAsk(key);
     this.store.set(this.aiOffKey(key), { at: this.now() });
     const r = this.yourRecord(y.text);
-    this.store.set(this.yourKey(key), { at: this.now(), text: y.text, timed: null, r } satisfies YourWordsEntry);
+    this.store.set(this.yourKey(key), { at: this.now(), text: y.text, timed: null, r, ...(y.guess ? { guess: y.guess } : {}) } satisfies YourWordsEntry);
     if (!(this.showing && this.showing.yourWords) || this.timing) return;
     this.showing = r;
     this.model = this.build(r);
@@ -1971,7 +2090,7 @@ export class LyricsEngine implements LyricsHost {
     this.noteSame(key, before === JSON.stringify(timed));
     const r: LrcRecord = { ...applied, id: 'your-words', mine: undefined, yourWords: true };
     const stillHand = [...hand].filter(keep);
-    this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed, r, ...(stillHand.length ? { hand: stillHand } : {}) } satisfies YourWordsEntry);
+    this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed, r, ...(e.guess ? { guess: e.guess } : {}), ...(stillHand.length ? { hand: stillHand } : {}) } satisfies YourWordsEntry);
     if (key !== this.key) { this.store.remove(this.pickKey(key)); return true; } // (as in keepAiTiming)
     if (this.timing || !(this.showing && this.showing.yourWords)) return true;
     this.showing = r;
@@ -2250,7 +2369,7 @@ export class LyricsEngine implements LyricsHost {
       const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: src.base.duration || 0, lrclib: 0, check: textCheck(textLines(src.base)), made: 'ai', lines };
       const applied = applyTiming(src.base, f);
       r = applied ? { ...applied, id: 'your-words', mine: undefined, yourWords: true } : null;
-      if (r) this.store.set(this.yourKey(key), { at: this.now(), text: src.y.text, timed: lines, r, hand: [...new Set([...(src.y.hand || []), q])] } satisfies YourWordsEntry);
+      if (r) this.store.set(this.yourKey(key), { at: this.now(), text: src.y.text, timed: lines, r, ...(src.y.guess ? { guess: src.y.guess } : {}), hand: [...new Set([...(src.y.hand || []), q])] } satisfies YourWordsEntry);
     } else {
       const f: OwnTiming = { ...src.f!, lines, ...(src.f!.made === 'ai' ? { hand: [...(src.f!.hand || []), q] } : {}) };
       r = applyTiming(src.base, f);
