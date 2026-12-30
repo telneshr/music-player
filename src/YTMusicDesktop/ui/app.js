@@ -503,8 +503,13 @@ async function aiOnYouTube(req) {
   if (state.id !== s.id) { toast('Another song started meanwhile, so the AI didn\'t start.'); return; }
   // (The lines marked and the note go with it: asked again there, they're marked again. Without them only
   // the whole song was asked for, heard again from the start: 2026-12-04, a word marked held too long.)
-  aiSwitch = { video: twin.id, pos: Math.max(0, Number(s.pos) || 0), seeked: false, until: Date.now() + AI_SWITCH_MS,
+  // (Lyrics with no line times: the AI needs the whole song, so it plays from its start.)
+  const whole = !!(req && req.lines && !(req.fixes && req.fixes.length) && req.lines.every((l) => l.t == null));
+  aiSwitch = { video: twin.id, pos: whole ? 0 : Math.max(0, Number(s.pos) || 0), whole, seeked: false, until: Date.now() + AI_SWITCH_MS,
     fixes: req && req.fixes && req.fixes.length ? req.fixes : null, note: (req && req.note) || '', from: s.title || '' };
+  // (The person's own lyrics, or a timing made here, stay the song's there: they're what the AI is to time.)
+  const api = lyricsApi(), key = api && api.engine.key;
+  if (key && keptHere(key)) aiKeys.set(twin.id, key); else aiKeys.delete(twin.id);
   toast('Playing this from YouTube Music, so the AI can listen to it.');
   send('play', 0, JSON.stringify({ watchEndpoint: twin.endpoint.watchEndpoint }));
 }
@@ -520,7 +525,7 @@ function aiSwitchCheck(s) {
     return;
   }
   if (s.source === 'spotify' || s.id !== w.video || !s.playing) return;
-  if (!w.seeked) { w.seeked = true; if (w.pos > 3) send('seek', w.pos); return; }
+  if (!w.seeked) { w.seeked = true; if (w.pos > 3) send('seek', w.pos); else if (w.whole && Number(s.pos) > 1) send('seek', 0); return; }
   const api = lyricsApi(), made = api && api.engine.aiRequest(w.fixes);
   if (!made) return;
   const req = { ...made, ...(w.fixes ? { fixes: w.fixes } : {}), ...(w.note ? { note: w.note } : {}) };
@@ -740,13 +745,26 @@ function hasOtherGuest(s, artist, title) {
 // timing didn't show though the toast said it did: Mešaj mala, 2026-12-04).
 const twins = new Map(); // ask → { key, at }
 const TWIN_NONE_MS = 5000;
+// The other way too: lyrics given while Spotify played show when the song plays from YouTube Music, which may
+// name its artists differently (In corpore sano, 2026-12-13: "Time with AI" moves the song there, and it
+// showed and timed LRCLIB's lyrics instead of the person's). Not when something was kept for the song under
+// YouTube Music's own names, nor for another version of it.
+const VERSIONS = /\b(?:instrumental|karaoke|live|u[zž]ivo|remix|sped|slowed|nightcore|acoustic|akusti\p{L}*|cover|demo)\b/giu;
+const versionOf = (t) => [...new Set((String(t).toLowerCase().match(VERSIONS) || []))].sort().join(' ');
+// (The YouTube Music twin the AI listens to, and the song it's asked for: that one's lyrics, whatever is kept.)
+const aiKeys = new Map(); // video → song
+const keptHere = (song) => Object.keys(localStorage).some((k) => ['yourwords:', 'mytiming:', 'pick|'].some((kind) => k === kind + song || k.endsWith(':' + kind + song)));
 function twinKey(s) {
-  const own = (s.artist + '|' + s.title).toLowerCase(), ask = own + '|' + Math.round(s.dur || 0);
+  const spotify = s.source === 'spotify';
+  if (!spotify && aiKeys.has(s.id)) return aiKeys.get(s.id);
+  const own = (s.artist + '|' + s.title).toLowerCase(), ask = (spotify ? '' : 'yt|') + own + '|' + Math.round(s.dur || 0);
   const had = twins.get(ask);
   if (had && (had.key || Date.now() - had.at < TWIN_NONE_MS)) return had.key;
   const core = coreTitle(s.title), mine = artistsOf(s.artist);
   let best = null, bestOff = Infinity;
   for (let i = 0; i < localStorage.length; i++) {
+    const other = spotify ? null : /(?:^|:)(?:review:|aiwords:|hshift:|pick\|)(.*)$/.exec(localStorage.key(i) || '');
+    if (other && other[1] === own) { best = null; break; } // (checked, chosen or moved there: it stays so)
     const m = /(?:^|:)(yourwords|mytiming):(.*)$/.exec(localStorage.key(i) || '');
     if (!m) continue;
     const song = m[2];
@@ -754,6 +772,7 @@ function twinKey(s) {
     const at = song.indexOf('|');
     if (at < 0 || coreTitle(song.slice(at + 1)) !== core || !artistsOf(song.slice(0, at)).some((a) => mine.includes(a))) continue;
     if (hasOtherGuest(s, song.slice(0, at), song.slice(at + 1))) continue;
+    if (!spotify && versionOf(song.slice(at + 1)) !== versionOf(s.title)) continue;
     let length = 0;
     try { const e = JSON.parse(localStorage.getItem(localStorage.key(i))); length = Number((e && e.r && e.r.duration) || 0); } catch { /* (kept some other way) */ }
     const off = length && s.dur ? Math.abs(length - s.dur) : 1.5;
@@ -928,7 +947,7 @@ function feedLyrics(s) {
     seekHold = null;
     clearTimeout(fillTimingTimer);
     if (s.title) fillTimingTimer = setTimeout(fillTimingTypeNow, 20000);
-    const twin = s.source === 'spotify' && s.title ? twinKey(s) : null;
+    const twin = s.title ? twinKey(s) : null;
     api.setTrack(s.title ? { title: s.title, artist: s.artist, album: s.album, duration: s.dur, ...(s.source === 'spotify' ? {} : { videoId: s.id }), ...(twin ? { key: twin } : {}) } : null);
     tellUpcomingSong();
   }

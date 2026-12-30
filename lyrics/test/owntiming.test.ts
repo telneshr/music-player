@@ -1066,6 +1066,28 @@ test('the same song from another service, named a little differently, keeps the 
   await until(() => other.model.kind === 'none');
 });
 
+test('own lyrics given on Spotify: the AI times them on YouTube Music, and Spotify shows them timed', async () => {
+  const storage = new MemoryStorage(), key = 'demo band|paper boats';
+  const e = engine(storage); // (LRCLIB has lyrics for it too)
+  e.setTrack({ title: 'Paper boats', artist: 'Demo Band', duration: 30 });
+  await until(() => e.model.kind === 'synced');
+  assert.equal(e.saveYourWords('Paper boats on my river\ndrift far away'), true);
+  // Something else played in between; then YouTube Music's names, with the song the lyrics were given for.
+  e.setTrack({ ...song, title: 'Another Song' });
+  e.setTrack({ title: 'Paper Boats', artist: 'Demo Band & Guest', duration: 31, videoId: 'abcdefghijk', key });
+  await until(() => !!e.yourWordsShown());
+  const req = e.aiRequest()!;
+  assert.equal(req.key, key);
+  assert.deepEqual(req.lines.map((l) => l.words), [['Paper', 'boats', 'on', 'my', 'river'], ['drift', 'far', 'away']]);
+  assert.ok(req.lines.every((l) => l.t == null)); // (no line times: the whole song is listened to)
+  assert.equal(e.saveAiTiming(req.key, [[2, 2.5, 3, 3.3, 3.6], [6, 6.4, 6.8]]), true);
+  const back = engine(storage);
+  back.setTrack({ title: 'Paper boats', artist: 'Demo Band', duration: 30 });
+  await until(() => back.model.kind === 'synced' && !!back.yourWordsShown());
+  assert.deepEqual(back.yourWordsShown(), { timed: true });
+  assert.deepEqual(back.model.items.filter((it) => it.words).map((it) => it.words!.map((w) => w.t)), [[2, 2.5, 3, 3.3, 3.6], [6, 6.4, 6.8]]);
+});
+
 test('lyrics in Cyrillic are timed by the AI in Latin letters, and shown as they are', async () => {
   // (Made-up words.)
   const cyr: LrcRecord = { ...upload, syncedLyrics: '[00:02.00]Папирни бродови плове\n[00:06.00]низ реку\n[00:09.00]', plainLyrics: 'Папирни бродови плове\nниз реку' };

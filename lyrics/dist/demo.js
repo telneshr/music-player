@@ -10250,6 +10250,8 @@ ${JSON.stringify(lines)}` }] }],
   // src/view.ts
   var SINGER_COLOURS = ["hsla(40, 95%, 80%, 1)", "hsla(200, 95%, 80%, 1)", "hsla(155, 70%, 78%, 1)", "hsla(325, 85%, 84%, 1)"];
   var RETURN_AFTER_MS = 6e3;
+  var SHIFT_HOLD_MS = 450;
+  var SHIFT_REPEAT_MS = 130;
   var GAP_BARS = 6;
   var MOST_HELD = 4;
   var MOST_LETTERS = 16;
@@ -10779,7 +10781,7 @@ ${JSON.stringify(lines)}` }] }],
     update(what) {
       if (what === "lyrics") this.engine.autoSharedTiming();
       if (what === "lyrics" || what === "translation") {
-        if (what === "lyrics" && this.lastKind === "synced" && this.engine.model.kind === "synced" && !this.adjusting) this.fadeNext = true;
+        if (what === "lyrics" && this.lastKind === "synced" && this.engine.model.kind === "synced" && !this.adjusting && !this.shifting) this.fadeNext = true;
         this.lastKind = this.engine.model.kind;
         const choicesOpen = !this.menu.hidden && this.menu.classList.contains("srcmenu");
         this.render();
@@ -10912,7 +10914,8 @@ ${JSON.stringify(lines)}` }] }],
     render() {
       const e = this.engine, m = e.model;
       this.geoKey++;
-      this.closeMenu();
+      if (this.shifting && this.shifting.song === e.key && e.canShift()) this.shifting.draw();
+      else this.closeMenu();
       const marking = this.marking;
       if (marking) queueMicrotask(() => this.resumeMarking(marking));
       this.stopChoosing();
@@ -11431,6 +11434,8 @@ ${JSON.stringify(lines)}` }] }],
     }
     // Moving every line of the lyrics shown at once, a tenth of a second a press, heard as it plays. Kept for
     // this song and these lyrics only (another source of the song keeps its own timing).
+    shifting = null;
+    // (its menu is open)
     openShift(near) {
       const e = this.engine;
       if (!e.canShift()) return;
@@ -11450,8 +11455,31 @@ ${JSON.stringify(lines)}` }] }],
         e.setHandShift(e.handShift().ms + d);
         draw();
       };
-      const earlier = this.button("lmenu-item lshift-btn", "Earlier", () => by(-100));
-      const later = this.button("lmenu-item lshift-btn", "Later", () => by(100));
+      let timer = 0, held = false;
+      const stop = () => {
+        if (timer) clearTimeout(timer);
+        timer = 0;
+      };
+      const step = (label, d) => {
+        const b = this.button("lmenu-item lshift-btn", label, () => {
+          if (held) held = false;
+          else by(d);
+        });
+        const again = () => {
+          held = true;
+          by(d);
+          timer = setTimeout(again, SHIFT_REPEAT_MS);
+        };
+        b.title = "Hold to keep going";
+        b.addEventListener("pointerdown", (ev) => {
+          stop();
+          held = false;
+          if (ev.button === 0) timer = setTimeout(again, SHIFT_HOLD_MS);
+        });
+        for (const end of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(end, stop);
+        return b;
+      };
+      const earlier = step("Earlier", -100), later = step("Later", 100);
       const reset = this.button("lmenu-item", "Reset", () => {
         e.setHandShift(null);
         draw();
@@ -11474,6 +11502,7 @@ ${JSON.stringify(lines)}` }] }],
         done
       );
       draw();
+      this.shifting = { song: e.key, draw, stop };
       this.menu.hidden = false;
       const r = this.menu.getBoundingClientRect();
       this.menu.style.left = Math.max(8, Math.min(near.left, innerWidth - r.width - 8)) + "px";
@@ -12441,6 +12470,10 @@ ${JSON.stringify(lines)}` }] }],
     closeMenu() {
       this.menu.classList.remove("lmenu-panel", "again", "srcmenu", "trmenu");
       this.menuBack = null;
+      if (this.shifting) {
+        this.shifting.stop();
+        this.shifting = null;
+      }
       this.menu.style.right = this.menu.style.bottom = this.menu.style.maxHeight = "";
       const logo = this.credit.querySelector(".srclogo");
       if (logo) {

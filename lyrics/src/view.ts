@@ -24,6 +24,7 @@ interface Geo {
 
 // Scrolling away from the song: how long after the last scroll the lyrics go back to following it.
 const RETURN_AFTER_MS = 6000;
+const SHIFT_HOLD_MS = 450, SHIFT_REPEAT_MS = 130; // moving the whole timing: a button held down this long goes on by itself, this often
 // Bars shown in an instrumental break while the visualizer has levels (as many as the app's small bars).
 const GAP_BARS = 6;
 const MOST_HELD = 4; // how many lines back one can still be being sung
@@ -544,7 +545,7 @@ export class LyricsView {
     if (what === 'lyrics') this.engine.autoSharedTiming();
     if (what === 'lyrics' || what === 'translation') {
       // Another upload or timing for the same song: fade over instead of a visible jump.
-      if (what === 'lyrics' && this.lastKind === 'synced' && this.engine.model.kind === 'synced' && !this.adjusting) this.fadeNext = true;
+      if (what === 'lyrics' && this.lastKind === 'synced' && this.engine.model.kind === 'synced' && !this.adjusting && !this.shifting) this.fadeNext = true;
       this.lastKind = this.engine.model.kind;
       // The lyrics' choice stays open over a redraw (a pick, or the search finishing), ticking anew.
       const choicesOpen = !this.menu.hidden && this.menu.classList.contains('srcmenu');
@@ -677,7 +678,8 @@ export class LyricsView {
   render(): void {
     const e = this.engine, m = e.model;
     this.geoKey++; // word positions are measured again (see fillGeo)
-    this.closeMenu();
+    // (Moving the whole timing draws the lyrics again at each press: its menu stays, to press again.)
+    if (this.shifting && this.shifting.song === e.key && e.canShift()) this.shifting.draw(); else this.closeMenu();
     const marking = this.marking;
     if (marking) queueMicrotask(() => this.resumeMarking(marking));
     this.stopChoosing();
@@ -1122,6 +1124,7 @@ export class LyricsView {
 
   // Moving every line of the lyrics shown at once, a tenth of a second a press, heard as it plays. Kept for
   // this song and these lyrics only (another source of the song keeps its own timing).
+  private shifting: { song: string; draw: () => void; stop: () => void } | null = null; // (its menu is open)
   private openShift(near: DOMRect) {
     const e = this.engine;
     if (!e.canShift()) return;
@@ -1138,8 +1141,18 @@ export class LyricsView {
       reset.disabled = h.site || h.ms === 0;
     };
     const by = (d: number) => { e.setHandShift(e.handShift().ms + d); draw(); };
-    const earlier = this.button('lmenu-item lshift-btn', 'Earlier', () => by(-100));
-    const later = this.button('lmenu-item lshift-btn', 'Later', () => by(100));
+    // Held down, a button goes on by itself. (The click that ends a hold isn't one more step.)
+    let timer: ReturnType<typeof setTimeout> | 0 = 0, held = false;
+    const stop = () => { if (timer) clearTimeout(timer); timer = 0; };
+    const step = (label: string, d: number) => {
+      const b = this.button('lmenu-item lshift-btn', label, () => { if (held) held = false; else by(d); });
+      const again = () => { held = true; by(d); timer = setTimeout(again, SHIFT_REPEAT_MS); };
+      b.title = 'Hold to keep going';
+      b.addEventListener('pointerdown', (ev) => { stop(); held = false; if (ev.button === 0) timer = setTimeout(again, SHIFT_HOLD_MS); });
+      for (const end of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(end, stop);
+      return b;
+    };
+    const earlier = step('Earlier', -100), later = step('Later', 100);
     const reset = this.button('lmenu-item', 'Reset', () => { e.setHandShift(null); draw(); });
     const done = this.button('lmenu-item lmenu-go', 'Done', () => this.closeMenu());
     const row = el('div', 'lshift-row');
@@ -1152,6 +1165,7 @@ export class LyricsView {
       row, from, reset, done,
     );
     draw();
+    this.shifting = { song: e.key, draw, stop };
     this.menu.hidden = false;
     const r = this.menu.getBoundingClientRect();
     this.menu.style.left = Math.max(8, Math.min(near.left, innerWidth - r.width - 8)) + 'px';
@@ -2060,6 +2074,7 @@ export class LyricsView {
     // (The lyrics' choice is a panel in a fixed place; the other menus open where they're asked for.)
     this.menu.classList.remove('lmenu-panel', 'again', 'srcmenu', 'trmenu');
     this.menuBack = null;
+    if (this.shifting) { this.shifting.stop(); this.shifting = null; }
     this.menu.style.right = this.menu.style.bottom = this.menu.style.maxHeight = '';
     const logo = this.credit.querySelector('.srclogo');
     if (logo) { logo.classList.remove('open'); logo.setAttribute('aria-expanded', 'false'); }
