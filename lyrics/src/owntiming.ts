@@ -22,7 +22,8 @@
    timing done by hand. "hand: 3 7" (after "made: ai") lists lines of it fixed by hand since: the AI
    keeps them as they are unless they're marked as timed wrong. "S3 2:4=13.52" (after the "L" lines): the
    second word of line 3 is timed by syllable, the next one starting at its 4th character (from 0) at 13.52
-   (more of them after commas; the AI's, for long words). Copies of telnes from before leave those rows out,
+   (more of them after commas; the AI's, for long words, and for each character of Chinese or Japanese, where a
+   "word" is all that stands between two spaces: see units.ts). Copies of telnes from before leave those rows out,
    and telnes.de isn't sent them. Files from before ("telnes timing 1": a start
    per word and "| end" for the line) are still read. */
 import { parseLyricsfile } from './parse.ts';

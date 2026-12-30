@@ -9,7 +9,7 @@ import { asLineTimed, matchTranslations, timedLines, translatedLines } from './t
 import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, withoutSyllables, wordsOf, type OwnTiming, type WordTime } from './owntiming.ts';
 import { readReview, readShift, readSpeakers, sharedTiming, sharedUpload, type SharedTiming, siteSong, SHIFT_ENTRY, SHIFT_MAX_MS, type SiteReview, type SiteShift, type SiteSpeakers } from './telnesde.ts';
 import { toLyricsfile } from './unison.ts';
-import { syllablesHeard } from './syllable.ts';
+import { syllablesHeard, type SyllableStart } from './syllable.ts';
 import { lyricsLang } from './estimate.ts';
 import { parseLRC, parseLyricsfile } from './parse.ts';
 import type { UploadDraft } from './publish.ts';
@@ -21,6 +21,7 @@ import { PlaybackClock } from './clock.ts';
 import { VersionPicker } from './picker.ts';
 import { hasAny, hasSynced, hasWordTiming } from './record.ts';
 import { hasOtherLetters, toLatin } from './latin.ts';
+import { HEARABLE, unitsOf, unitStarts, unspaced } from './units.ts';
 import { HEADING, UNSUNG } from './text.ts';
 import { cleanText, lineLike, norm, plainlyNotIn, sameLine, sungPart, translatedToEnglish } from './text.ts';
 import type { LyricsHost, LyricsOptions, PlaybackInfo, TrackInfo } from './host.ts';
@@ -296,6 +297,31 @@ export function bracketVoice(words: string[]): boolean[] {
 
 /** When the AI heard each character of each word asked (per line, per word; null: a word it moved after). */
 export type LettersHeard = ((number | null)[] | null)[][];
+/** Where a word's later parts start (see units.ts), for a word whose first starts at t. */
+type PartsHeard = ({ t: number; syl: SyllableStart[] } | null)[];
+const PART_MIN_S = 0.1; // a part shorter than this lights up with the one before it (see syllable.ts)
+// A line's words with the parts the AI timed of the ones written without spaces. next: the next line's start.
+function withParts(ws: WordTime[], parts: PartsHeard | null | undefined, next: number | null): WordTime[] {
+  if (!parts) return ws;
+  return ws.map((w, j) => {
+    const p = parts[j];
+    if (w.t == null || !p || Math.abs(p.t - w.t) > 0.021) return w;
+    const after = ws.slice(j + 1).find((x) => x.t != null)?.t ?? null;
+    // (A line's last word with no end of its own lasts a while at most, and its parts can go on for longer.)
+    const last = p.syl[p.syl.length - 1][1];
+    const end = w.end ?? after ?? Math.max(last + PART_MIN_S, Math.min(next ?? Infinity, last + PART_LAST_S));
+    const syl = p.syl.filter(([, t]) => end - t >= PART_MIN_S - 1e-6);
+    return syl.length ? { t: w.t, end: w.end ?? (after == null ? Math.round(end * 100) / 100 : null), syl } : w;
+  });
+}
+const PART_LAST_S = 0.6;
+// Where the parts of a line's words were shown, and whether an answer moved any of them (0.1 s or more).
+const partsKey = (ws: Word[] | null | undefined): string => JSON.stringify((ws || []).map((w) => w.syl || []));
+function partsMoved(was: string, now: PartsHeard | null | undefined): boolean {
+  const old = JSON.parse(was) as SyllableStart[][];
+  return (now || []).some((p, j) => (p ? p.syl : []).some(([at, t]) => { const o = old[j]?.find(([a]) => a === at); return !o || Math.abs(o[1] - t) >= 0.1; }));
+}
+
 // A line's words with the syllables of its long ones, from when their letters were heard. next: the next line's start.
 function withSyllables(ws: WordTime[], words: string[], heard: LettersHeard[number] | null | undefined, next: number | null, lang: string): WordTime[] {
   if (!heard) return ws;
@@ -312,14 +338,14 @@ function withSyllables(ws: WordTime[], words: string[], heard: LettersHeard[numb
    line undid another.) Lines next to a marked one change too where they must, to keep the words in
    order. oldAi: the old timing is the AI's (a line of a timing by hand isn't dropped for none). */
 function mergeAnswer(lines: string[], starts: ((number | null)[] | null)[], ends: (number | (number | null)[] | null)[] | null | undefined,
-  old: OwnTiming['lines'] | null, oldAi: boolean, marked: Set<number>, keep: (i: number) => boolean, letters?: (LettersHeard[number] | null)[] | null): OwnTiming['lines'] {
+  old: OwnTiming['lines'] | null, oldAi: boolean, marked: Set<number>, keep: (i: number) => boolean, letters?: (LettersHeard[number] | null)[] | null, parts?: (PartsHeard | null)[] | null): OwnTiming['lines'] {
   const lang = lyricsLang(lines.map((text) => ({ text })));
   const onlyMarked = marked.size > 0 && !!old;
   const fresh = (i: number) => {
     const st = starts[i], words = wordsOf(lines[i]), n = words.length;
     if (!st || st.length !== n || !st.some((t) => t != null)) return null;
     const next = starts.slice(i + 1).map((l) => (l || []).find((t) => t != null)).find((t) => t != null) ?? null;
-    const ws = withSyllables(withEnds(st, wordEnds(ends ? ends[i] : null, n)), words, letters?.[i], next, lang);
+    const ws = withParts(withSyllables(withEnds(st, wordEnds(ends ? ends[i] : null, n)), words, letters?.[i], next, lang), parts?.[i], next);
     // (A word that stayed where it was keeps the syllables it had.)
     return ws.map((w, j) => { const o = old?.[i]?.length === n ? old[i]![j] : null; return !w.syl && o && o.syl && o.t === w.t && o.end === w.end ? { ...w, syl: o.syl } : w; });
   };
@@ -1221,11 +1247,11 @@ export class LyricsEngine implements LyricsHost {
     return f ? (f.made === 'ai' ? 'ai' : 'hand') : null;
   }
   // What was asked of the AI, by song: the upload whose words it times (the answer can come after the song).
-  private aiAsked = new Map<string, { base: LrcRecord; song: string; artist: string; length: number; reps?: number[] }>();
+  private aiAsked = new Map<string, { base: LrcRecord; song: string; artist: string; length: number; reps?: number[]; units?: (number[][] | null)[] }>();
   // Lines marked as timed wrong when the AI was asked again: each one's word times as they were shown
   // (by the AI's line); and, once it answered, how many of them it changed (see markResult).
   // (brackets: only the line's words in brackets were marked, these: the others are kept as they were.)
-  private aiMarks = new Map<string, Map<number, { old: number[]; words?: { at: number; was: number; end?: number }[]; line?: boolean; brackets?: boolean[] }>>();
+  private aiMarks = new Map<string, Map<number, { old: number[]; words?: { at: number; was: number; end?: number }[]; line?: boolean; brackets?: boolean[]; parts?: string }>>();
   private markResults = new Map<string, { marked: number; changed: number }>();
   // Songs whose last answer from the AI was the same timing as before (see aiSameAsBefore).
   private aiSame = new Set<string>();
@@ -1286,15 +1312,37 @@ export class LyricsEngine implements LyricsHost {
     // Lyrics in Cyrillic or Greek go to the AI in Latin letters, the only ones it knows (shown as they are):
     // the Serbian upload of Igraj i pobedi, all Cyrillic, wasn't offered at all (2026-12-03).
     const all = toLatin(textLines(base).join(' ')).normalize('NFKD').toLowerCase().replace(/\s+/g, '');
-    if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
+    if (!all || ((all.match(/[a-z]/g) || []).length < all.length * 0.6 && !this.aiHearsText(textLines(base).join(' ')))) return null;
     return base;
+  }
+  // The characters the AI hears as they are, beside Latin letters: the app says, by the model picked in its
+  // settings (MMS none, Omnilingual most of the world's scripts).
+  private aiHears = new Set<string>();
+  setAiHears(chars: string | null | undefined): void { this.aiHears = new Set(String(chars || '')); }
+  // Most of a text in letters it hears, of any script (signs it doesn't know, like Arabic's vowel marks, don't count).
+  private aiHearsText(text: string): boolean {
+    if (!this.aiHears.size) return false;
+    let all = 0, heard = 0;
+    for (const c of toLatin(text).normalize('NFC').toLowerCase()) {
+      if (/\s/.test(c)) continue;
+      const known = this.aiHears.has(c) || /\p{Script=Latin}/u.test(c);
+      if (!known && /\p{M}/u.test(c)) continue;
+      all++;
+      if (known) heard++;
+    }
+    return heard > 0 && heard >= all * 0.6;
+  }
+  // The parts a word goes to the AI in: more than one only where it's written without spaces, in characters the AI hears.
+  private aiUnits(word: string): string[] {
+    return this.aiHears.size && unspaced(word) && [...word].some((c) => HEARABLE.test(c) && this.aiHears.has(c)) ? unitsOf(word) : [word];
   }
   /** What the AI needs to time this song's words: LRCLIB's lines, each with when it starts (as shown, so
    *  in the song's own time; null for lyrics not timed by line: then the AI finds the lines itself, from
    *  the whole song), split into words as a timing numbers them. Null when it mustn't: only over
    *  LRCLIB's lyrics (its word timing is often rough) or a timing the AI made here; never over Unison,
    *  Better Lyrics, lrc.red or AMLL, nor over words timed by hand; and only for words in Latin letters
-   *  (the model knows a to z).
+   *  (the model knows a to z), or in others it hears as they are (see setAiHears; a script written
+   *  without spaces goes character by character, see units.ts).
    *  fixes: lines shown (model.items) the person marked as timed wrong, and what's wrong with each
    *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently.
    *  marking: asked for lines marked (a timing by hand may be, for those lines only). */
@@ -1321,8 +1369,10 @@ export class LyricsEngine implements LyricsHost {
       const stop = stopOf(i);
       return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words, ...(stop != null ? { stop } : {}) };
     });
+    // Words written without spaces: their parts are what the AI is asked for (put in place of them at the end).
+    const units = out.map((l) => { const u = l.words.map((w) => this.aiUnits(w)); return u.some((x) => x.length > 1) ? u : null; });
     if (fixes && fixes.length) {
-      const of = this.aiLinesOfItems(), marks = new Map<number, { old: number[]; words?: { at: number; was: number; end?: number }[]; line?: boolean }>();
+      const of = this.aiLinesOfItems(), marks = new Map<number, { old: number[]; words?: { at: number; was: number; end?: number }[]; line?: boolean; parts?: string }>();
       this.aiMarks.set(key, marks);
       // Where the timing shown starts each line: when only the lines marked are heard again, the others
       // tell the AI how far the song is from LRCLIB's times.
@@ -1357,6 +1407,12 @@ export class LyricsEngine implements LyricsHost {
         // About one word shown (a note naming it): that word of what the AI is asked, where it started.
         const at = f.word != null && it.words && it.words[f.word] ? sameWordIn(it.words.map((w) => w.text), f.word, out[q].words) : -1;
         if (at < 0) { fix.forEach((x) => p.line.add(x)); if (f.start != null) p.start = f.start; continue; }
+        // (A word sent in parts is most of its line: a mark on it is about the line, unless it's where a later one starts.)
+        if (units[q] && units[q]![at].length > 1 && (at === out[q].words.findIndex((w) => /[\p{L}\p{N}]/u.test(w)) || fix.some((x) => x !== 'early' && x !== 'late'))) {
+          fix.forEach((x) => p.line.add(x));
+          if (f.start != null && at === 0) p.start = f.start;
+          continue;
+        }
         const had = p.words.find((w) => w.at === at);
         if (had) { fix.forEach((x) => had.fix.add(x)); if (f.start != null) had.start = f.start; continue; }
         // (Where it went out as shown: its end, or the next word's start, or the line's end.)
@@ -1393,10 +1449,74 @@ export class LyricsEngine implements LyricsHost {
         // (Only words in brackets marked: the line's other words stay where they are; see keepAiTiming.)
         const bv = bracketVoice(out[q].words);
         const bracketsOnly = words.length > 0 && !line.size && words.every((w) => bv[w.at]) && bv.some((b, j) => !b && !!out[q].words[j]);
-        marks.set(q, { old, ...(words.length ? marked : {}), ...(bracketsOnly ? { brackets: bv } : {}) });
+        marks.set(q, { old, ...(words.length ? marked : {}), ...(bracketsOnly ? { brackets: bv } : {}), ...(units[q] ? { parts: partsKey(it.words) } : {}) });
       }
     }
+    if (units.some(Boolean)) {
+      const starts = units.map((u) => (u ? u.map(unitStarts) : null));
+      this.aiAsked.get(key)!.units = starts;
+      units.forEach((u, q) => {
+        if (!u) return;
+        const l = out[q], first = u.map((_, j) => u.slice(0, j).reduce((n, x) => n + x.length, 0));
+        const shownAs = l.shown ? this.partsShown(l.shown, l.shownEnd || [], starts[q]!, this.model.items[this.aiLinesOfItems().indexOf(q)]) : null;
+        out[q] = { ...l, words: u.flat(), ...(l.word != null ? { word: first[l.word] } : {}),
+          ...(l.wordFixes ? { wordFixes: l.wordFixes.map((w) => ({ ...w, word: first[w.word] })) } : {}), ...(shownAs || {}) };
+      });
+    }
     return { key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0, lines: out };
+  }
+  // Where a line's words were shown, for the parts of them the AI is asked for (null where not known).
+  private partsShown(shown: (number | null)[], ends: (number | null)[], starts: number[][], it: Item | undefined): { shown: (number | null)[]; shownEnd: (number | null)[] } {
+    const s: (number | null)[] = [], e: (number | null)[] = [];
+    starts.forEach((ats, j) => {
+      const syl = shown[j] == null || ats.length < 2 ? undefined : it?.words?.find((w) => w.syl && Math.abs(w.t - shown[j]!) < 0.011)?.syl;
+      const from = ats.map((at, k) => (k === 0 ? shown[j] : syl?.find(([c]) => c === at)?.[1] ?? null));
+      from.forEach((t, k) => {
+        s.push(t == null ? null : Math.round(t * 100) / 100);
+        const next = from.slice(k + 1).find((x) => x != null) ?? ends[j] ?? null;
+        e.push(t != null && next != null && next > t ? Math.round(next * 100) / 100 : null);
+      });
+    });
+    return { shown: s, shownEnd: e };
+  }
+  // The AI's answer for words sent in parts (see units.ts), as the lyrics' words again: from where the first
+  // part heard starts to where the last ends, with where the others start.
+  private foldParts(key: string, starts: ((number | null)[] | null)[], ends?: (number | (number | null)[] | null)[] | null, letters?: (LettersHeard[number] | null)[] | null) {
+    const units = this.aiAsked.get(key)?.units;
+    if (!units) return { starts, ends, letters, parts: null };
+    const parts: (PartsHeard | null)[] = starts.map(() => null);
+    const st = starts.slice(), en = ends ? ends.slice() : null, le = letters ? letters.slice() : letters;
+    units.forEach((u, i) => {
+      const s = starts[i], e = ends ? ends[i] : null;
+      if (!u || !s) return;
+      if (s.length !== u.reduce((n, x) => n + x.length, 0)) { st[i] = null; return; }
+      const words: (number | null)[] = [], wordEnd: (number | null)[] = [], own: LettersHeard[number] = [], syls: PartsHeard = [];
+      let p = 0;
+      for (const ats of u) {
+        const t = s.slice(p, p + ats.length), first = t.findIndex((x) => x != null);
+        let last = t.length - 1;
+        while (last >= 0 && t[last] == null) last--;
+        const t0 = first < 0 ? null : t[first]!;
+        words.push(t0);
+        wordEnd.push(last >= 0 && Array.isArray(e) ? e[p + last] ?? null : null);
+        own.push(ats.length === 1 && letters?.[i] ? letters[i]![p] ?? null : null);
+        const syl: SyllableStart[] = [];
+        let before = t0 ?? 0;
+        for (let k = first + 1; first >= 0 && k <= last; k++) {
+          const x = t[k];
+          if (x == null || x - before < PART_MIN_S - 1e-6) continue;
+          syl.push([ats[k], x]);
+          before = x;
+        }
+        syls.push(t0 != null && syl.length ? { t: t0, syl } : null);
+        p += ats.length;
+      }
+      st[i] = words; if (en) en[i] = wordEnd; if (le) le[i] = own; parts[i] = syls;
+    });
+    // (A line sent several times over: its words are the first time's.)
+    const reps = this.aiAsked.get(key)?.reps;
+    if (reps) reps.forEach((n, i) => { const p = parts[i]; if (n > 1 && p) parts[i] = p.slice(0, p.length / n); });
+    return { starts: st, ends: en, letters: le, parts };
   }
   // The AI's answer as the lyrics' lines have it: a line sent several times over (marked x4) gets its
   // words from the first time, and its mark starts with the second, lasting until the last ends: the
@@ -1446,14 +1566,15 @@ export class LyricsEngine implements LyricsHost {
     if (kept) this.store.remove(this.aiOffKey(key));
     return kept;
   }
-  private keepAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null, letters?: (LettersHeard[number] | null)[] | null): boolean {
+  private keepAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null, letters0?: (LettersHeard[number] | null)[] | null): boolean {
     const asked = this.aiAsked.get(key);
-    const { starts, ends } = this.foldRepeats(key, starts0, ends0);
+    const whole = this.foldParts(key, starts0, ends0, letters0), { letters, parts } = whole;
+    const { starts, ends } = this.foldRepeats(key, whole.starts, whole.ends);
     const marks = this.aiMarks.get(key), marked = new Set(marks?.keys() ?? []);
-    if (asked && asked.base.yourWords) { this.noteMarks(key, starts, ends); return this.saveAiYourWords(key, asked.base, starts, ends, marked, letters); }
-    if (!asked || (this.ownTimingMade(key) === 'hand' && !marked.size)) { this.noteMarks(key, starts, ends); return false; }
+    if (asked && asked.base.yourWords) { this.noteMarks(key, starts, ends, parts); return this.saveAiYourWords(key, asked.base, starts, ends, marked, letters, parts); }
+    if (!asked || (this.ownTimingMade(key) === 'hand' && !marked.size)) { this.noteMarks(key, starts, ends, parts); return false; }
     const { base } = asked, lines = textLines(base);
-    if (starts.length !== lines.length) { this.noteMarks(key, starts, ends); return false; }
+    if (starts.length !== lines.length) { this.noteMarks(key, starts, ends, parts); return false; }
     const e = this.store.get<OwnTimingEntry>(this.timingKey(key)), before = e ? parseTiming(e.file) : null;
     const old = before && before.lrclib === Number(base.id) && before.lines.length === lines.length ? before : null;
     // Lines where only the words in brackets were marked: the rest of the line was right, so it stays as
@@ -1471,11 +1592,11 @@ export class LyricsEngine implements LyricsHost {
       }
       if (ends) ends[q] = ws;
     }
-    this.noteMarks(key, starts, ends);
+    this.noteMarks(key, starts, ends, parts);
     // Lines fixed by hand (all of a timing by hand) stay as they are, unless marked as timed wrong.
     const hand = new Set(old ? (old.made === 'ai' ? old.hand || [] : old.lines.flatMap((l, i) => (l ? [i] : []))) : []);
     const keep = (i: number) => hand.has(i) && !marked.has(i);
-    const picked = mergeAnswer(lines, starts, ends, old ? old.lines : null, !old || old.made === 'ai', marked, keep, letters);
+    const picked = mergeAnswer(lines, starts, ends, old ? old.lines : null, !old || old.made === 'ai', marked, keep, letters, parts);
     const f: OwnTiming = {
       song: asked.song, artist: asked.artist, length: asked.length, lrclib: Number(base.id), check: textCheck(lines), made: 'ai',
       hand: [...hand].filter(keep),
@@ -1504,14 +1625,14 @@ export class LyricsEngine implements LyricsHost {
 
   // How many of the lines marked as timed wrong the AI's new answer changed (a word moved 0.1 s or more;
   // a word marked: it starts or ends 0.1 s or more from where it did).
-  private noteMarks(key: string, starts: ((number | null)[] | null)[], ends?: (number | (number | null)[] | null)[] | null) {
+  private noteMarks(key: string, starts: ((number | null)[] | null)[], ends?: (number | (number | null)[] | null)[] | null, parts?: (PartsHeard | null)[] | null) {
     const marks = this.aiMarks.get(key);
     if (!marks) return;
     this.aiMarks.delete(key);
     let changed = 0;
-    for (const [q, { old, words, line }] of marks) {
+    for (const [q, { old, words, line, parts: was }] of marks) {
       const now = starts[q];
-      const lineMoved = !!now && now.some((t, i) => t != null && (old[i] == null || Math.abs(t - old[i]) >= 0.1));
+      const lineMoved = !!now && (now.some((t, i) => t != null && (old[i] == null || Math.abs(t - old[i]) >= 0.1)) || (was != null && partsMoved(was, parts?.[q])));
       // (Words marked: whether one of them starts or ends elsewhere; and the line, if it was marked too.)
       if (words && words.length) {
         const e = ends ? ends[q] : null;
@@ -2077,13 +2198,13 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('lyrics');
   }
   // What the AI timed of the person's lyrics: kept with them, and shown when that song is still on.
-  private saveAiYourWords(key: string, base: LrcRecord, starts: ((number | null)[] | null)[], ends: (number | (number | null)[] | null)[] | null | undefined, marked: Set<number>, letters?: (LettersHeard[number] | null)[] | null): boolean {
+  private saveAiYourWords(key: string, base: LrcRecord, starts: ((number | null)[] | null)[], ends: (number | (number | null)[] | null)[] | null | undefined, marked: Set<number>, letters?: (LettersHeard[number] | null)[] | null, parts?: (PartsHeard | null)[] | null): boolean {
     const e = this.yourWordsFor(key), lines = textLines(base);
     if (!e || starts.length !== lines.length || textCheck(textLines(this.yourRecord(e.text))) !== textCheck(lines)) return false;
     const old = e.timed && e.timed.length === lines.length ? e.timed : null;
     const before = e.timed ? JSON.stringify(e.timed) : '';
     const hand = new Set(old ? e.hand || [] : []), keep = (i: number) => hand.has(i) && !marked.has(i);
-    const timed = mergeAnswer(lines, starts, ends, old, true, marked, keep, letters);
+    const timed = mergeAnswer(lines, starts, ends, old, true, marked, keep, letters, parts);
     const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: base.duration || 0, lrclib: 0, check: textCheck(lines), made: 'ai', lines: timed };
     const applied = applyTiming(base, f);
     if (!applied) return false;
