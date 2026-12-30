@@ -90,6 +90,11 @@ function bgWords(ws: { t: number | null; end: number | null; text: string }[]): 
   }
 }
 
+// A word's later syllables, as toLyricsfile keeps them (a timing made here; no upload has them).
+const sylOf = (x: unknown, offset: number): Pick<Word, 'syl'> =>
+  Array.isArray(x) && x.length > 0 && x.every((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number' && Number.isFinite(n)))
+    ? { syl: (x as [number, number][]).map(([at, t]) => [at, t / 1000 - offset]) } : {};
+
 // LRCLIB's Lyricsfile (YAML): lines with start_ms / end_ms, optionally words with their own times.
 // (Read with the core schema only: an upload is anyone's text, and needs no YAML extras.)
 export function parseLyricsfile(yamlText: string): Lyricsfile | null {
@@ -112,6 +117,7 @@ export function parseLyricsfile(yamlText: string): Lyricsfile | null {
         t: typeof w.start_ms === 'number' ? w.start_ms / 1000 - offset : null,
         end: typeof w.end_ms === 'number' ? w.end_ms / 1000 - offset : null,
         text: String(w.text),
+        ...sylOf(w.syl, offset),
       }));
       bgWords(ws);
       // Fill words without a start time by spacing them between known neighbours.

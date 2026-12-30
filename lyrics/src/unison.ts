@@ -145,7 +145,7 @@ export function toLyricsfile(lines: Line[]): string {
     version: '1.0', metadata: {},
     lines: lines.map((l) => ({
       text: l.text, start_ms: ms(l.t), end_ms: ms(l.end), ...(l.agent ? { agent: l.agent } : {}),
-      ...(l.words ? { words: l.words.map((w) => ({ text: w.text, start_ms: ms(w.t), end_ms: ms(w.end) })) } : {}),
+      ...(l.words ? { words: l.words.map((w) => ({ text: w.text, start_ms: ms(w.t), end_ms: ms(w.end), ...(w.syl ? { syl: w.syl.map(([at, t]) => [at, ms(t)]) } : {}) })) } : {}),
     })),
   });
 }

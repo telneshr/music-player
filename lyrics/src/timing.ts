@@ -31,7 +31,7 @@ export function applyMoves(lines: Line[], moves: LrcRecord['moves']): Line[] {
     if (!l) continue;
     const d = to - from;
     l.t += d; if (l.end != null) l.end += d;
-    if (l.words) l.words = l.words.map((w) => ({ ...w, t: w.t + d, end: w.end != null ? w.end + d : w.end }));
+    if (l.words) l.words = l.words.map((w) => ({ ...w, t: w.t + d, end: w.end != null ? w.end + d : w.end, ...(w.syl ? { syl: w.syl.map(([at, t]): [number, number] => [at, t + d]) } : {}) }));
   }
   return out.sort((a, b) => a.t - b.t);
 }

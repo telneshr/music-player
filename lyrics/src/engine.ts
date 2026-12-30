@@ -6,9 +6,11 @@ import { LrcRed } from './lrcred.ts';
 import { Amll } from './amll.ts';
 import { FIRST_AMLL, FIRST_API, FIRST_LRCLIB, FIRST_LRCRED, Unison, chooseLyrics, rankOf } from './unison.ts';
 import { asLineTimed, matchTranslations, timedLines, translatedLines } from './timing.ts';
-import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, wordsOf, type OwnTiming, type WordTime } from './owntiming.ts';
+import { applyTiming, fillLine, formatTiming, parseTiming, textCheck, textLines, textLineTimes, withoutSyllables, wordsOf, type OwnTiming, type WordTime } from './owntiming.ts';
 import { readReview, readShift, readSpeakers, sharedTiming, sharedUpload, type SharedTiming, siteSong, SHIFT_ENTRY, SHIFT_MAX_MS, type SiteReview, type SiteShift, type SiteSpeakers } from './telnesde.ts';
 import { toLyricsfile } from './unison.ts';
+import { syllablesHeard } from './syllable.ts';
+import { lyricsLang } from './estimate.ts';
 import { parseLRC, parseLyricsfile } from './parse.ts';
 import type { UploadDraft } from './publish.ts';
 import { Store, type KeyValueStorage } from './cache.ts';
@@ -133,7 +135,7 @@ interface SongReview { v: 2; source: string; score: number; notes: string[]; exp
 const LRC_TIME = /^\s*\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/;
 /** A line the AI wrote: when it starts and ends, its words, each word's start (null: not placed) and
  *  when its last word ends. */
-export interface AiWrittenLine { t: number; end: number; text: string; starts: (number | null)[] | null; ends?: (number | null)[] | null }
+export interface AiWrittenLine { t: number; end: number; text: string; starts: (number | null)[] | null; ends?: (number | null)[] | null; letters?: LettersHeard[number] | null }
 // How many times a line is sung: its last word a repeat mark ("x4", "(x4)"), 2 to 8 times, after words.
 function repeatsOf(words: string[]): number {
   if (words.length < 2) return 1;
@@ -153,6 +155,8 @@ const withEnds = (st: (number | null)[], en: (number | null)[]): { t: number | n
   });
 // A word as compared when lyrics are put right: letters and digits only, small.
 const wordKey = (w: string) => w.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+// A word's timing for the word it's put on: its syllables only when it's written just the same (they start at letters of it).
+const timeFor = (w: WordTime, was: string, now: string): WordTime => (w.syl && was.trim() !== now.trim() ? { t: w.t, end: w.end } : { ...w });
 /** Word timing kept through a change of the lyrics: each new line takes the timing of the old line it
  *  is (the same line, or a like one, in order), word for word where the words are the same; words
  *  added get none, and a line with no word kept gets none (the AI can time those). */
@@ -160,12 +164,12 @@ export function carryTiming(oldLines: string[], oldTimed: (WordTime[] | null)[],
   let p = 0;
   return newLines.map((l) => {
     if (HEADING.test(l)) return null;
-    const nw = wordsOf(l).map(wordKey);
+    const nws = wordsOf(l), nw = nws.map(wordKey);
     for (let j = p; j < Math.min(oldLines.length, p + 6); j++) {
       const o = oldLines[j], ot = oldTimed[j];
       if (HEADING.test(o) || !(norm(o) === norm(l) || lineLike(o, l) >= 0.5)) continue;
       p = j + 1;
-      const ow = wordsOf(o).map(wordKey);
+      const ows = wordsOf(o), ow = ows.map(wordKey);
       if (!ot || ot.length !== ow.length) return null;
       // The words both have, in order (longest common run of words).
       const L = Array.from({ length: nw.length + 1 }, () => new Array<number>(ow.length + 1).fill(0));
@@ -173,7 +177,7 @@ export function carryTiming(oldLines: string[], oldTimed: (WordTime[] | null)[],
         L[a][b] = nw[a] && nw[a] === ow[b] ? L[a + 1][b + 1] + 1 : Math.max(L[a + 1][b], L[a][b + 1]);
       const out: WordTime[] = nw.map(() => ({ t: null, end: null }));
       for (let a = 0, b = 0; a < nw.length && b < ow.length;) {
-        if (nw[a] && nw[a] === ow[b]) { out[a] = { ...ot[b] }; a++; b++; } else if (L[a + 1][b] >= L[a][b + 1]) a++; else b++;
+        if (nw[a] && nw[a] === ow[b]) { out[a] = timeFor(ot[b], ows[b], nws[a]); a++; b++; } else if (L[a + 1][b] >= L[a][b + 1]) a++; else b++;
       }
       return out.some((w) => w.t != null) ? out : null;
     }
@@ -194,6 +198,8 @@ export interface TimingSession {
   ends: (number | null)[][];
   /** Starts marked since it was opened; the others are from before (the AI's, or marked earlier). */
   marked: boolean[][];
+  /** The words as they were when it was opened: one left where it is keeps its syllables. */
+  was: OwnTiming['lines'];
   /** Who made the timing it opened with; of the AI's, the lines fixed by hand since. */
   from: 'hand' | 'ai' | null;
   /** The person's own lyrics are timed (kept with them), not LRCLIB's. */
@@ -209,6 +215,12 @@ export interface TimingSession {
   /** Something to say about the last mark that didn't stop it (see markStart). */
   note?: string;
 }
+// The timer's words to keep: a word not moved keeps the syllables the AI timed.
+const timerLines = (s: TimingSession): OwnTiming['lines'] => s.lines.map((_, i) => (s.starts[i].some((t) => t != null)
+  ? s.starts[i].map((t, j): WordTime => {
+    const end = t != null ? s.ends[i][j] : null, o = s.was[i]?.[j];
+    return { t, end, ...(o && o.syl && o.t === t && o.end === end ? { syl: o.syl } : {}) };
+  }) : null));
 const PICK_BEFORE_S = 0.5; // picking a line or word goes this far before it, to hear it come in
 /** Which words of a line are in brackets: a backing voice, sung over the others (it may start before the
  *  word before it, or go on into the next line). A line all in brackets is just the line. */
@@ -224,17 +236,34 @@ export function bracketVoice(words: string[]): boolean[] {
   return f.every(Boolean) ? f.map(() => false) : f;
 }
 
+/** When the AI heard each character of each word asked (per line, per word; null: a word it moved after). */
+export type LettersHeard = ((number | null)[] | null)[][];
+// A line's words with the syllables of its long ones, from when their letters were heard. next: the next line's start.
+function withSyllables(ws: WordTime[], words: string[], heard: LettersHeard[number] | null | undefined, next: number | null, lang: string): WordTime[] {
+  if (!heard) return ws;
+  return ws.map((w, j) => {
+    if (w.t == null) return w;
+    const syl = syllablesHeard(words[j], w.t, w.end ?? ws.slice(j + 1).find((x) => x.t != null)?.t ?? next, heard[j], lang);
+    return syl ? { ...w, syl } : w;
+  });
+}
+
 /* The AI's answer with the timing kept before (old): lines kept (keep: fixed by hand) stay; asked with
    lines marked, only those change, the others stay as they are shown. (The AI places every line it
    heard: a line fixed by an earlier mark, not marked this time, went back to how it was, so fixing one
    line undid another.) Lines next to a marked one change too where they must, to keep the words in
    order. oldAi: the old timing is the AI's (a line of a timing by hand isn't dropped for none). */
 function mergeAnswer(lines: string[], starts: ((number | null)[] | null)[], ends: (number | (number | null)[] | null)[] | null | undefined,
-  old: OwnTiming['lines'] | null, oldAi: boolean, marked: Set<number>, keep: (i: number) => boolean): OwnTiming['lines'] {
+  old: OwnTiming['lines'] | null, oldAi: boolean, marked: Set<number>, keep: (i: number) => boolean, letters?: (LettersHeard[number] | null)[] | null): OwnTiming['lines'] {
+  const lang = lyricsLang(lines.map((text) => ({ text })));
   const onlyMarked = marked.size > 0 && !!old;
   const fresh = (i: number) => {
-    const st = starts[i], n = wordsOf(lines[i]).length;
-    return st && st.length === n && st.some((t) => t != null) ? withEnds(st, wordEnds(ends ? ends[i] : null, n)) : null;
+    const st = starts[i], words = wordsOf(lines[i]), n = words.length;
+    if (!st || st.length !== n || !st.some((t) => t != null)) return null;
+    const next = starts.slice(i + 1).map((l) => (l || []).find((t) => t != null)).find((t) => t != null) ?? null;
+    const ws = withSyllables(withEnds(st, wordEnds(ends ? ends[i] : null, n)), words, letters?.[i], next, lang);
+    // (A word that stayed where it was keeps the syllables it had.)
+    return ws.map((w, j) => { const o = old?.[i]?.length === n ? old[i]![j] : null; return !w.syl && o && o.syl && o.t === w.t && o.end === w.end ? { ...w, syl: o.syl } : w; });
   };
   const pick = (i: number, near: Set<number>) => {
     if (old && keep(i)) return old[i];
@@ -361,7 +390,7 @@ export class LyricsEngine implements LyricsHost {
   key = '';
   model: LyricsModel = emptyModel(null);
   private showing: LrcRecord | null = null; // the record behind the model
-  options: Required<LyricsOptions> = { translateTo: 'English', showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false, speakerColours: true, letterEffect: 'off' };
+  options: Required<LyricsOptions> = { translateTo: 'English', showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false, syllables: true, speakerColours: true, letterEffect: 'off' };
   private tr = { key: '', on: null as boolean | null };
   private readonly asking = new Set<string>(); // songs whose translation the person is waiting for
   private trFill: unknown = null;
@@ -570,6 +599,7 @@ export class LyricsEngine implements LyricsHost {
     if (typeof o.offsetMs === 'number' && Number.isFinite(o.offsetMs)) this.options.offsetMs = o.offsetMs;
     if (typeof o.latinLetters === 'boolean') this.options.latinLetters = o.latinLetters;
     if (typeof o.lineByLine === 'boolean') this.options.lineByLine = o.lineByLine;
+    if (typeof o.syllables === 'boolean') this.options.syllables = o.syllables;
     if (typeof o.speakerColours === 'boolean') this.options.speakerColours = o.speakerColours;
     if (o.letterEffect === 'off' || o.letterEffect === 'pop' || o.letterEffect === 'trail') this.options.letterEffect = o.letterEffect;
     if (this.options.translateTo !== lang) this.newLanguage();
@@ -771,7 +801,8 @@ export class LyricsEngine implements LyricsHost {
     const e = y ? null : this.store.get<OwnTimingEntry>(this.timingKey(this.key));
     const f = e ? parseTiming(e.file) : null;
     let from: 'hand' | 'ai' | null = null, handBefore: number[] = [];
-    const fill = (ls: OwnTiming['lines']) => ls.forEach((l, i) => { if (l && l.length === words[i].length) l.forEach((w, j) => { starts[i][j] = w.t; ends[i][j] = w.end; }); });
+    const was: OwnTiming['lines'] = words.map(() => null);
+    const fill = (ls: OwnTiming['lines']) => ls.forEach((l, i) => { if (l && l.length === words[i].length) { was[i] = l; l.forEach((w, j) => { starts[i][j] = w.t; ends[i][j] = w.end; }); } });
     if (y) {
       if (y.timed && y.timed.length === lines.length) { from = 'ai'; handBefore = y.hand || []; fill(y.timed); }
     } else if (f && f.lrclib === Number(base.id) && f.lines.length === lines.length) {
@@ -780,7 +811,7 @@ export class LyricsEngine implements LyricsHost {
       fill(f.lines);
     }
     this.picker.stop();
-    this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words, starts, ends, marked: words.map((w) => w.map(() => false)), from, ...(y ? { yours: true } : {}), handBefore, touched: words.map(() => false), line: -1, word: -1, changed: false };
+    this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words, starts, ends, marked: words.map((w) => w.map(() => false)), was, from, ...(y ? { yours: true } : {}), handBefore, touched: words.map(() => false), line: -1, word: -1, changed: false };
     this.onChange('timing');
     return true;
   }
@@ -987,7 +1018,7 @@ export class LyricsEngine implements LyricsHost {
     const f: OwnTiming = {
       song: this.media.title, artist: this.media.artist, length: this.media.duration || s.base.duration || 0,
       lrclib: Number(s.base.id), check: textCheck(s.lines), ...(s.from === 'ai' ? { made: 'ai' as const, hand } : {}),
-      lines: s.lines.map((_, i) => (s.starts[i].some((t) => t != null) ? s.starts[i].map((t, j) => ({ t, end: t != null ? s.ends[i][j] : null })) : null)),
+      lines: timerLines(s),
     };
     const r = applyTiming(s.base, f);
     if (!r) return false;
@@ -1009,7 +1040,7 @@ export class LyricsEngine implements LyricsHost {
   private saveYourTiming(s: TimingSession, hand: number[]): boolean {
     const y = this.yourWordsFor(s.key);
     if (!y || textCheck(textLines(this.yourRecord(y.text))) !== textCheck(s.lines)) return false;
-    const timed: OwnTiming['lines'] = s.lines.map((_, i) => (s.starts[i].some((t) => t != null) ? s.starts[i].map((t, j) => ({ t, end: t != null ? s.ends[i][j] : null })) : null));
+    const timed: OwnTiming['lines'] = timerLines(s);
     const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: this.media.duration || s.base.duration || 0, lrclib: 0, check: textCheck(s.lines), made: 'ai', lines: timed };
     const applied = applyTiming(s.base, f);
     if (!applied) return false;
@@ -1047,7 +1078,7 @@ export class LyricsEngine implements LyricsHost {
       // taking them all away reaches the site too). Speakers the lyrics name come with LRCLIB's words.
       const nums = this.lineNumbers(), set = this.speakersFor(key) || {};
       const speakers = Object.entries(set).filter(([k]) => nums.has(k)).map(([k, who]) => ({ line: nums.get(k)!, who }));
-      return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: 'telnes-sync', timingType: 'word', speakers, ...review });
+      return JSON.stringify({ ...names, lrclib: f.lrclib, timing: withoutSyllables(e.file), source: 'telnes-sync', timingType: 'word', speakers, ...review });
     }
     if (r && r.current && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, timingType: timingTypeOf(s), ...review, ...this.shiftDraft() });
     return null;
@@ -1346,21 +1377,22 @@ export class LyricsEngine implements LyricsHost {
     const lines = textLines(base);
     return f.lines.some((l, i) => !l && times[i] != null && !HEADING.test(lines[i] || ''));
   }
-  /** Keeps what the AI timed: each word's start (null where it couldn't place it; a line null when it
+  /** letters: when each character was heard, for timing long words by syllable.
+   *  Keeps what the AI timed: each word's start (null where it couldn't place it; a line null when it
    *  heard too little of it) and, per line, when its last word ends (where the voice stops), with what
    *  it timed before for lines it didn't hear this time. Shows it at once when that song is still on.
    *  False when nothing was kept. */
-  saveAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null): boolean {
+  saveAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null, letters?: (LettersHeard[number] | null)[] | null): boolean {
     // (An answer kept: the person asked for it, so the automatic timing may do the song again.)
-    const kept = this.keepAiTiming(key, starts0, ends0);
+    const kept = this.keepAiTiming(key, starts0, ends0, letters);
     if (kept) this.store.remove(this.aiOffKey(key));
     return kept;
   }
-  private keepAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null): boolean {
+  private keepAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null, letters?: (LettersHeard[number] | null)[] | null): boolean {
     const asked = this.aiAsked.get(key);
     const { starts, ends } = this.foldRepeats(key, starts0, ends0);
     const marks = this.aiMarks.get(key), marked = new Set(marks?.keys() ?? []);
-    if (asked && asked.base.yourWords) { this.noteMarks(key, starts, ends); return this.saveAiYourWords(key, asked.base, starts, ends, marked); }
+    if (asked && asked.base.yourWords) { this.noteMarks(key, starts, ends); return this.saveAiYourWords(key, asked.base, starts, ends, marked, letters); }
     if (!asked || (this.ownTimingMade(key) === 'hand' && !marked.size)) { this.noteMarks(key, starts, ends); return false; }
     const { base } = asked, lines = textLines(base);
     if (starts.length !== lines.length) { this.noteMarks(key, starts, ends); return false; }
@@ -1385,7 +1417,7 @@ export class LyricsEngine implements LyricsHost {
     // Lines fixed by hand (all of a timing by hand) stay as they are, unless marked as timed wrong.
     const hand = new Set(old ? (old.made === 'ai' ? old.hand || [] : old.lines.flatMap((l, i) => (l ? [i] : []))) : []);
     const keep = (i: number) => hand.has(i) && !marked.has(i);
-    const picked = mergeAnswer(lines, starts, ends, old ? old.lines : null, !old || old.made === 'ai', marked, keep);
+    const picked = mergeAnswer(lines, starts, ends, old ? old.lines : null, !old || old.made === 'ai', marked, keep, letters);
     const f: OwnTiming = {
       song: asked.song, artist: asked.artist, length: asked.length, lrclib: Number(base.id), check: textCheck(lines), made: 'ai',
       hand: [...hand].filter(keep),
@@ -1508,14 +1540,16 @@ export class LyricsEngine implements LyricsHost {
     if (!key || !ok.length) return false;
     const out: Line[] = [];
     let anyWords = false;
+    const lang = lyricsLang(ok);
     ok.forEach((l, i) => {
       const text = l.text.replace(/\s+/g, ' ').trim(), ws = wordsOf(text), next = i + 1 < ok.length ? ok[i + 1].t : null;
       const st = l.starts && l.starts.length === ws.length && l.starts.some((t) => t != null) ? l.starts : null;
       if (st) {
-        const filled = fillLine(withEnds(st, wordEnds(l.ends, ws.length)), l.t, next);
+        const timed = withEnds(st, wordEnds(l.ends, ws.length)), filled = fillLine(timed, l.t, next);
+        const syls = withSyllables(timed, ws, l.letters, next, lang);
         if (filled) {
           anyWords = true;
-          const words: Word[] = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w }));
+          const words: Word[] = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w, ...(syls[j].syl ? { syl: syls[j].syl } : {}) }));
           words[words.length - 1].text = words[words.length - 1].text.trimEnd();
           out.push({ t: words[0].t, end: words[words.length - 1].end, text, words });
           return;
@@ -1884,7 +1918,9 @@ export class LyricsEngine implements LyricsHost {
     const key = this.key, c = this.linkCheck, y = key ? this.yourWordsFor(key) : null;
     this.linkCheck = null;
     if (!key || !c || c.key !== key || !y || !y.timed) return false;
-    const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: this.media.duration || c.r.duration || 0, lrclib: c.id, check: textCheck(textLines(c.r)), made: 'ai', lines: y.timed };
+    const mine = textLines(this.yourRecord(y.text)).map(wordsOf), theirs = textLines(c.r).map(wordsOf);
+    const lines = y.timed.map((l, i) => l && l.map((w, j) => timeFor(w, mine[i]?.[j] ?? '', theirs[i]?.[j] ?? '')));
+    const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: this.media.duration || c.r.duration || 0, lrclib: c.id, check: textCheck(textLines(c.r)), made: 'ai', lines };
     const r = applyTiming(c.r, f);
     if (!r) return false;
     const review = this.store.get<SongReview>('review:' + key);
@@ -1922,13 +1958,13 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('lyrics');
   }
   // What the AI timed of the person's lyrics: kept with them, and shown when that song is still on.
-  private saveAiYourWords(key: string, base: LrcRecord, starts: ((number | null)[] | null)[], ends: (number | (number | null)[] | null)[] | null | undefined, marked: Set<number>): boolean {
+  private saveAiYourWords(key: string, base: LrcRecord, starts: ((number | null)[] | null)[], ends: (number | (number | null)[] | null)[] | null | undefined, marked: Set<number>, letters?: (LettersHeard[number] | null)[] | null): boolean {
     const e = this.yourWordsFor(key), lines = textLines(base);
     if (!e || starts.length !== lines.length || textCheck(textLines(this.yourRecord(e.text))) !== textCheck(lines)) return false;
     const old = e.timed && e.timed.length === lines.length ? e.timed : null;
     const before = e.timed ? JSON.stringify(e.timed) : '';
     const hand = new Set(old ? e.hand || [] : []), keep = (i: number) => hand.has(i) && !marked.has(i);
-    const timed = mergeAnswer(lines, starts, ends, old, true, marked, keep);
+    const timed = mergeAnswer(lines, starts, ends, old, true, marked, keep, letters);
     const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: base.duration || 0, lrclib: 0, check: textCheck(lines), made: 'ai', lines: timed };
     const applied = applyTiming(base, f);
     if (!applied) return false;

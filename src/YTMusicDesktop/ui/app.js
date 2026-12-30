@@ -236,7 +236,7 @@ const SpotifyCovers = {
 };
 
 // (aiFirst: 1.2.0 kept only whether Mistral goes first.)
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), homeCovers: stored('homeCovers', 'next'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), animations: stored('animations', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), aiFirst: stored('aiFirst', stored('mistralFirst', false) === true ? 'mistral' : 'gemini'), checkStyle: stored('checkStyle', 'tile'), devMode: false };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), homeCovers: stored('homeCovers', 'next'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), animations: stored('animations', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), syllables: stored('syllables', true), aiFirst: stored('aiFirst', stored('mistralFirst', false) === true ? 'mistral' : 'gemini'), checkStyle: stored('checkStyle', 'tile'), devMode: false };
 let telnesDeKeySet = false; // (whether telnes.de's write key is saved: it stays with the app too)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '';
@@ -587,7 +587,7 @@ function onAiMessage(m) {
   aiJobState(m.key, m.type === 'aiStatus' ? m.state : 'done');
   aiBackDone(m.key, m.type === 'aiStatus' ? m.state : 'done');
   if (m.type === 'aiTimed') {
-    const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends);
+    const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends, m.letters);
     // (A Spotify song may have a twin now, see twinKey: the song on is looked at again at its next report,
     // so it shows the timing the AI just made on its twin. Smack That, 2026-12-11: it kept its own lyrics.)
     if (kept) { twins.clear(); lyricsTrack = null; }
@@ -4193,6 +4193,8 @@ $('showTr').addEventListener('change', () => {
 });
 $('aiModel').value = settings.aiModel;
 $('aiModel').addEventListener('change', () => { settings.aiModel = $('aiModel').value; store('aiModel', settings.aiModel); });
+$('syllables').checked = settings.syllables;
+$('syllables').addEventListener('change', () => { settings.syllables = $('syllables').checked; store('syllables', settings.syllables); applyLyricsOptions(); });
 $('letterEffect').value = ['pop', 'trail'].includes(settings.letterEffect) ? settings.letterEffect : 'off';
 $('letterEffect').addEventListener('change', () => { settings.letterEffect = $('letterEffect').value; store('letterEffect', settings.letterEffect); applyLyricsOptions(); });
 $('checkStyle').value = settings.checkStyle;
@@ -4762,6 +4764,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     $('aiDev').checked = settings.aiDev;
     $('aiAutoRow').hidden = !settings.aiDev;
     $('aiModelRow').hidden = !settings.aiDev;
+    $('syllablesRow').hidden = !settings.aiDev;
     const api = lyricsApi();
     if (api) wireAi(api);
     if (settings.aiDev) aiAutoCheck();
@@ -4879,7 +4882,7 @@ setInterval(() => {
   let key, message;
   if (m.kind === 'synced' && m.items.length) {
     const i = e.indexAt(e.lyricTime() + 0.15);
-    key = [e.key, m.trackId, m.shift, i, settings.latinLetters, settings.lineByLine].join('|');
+    key = [e.key, m.trackId, m.shift, i, settings.latinLetters, settings.lineByLine, settings.syllables].join('|');
     if (key === miniKey) return;
     const it = m.items[i], next = m.items.slice(i + 1).find((x) => !x.gap && x.text);
     const end = it ? it.end : 0;

@@ -4,6 +4,7 @@ import { unisonCurator, unisonPage } from './unison.ts';
 import type { Item, Word } from './types.ts';
 import { candidates } from './match.ts';
 import { heldWords } from './held.ts';
+import { inSyllables } from './syllable.ts';
 import { uploadBody } from './publish.ts';
 import { norm } from './text.ts';
 
@@ -705,7 +706,8 @@ export class LyricsView {
     for (const it of m.items) {
       ix++;
       // (Lyrics timed by line: their words at guessed times, unless they're to show a line at a time.)
-      it.show = it.gap ? null : it.words ? it.words : it.est && !e.options.lineByLine ? it.est : null;
+      // (Long words the AI timed by syllable: in their pieces, only here.)
+      it.show = it.gap ? null : it.words ? (e.options.syllables ? inSyllables(it.words) : it.words) : it.est && !e.options.lineByLine ? it.est : null;
       const n = el('div');
       if (it.gap) {
         n.className = 'line gap';

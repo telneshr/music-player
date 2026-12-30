@@ -36,6 +36,8 @@ export interface LyricsOptions {
   offsetMs?: number;
   /** Lyrics timed by line light up a line at a time, instead of word by word at guessed times (default false). */
   lineByLine?: boolean;
+  /** Long words the AI timed by syllable light up syllable by syllable (default true). */
+  syllables?: boolean;
   /** Singers named by hand light up in a colour of their own (default true). */
   speakerColours?: boolean;
   /** Every sung word's letters, one by one (default 'off'): 'pop' rises and brightens each letter as it's sung;

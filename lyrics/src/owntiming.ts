@@ -20,18 +20,23 @@
    line has as many words as before, and not otherwise. "made: ai" (after "check") marks a timing the
    AI on this PC made (see the app's AiTiming): it only stands in for LRCLIB's lyrics, and never for a
    timing done by hand. "hand: 3 7" (after "made: ai") lists lines of it fixed by hand since: the AI
-   keeps them as they are unless they're marked as timed wrong. Files from before ("telnes timing 1": a start
+   keeps them as they are unless they're marked as timed wrong. "S3 2:4=13.52" (after the "L" lines): the
+   second word of line 3 is timed by syllable, the next one starting at its 4th character (from 0) at 13.52
+   (more of them after commas; the AI's, for long words). Copies of telnes from before leave those rows out,
+   and telnes.de isn't sent them. Files from before ("telnes timing 1": a start
    per word and "| end" for the line) are still read. */
 import { parseLyricsfile } from './parse.ts';
 import { toLyricsfile } from './unison.ts';
 import type { Line, LrcRecord, Word } from './types.ts';
+import type { SyllableStart } from './syllable.ts';
 
 export const TIMING_FIRST_LINE = 'telnes timing 2';
 const OLD_FIRST_LINE = 'telnes timing 1';
 const HOLD_MAX_S = 4; // a line's last word, with no end marked, lasts until the next line, at most this long
 const STEP_S = 0.3; // words not timed, with nothing to spread them between, this far apart
 
-export interface WordTime { t: number | null; end: number | null }
+/** (syl: where its later syllables start, for a word timed by syllable.) */
+export interface WordTime { t: number | null; end: number | null; syl?: SyllableStart[] }
 export interface OwnTiming {
   song: string;
   artist: string;
@@ -86,8 +91,14 @@ export function formatTiming(f: OwnTiming): string {
     'text: lrclib ' + f.lrclib, 'check: ' + f.check, ...(f.made === 'ai' ? ['made: ai'] : []),
     ...(f.made === 'ai' && f.hand && f.hand.length ? ['hand: ' + [...new Set(f.hand)].sort((a, b) => a - b).map((i) => i + 1).join(' ')] : [])];
   f.lines.forEach((l, i) => out.push(`L${i + 1} ` + (timed(l) ? l!.map((w) => (w.t == null ? '~' : sec(w.t) + (w.end != null ? '-' + sec(w.end) : ''))).join(' ') : '-')));
+  f.lines.forEach((l, i) => {
+    const s = (l || []).flatMap((w, j) => (w.t != null && w.syl && w.syl.length ? [`${j + 1}:${w.syl.map(([at, t]) => at + '=' + sec(t)).join(',')}`] : []));
+    if (s.length) out.push(`S${i + 1} ` + s.join(' '));
+  });
   return out.join('\n') + '\n';
 }
+/** A timing file without its syllables, as telnes.de takes it. */
+export const withoutSyllables = (file: string): string => file.replace(/^S\d+ .*(?:\r?\n|$)/gm, '');
 
 const num = (s: string) => (/^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN);
 
@@ -100,8 +111,10 @@ export function parseTiming(text: string): OwnTiming | null {
   const old = rows[0] === OLD_FIRST_LINE;
   if (rows[0] !== TIMING_FIRST_LINE && !old) return null;
   const head: Record<string, string> = {};
-  const lines: OwnTiming['lines'] = [];
+  const lines: OwnTiming['lines'] = [], syls: [number, string][] = [];
   for (const row of rows.slice(1)) {
+    const s = row.match(/^S(\d+)\s+(.*)$/);
+    if (s) { syls.push([Number(s[1]) - 1, s[2]]); continue; }
     const m = row.match(/^L(\d+)\s+(.*)$/);
     if (!m) { const h = row.match(/^(\w+):\s*(.*)$/); if (h) head[h[1]] = h[2]; continue; }
     if (Number(m[1]) !== lines.length + 1) return null;
@@ -123,6 +136,13 @@ export function parseTiming(text: string): OwnTiming | null {
     }
     if (!words.length || words.some((w) => (w.t != null && !Number.isFinite(w.t)) || (w.end != null && !(Number.isFinite(w.end) && w.t != null && w.end > w.t)))) return null;
     lines.push(words);
+  }
+  // (Syllables that make no sense are left out: the word is still timed.)
+  for (const [i, row] of syls) for (const part of row.split(/\s+/)) {
+    const m = part.match(/^(\d+):((?:\d+=\d+(?:\.\d+)?)(?:,\d+=\d+(?:\.\d+)?)*)$/), w = m ? lines[i]?.[Number(m[1]) - 1] : null;
+    if (!m || !w || w.t == null) continue;
+    const syl = m[2].split(',').map((p): SyllableStart => { const [at, t] = p.split('='); return [Number(at), Number(t)]; });
+    if (syl.every(([at, t], k) => at > (k ? syl[k - 1][0] : 0) && t > (k ? syl[k - 1][1] : w.t!))) w.syl = syl;
   }
   const id = Number((head.text || '').match(/^lrclib (\d{1,12})$/)?.[1]);
   if (!(id > 0) || !/^[0-9a-f]{8}$/.test(head.check || '') || !lines.length) return null;
@@ -168,7 +188,8 @@ export function fillLine(ws: WordTime[], lineStart: number | null, nextStart: nu
 export function applyTiming(r: LrcRecord, f: OwnTiming): LrcRecord | null {
   const text = textLines(r), times = textLineTimes(r);
   if (text.length !== f.lines.length) return null;
-  if (textCheck(text) !== f.check && text.some((l, i) => f.lines[i] && wordsOf(l).length !== f.lines[i]!.length)) return null;
+  const sameText = textCheck(text) === f.check;
+  if (!sameText && text.some((l, i) => f.lines[i] && wordsOf(l).length !== f.lines[i]!.length)) return null;
   // Where a line starts: its first timed word, else the upload's line timing.
   const startOf = (i: number) => { const l = f.lines[i]; const w = l && l.find((x) => x.t != null); return w ? w.t! : times[i]; };
   const nextOf = (i: number) => { for (let k = i + 1; k < text.length; k++) { const s = startOf(k); if (s != null) return s; } return null; };
@@ -200,7 +221,7 @@ export function applyTiming(r: LrcRecord, f: OwnTiming): LrcRecord | null {
       return;
     }
     anyWords = true;
-    const words: Word[] = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w }));
+    const words: Word[] = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w, ...(sameText && lt![j].syl ? { syl: lt![j].syl } : {}) }));
     // (No space after a line's last word.)
     words[words.length - 1].text = words[words.length - 1].text.trimEnd();
     out.push({ t: words[0].t, end: words[words.length - 1].end, text: l, words });

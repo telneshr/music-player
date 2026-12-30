@@ -407,7 +407,7 @@ sealed class AiListen
             bool partly = want.Needed.Any(w => !Covers(heard, w, want.Jump));
             log($"ai timed by {k.Voice.Model} on {res.Device}, vocals {(res.Separated ? "separated" : "not separated")}, " + string.Join(", ", res.Seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s")));
             log($"ai: {res.Starts.Count(s => s != null)} of {want.Lines.Count} lines timed, heard in {heard.Count} stretch(es)"); // (counts only)
-            toUi(JsonSerializer.Serialize(new { type = "aiTimed", key = want.Key, auto = want.Auto, partly, starts = res.Starts, ends = res.Ends }));
+            toUi(JsonSerializer.Serialize(new { type = "aiTimed", key = want.Key, auto = want.Auto, partly, starts = res.Starts, ends = res.Ends, letters = res.Letters }));
         }
         catch (Exception e)
         {
@@ -454,7 +454,7 @@ sealed class AiListen
         toUi(JsonSerializer.Serialize(new
         {
             type = "aiWritten", key = want.Key, language, hint = want.Hint ?? "",
-            lines = lines.Select((x, i) => new { t = x.Start, end = x.End, text = x.Text, starts = res?.Starts[i], ends = res?.Ends[i] }),
+            lines = lines.Select((x, i) => new { t = x.Start, end = x.End, text = x.Text, starts = res?.Starts[i], ends = res?.Ends[i], letters = res?.Letters[i] }),
         }));
     }
 

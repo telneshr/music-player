@@ -231,7 +231,7 @@ export function buildItems(lines: Line[], duration: number, music?: Record<strin
         const nw = lw[j + 1];
         let we = w.end != null && w.end > w.t ? w.end : (nw ? nw.t : sungTo);
         if (!nw && we - w.t > 2.5) we = w.t + Math.min(2.5, Math.max(0.4, sungTo - w.t));
-        return { t: w.t, end: Math.max(we, w.t + 0.05), text: w.text };
+        return { t: w.t, end: Math.max(we, w.t + 0.05), text: w.text, ...(w.syl ? { syl: w.syl } : {}) };
       });
       // Real word timing covers background vocals too: they keep the highlight, just a little smaller.
       const ws = words;
@@ -342,7 +342,7 @@ export function fillHoles(lines: Line[], full: string | undefined): Line[] {
 // length is at the start, e.g. a longer intro), dropping lines that would start before 0.
 export function shiftLines(lines: Line[], sh: number): Line[] {
   if (!sh) return lines;
-  const mv = (ws: Word[] | null | undefined) => ws ? ws.map((w) => ({ ...w, t: w.t + sh, end: w.end != null ? w.end + sh : w.end })) : ws;
+  const mv = (ws: Word[] | null | undefined) => ws ? ws.map((w) => ({ ...w, t: w.t + sh, end: w.end != null ? w.end + sh : w.end, ...(w.syl ? { syl: w.syl.map(([at, t]): [number, number] => [at, t + sh]) } : {}) })) : ws;
   return lines.map((l) => ({ ...l, t: l.t + sh, end: l.end != null ? l.end + sh : l.end, words: mv(l.words), borrowed: mv(l.borrowed) }))
     .filter((l) => l.t >= 0);
 }

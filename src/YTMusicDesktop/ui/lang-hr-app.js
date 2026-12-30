@@ -270,6 +270,9 @@
       'MMS je brži, ali slova poput č ili ü pretvara u c ili u. Omnilingual je veći i sporiji, a zadržava ih. Pjesme usklađene jednim modelom ponovno se usklađuju drugim.',
     'MMS (quicker)': 'MMS (brži)',
     'Omnilingual (bigger)': 'Omnilingual (veći)',
+    'Long words by syllable': 'Duge riječi po slogovima',
+    'Words the singer draws out light up syllable by syllable. For songs the AI times from now on; time a song again to add it.':
+      'Riječi koje pjevač otegne osvjetljavaju se slog po slog. Za pjesme koje AI uskladi od sada; ponovno uskladi pjesmu da ih dobije.',
     'API key': 'API ključ',
     "Optional. Translates lyrics when you press Translate, and sends messy song titles to Google when LRCLIB can't find a match.":
       'Neobavezno. Prevodi tekstove kad pritisneš Prevedi i šalje neuredne nazive pjesama Googleu kad LRCLIB ne nađe podudaranje.',

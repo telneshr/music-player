@@ -11,6 +11,8 @@ export interface Word {
   bgTimed?: boolean;
   /** Timed by another upload (see applyAnchors). */
   from?: boolean;
+  /** Timed by syllable: where its later syllables start (see syllable.ts). The word stays one; the view draws its pieces. */
+  syl?: [at: number, t: number][];
   /** Set by the view: the word's element. */
   el?: HTMLElement;
   /** Set by the view: the word's letters, each its own element (a held word, or every word with a letter effect on). */

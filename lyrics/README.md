@@ -107,6 +107,8 @@ parts listed below:
   another version is fitted to them line by line: moved (a shorter intro), stretched (another
   pace) or kept (an edit). With nothing of this length at all, another version's timing is used,
   moved or stretched to fit when it can't fit as it is.
+- **Long words by syllable** in songs the AI on this PC timed: a word drawn out for half a second or more
+  lights up syllable by syllable, from when the AI heard its letters (`src/syllable.ts`).
 - **Estimated word timing** for line-timed lyrics: syllables counted by language, the song's own
   pace (and slower parts at their own pace), pauses at commas when the line has time to spare
   (never spending an instrumental break there), drawn-out words ("sooo") held longer, background

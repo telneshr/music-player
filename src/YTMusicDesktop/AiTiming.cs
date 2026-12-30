@@ -98,7 +98,13 @@ public static class AiTiming
     /// none of it was placed (no time, too little sound captured for it, or no letters the model knows).
     /// Ends: per line, per word, when it ends (where the voice stops), or null (it lasts until the next).
     /// Lines: per line, the numbers behind it (for the AI's picture of the song, see AiPicture).</summary>
-    public sealed record Result(double?[]?[] Starts, double?[]?[] Ends, bool Separated, string Device, Dictionary<string, double> Seconds, LineReport[] Lines, double Shift);
+    public sealed record Result(double?[]?[] Starts, double?[]?[] Ends, bool Separated, string Device, Dictionary<string, double> Seconds, LineReport[] Lines, double Shift)
+    {
+        /// <summary>Per word, when each of its characters was heard (as the word is written with its accents
+        /// joined on, NFC; null: not a letter the model knows, or not heard surely). Null for a word moved after
+        /// it was heard: its letters are no longer where the word is. For timing by syllable.</summary>
+        public double?[]?[]?[] Letters { get; init; } = [];
+    }
 
     /// <summary>How a line was placed: its time as given (LRCLIB's), where the whole-song pass found it,
     /// the time it was looked for at, and how sure the model was (mean log-likelihood a frame).</summary>
@@ -198,11 +204,11 @@ public static class AiTiming
                 expect[k] = found ? t2 : null;
             }
         lines = moved;
-        var (starts, ends, score, again) = PlaceRuns(voice.Letters, lines, vocab, covered, length, voice.Separated ? voice.Level : null, expect);
+        var (starts, ends, score, letters, again) = PlaceRuns(voice.Letters, lines, vocab, covered, length, voice.Separated ? voice.Level : null, expect);
         PlacedAgain = again;
         seconds["place words"] = Math.Round(clock.Elapsed.TotalSeconds, 2);
         var report = lines.Select((l, k) => new LineReport(given[k], rough?[k], l.T, score[k])).ToArray();
-        return new Result(starts, ends, voice.Separated, voice.Device, seconds, report, shift);
+        return new Result(starts, ends, voice.Separated, voice.Device, seconds, report, shift) { Letters = letters };
     }
 
     /// <summary>Hears a song: the vocals taken out (when the separator is here and <paramref name="separate"/>),
@@ -526,14 +532,16 @@ public static class AiTiming
     // A word's letters as the model knows them. A letter it doesn't know (MMS knows a-z only) loses its
     // accent (č is c), and the letters of Latin alphabets that don't come apart that way are spelled out
     // (đ is d, ß is ss, æ is ae).
-    static int[] Letters(string word, Dictionary<char, int> vocab)
+    // of: which character of the word (accents joined on, NFC) each letter is.
+    static int[] Letters(string word, Dictionary<char, int> vocab, List<int>? of = null)
     {
-        var ids = new List<int>();
+        var ids = new List<int>(); var at = new List<int>(); int ci = -1;
         foreach (var c in word.ToLowerInvariant().Replace('’', '\'').Normalize(NormalizationForm.FormC))
         {
-            if (vocab.TryGetValue(c, out var id) && id > 3) { ids.Add(id); continue; }
+            ci++;
+            if (vocab.TryGetValue(c, out var id) && id > 3) { ids.Add(id); at.Add(ci); continue; }
             var plain = c switch { 'đ' or 'ð' => "d", 'ß' => "ss", 'æ' => "ae", 'œ' => "oe", 'ø' => "o", 'ł' => "l", 'þ' => "th", 'ı' => "i", _ => c.ToString() };
-            foreach (var d in plain.Normalize(NormalizationForm.FormD)) if (vocab.TryGetValue(d, out var j) && j > 3) ids.Add(j);
+            foreach (var d in plain.Normalize(NormalizationForm.FormD)) if (vocab.TryGetValue(d, out var j) && j > 3) { ids.Add(j); at.Add(ci); }
         }
         // A letter written three times or more in a row is one sound held ("Iiiiiiiii", "ooooh"): the model
         // hears it as one letter, and fourteen asked for had to be found in one long note, which put the
@@ -542,10 +550,38 @@ public static class AiTiming
         for (int i = 0; i < ids.Count; i++)
         {
             int run = 1;
+            of?.Add(at[i]);
             while (i + run < ids.Count && ids[i + run] == ids[i]) run++;
             if (run >= 3) { one.Add(ids[i]); i += run - 1; } else one.Add(ids[i]);
         }
         return one.ToArray();
+    }
+
+    // When each character of a line's words was heard: the first moment the path is on its letter. One the
+    // model hardly heard there (never LetterSure likely while the path is on it) is left out, but for the
+    // word's first, which is where the word starts.
+    const float LetterSure = 0.05f;
+    static double?[]?[] LettersAt(float[,] em, int f0, int[] path, List<int> tok, int P, int L, List<int> owner, List<int> chars, string[] words)
+    {
+        var at = new int[L]; Array.Fill(at, -1);
+        var best = new float[L]; Array.Fill(best, float.NegativeInfinity);
+        for (int f = 0; f < path.Length; f++)
+        {
+            int i = path[f] % 2 == 1 ? path[f] / 2 - P : -1;
+            if (i < 0 || i >= L) continue;
+            if (at[i] < 0) at[i] = f0 + f;
+            best[i] = Math.Max(best[i], em[f0 + f, tok[P + i]]);
+        }
+        var res = new double?[]?[words.Length];
+        for (int i = 0; i < L; i++)
+        {
+            int w = owner[i];
+            bool first = res[w] == null;
+            res[w] ??= new double?[words[w].Normalize(NormalizationForm.FormC).Length];
+            if (at[i] < 0 || chars[i] >= res[w]!.Length || !first && MathF.Exp(best[i]) < LetterSure) continue;
+            res[w]![chars[i]] ??= Math.Round(at[i] / (double)Fps, 2);
+        }
+        return res;
     }
 
     // How many letters a word is written with (a held "Iiiiiiii" is long, though heard as one letter).
@@ -615,7 +651,7 @@ public static class AiTiming
     /// <summary>Lines with no time of their own next to each other (Guess, a line with words, the same
     /// start): placed as one line, so they keep their order in their gap. Placed one by one, two alike
     /// ("Catch me if you can" twice) could each take the same sound, or swap. Then split back.</summary>
-    static (double?[]?[] starts, double?[]?[] ends, double?[] score, int again) PlaceRuns(float[,] em, IReadOnlyList<LineIn> lines, Dictionary<char, int> vocab,
+    static (double?[]?[] starts, double?[]?[] ends, double?[] score, double?[]?[]?[] letters, int again) PlaceRuns(float[,] em, IReadOnlyList<LineIn> lines, Dictionary<char, int> vocab,
         IReadOnlyList<(double from, double to)>? covered, double length, float[]? level, double?[] expect)
     {
         var runs = new List<(int a, int b)>();
@@ -629,8 +665,8 @@ public static class AiTiming
         }
         if (runs.Count == 0)
         {
-            var (s0, e0, sc0) = PlaceLines(em, lines, vocab, covered, length, level, expect, out int ag0);
-            return (s0, e0, sc0, ag0);
+            var (s0, e0, sc0) = PlaceLines(em, lines, vocab, covered, length, level, expect, out int ag0, out var le0);
+            return (s0, e0, sc0, le0, ag0);
         }
         // One line for each run (its words one after another, marked as the first is, any of them marked).
         var joined = new List<LineIn>(); var ex = new List<double?>(); var map = new List<(int a, int b)>();
@@ -646,8 +682,8 @@ public static class AiTiming
             }
             else { joined.Add(lines[k]); ex.Add(expect[k]); map.Add((k, k)); }
         }
-        var (s, e, sc) = PlaceLines(em, joined, vocab, covered, length, level, ex.ToArray(), out int again);
-        var starts = new double?[]?[lines.Count]; var ends = new double?[]?[lines.Count]; var score = new double?[lines.Count];
+        var (s, e, sc) = PlaceLines(em, joined, vocab, covered, length, level, ex.ToArray(), out int again, out var le);
+        var starts = new double?[]?[lines.Count]; var ends = new double?[]?[lines.Count]; var score = new double?[lines.Count]; var letters = new double?[]?[]?[lines.Count];
         for (int j = 0; j < joined.Count; j++)
         {
             var (a, b) = map[j];
@@ -657,12 +693,13 @@ public static class AiTiming
                 int n = lines[k].Words.Length;
                 starts[k] = s[j] is { } js && js.Length >= at + n ? js[at..(at + n)] : null;
                 ends[k] = e[j] is { } je && je.Length >= at + n ? je[at..(at + n)] : null;
+                letters[k] = le[j] is { } jl && jl.Length >= at + n ? jl[at..(at + n)] : null;
                 if (starts[k] != null && starts[k]!.All(x => x == null)) { starts[k] = null; ends[k] = null; }
                 score[k] = sc[j];
                 at += n;
             }
         }
-        return (starts, ends, score, again);
+        return (starts, ends, score, letters, again);
     }
 
     public static (double from, double to)? Window(IReadOnlyList<LineIn> lines, int k, double length = 0)
@@ -723,13 +760,14 @@ public static class AiTiming
     [ThreadStatic] static int PlacedAgain;
 
     static (double?[]?[] starts, double?[]?[] ends, double?[] score) PlaceLines(float[,] em, IReadOnlyList<LineIn> lines, Dictionary<char, int> vocab,
-        IReadOnlyList<(double from, double to)>? covered, double length, float[]? level, double?[] expect, out int again)
+        IReadOnlyList<(double from, double to)>? covered, double length, float[]? level, double?[] expect, out int again, out double?[]?[]?[] letters)
     {
         int frames = em.GetLength(0); again = 0;
         float songQuiet = 0;
         if (level != null) { var loud = level.Where(x => x > 0).Order().ToArray(); if (loud.Length > 0) songQuiet = loud[(int)(loud.Length * 0.75)] * 0.1f; }
         var result = new double?[]?[lines.Count];
         var ends = new double?[]?[lines.Count];
+        var heardAt = letters = new double?[]?[]?[lines.Count];
         var runOn = new HashSet<int>(); // (lines whose last word goes on into the next line)
         var score = new double?[lines.Count];
         var win = new (int f0, int f1)[lines.Count];
@@ -786,11 +824,11 @@ public static class AiTiming
             var movedGroups = MovedBrackets(line, vocab);
             var moved = new HashSet<int>(movedGroups.SelectMany(g => Enumerable.Range(g.a, g.b - g.a + 1)));
             placed[k] = null;
-            var own = new List<int>(); var ownOwner = new List<int>();
+            var own = new List<int>(); var ownOwner = new List<int>(); var ownChar = new List<int>();
             for (int w = 0; w < line.Words.Length; w++)
             {
                 if (moved.Contains(w)) continue;
-                foreach (var id in Letters(line.Words[w], vocab)) { own.Add(id); ownOwner.Add(w); }
+                foreach (var id in Letters(line.Words[w], vocab, ownChar)) { own.Add(id); ownOwner.Add(w); }
             }
             if (own.Count == 0 || f1 - f0 < own.Count) return;
             // The words around the line (the last two of the one before, the first two of the one after) are
@@ -958,6 +996,7 @@ public static class AiTiming
             }
             result[k] = starts;
             heardLast[k] = lastAt;
+            heardAt[k] = LettersAt(em, f0, path, tok, P, L, ownOwner, ownChar, line.Words);
             score[k] = Math.Round(sum / path.Length, 2);
             // Each word ends where the voice stops after its last letter, or where the next sound starts.
             var we = new double?[n];
@@ -1068,6 +1107,13 @@ public static class AiTiming
                 st[w] = s;
                 we[w] = e is double e1 && next is double nx1 ? Math.Round(Math.Max(s + MinWord, Math.Min(e1, nx1 + BracketFastLast)), 2) : e;
             }
+        }
+        // (A word moved since, or spread over the line: its letters aren't where it is now.)
+        for (int k = 0; k < lines.Count; k++)
+        {
+            if (letters[k] is not { } ls) continue;
+            for (int w = 0; w < ls.Length; w++)
+                if (ls[w]?.FirstOrDefault(t => t != null) is not double t0 || result[k]?[w] is not double s0 || Math.Abs(t0 - s0) > 0.021) ls[w] = null;
         }
         return (result, ends, score);
     }
@@ -1771,7 +1817,7 @@ public static class AiTiming
             }
             var res = Place(voice, lines, covered, length, seconds);
             if (args.Contains("--picture")) AiPicture.Save(voice, res, Path.GetDirectoryName(Path.GetFullPath(args[2]))!, Path.GetFileNameWithoutExtension(args[2]));
-            File.WriteAllText(args[2], JsonSerializer.Serialize(new { res.Device, res.Separated, res.Seconds, PlacedAgain, res.Shift, res.Starts, res.Ends, res.Lines }));
+            File.WriteAllText(args[2], JsonSerializer.Serialize(new { res.Device, res.Separated, res.Seconds, PlacedAgain, res.Shift, res.Starts, res.Ends, res.Letters, res.Lines }));
             return 0;
         }
         catch (Exception e)

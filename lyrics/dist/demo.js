@@ -3088,6 +3088,7 @@ ${exception.mark.snippet}`;
       ws.splice(i, 1);
     }
   }
+  var sylOf = (x, offset) => Array.isArray(x) && x.length > 0 && x.every((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number" && Number.isFinite(n))) ? { syl: x.map(([at, t]) => [at, t / 1e3 - offset]) } : {};
   function parseLyricsfile(yamlText) {
     const doc = /^\s*\{/.test(yamlText) ? JSON.parse(yamlText) : load(yamlText, { schema: CORE_SCHEMA });
     if (!isObj(doc)) return null;
@@ -3107,7 +3108,8 @@ ${exception.mark.snippet}`;
         const ws = lw.map((w) => ({
           t: typeof w.start_ms === "number" ? w.start_ms / 1e3 - offset : null,
           end: typeof w.end_ms === "number" ? w.end_ms / 1e3 - offset : null,
-          text: String(w.text)
+          text: String(w.text),
+          ...sylOf(w.syl, offset)
         }));
         bgWords(ws);
         for (let i = 0; i < ws.length; i++) {
@@ -3428,7 +3430,7 @@ ${exception.mark.snippet}`;
       const d = to - from;
       l.t += d;
       if (l.end != null) l.end += d;
-      if (l.words) l.words = l.words.map((w) => ({ ...w, t: w.t + d, end: w.end != null ? w.end + d : w.end }));
+      if (l.words) l.words = l.words.map((w) => ({ ...w, t: w.t + d, end: w.end != null ? w.end + d : w.end, ...w.syl ? { syl: w.syl.map(([at, t]) => [at, t + d]) } : {} }));
     }
     return out.sort((a, b) => a.t - b.t);
   }
@@ -4050,7 +4052,7 @@ ${exception.mark.snippet}`;
         start_ms: ms(l.t),
         end_ms: ms(l.end),
         ...l.agent ? { agent: l.agent } : {},
-        ...l.words ? { words: l.words.map((w) => ({ text: w.text, start_ms: ms(w.t), end_ms: ms(w.end) })) } : {}
+        ...l.words ? { words: l.words.map((w) => ({ text: w.text, start_ms: ms(w.t), end_ms: ms(w.end), ...w.syl ? { syl: w.syl.map(([at, t]) => [at, ms(t)]) } : {} })) } : {}
       }))
     });
   }
@@ -4121,7 +4123,7 @@ ${exception.mark.snippet}`;
   var FIRST_LRCRED = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("lrc.red"));
   var FIRST_AMLL = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("AMLL"));
   var FIRST_LRCLIB = LYRICS_PRIORITY.findIndex(([name]) => name.startsWith("LRCLIB"));
-  var placeOf = (r) => r ? LYRICS_PRIORITY.findIndex(([, fits]) => fits(r)) : -1;
+  var placeOf = (r) => r ? LYRICS_PRIORITY.findIndex(([, fits2]) => fits2(r)) : -1;
   function rankOf(r) {
     const i = placeOf(r);
     return i < 0 ? Infinity : r.unison?.guest ? i + LYRICS_PRIORITY.length : i;
@@ -4794,16 +4796,26 @@ ${exception.mark.snippet}`;
       ...f.made === "ai" && f.hand && f.hand.length ? ["hand: " + [...new Set(f.hand)].sort((a, b) => a - b).map((i) => i + 1).join(" ")] : []
     ];
     f.lines.forEach((l, i) => out.push(`L${i + 1} ` + (timed(l) ? l.map((w) => w.t == null ? "~" : sec(w.t) + (w.end != null ? "-" + sec(w.end) : "")).join(" ") : "-")));
+    f.lines.forEach((l, i) => {
+      const s = (l || []).flatMap((w, j) => w.t != null && w.syl && w.syl.length ? [`${j + 1}:${w.syl.map(([at, t]) => at + "=" + sec(t)).join(",")}`] : []);
+      if (s.length) out.push(`S${i + 1} ` + s.join(" "));
+    });
     return out.join("\n") + "\n";
   }
+  var withoutSyllables = (file) => file.replace(/^S\d+ .*(?:\r?\n|$)/gm, "");
   var num = (s) => /^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
   function parseTiming(text) {
     const rows = String(text || "").split(/\r?\n/).map((r) => r.trim()).filter(Boolean);
     const old = rows[0] === OLD_FIRST_LINE;
     if (rows[0] !== TIMING_FIRST_LINE && !old) return null;
     const head = {};
-    const lines = [];
+    const lines = [], syls = [];
     for (const row of rows.slice(1)) {
+      const s = row.match(/^S(\d+)\s+(.*)$/);
+      if (s) {
+        syls.push([Number(s[1]) - 1, s[2]]);
+        continue;
+      }
       const m = row.match(/^L(\d+)\s+(.*)$/);
       if (!m) {
         const h = row.match(/^(\w+):\s*(.*)$/);
@@ -4831,6 +4843,15 @@ ${exception.mark.snippet}`;
       }
       if (!words2.length || words2.some((w) => w.t != null && !Number.isFinite(w.t) || w.end != null && !(Number.isFinite(w.end) && w.t != null && w.end > w.t))) return null;
       lines.push(words2);
+    }
+    for (const [i, row] of syls) for (const part of row.split(/\s+/)) {
+      const m = part.match(/^(\d+):((?:\d+=\d+(?:\.\d+)?)(?:,\d+=\d+(?:\.\d+)?)*)$/), w = m ? lines[i]?.[Number(m[1]) - 1] : null;
+      if (!m || !w || w.t == null) continue;
+      const syl = m[2].split(",").map((p) => {
+        const [at, t] = p.split("=");
+        return [Number(at), Number(t)];
+      });
+      if (syl.every(([at, t], k) => at > (k ? syl[k - 1][0] : 0) && t > (k ? syl[k - 1][1] : w.t))) w.syl = syl;
     }
     const id = Number((head.text || "").match(/^lrclib (\d{1,12})$/)?.[1]);
     if (!(id > 0) || !/^[0-9a-f]{8}$/.test(head.check || "") || !lines.length) return null;
@@ -4871,7 +4892,8 @@ ${exception.mark.snippet}`;
   function applyTiming(r, f) {
     const text = textLines(r), times = textLineTimes(r);
     if (text.length !== f.lines.length) return null;
-    if (textCheck(text) !== f.check && text.some((l, i) => f.lines[i] && wordsOf(l).length !== f.lines[i].length)) return null;
+    const sameText2 = textCheck(text) === f.check;
+    if (!sameText2 && text.some((l, i) => f.lines[i] && wordsOf(l).length !== f.lines[i].length)) return null;
     const startOf = (i) => {
       const l = f.lines[i];
       const w = l && l.find((x) => x.t != null);
@@ -4909,7 +4931,7 @@ ${exception.mark.snippet}`;
         return;
       }
       anyWords = true;
-      const words2 = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w }));
+      const words2 = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w, ...sameText2 && lt[j].syl ? { syl: lt[j].syl } : {} }));
       words2[words2.length - 1].text = words2[words2.length - 1].text.trimEnd();
       out.push({ t: words2[0].t, end: words2[words2.length - 1].end, text: l, words: words2 });
     });
@@ -5046,6 +5068,96 @@ ${exception.mark.snippet}`;
     const lines = textLines(base);
     if (f.lrclib !== Number(base.id) || f.check !== textCheck(lines) || f.lines.length !== lines.length) return "mismatch";
     return { f };
+  }
+
+  // src/syllable.ts
+  var WORD_MIN_S = 0.5;
+  var PIECE_MIN_S = 0.1;
+  var SAME_START_S = 0.021;
+  var VOWEL = /[aeiouyàáâãäåæăèéêëěìíîïòóôõöőøœùúûüůűýÿąęįıūēāīō]/;
+  var VOWEL_SC = /[aeiouáéíóúàèìòùâêîôûȁȅȉȍȕāēīōū]/;
+  var LETTER = new RegExp("\\p{L}", "u");
+  var PAIR = /^(?:[bcdfgkptvgh][lr]|[cspt]h|wh|qu|tw)$/;
+  var PAIR_SC = /^(?:[bcčćdđfghkpstvzžš][lrvj]|[sšzž][bcčdgkmnpt]|lj|nj|dž|mn)$/;
+  var SILENT_INSIDE = /e(?=(?:things?|times?|one|body|where|how|ly|ness|ment|less|ful)$)/;
+  function syllableStarts(w, lang = "") {
+    const s = w.toLowerCase(), n = s.length;
+    if (n !== w.length) return [];
+    const slavic = lang === "sc", vowel = slavic ? VOWEL_SC : VOWEL;
+    const isV = (i) => vowel.test(s[i]) && !(s[i] === "y" && LETTER.test(s[i + 1] || "") && VOWEL.test(s[i + 1])) && !(s[i] === "u" && s[i - 1] === "q");
+    let last = n;
+    while (last > 0 && !LETTER.test(s[last - 1])) last--;
+    const core2 = s.slice(0, last), silent = /* @__PURE__ */ new Set();
+    if (lang === "en") {
+      const m = core2.match(/[^aeiouyl](?:e|es|ed)$/);
+      if (m && !/(?:[td]ed|(?:s|z|x|ch|sh|c|g)es)$/.test(core2)) silent.add(m.index + 1);
+      if (/[aeiouy]l(?:e|es|ed)$/.test(core2)) silent.add(core2.lastIndexOf("e"));
+      const inside = core2.match(SILENT_INSIDE);
+      if (inside && inside.index > 1 && !isV(inside.index - 1)) silent.add(inside.index);
+    } else if (lang === "fr") {
+      const m = core2.match(/[^aeiouyàâäéèêëîïôœùûü](?:e|es|ent)$/);
+      if (m) silent.add(m.index + 1);
+    }
+    const hearts = [];
+    for (let i = 0; i < last; i++) {
+      if (silent.has(i)) continue;
+      if (isV(i)) {
+        const p = hearts[hearts.length - 1];
+        if (!slavic && p && p.to === i - 1) p.to = i;
+        else hearts.push({ from: i, to: i });
+      } else if (slavic && s[i] === "r" && LETTER.test(s[i + 1] || "") && !isV(i + 1) && s[i + 1] !== "j" && (i === 0 || LETTER.test(s[i - 1]) && !isV(i - 1))) hearts.push({ from: i, to: i });
+    }
+    const pair = slavic ? PAIR_SC : PAIR, out = [];
+    for (let k = 1; k < hearts.length; k++) {
+      const a = hearts[k - 1].to + 1, b = hearts[k].from;
+      for (let i = a; i < b; i++) if (!LETTER.test(s[i]) && !/['’]/.test(s[i])) return [];
+      let cut = b > a ? b - 1 : b;
+      if (cut - 1 >= a && pair.test(s.slice(cut - 1, cut + 1))) cut--;
+      if (slavic && cut - 1 >= a && /^[sšzž][ptk][rlvj]$/.test(s.slice(cut - 1, cut + 2))) cut--;
+      if (/['’]/.test(s[cut])) cut++;
+      out.push(cut);
+    }
+    return out;
+  }
+  function syllablesHeard(word, t, end, letters, lang) {
+    if (!Array.isArray(letters) || end == null || end - t < WORD_MIN_S) return void 0;
+    const text = word.trim(), latin = toLatin(text).normalize("NFC");
+    if (letters.length !== latin.length) return void 0;
+    const first = letters.find((x) => x != null);
+    if (first == null || Math.abs(first - t) > SAME_START_S) return void 0;
+    const cuts = syllableStarts(latin, lang);
+    if (!cuts.length) return void 0;
+    const out = [];
+    for (const c of cuts) {
+      const at = letters[c];
+      if (at == null) return void 0;
+      let i = c;
+      if (hasOtherLetters(text) || latin !== text) {
+        i = 1;
+        while (i < text.length && toLatin(text.slice(0, i)).normalize("NFC").length < c) i++;
+        if (toLatin(text.slice(0, i)).normalize("NFC") !== latin.slice(0, c)) return void 0;
+      }
+      out.push([i, at]);
+    }
+    return fits(text, t, end, out) ? out : void 0;
+  }
+  function fits(text, t, end, syl) {
+    let at = 0, before = t;
+    for (const [i, x] of syl) {
+      if (!Number.isInteger(i) || i <= at || i >= text.length || !Number.isFinite(x) || x - before < PIECE_MIN_S - 1e-6) return false;
+      at = i;
+      before = x;
+    }
+    return end - before >= PIECE_MIN_S - 1e-6;
+  }
+  function inSyllables(ws) {
+    if (!ws.some((w) => w.syl)) return ws;
+    return ws.flatMap((w) => {
+      const text = w.text.trim(), lead = w.text.length - w.text.trimStart().length;
+      if (!w.syl || !w.syl.length || w.end == null || !fits(text, w.t, w.end, w.syl)) return [w];
+      const { syl, ...whole } = w, from = [0, ...syl.map(([i]) => lead + i)], ts = [w.t, ...syl.map(([, x]) => x)];
+      return from.map((a, k) => ({ ...whole, text: w.text.slice(a, from[k + 1]), t: ts[k], end: k + 1 < ts.length ? ts[k + 1] : w.end }));
+    });
   }
 
   // src/cache.ts
@@ -5811,13 +5923,13 @@ ${JSON.stringify(lines)}` }] }],
         const lengthFits = (x) => !(ref && x.duration && Math.abs(x.duration - ref) > 3);
         const sameTiming = (x) => closeTiming(r2, asLineTimed(x)) && !overruns(x, media.duration);
         const clean = !this.hasExtraGuest(r2);
-        const fits = (x) => hasWordTiming(x) && !otherRecording(r2, x) && !(clean && this.hasExtraGuest(x) && !sameWords(r2, x)) && lengthNoWorse(x, r2, ref) && (lengthFits(x) ? scoreResult(x, c, ref) >= 60 : sameTiming(x) && scoreResult(x, c, 0) >= 60);
+        const fits2 = (x) => hasWordTiming(x) && !otherRecording(r2, x) && !(clean && this.hasExtraGuest(x) && !sameWords(r2, x)) && lengthNoWorse(x, r2, ref) && (lengthFits(x) ? scoreResult(x, c, ref) >= 60 : sameTiming(x) && scoreResult(x, c, 0) >= 60);
         try {
           const s = await api2("search", { track_name: searchTitle(r2.trackName || c.t), artist_name: r2.artistName || c.a });
-          const better = Array.isArray(s) ? s.filter(fits) : [];
+          const better = Array.isArray(s) ? s.filter(fits2) : [];
           if (better.length) return pick2(better, c, ref);
           const exact = await api2("get", { track_name: r2.trackName || c.t, artist_name: r2.artistName || c.a, duration: dur });
-          if (exact && fits(exact)) return exact;
+          if (exact && fits2(exact)) return exact;
         } catch (e) {
           if (signal.aborted) throw e;
         }
@@ -6446,7 +6558,7 @@ ${JSON.stringify(lines)}` }] }],
           const nw = lw[j + 1];
           let we = w.end != null && w.end > w.t ? w.end : nw ? nw.t : sungTo;
           if (!nw && we - w.t > 2.5) we = w.t + Math.min(2.5, Math.max(0.4, sungTo - w.t));
-          return { t: w.t, end: Math.max(we, w.t + 0.05), text: w.text };
+          return { t: w.t, end: Math.max(we, w.t + 0.05), text: w.text, ...w.syl ? { syl: w.syl } : {} };
         });
         const ws2 = words2;
         backgroundFlags(ws2.map((w) => w.text)).forEach((b, j) => {
@@ -6554,7 +6666,7 @@ ${JSON.stringify(lines)}` }] }],
   }
   function shiftLines(lines, sh) {
     if (!sh) return lines;
-    const mv = (ws) => ws ? ws.map((w) => ({ ...w, t: w.t + sh, end: w.end != null ? w.end + sh : w.end })) : ws;
+    const mv = (ws) => ws ? ws.map((w) => ({ ...w, t: w.t + sh, end: w.end != null ? w.end + sh : w.end, ...w.syl ? { syl: w.syl.map(([at, t]) => [at, t + sh]) } : {} })) : ws;
     return lines.map((l) => ({ ...l, t: l.t + sh, end: l.end != null ? l.end + sh : l.end, words: mv(l.words), borrowed: mv(l.borrowed) })).filter((l) => l.t >= 0);
   }
   function withAnchors(lines, r) {
@@ -7014,16 +7126,17 @@ ${JSON.stringify(lines)}` }] }],
     return { t, end: t != null && e != null && e > t && (next == null || e <= next) ? e : null };
   });
   var wordKey2 = (w) => w.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  var timeFor = (w, was, now) => w.syl && was.trim() !== now.trim() ? { t: w.t, end: w.end } : { ...w };
   function carryTiming(oldLines, oldTimed, newLines) {
     let p = 0;
     return newLines.map((l) => {
       if (HEADING.test(l)) return null;
-      const nw = wordsOf(l).map(wordKey2);
+      const nws = wordsOf(l), nw = nws.map(wordKey2);
       for (let j = p; j < Math.min(oldLines.length, p + 6); j++) {
         const o = oldLines[j], ot = oldTimed[j];
         if (HEADING.test(o) || !(norm(o) === norm(l) || lineLike(o, l) >= 0.5)) continue;
         p = j + 1;
-        const ow = wordsOf(o).map(wordKey2);
+        const ows = wordsOf(o), ow = ows.map(wordKey2);
         if (!ot || ot.length !== ow.length) return null;
         const L = Array.from({ length: nw.length + 1 }, () => new Array(ow.length + 1).fill(0));
         for (let a = nw.length - 1; a >= 0; a--) for (let b = ow.length - 1; b >= 0; b--)
@@ -7031,7 +7144,7 @@ ${JSON.stringify(lines)}` }] }],
         const out = nw.map(() => ({ t: null, end: null }));
         for (let a = 0, b = 0; a < nw.length && b < ow.length; ) {
           if (nw[a] && nw[a] === ow[b]) {
-            out[a] = { ...ot[b] };
+            out[a] = timeFor(ot[b], ows[b], nws[a]);
             a++;
             b++;
           } else if (L[a + 1][b] >= L[a][b + 1]) a++;
@@ -7042,6 +7155,10 @@ ${JSON.stringify(lines)}` }] }],
       return null;
     });
   }
+  var timerLines = (s) => s.lines.map((_, i) => s.starts[i].some((t) => t != null) ? s.starts[i].map((t, j) => {
+    const end = t != null ? s.ends[i][j] : null, o = s.was[i]?.[j];
+    return { t, end, ...o && o.syl && o.t === t && o.end === end ? { syl: o.syl } : {} };
+  }) : null);
   var PICK_BEFORE_S = 0.5;
   function bracketVoice(words2) {
     let depth = 0;
@@ -7054,11 +7171,26 @@ ${JSON.stringify(lines)}` }] }],
     });
     return f.every(Boolean) ? f.map(() => false) : f;
   }
-  function mergeAnswer(lines, starts, ends, old, oldAi, marked, keep) {
+  function withSyllables(ws, words2, heard, next, lang) {
+    if (!heard) return ws;
+    return ws.map((w, j) => {
+      if (w.t == null) return w;
+      const syl = syllablesHeard(words2[j], w.t, w.end ?? ws.slice(j + 1).find((x) => x.t != null)?.t ?? next, heard[j], lang);
+      return syl ? { ...w, syl } : w;
+    });
+  }
+  function mergeAnswer(lines, starts, ends, old, oldAi, marked, keep, letters) {
+    const lang = lyricsLang(lines.map((text) => ({ text })));
     const onlyMarked = marked.size > 0 && !!old;
     const fresh = (i) => {
-      const st = starts[i], n = wordsOf(lines[i]).length;
-      return st && st.length === n && st.some((t) => t != null) ? withEnds(st, wordEnds(ends ? ends[i] : null, n)) : null;
+      const st = starts[i], words2 = wordsOf(lines[i]), n = words2.length;
+      if (!st || st.length !== n || !st.some((t) => t != null)) return null;
+      const next = starts.slice(i + 1).map((l) => (l || []).find((t) => t != null)).find((t) => t != null) ?? null;
+      const ws = withSyllables(withEnds(st, wordEnds(ends ? ends[i] : null, n)), words2, letters?.[i], next, lang);
+      return ws.map((w, j) => {
+        const o = old?.[i]?.length === n ? old[i][j] : null;
+        return !w.syl && o && o.syl && o.t === w.t && o.end === w.end ? { ...w, syl: o.syl } : w;
+      });
     };
     const pick4 = (i, near) => {
       if (old && keep(i)) return old[i];
@@ -7160,7 +7292,7 @@ ${JSON.stringify(lines)}` }] }],
     model = emptyModel2(null);
     showing = null;
     // the record behind the model
-    options = { translateTo: "English", showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false, speakerColours: true, letterEffect: "off" };
+    options = { translateTo: "English", showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false, syllables: true, speakerColours: true, letterEffect: "off" };
     tr = { key: "", on: null };
     asking = /* @__PURE__ */ new Set();
     // songs whose translation the person is waiting for
@@ -7377,6 +7509,7 @@ ${JSON.stringify(lines)}` }] }],
       if (typeof o.offsetMs === "number" && Number.isFinite(o.offsetMs)) this.options.offsetMs = o.offsetMs;
       if (typeof o.latinLetters === "boolean") this.options.latinLetters = o.latinLetters;
       if (typeof o.lineByLine === "boolean") this.options.lineByLine = o.lineByLine;
+      if (typeof o.syllables === "boolean") this.options.syllables = o.syllables;
       if (typeof o.speakerColours === "boolean") this.options.speakerColours = o.speakerColours;
       if (o.letterEffect === "off" || o.letterEffect === "pop" || o.letterEffect === "trail") this.options.letterEffect = o.letterEffect;
       if (this.options.translateTo !== lang) this.newLanguage();
@@ -7574,11 +7707,15 @@ ${JSON.stringify(lines)}` }] }],
       const e = y ? null : this.store.get(this.timingKey(this.key));
       const f = e ? parseTiming(e.file) : null;
       let from = null, handBefore = [];
+      const was = words2.map(() => null);
       const fill = (ls) => ls.forEach((l, i) => {
-        if (l && l.length === words2[i].length) l.forEach((w, j) => {
-          starts[i][j] = w.t;
-          ends[i][j] = w.end;
-        });
+        if (l && l.length === words2[i].length) {
+          was[i] = l;
+          l.forEach((w, j) => {
+            starts[i][j] = w.t;
+            ends[i][j] = w.end;
+          });
+        }
       });
       if (y) {
         if (y.timed && y.timed.length === lines.length) {
@@ -7592,7 +7729,7 @@ ${JSON.stringify(lines)}` }] }],
         fill(f.lines);
       }
       this.picker.stop();
-      this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words: words2, starts, ends, marked: words2.map((w) => w.map(() => false)), from, ...y ? { yours: true } : {}, handBefore, touched: words2.map(() => false), line: -1, word: -1, changed: false };
+      this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words: words2, starts, ends, marked: words2.map((w) => w.map(() => false)), was, from, ...y ? { yours: true } : {}, handBefore, touched: words2.map(() => false), line: -1, word: -1, changed: false };
       this.onChange("timing");
       return true;
     }
@@ -7819,7 +7956,7 @@ ${JSON.stringify(lines)}` }] }],
         lrclib: Number(s.base.id),
         check: textCheck(s.lines),
         ...s.from === "ai" ? { made: "ai", hand } : {},
-        lines: s.lines.map((_, i) => s.starts[i].some((t) => t != null) ? s.starts[i].map((t, j) => ({ t, end: t != null ? s.ends[i][j] : null })) : null)
+        lines: timerLines(s)
       };
       const r = applyTiming(s.base, f);
       if (!r) return false;
@@ -7841,7 +7978,7 @@ ${JSON.stringify(lines)}` }] }],
     saveYourTiming(s, hand) {
       const y = this.yourWordsFor(s.key);
       if (!y || textCheck(textLines(this.yourRecord(y.text))) !== textCheck(s.lines)) return false;
-      const timed2 = s.lines.map((_, i) => s.starts[i].some((t) => t != null) ? s.starts[i].map((t, j) => ({ t, end: t != null ? s.ends[i][j] : null })) : null);
+      const timed2 = timerLines(s);
       const f = { song: this.media.title, artist: this.media.artist, length: this.media.duration || s.base.duration || 0, lrclib: 0, check: textCheck(s.lines), made: "ai", lines: timed2 };
       const applied = applyTiming(s.base, f);
       if (!applied) return false;
@@ -7875,7 +8012,7 @@ ${JSON.stringify(lines)}` }] }],
       if (e && f && f.lrclib > 0 && e.checked) {
         const nums = this.lineNumbers(), set = this.speakersFor(key) || {};
         const speakers = Object.entries(set).filter(([k]) => nums.has(k)).map(([k, who]) => ({ line: nums.get(k), who }));
-        return JSON.stringify({ ...names, lrclib: f.lrclib, timing: e.file, source: "telnes-sync", timingType: "word", speakers, ...review });
+        return JSON.stringify({ ...names, lrclib: f.lrclib, timing: withoutSyllables(e.file), source: "telnes-sync", timingType: "word", speakers, ...review });
       }
       if (r && r.current && src && SITE_SOURCES.includes(src)) return JSON.stringify({ ...names, source: src, timingType: timingTypeOf(s), ...review, ...this.shiftDraft() });
       return null;
@@ -8190,22 +8327,23 @@ ${JSON.stringify(lines)}` }] }],
       const lines = textLines(base);
       return f.lines.some((l, i) => !l && times[i] != null && !HEADING.test(lines[i] || ""));
     }
-    /** Keeps what the AI timed: each word's start (null where it couldn't place it; a line null when it
+    /** letters: when each character was heard, for timing long words by syllable.
+     *  Keeps what the AI timed: each word's start (null where it couldn't place it; a line null when it
      *  heard too little of it) and, per line, when its last word ends (where the voice stops), with what
      *  it timed before for lines it didn't hear this time. Shows it at once when that song is still on.
      *  False when nothing was kept. */
-    saveAiTiming(key, starts0, ends0) {
-      const kept = this.keepAiTiming(key, starts0, ends0);
+    saveAiTiming(key, starts0, ends0, letters) {
+      const kept = this.keepAiTiming(key, starts0, ends0, letters);
       if (kept) this.store.remove(this.aiOffKey(key));
       return kept;
     }
-    keepAiTiming(key, starts0, ends0) {
+    keepAiTiming(key, starts0, ends0, letters) {
       const asked = this.aiAsked.get(key);
       const { starts, ends } = this.foldRepeats(key, starts0, ends0);
       const marks = this.aiMarks.get(key), marked = new Set(marks?.keys() ?? []);
       if (asked && asked.base.yourWords) {
         this.noteMarks(key, starts, ends);
-        return this.saveAiYourWords(key, asked.base, starts, ends, marked);
+        return this.saveAiYourWords(key, asked.base, starts, ends, marked, letters);
       }
       if (!asked || this.ownTimingMade(key) === "hand" && !marked.size) {
         this.noteMarks(key, starts, ends);
@@ -8233,7 +8371,7 @@ ${JSON.stringify(lines)}` }] }],
       this.noteMarks(key, starts, ends);
       const hand = new Set(old ? old.made === "ai" ? old.hand || [] : old.lines.flatMap((l, i) => l ? [i] : []) : []);
       const keep = (i) => hand.has(i) && !marked.has(i);
-      const picked = mergeAnswer(lines, starts, ends, old ? old.lines : null, !old || old.made === "ai", marked, keep);
+      const picked = mergeAnswer(lines, starts, ends, old ? old.lines : null, !old || old.made === "ai", marked, keep, letters);
       const f = {
         song: asked.song,
         artist: asked.artist,
@@ -8373,14 +8511,16 @@ ${JSON.stringify(lines)}` }] }],
       if (!key || !ok.length) return false;
       const out = [];
       let anyWords = false;
+      const lang = lyricsLang(ok);
       ok.forEach((l, i) => {
         const text = l.text.replace(/\s+/g, " ").trim(), ws = wordsOf(text), next = i + 1 < ok.length ? ok[i + 1].t : null;
         const st = l.starts && l.starts.length === ws.length && l.starts.some((t) => t != null) ? l.starts : null;
         if (st) {
-          const filled = fillLine(withEnds(st, wordEnds(l.ends, ws.length)), l.t, next);
+          const timed2 = withEnds(st, wordEnds(l.ends, ws.length)), filled = fillLine(timed2, l.t, next);
+          const syls = withSyllables(timed2, ws, l.letters, next, lang);
           if (filled) {
             anyWords = true;
-            const words2 = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w }));
+            const words2 = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w, ...syls[j].syl ? { syl: syls[j].syl } : {} }));
             words2[words2.length - 1].text = words2[words2.length - 1].text.trimEnd();
             out.push({ t: words2[0].t, end: words2[words2.length - 1].end, text, words: words2 });
             return;
@@ -8819,7 +8959,9 @@ ${JSON.stringify(lines)}` }] }],
       const key = this.key, c = this.linkCheck, y = key ? this.yourWordsFor(key) : null;
       this.linkCheck = null;
       if (!key || !c || c.key !== key || !y || !y.timed) return false;
-      const f = { song: this.media.title, artist: this.media.artist, length: this.media.duration || c.r.duration || 0, lrclib: c.id, check: textCheck(textLines(c.r)), made: "ai", lines: y.timed };
+      const mine = textLines(this.yourRecord(y.text)).map(wordsOf), theirs = textLines(c.r).map(wordsOf);
+      const lines = y.timed.map((l, i) => l && l.map((w, j) => timeFor(w, mine[i]?.[j] ?? "", theirs[i]?.[j] ?? "")));
+      const f = { song: this.media.title, artist: this.media.artist, length: this.media.duration || c.r.duration || 0, lrclib: c.id, check: textCheck(textLines(c.r)), made: "ai", lines };
       const r = applyTiming(c.r, f);
       if (!r) return false;
       const review = this.store.get("review:" + key);
@@ -8859,13 +9001,13 @@ ${JSON.stringify(lines)}` }] }],
       this.onChange("lyrics");
     }
     // What the AI timed of the person's lyrics: kept with them, and shown when that song is still on.
-    saveAiYourWords(key, base, starts, ends, marked) {
+    saveAiYourWords(key, base, starts, ends, marked, letters) {
       const e = this.yourWordsFor(key), lines = textLines(base);
       if (!e || starts.length !== lines.length || textCheck(textLines(this.yourRecord(e.text))) !== textCheck(lines)) return false;
       const old = e.timed && e.timed.length === lines.length ? e.timed : null;
       const before = e.timed ? JSON.stringify(e.timed) : "";
       const hand = new Set(old ? e.hand || [] : []), keep = (i) => hand.has(i) && !marked.has(i);
-      const timed2 = mergeAnswer(lines, starts, ends, old, true, marked, keep);
+      const timed2 = mergeAnswer(lines, starts, ends, old, true, marked, keep, letters);
       const f = { song: this.media.title, artist: this.media.artist, length: base.duration || 0, lrclib: 0, check: textCheck(lines), made: "ai", lines: timed2 };
       const applied = applyTiming(base, f);
       if (!applied) return false;
@@ -10680,7 +10822,7 @@ ${JSON.stringify(lines)}` }] }],
       let ix = -1;
       for (const it of m.items) {
         ix++;
-        it.show = it.gap ? null : it.words ? it.words : it.est && !e.options.lineByLine ? it.est : null;
+        it.show = it.gap ? null : it.words ? e.options.syllables ? inSyllables(it.words) : it.words : it.est && !e.options.lineByLine ? it.est : null;
         const n = el("div");
         if (it.gap) {
           n.className = "line gap";
