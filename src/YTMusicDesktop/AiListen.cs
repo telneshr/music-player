@@ -59,6 +59,8 @@ sealed class AiListen
         public Kept? Base;
         /// <summary>The model that hears the letters (the person's pick in Settings, see AiTiming.Mms).</summary>
         public string Model = AiTiming.Mms;
+        /// <summary>The characters it listens for beside the Latin letters (see AiTiming.ExtraFor).</summary>
+        public string Extra = "";
     }
 
     sealed class Job
@@ -129,7 +131,7 @@ sealed class AiListen
         }
         // (The song's last seconds may never come: they're needed only as far as they can be heard.)
         needed = needed.Select(w => AiTiming.Hearable(w, length)).ToList();
-        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root), Note = NoteOf(root), Jump = some, Fresh = !auto && !some, Again = again, Model = model });
+        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root), Note = NoteOf(root), Jump = some, Fresh = !auto && !some, Again = again, Model = model, Extra = AiTiming.ExtraFor(model, lines) });
     }
 
     /// <summary>The interface asks for a song's words to be written down (it has no lyrics):
@@ -155,10 +157,12 @@ sealed class AiListen
         // Heard already (asked again): no need to play it again.
         var k = kept;
         if (k != null && (DateTime.Now - k.At > KeptFor || (want.Fresh && k.Video == want.Video))) kept = k = null;
-        // (Heard by the other model: its letters aren't this one's, so the song is heard again.)
-        if (k != null && k.Video == want.Video && k.Voice.Model != want.Model) kept = k = null;
+        // (Heard by the other model, or without some of the lyrics' characters listened for: its letters aren't
+        // the ones needed, so the song is heard again.)
+        bool Fits(AiTiming.Voice v) => v.Model == want.Model && v.Knows(want.Extra);
+        if (k != null && k.Video == want.Video && !Fits(k.Voice)) kept = k = null;
         // (Heard before the app was closed: what it heard is on this PC. Writing words needs the sound.)
-        if (!want.Fresh && (k == null || k.Video != want.Video) && want.Lines != null && Heard.Load(want.Video) is var (voice, heardThen) && voice.Model == want.Model)
+        if (!want.Fresh && (k == null || k.Video != want.Video) && want.Lines != null && Heard.Load(want.Video) is var (voice, heardThen) && Fits(voice))
         {
             kept = k = new Kept(want.Video, voice, heardThen, DateTime.Now);
             var mine = k;
@@ -340,7 +344,7 @@ sealed class AiListen
     {
         var o = old.Voice;
         int T = now.Letters.GetLength(0), V = now.Letters.GetLength(1);
-        if (o.Model != now.Model || o.Separated != now.Separated || o.Letters.GetLength(0) != T || o.Letters.GetLength(1) != V || o.Level.Length != now.Level.Length)
+        if (o.Model != now.Model || o.Extra != now.Extra || o.Separated != now.Separated || o.Letters.GetLength(0) != T || o.Letters.GetLength(1) != V || o.Level.Length != now.Level.Length)
             return (now, heardNow);
         var letters = (float[,])o.Letters.Clone();
         var level = (float[])o.Level.Clone();
@@ -358,7 +362,7 @@ sealed class AiListen
         }
         var heard = old.Heard.ToList();
         foreach (var h in heardNow) AddRange(heard, h);
-        return (new AiTiming.Voice { Samples = samples, Letters = letters, Level = level, Separated = now.Separated, Device = now.Device, Model = now.Model }, heard);
+        return (new AiTiming.Voice { Samples = samples, Letters = letters, Level = level, Separated = now.Separated, Device = now.Device, Model = now.Model, Extra = now.Extra }, heard);
     }
 
     // Hears the song (from the job's sound) or uses what was kept of it, then does what's wanted.
@@ -379,7 +383,7 @@ sealed class AiListen
                 foreach (var (from, to) in j!.Heard)
                     for (long i = (long)(from * j.Rate); i < Math.Min(j.L.Length, (long)(to * j.Rate)); i += 7) { sum += j.L[i] * j.L[i] + j.R[i] * j.R[i]; count += 2; }
                 if (count == 0 || Math.Sqrt(sum / count) < 1e-4) { Say(want.Key, "silent", want.Auto); return; }
-                var voice = AiTiming.Listen(j.L, j.R, j.Rate, true, seconds, model: want.Model);
+                var voice = AiTiming.Listen(j.L, j.R, j.Rate, true, seconds, model: want.Model, extra: want.Extra);
                 j.L = []; j.R = []; // (the sound goes now: only what the AI heard in it is kept)
                 var heardNow = j.Heard.ToList();
                 if (want.Base is { } b && b.Video == want.Video) (voice, heardNow) = Merge(b, voice, heardNow);

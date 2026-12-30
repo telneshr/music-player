@@ -446,8 +446,12 @@ function wireDev(api) {
 // Settings (the app keeps that). Timing the words on this PC: the app listens to the song as it plays,
 // then times them. A song no source has lyrics for: the AI writes its words down (a test), with words
 // to listen for. Timings it made before stay shown either way.
+// (aiHears: the characters Omnilingual hears beside Latin letters, as the app says. MMS hears none.)
+let aiHears = '';
+function wireAiHears(api) { if (api && api.engine.setAiHears) api.engine.setAiHears(settings.aiModel === 'omni' ? aiHears : ''); }
 function wireAi(api) {
   const on = settings.aiDev;
+  wireAiHears(api);
   api.view.onAiTime = on ? (req) => askAi(req, false) : null;
   // (Its timing deleted: a run still going for the song stops, what the AI heard of it goes (so asked
   // again, it listens again), and the automatic timing leaves it.)
@@ -4194,7 +4198,7 @@ $('showTr').addEventListener('change', () => {
   applyLyricsOptions();
 });
 $('aiModel').value = settings.aiModel;
-$('aiModel').addEventListener('change', () => { settings.aiModel = $('aiModel').value; store('aiModel', settings.aiModel); });
+$('aiModel').addEventListener('change', () => { settings.aiModel = $('aiModel').value; store('aiModel', settings.aiModel); wireAiHears(lyricsApi()); });
 $('syllables').checked = settings.syllables;
 $('syllables').addEventListener('change', () => { settings.syllables = $('syllables').checked; store('syllables', settings.syllables); applyLyricsOptions(); });
 $('letterEffect').value = ['pop', 'trail'].includes(settings.letterEffect) ? settings.letterEffect : 'off';
@@ -4771,6 +4775,7 @@ window.chrome.webview.addEventListener('message', (e) => {
     if (api) wireAi(api);
     if (settings.aiDev) aiAutoCheck();
   }
+  else if (m.type === 'aiHears') { aiHears = String(m.omni || ''); wireAiHears(lyricsApi()); }
   else if (m.type === 'drawMode') {
     $('drawMode').value = m.mode;
     $('drawModeNow').textContent = m.mode === 'auto' ? (m.light ? 'On now: a game is running.' : 'Off now: no game is running.') : '';

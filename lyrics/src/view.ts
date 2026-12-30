@@ -5,6 +5,7 @@ import type { Item, Word } from './types.ts';
 import { candidates } from './match.ts';
 import { heldWords } from './held.ts';
 import { inSyllables } from './syllable.ts';
+import { unspaced } from './units.ts';
 import { uploadBody } from './publish.ts';
 import { norm } from './text.ts';
 
@@ -706,8 +707,8 @@ export class LyricsView {
     for (const it of m.items) {
       ix++;
       // (Lyrics timed by line: their words at guessed times, unless they're to show a line at a time.)
-      // (Long words the AI timed by syllable: in their pieces, only here.)
-      it.show = it.gap ? null : it.words ? (e.options.syllables ? inSyllables(it.words) : it.words) : it.est && !e.options.lineByLine ? it.est : null;
+      // (Long words the AI timed by syllable: in their pieces, only here. Chinese and the like always: a "word" there is a whole line.)
+      it.show = it.gap ? null : it.words ? inSyllables(it.words, !e.options.syllables) : it.est && !e.options.lineByLine ? it.est : null;
       const n = el('div');
       if (it.gap) {
         n.className = 'line gap';
@@ -730,9 +731,11 @@ export class LyricsView {
           if (whole && whole.parentNode !== host) whole = null;
           const mm = e.shown(w.text).match(/^(\s*)(.*?)(\s*)$/s)!;
           if (mm[1]) { host.appendChild(document.createTextNode(' ')); whole = null; }
-          // Syllables of one word stay together when the line wraps.
+          // Syllables of one word stay together when the line wraps (not where nothing has spaces: the line would run off the edge).
           const next = it.show[j + 1];
-          if (!whole && !mm[3] && next && !/^\s/.test(next.text)) { whole = el('span', 'wg'); host.appendChild(whole); }
+          const loose = unspaced(w.text) || (!!next && unspaced(next.text));
+          if (loose && whole && unspaced(w.text)) whole = null;
+          if (!whole && !loose && !mm[3] && next && !/^\s/.test(next.text)) { whole = el('span', 'wg'); host.appendChild(whole); }
           // Background vocals (in parentheses) inside the line aren't highlighted: shown as they are, a little
           // quieter. On their own row under it they light up as they're sung, guessed times or not.
           if (mm[2]) {

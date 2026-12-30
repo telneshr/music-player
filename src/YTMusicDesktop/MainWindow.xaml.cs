@@ -1713,7 +1713,17 @@ public partial class MainWindow : Window
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("ai setting save failed " + e.GetType().Name); }
     }
 
-    void SendAiDev() => Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "aiDev", on = AiDev }));
+    void SendAiDev()
+    {
+        Ui.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "aiDev", on = AiDev }));
+        if (!AiDev) return;
+        // Which characters Omnilingual hears beside Latin letters: the AI is offered for lyrics in those.
+        _ = Task.Run(() =>
+        {
+            var json = JsonSerializer.Serialize(new { type = "aiHears", omni = AiLetters.All });
+            Dispatcher.BeginInvoke(() => Ui.CoreWebView2?.PostWebMessageAsJson(json));
+        });
+    }
 
     // ---------- Gemini key: encrypted for this Windows account, and never logged ----------
     string KeyFile => Path.Combine(dataDir, "gemini.key");

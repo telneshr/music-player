@@ -8,6 +8,7 @@
    A word stays one word everywhere (its index, its start and its end): the syllables are kept with it,
    and only the view takes it apart, as it draws the line. */
 import { hasOtherLetters, toLatin } from './latin.ts';
+import { unspaced } from './units.ts';
 import type { Word } from './types.ts';
 
 /** Where a word's later syllables start: the character of the word (without the spaces around it), and when. */
@@ -19,7 +20,7 @@ const SAME_START_S = 0.021; // the letters are the word's as it's placed now (th
 
 const VOWEL = /[aeiouyàáâãäåæăèéêëěìíîïòóôõöőøœùúûüůűýÿąęįıūēāīō]/;
 const VOWEL_SC = /[aeiouáéíóúàèìòùâêîôûȁȅȉȍȕāēīōū]/;
-const LETTER = /\p{L}/u;
+const LETTER = /\p{L}/u, HANGUL = /[가-힣]/;
 // Two consonants that start a syllable together: "ta-ble", "se-stra", "mo-ther".
 const PAIR = /^(?:[bcdfgkptvgh][lr]|[cspt]h|wh|qu|tw)$/;
 const PAIR_SC = /^(?:[bcčćdđfghkpstvzžš][lrvj]|[sšzž][bcčdgkmnpt]|lj|nj|dž|mn)$/;
@@ -31,6 +32,8 @@ const SILENT_INSIDE = /e(?=(?:things?|times?|one|body|where|how|ly|ness|ment|les
 export function syllableStarts(w: string, lang = ''): number[] {
   const s = w.toLowerCase(), n = s.length;
   if (n !== w.length) return [];
+  // Korean: each block of letters is a syllable.
+  if (HANGUL.test(s)) return [...s].flatMap((c, i) => (i > 0 && HANGUL.test(c) && LETTER.test(s.slice(0, i)) ? [i] : []));
   const slavic = lang === 'sc', vowel = slavic ? VOWEL_SC : VOWEL;
   const isV = (i: number) => vowel.test(s[i]) && !(s[i] === 'y' && LETTER.test(s[i + 1] || '') && VOWEL.test(s[i + 1]))
     && !(s[i] === 'u' && s[i - 1] === 'q');
@@ -107,10 +110,12 @@ function fits(text: string, t: number, end: number, syl: SyllableStart[]): boole
   return end - before >= PIECE_MIN_S - 1e-6;
 }
 
-/** A line's words as they're drawn: a word timed by syllable in its pieces, with no space between them. */
-export function inSyllables(ws: Word[]): Word[] {
+/** A line's words as they're drawn: a word timed by syllable in its pieces, with no space between them.
+ *  onlyUnspaced: just the ones in a script written without spaces, where a "word" is a whole line (see units.ts). */
+export function inSyllables(ws: Word[], onlyUnspaced = false): Word[] {
   if (!ws.some((w) => w.syl)) return ws;
   return ws.flatMap((w) => {
+    if (onlyUnspaced && !unspaced(w.text)) return [w];
     const text = w.text.trim(), lead = w.text.length - w.text.trimStart().length;
     if (!w.syl || !w.syl.length || w.end == null || !fits(text, w.t, w.end, w.syl)) return [w];
     const { syl, ...whole } = w, from = [0, ...syl.map(([i]) => lead + i)], ts = [w.t, ...syl.map(([, x]) => x)];

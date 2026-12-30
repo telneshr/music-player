@@ -5070,6 +5070,80 @@ ${exception.mark.snippet}`;
     return { f };
   }
 
+  // src/units.ts
+  var HAN_KANA = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+  var WORDS_JOINED = /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+  var JOINS_BEFORE = /[ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰ-ㇿーｰ\p{M}]/u;
+  var OPENS = /[\p{Ps}\p{Pi}]/u;
+  var SPOKEN = /[\p{L}\p{N}]/u;
+  var unspaced = (text) => HAN_KANA.test(text) || WORDS_JOINED.test(text);
+  var HEARABLE = /[\p{L}\p{M}]/u;
+  var segmenters = /* @__PURE__ */ new Map();
+  function wordsIn(run) {
+    const lang = new RegExp("\\p{Script=Lao}", "u").test(run) ? "lo" : new RegExp("\\p{Script=Khmer}", "u").test(run) ? "km" : new RegExp("\\p{Script=Myanmar}", "u").test(run) ? "my" : "th";
+    if (!segmenters.has(lang)) {
+      try {
+        segmenters.set(lang, new Intl.Segmenter(lang, { granularity: "word" }));
+      } catch {
+        segmenters.set(lang, null);
+      }
+    }
+    const s = segmenters.get(lang);
+    return s ? [...s.segment(run)].map((x) => x.segment) : [run];
+  }
+  function unitsOf(word) {
+    if (!unspaced(word)) return [word];
+    const parts = [];
+    let joined = "";
+    const flush = () => {
+      if (joined) for (const text of wordsIn(joined)) parts.push({ text, kind: "one" });
+      joined = "";
+    };
+    for (const c of word) {
+      const last = parts[parts.length - 1];
+      if (WORDS_JOINED.test(c) || joined && new RegExp("\\p{M}", "u").test(c)) {
+        joined += c;
+        continue;
+      }
+      flush();
+      if (last && last.kind !== "sign" && JOINS_BEFORE.test(c)) {
+        last.text += c;
+        continue;
+      }
+      if (HAN_KANA.test(c)) parts.push({ text: c, kind: "one" });
+      else if (SPOKEN.test(c) || last && last.kind === "run" && /['’\-]/.test(c)) {
+        if (last && last.kind === "run") last.text += c;
+        else parts.push({ text: c, kind: "run" });
+      } else parts.push({ text: c, kind: "sign" });
+    }
+    flush();
+    const out = [];
+    let before = "";
+    parts.forEach((p, i) => {
+      if (p.kind !== "sign") {
+        out.push(before + p.text);
+        before = "";
+        return;
+      }
+      if (parts.slice(i + 1).some((x) => x.kind !== "sign") && (!out.length || before || OPENS.test(p.text))) before += p.text;
+      else if (out.length) out[out.length - 1] += p.text;
+      else before += p.text;
+    });
+    if (before) {
+      if (out.length) out[out.length - 1] += before;
+      else out.push(before);
+    }
+    return out;
+  }
+  function unitStarts(units) {
+    let at = 0;
+    return units.map((u) => {
+      const from = at;
+      at += u.length;
+      return from;
+    });
+  }
+
   // src/syllable.ts
   var WORD_MIN_S = 0.5;
   var PIECE_MIN_S = 0.1;
@@ -5077,12 +5151,14 @@ ${exception.mark.snippet}`;
   var VOWEL = /[aeiouyàáâãäåæăèéêëěìíîïòóôõöőøœùúûüůűýÿąęįıūēāīō]/;
   var VOWEL_SC = /[aeiouáéíóúàèìòùâêîôûȁȅȉȍȕāēīōū]/;
   var LETTER = new RegExp("\\p{L}", "u");
+  var HANGUL = /[가-힣]/;
   var PAIR = /^(?:[bcdfgkptvgh][lr]|[cspt]h|wh|qu|tw)$/;
   var PAIR_SC = /^(?:[bcčćdđfghkpstvzžš][lrvj]|[sšzž][bcčdgkmnpt]|lj|nj|dž|mn)$/;
   var SILENT_INSIDE = /e(?=(?:things?|times?|one|body|where|how|ly|ness|ment|less|ful)$)/;
   function syllableStarts(w, lang = "") {
     const s = w.toLowerCase(), n = s.length;
     if (n !== w.length) return [];
+    if (HANGUL.test(s)) return [...s].flatMap((c, i) => i > 0 && HANGUL.test(c) && LETTER.test(s.slice(0, i)) ? [i] : []);
     const slavic = lang === "sc", vowel = slavic ? VOWEL_SC : VOWEL;
     const isV = (i) => vowel.test(s[i]) && !(s[i] === "y" && LETTER.test(s[i + 1] || "") && VOWEL.test(s[i + 1])) && !(s[i] === "u" && s[i - 1] === "q");
     let last = n;
@@ -5150,9 +5226,10 @@ ${exception.mark.snippet}`;
     }
     return end - before >= PIECE_MIN_S - 1e-6;
   }
-  function inSyllables(ws) {
+  function inSyllables(ws, onlyUnspaced = false) {
     if (!ws.some((w) => w.syl)) return ws;
     return ws.flatMap((w) => {
+      if (onlyUnspaced && !unspaced(w.text)) return [w];
       const text = w.text.trim(), lead = w.text.length - w.text.trimStart().length;
       if (!w.syl || !w.syl.length || w.end == null || !fits(text, w.t, w.end, w.syl)) return [w];
       const { syl, ...whole } = w, from = [0, ...syl.map(([i]) => lead + i)], ts = [w.t, ...syl.map(([, x]) => x)];
@@ -7140,9 +7217,9 @@ ${JSON.stringify(lines)}` }] }],
   var REBROKEN_MAX = 4;
   var REBROKEN_LIKE = 0.7;
   function carryLines(oldLines, oldTimed, newLines) {
-    const wordsIn = (ls, i) => wordsOf(ls[i]).map((text, at) => ({ key: wordKey2(text), line: i, at, text })).filter((w) => w.key);
+    const wordsIn2 = (ls, i) => wordsOf(ls[i]).map((text, at) => ({ key: wordKey2(text), line: i, at, text })).filter((w) => w.key);
     const olds = oldLines.map((_, i) => i).filter((i) => !HEADING.test(oldLines[i])), news = newLines.map((_, i) => i).filter((i) => !HEADING.test(newLines[i]));
-    const ow = olds.map((i) => wordsIn(oldLines, i)), nw = news.map((i) => wordsIn(newLines, i));
+    const ow = olds.map((i) => wordsIn2(oldLines, i)), nw = news.map((i) => wordsIn2(newLines, i));
     const out = newLines.map(() => ({ timed: null, from: -1, to: -1 }));
     const common = (n, o) => {
       const L = Array.from({ length: n.length + 1 }, () => new Array(o.length + 1).fill(0)), pairs = [];
@@ -7228,6 +7305,28 @@ ${JSON.stringify(lines)}` }] }],
     });
     return f.every(Boolean) ? f.map(() => false) : f;
   }
+  var PART_MIN_S = 0.1;
+  function withParts(ws, parts, next) {
+    if (!parts) return ws;
+    return ws.map((w, j) => {
+      const p = parts[j];
+      if (w.t == null || !p || Math.abs(p.t - w.t) > 0.021) return w;
+      const after = ws.slice(j + 1).find((x) => x.t != null)?.t ?? null;
+      const last = p.syl[p.syl.length - 1][1];
+      const end = w.end ?? after ?? Math.max(last + PART_MIN_S, Math.min(next ?? Infinity, last + PART_LAST_S));
+      const syl = p.syl.filter(([, t]) => end - t >= PART_MIN_S - 1e-6);
+      return syl.length ? { t: w.t, end: w.end ?? (after == null ? Math.round(end * 100) / 100 : null), syl } : w;
+    });
+  }
+  var PART_LAST_S = 0.6;
+  var partsKey = (ws) => JSON.stringify((ws || []).map((w) => w.syl || []));
+  function partsMoved(was, now) {
+    const old = JSON.parse(was);
+    return (now || []).some((p, j) => (p ? p.syl : []).some(([at, t]) => {
+      const o = old[j]?.find(([a]) => a === at);
+      return !o || Math.abs(o[1] - t) >= 0.1;
+    }));
+  }
   function withSyllables(ws, words, heard, next, lang) {
     if (!heard) return ws;
     return ws.map((w, j) => {
@@ -7236,14 +7335,14 @@ ${JSON.stringify(lines)}` }] }],
       return syl ? { ...w, syl } : w;
     });
   }
-  function mergeAnswer(lines, starts, ends, old, oldAi, marked, keep, letters) {
+  function mergeAnswer(lines, starts, ends, old, oldAi, marked, keep, letters, parts) {
     const lang = lyricsLang(lines.map((text) => ({ text })));
     const onlyMarked = marked.size > 0 && !!old;
     const fresh = (i) => {
       const st = starts[i], words = wordsOf(lines[i]), n = words.length;
       if (!st || st.length !== n || !st.some((t) => t != null)) return null;
       const next = starts.slice(i + 1).map((l) => (l || []).find((t) => t != null)).find((t) => t != null) ?? null;
-      const ws = withSyllables(withEnds(st, wordEnds(ends ? ends[i] : null, n)), words, letters?.[i], next, lang);
+      const ws = withParts(withSyllables(withEnds(st, wordEnds(ends ? ends[i] : null, n)), words, letters?.[i], next, lang), parts?.[i], next);
       return ws.map((w, j) => {
         const o = old?.[i]?.length === n ? old[i][j] : null;
         return !w.syl && o && o.syl && o.t === w.t && o.end === w.end ? { ...w, syl: o.syl } : w;
@@ -8233,15 +8332,39 @@ ${JSON.stringify(lines)}` }] }],
       const base = this.aiBase(key);
       if (!base) return null;
       const all = toLatin(textLines(base).join(" ")).normalize("NFKD").toLowerCase().replace(/\s+/g, "");
-      if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6) return null;
+      if (!all || (all.match(/[a-z]/g) || []).length < all.length * 0.6 && !this.aiHearsText(textLines(base).join(" "))) return null;
       return base;
+    }
+    // The characters the AI hears as they are, beside Latin letters: the app says, by the model picked in its
+    // settings (MMS none, Omnilingual most of the world's scripts).
+    aiHears = /* @__PURE__ */ new Set();
+    setAiHears(chars) {
+      this.aiHears = new Set(String(chars || ""));
+    }
+    // Most of a text in letters it hears, of any script (signs it doesn't know, like Arabic's vowel marks, don't count).
+    aiHearsText(text) {
+      if (!this.aiHears.size) return false;
+      let all = 0, heard = 0;
+      for (const c of toLatin(text).normalize("NFC").toLowerCase()) {
+        if (/\s/.test(c)) continue;
+        const known = this.aiHears.has(c) || new RegExp("\\p{Script=Latin}", "u").test(c);
+        if (!known && new RegExp("\\p{M}", "u").test(c)) continue;
+        all++;
+        if (known) heard++;
+      }
+      return heard > 0 && heard >= all * 0.6;
+    }
+    // The parts a word goes to the AI in: more than one only where it's written without spaces, in characters the AI hears.
+    aiUnits(word) {
+      return this.aiHears.size && unspaced(word) && [...word].some((c) => HEARABLE.test(c) && this.aiHears.has(c)) ? unitsOf(word) : [word];
     }
     /** What the AI needs to time this song's words: LRCLIB's lines, each with when it starts (as shown, so
      *  in the song's own time; null for lyrics not timed by line: then the AI finds the lines itself, from
      *  the whole song), split into words as a timing numbers them. Null when it mustn't: only over
      *  LRCLIB's lyrics (its word timing is often rough) or a timing the AI made here; never over Unison,
      *  Better Lyrics, lrc.red or AMLL, nor over words timed by hand; and only for words in Latin letters
-     *  (the model knows a to z).
+     *  (the model knows a to z), or in others it hears as they are (see setAiHears; a script written
+     *  without spaces goes character by character, see units.ts).
      *  fixes: lines shown (model.items) the person marked as timed wrong, and what's wrong with each
      *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently.
      *  marking: asked for lines marked (a timing by hand may be, for those lines only). */
@@ -8268,6 +8391,10 @@ ${JSON.stringify(lines)}` }] }],
         }
         const stop = stopOf(i);
         return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words, ...stop != null ? { stop } : {} };
+      });
+      const units = out.map((l) => {
+        const u = l.words.map((w) => this.aiUnits(w));
+        return u.some((x) => x.length > 1) ? u : null;
       });
       if (fixes && fixes.length) {
         const of = this.aiLinesOfItems(), marks = /* @__PURE__ */ new Map();
@@ -8298,6 +8425,11 @@ ${JSON.stringify(lines)}` }] }],
           if (at < 0) {
             fix.forEach((x) => p.line.add(x));
             if (f.start != null) p.start = f.start;
+            continue;
+          }
+          if (units[q2] && units[q2][at].length > 1 && (at === out[q2].words.findIndex((w2) => /[\p{L}\p{N}]/u.test(w2)) || fix.some((x) => x !== "early" && x !== "late"))) {
+            fix.forEach((x) => p.line.add(x));
+            if (f.start != null && at === 0) p.start = f.start;
             continue;
           }
           const had = p.words.find((w2) => w2.at === at);
@@ -8340,10 +8472,87 @@ ${JSON.stringify(lines)}` }] }],
           }
           const bv = bracketVoice(out[q2].words);
           const bracketsOnly = words.length > 0 && !line.size && words.every((w) => bv[w.at]) && bv.some((b, j) => !b && !!out[q2].words[j]);
-          marks.set(q2, { old, ...words.length ? marked : {}, ...bracketsOnly ? { brackets: bv } : {} });
+          marks.set(q2, { old, ...words.length ? marked : {}, ...bracketsOnly ? { brackets: bv } : {}, ...units[q2] ? { parts: partsKey(it.words) } : {} });
         }
       }
+      if (units.some(Boolean)) {
+        const starts = units.map((u) => u ? u.map(unitStarts) : null);
+        this.aiAsked.get(key).units = starts;
+        units.forEach((u, q2) => {
+          if (!u) return;
+          const l = out[q2], first = u.map((_, j) => u.slice(0, j).reduce((n, x) => n + x.length, 0));
+          const shownAs = l.shown ? this.partsShown(l.shown, l.shownEnd || [], starts[q2], this.model.items[this.aiLinesOfItems().indexOf(q2)]) : null;
+          out[q2] = {
+            ...l,
+            words: u.flat(),
+            ...l.word != null ? { word: first[l.word] } : {},
+            ...l.wordFixes ? { wordFixes: l.wordFixes.map((w) => ({ ...w, word: first[w.word] })) } : {},
+            ...shownAs || {}
+          };
+        });
+      }
       return { key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0, lines: out };
+    }
+    // Where a line's words were shown, for the parts of them the AI is asked for (null where not known).
+    partsShown(shown, ends, starts, it) {
+      const s = [], e = [];
+      starts.forEach((ats, j) => {
+        const syl = shown[j] == null || ats.length < 2 ? void 0 : it?.words?.find((w) => w.syl && Math.abs(w.t - shown[j]) < 0.011)?.syl;
+        const from = ats.map((at, k) => k === 0 ? shown[j] : syl?.find(([c]) => c === at)?.[1] ?? null);
+        from.forEach((t, k) => {
+          s.push(t == null ? null : Math.round(t * 100) / 100);
+          const next = from.slice(k + 1).find((x) => x != null) ?? ends[j] ?? null;
+          e.push(t != null && next != null && next > t ? Math.round(next * 100) / 100 : null);
+        });
+      });
+      return { shown: s, shownEnd: e };
+    }
+    // The AI's answer for words sent in parts (see units.ts), as the lyrics' words again: from where the first
+    // part heard starts to where the last ends, with where the others start.
+    foldParts(key, starts, ends, letters) {
+      const units = this.aiAsked.get(key)?.units;
+      if (!units) return { starts, ends, letters, parts: null };
+      const parts = starts.map(() => null);
+      const st = starts.slice(), en = ends ? ends.slice() : null, le = letters ? letters.slice() : letters;
+      units.forEach((u, i) => {
+        const s = starts[i], e = ends ? ends[i] : null;
+        if (!u || !s) return;
+        if (s.length !== u.reduce((n, x) => n + x.length, 0)) {
+          st[i] = null;
+          return;
+        }
+        const words = [], wordEnd = [], own = [], syls = [];
+        let p = 0;
+        for (const ats of u) {
+          const t = s.slice(p, p + ats.length), first = t.findIndex((x) => x != null);
+          let last = t.length - 1;
+          while (last >= 0 && t[last] == null) last--;
+          const t0 = first < 0 ? null : t[first];
+          words.push(t0);
+          wordEnd.push(last >= 0 && Array.isArray(e) ? e[p + last] ?? null : null);
+          own.push(ats.length === 1 && letters?.[i] ? letters[i][p] ?? null : null);
+          const syl = [];
+          let before = t0 ?? 0;
+          for (let k = first + 1; first >= 0 && k <= last; k++) {
+            const x = t[k];
+            if (x == null || x - before < PART_MIN_S - 1e-6) continue;
+            syl.push([ats[k], x]);
+            before = x;
+          }
+          syls.push(t0 != null && syl.length ? { t: t0, syl } : null);
+          p += ats.length;
+        }
+        st[i] = words;
+        if (en) en[i] = wordEnd;
+        if (le) le[i] = own;
+        parts[i] = syls;
+      });
+      const reps = this.aiAsked.get(key)?.reps;
+      if (reps) reps.forEach((n, i) => {
+        const p = parts[i];
+        if (n > 1 && p) parts[i] = p.slice(0, p.length / n);
+      });
+      return { starts: st, ends: en, letters: le, parts };
     }
     // The AI's answer as the lyrics' lines have it: a line sent several times over (marked x4) gets its
     // words from the first time, and its mark starts with the second, lasting until the last ends: the
@@ -8394,21 +8603,22 @@ ${JSON.stringify(lines)}` }] }],
       if (kept) this.store.remove(this.aiOffKey(key));
       return kept;
     }
-    keepAiTiming(key, starts0, ends0, letters) {
+    keepAiTiming(key, starts0, ends0, letters0) {
       const asked = this.aiAsked.get(key);
-      const { starts, ends } = this.foldRepeats(key, starts0, ends0);
+      const whole = this.foldParts(key, starts0, ends0, letters0), { letters, parts } = whole;
+      const { starts, ends } = this.foldRepeats(key, whole.starts, whole.ends);
       const marks = this.aiMarks.get(key), marked = new Set(marks?.keys() ?? []);
       if (asked && asked.base.yourWords) {
-        this.noteMarks(key, starts, ends);
-        return this.saveAiYourWords(key, asked.base, starts, ends, marked, letters);
+        this.noteMarks(key, starts, ends, parts);
+        return this.saveAiYourWords(key, asked.base, starts, ends, marked, letters, parts);
       }
       if (!asked || this.ownTimingMade(key) === "hand" && !marked.size) {
-        this.noteMarks(key, starts, ends);
+        this.noteMarks(key, starts, ends, parts);
         return false;
       }
       const { base } = asked, lines = textLines(base);
       if (starts.length !== lines.length) {
-        this.noteMarks(key, starts, ends);
+        this.noteMarks(key, starts, ends, parts);
         return false;
       }
       const e = this.store.get(this.timingKey(key)), before = e ? parseTiming(e.file) : null;
@@ -8425,10 +8635,10 @@ ${JSON.stringify(lines)}` }] }],
         }
         if (ends) ends[q2] = ws;
       }
-      this.noteMarks(key, starts, ends);
+      this.noteMarks(key, starts, ends, parts);
       const hand = new Set(old ? old.made === "ai" ? old.hand || [] : old.lines.flatMap((l, i) => l ? [i] : []) : []);
       const keep = (i) => hand.has(i) && !marked.has(i);
-      const picked = mergeAnswer(lines, starts, ends, old ? old.lines : null, !old || old.made === "ai", marked, keep, letters);
+      const picked = mergeAnswer(lines, starts, ends, old ? old.lines : null, !old || old.made === "ai", marked, keep, letters, parts);
       const f = {
         song: asked.song,
         artist: asked.artist,
@@ -8462,14 +8672,14 @@ ${JSON.stringify(lines)}` }] }],
     }
     // How many of the lines marked as timed wrong the AI's new answer changed (a word moved 0.1 s or more;
     // a word marked: it starts or ends 0.1 s or more from where it did).
-    noteMarks(key, starts, ends) {
+    noteMarks(key, starts, ends, parts) {
       const marks = this.aiMarks.get(key);
       if (!marks) return;
       this.aiMarks.delete(key);
       let changed = 0;
-      for (const [q2, { old, words, line }] of marks) {
+      for (const [q2, { old, words, line, parts: was }] of marks) {
         const now = starts[q2];
-        const lineMoved = !!now && now.some((t, i) => t != null && (old[i] == null || Math.abs(t - old[i]) >= 0.1));
+        const lineMoved = !!now && (now.some((t, i) => t != null && (old[i] == null || Math.abs(t - old[i]) >= 0.1)) || was != null && partsMoved(was, parts?.[q2]));
         if (words && words.length) {
           const e = ends ? ends[q2] : null;
           const moved = words.some((word) => {
@@ -9120,13 +9330,13 @@ ${JSON.stringify(lines)}` }] }],
       this.onChange("lyrics");
     }
     // What the AI timed of the person's lyrics: kept with them, and shown when that song is still on.
-    saveAiYourWords(key, base, starts, ends, marked, letters) {
+    saveAiYourWords(key, base, starts, ends, marked, letters, parts) {
       const e = this.yourWordsFor(key), lines = textLines(base);
       if (!e || starts.length !== lines.length || textCheck(textLines(this.yourRecord(e.text))) !== textCheck(lines)) return false;
       const old = e.timed && e.timed.length === lines.length ? e.timed : null;
       const before = e.timed ? JSON.stringify(e.timed) : "";
       const hand = new Set(old ? e.hand || [] : []), keep = (i) => hand.has(i) && !marked.has(i);
-      const timed2 = mergeAnswer(lines, starts, ends, old, true, marked, keep, letters);
+      const timed2 = mergeAnswer(lines, starts, ends, old, true, marked, keep, letters, parts);
       const f = { song: this.media.title, artist: this.media.artist, length: base.duration || 0, lrclib: 0, check: textCheck(lines), made: "ai", lines: timed2 };
       const applied = applyTiming(base, f);
       if (!applied) return false;
@@ -10941,7 +11151,7 @@ ${JSON.stringify(lines)}` }] }],
       let ix = -1;
       for (const it of m.items) {
         ix++;
-        it.show = it.gap ? null : it.words ? e.options.syllables ? inSyllables(it.words) : it.words : it.est && !e.options.lineByLine ? it.est : null;
+        it.show = it.gap ? null : it.words ? inSyllables(it.words, !e.options.syllables) : it.est && !e.options.lineByLine ? it.est : null;
         const n = el("div");
         if (it.gap) {
           n.className = "line gap";
@@ -10966,7 +11176,9 @@ ${JSON.stringify(lines)}` }] }],
               whole = null;
             }
             const next = it.show[j + 1];
-            if (!whole && !mm[3] && next && !/^\s/.test(next.text)) {
+            const loose = unspaced(w.text) || !!next && unspaced(next.text);
+            if (loose && whole && unspaced(w.text)) whole = null;
+            if (!whole && !loose && !mm[3] && next && !/^\s/.test(next.text)) {
               whole = el("span", "wg");
               host.appendChild(whole);
             }
