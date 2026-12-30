@@ -266,8 +266,8 @@
     'Times LRCLIB lyrics on this PC after a song finishes, waiting while a game runs. The sound stays in memory and is never saved.':
       'Usklađuje LRCLIB tekstove na ovom računalu nakon što pjesma završi, uz čekanje dok traje igra. Zvuk ostaje u memoriji i nikad se ne sprema.',
     'Model that hears the words': 'Model koji čuje riječi',
-    'MMS is quicker but turns letters like č or ü into c or u. Omnilingual is bigger and slower, and keeps them. Songs timed by one are timed again for the other.':
-      'MMS je brži, ali slova poput č ili ü pretvara u c ili u. Omnilingual je veći i sporiji, a zadržava ih. Pjesme usklađene jednim modelom ponovno se usklađuju drugim.',
+    'MMS is quicker but turns letters like č or ü into c or u. Omnilingual is bigger and slower, keeps them, and can also time Chinese, Japanese, Korean, Arabic and more. Songs timed by one are timed again for the other.':
+      'MMS je brži, ali slova poput č ili ü pretvara u c ili u. Omnilingual je veći i sporiji, zadržava ih, a može uskladiti i kineski, japanski, korejski, arapski i druge. Pjesme usklađene jednim modelom ponovno se usklađuju drugim.',
     'MMS (quicker)': 'MMS (brži)',
     'Omnilingual (bigger)': 'Omnilingual (veći)',
     'Long words by syllable': 'Duge riječi po slogovima',

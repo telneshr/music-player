@@ -2,6 +2,7 @@
    that its answer is kept without a word more in the line. All lines are made up. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { unitsOf } from '../src/units.ts';
 import { inSyllables, syllableStarts } from '../src/syllable.ts';
 import { applyTiming, parseTiming, textCheck, textLines, withoutSyllables, wordsOf } from '../src/owntiming.ts';
@@ -118,4 +119,17 @@ test('a Korean word goes by its blocks when it is drawn out, and Arabic is never
   assert.deepEqual(syllableStarts('사랑해'), [1, 2]);
   assert.deepEqual(syllableStarts('(사랑해)'), [2, 3]);
   assert.deepEqual(syllableStarts('مرحبا'), []);
+});
+
+test('the list of characters the app ships: no Latin, Cyrillic or Greek among them, and enough for the scripts it says', async () => {
+  const { letters, latin } = JSON.parse(readFileSync(new URL('../../src/YTMusicDesktop/omni-letters.json', import.meta.url), 'utf8')) as { letters: Record<string, number>; latin: Record<string, number> };
+  const all = Object.keys(letters), ids = [...Object.values(letters), ...Object.values(latin)];
+  assert.equal(Object.keys(latin).length, 26);
+  assert.ok(all.every((c) => c.length === 1 && /^[\p{L}\p{M}]$/u.test(c) && !/[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]/u.test(c)));
+  assert.ok(new Set(ids).size === ids.length && ids.every((i) => i >= 4 && i < 10288));
+  for (const l of ['纸船漂在河上', '紙船漂在河上', '紙の船が川をゆく', 'カミノフネ', '종이배가 간다', 'قارب من ورق', 'סירת נייר', 'कागज़ की नाव', 'เรือกระดาษ', 'কাগজের নৌকা', 'காகித படகு', 'ქაღალდის ნავი', 'Թղթե նավակ']) {
+    const e = await on([l], all.join(''));
+    assert.equal(e.aiCanTime(), true, l);
+    assert.equal(e.aiRequest()!.lines[0].words.join('').replace(/\s/g, ''), l.replace(/\s/g, ''));
+  }
 });
