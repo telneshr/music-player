@@ -82,10 +82,12 @@ export function kanaWords(run: string): string[] {
   if (!words) return [run];
   const out: string[] = [];
   const all = [...words.segment(run)].map((s) => s.segment);
+  // (がい|ない is が いない.)
+  all.forEach((s, i) => { if (/^[がはも]い$/.test(s) && /^(?:な[いくか]|ま[すせ])/.test(all[i + 1] || '')) { all[i] = s[0]; all[i + 1] = 'い' + all[i + 1]; } });
   for (const [i, segment] of all.entries()) {
     const last = out[out.length - 1];
-    // (をした, がない, はない: a word of its own after a particle. ように, ような: too.)
-    if ((segment.length > 1 && /^[をがはもとへ]$/.test(last || '')) || (segment === 'よう' && /^(?:に|な|だ|で|の)/.test(all[i + 1] || ''))) out.push(segment);
+    // (をした, がない, にいた: a word of its own after a particle. ように, ような: too.)
+    if (((segment.length > 1 || segment === 'い') && /^[をがはもとへに]$/.test(last || '')) || (segment === 'よう' && /^(?:に|な|だ|で|の)/.test(all[i + 1] || ''))) out.push(segment);
     else if (last && (/[っッ]$/.test(last) || (segment === 'で' && /ない$/.test(last)) || ENDINGS.test(segment) || /^[ーっッぁぃぅぇぉゃゅょァィゥェォャュョ]/.test(segment))) out[out.length - 1] += segment;
     else out.push(segment);
   }

@@ -225,6 +225,10 @@ test('a reading sent for a whole line in syllables is laid along it, and written
   assert.equal(said('教えてくれた', 'o shi e te ku re ta'), 'oshi|e|te| ku|re|ta');
   assert.equal(said('帰るように', 'ka e ru yo u ni'), 'kae|ru| yo|u| ni');
   assert.equal(said('恋をした', 'koi o shita'), 'koi| o| shi|ta');
+  assert.equal(said('君がいない', 'ki mi ga i na i'), 'kimi| ga| i|na|i');
+  assert.equal(said('言えずにいた', 'i e zu ni i ta'), 'i|e|zu| ni| i|ta');
+  assert.equal(latinOf(readLine('きみがいない', 'ja', all)!), 'kimi ga inai');
+  assert.equal(latinOf(readLine('ここにいた', 'ja', all)!), 'koko ni ita');
   assert.equal(said('東京、Baby！', 'tōkyō Baby!'), 'toukyou|,| Baby|!'.replace(',| ', ', |'));
   assert.equal(said('3人で行った', 'san nin de itta'), 'sannin| de| i|tta');
   assert.equal(said('ありがとう', 'arigato'), 'a|ri|ga|to|u');

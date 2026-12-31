@@ -84,7 +84,9 @@ sealed class JapaneseDictionary(string dataDir, Action<string> log)
             // (A download that stalls is given up on.)
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(stop);
             wait.CancelAfter(TimeSpan.FromSeconds(30));
-            var n = await from.ReadAsync(buffer, wait.Token);
+            int n;
+            try { n = await from.ReadAsync(buffer, wait.Token); }
+            catch (IOException e) { throw new HttpRequestException("cut off", e); } // (the connection's, not the disk's)
             if (n == 0) break;
             if ((done += n) > Size) throw new InvalidDataException();
             await to.WriteAsync(buffer.AsMemory(0, n), stop);

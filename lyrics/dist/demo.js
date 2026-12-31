@@ -749,9 +749,15 @@
     if (!words) return [run];
     const out = [];
     const all = [...words.segment(run)].map((s) => s.segment);
+    all.forEach((s, i) => {
+      if (/^[がはも]い$/.test(s) && /^(?:な[いくか]|ま[すせ])/.test(all[i + 1] || "")) {
+        all[i] = s[0];
+        all[i + 1] = "い" + all[i + 1];
+      }
+    });
     for (const [i, segment] of all.entries()) {
       const last = out[out.length - 1];
-      if (segment.length > 1 && /^[をがはもとへ]$/.test(last || "") || segment === "よう" && /^(?:に|な|だ|で|の)/.test(all[i + 1] || "")) out.push(segment);
+      if ((segment.length > 1 || segment === "い") && /^[をがはもとへに]$/.test(last || "") || segment === "よう" && /^(?:に|な|だ|で|の)/.test(all[i + 1] || "")) out.push(segment);
       else if (last && (/[っッ]$/.test(last) || segment === "で" && /ない$/.test(last) || ENDINGS.test(segment) || /^[ーっッぁぃぅぇぉゃゅょァィゥェォャュョ]/.test(segment))) out[out.length - 1] += segment;
       else out.push(segment);
     }

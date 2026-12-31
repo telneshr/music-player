@@ -49,6 +49,8 @@ try
     Check(await Make(good[..^1], good, saysLength: false).Get(_ => { }, default) == "odd", "cut short");
     Check(await Make(good, good, HttpStatusCode.Redirect).Get(_ => { }, default) == "net", "sent on to another address");
     Check(await Make(good, good, HttpStatusCode.NotFound).Get(_ => { }, default) == "net", "not there any more");
+    var cut = new JapaneseDictionary(home, _ => { }) { Url = "https://example.test/file.tgz", Size = good.Length, Sha256 = "", Handler = () => new Answers(good, HttpStatusCode.OK, true, good.Length / 2) };
+    Check(await cut.Get(_ => { }, default) == "net", "the connection lost half way");
     Check(await Make(good, url: "http://example.test/file.tgz").Get(_ => { }, default) == "net", "only over https");
     Check(await Make(Archive(MiniDictionary.Files().Where(f => f.Name != "package/NOTICE.md"))).Get(_ => { }, default) == "odd", "without its notice");
     using (var stop = new CancellationTokenSource()) Check(await Make(good).Get(_ => stop.Cancel(), stop.Token) == "stopped", "stopped by the person");
@@ -94,13 +96,18 @@ static byte[] Archive(IEnumerable<(string Name, byte[] Bytes)> files)
     return to.ToArray();
 }
 
-sealed class Answers(byte[] sent, HttpStatusCode code, bool saysLength) : HttpMessageHandler
+sealed class Answers(byte[] sent, HttpStatusCode code, bool saysLength, int breaksAt = int.MaxValue) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
     {
-        var body = new StreamContent(new MemoryStream(sent));
+        var body = new StreamContent(breaksAt < sent.Length ? new Breaking(sent, breaksAt) : new MemoryStream(sent));
         body.Headers.ContentLength = saysLength ? sent.Length : null;
         return Task.FromResult(new HttpResponseMessage(code) { Content = saysLength ? body : new Unsaid(sent) });
+    }
+    sealed class Breaking(byte[] sent, int at) : MemoryStream(sent)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> to, CancellationToken stop = default) =>
+            Position >= at ? throw new IOException("reset") : base.ReadAsync(to[..Math.Min(to.Length, at - (int)Position)], stop);
     }
     sealed class Unsaid(byte[] sent) : HttpContent
     {

@@ -454,7 +454,7 @@ let aiHears = '';
 function wireAiHears(api) { if (api && api.engine.setAiHears) api.engine.setAiHears(settings.aiModel === 'omni' ? aiHears : ''); }
 // What the Latin letters need from the app: simplified forms of Chinese characters, and the offline dictionary for
 // Japanese, once it's downloaded in Settings. (Its answers come back by number.)
-let latinPairs = '', jaDict = { state: 'none', part: 0, size: 0, why: null }, jaAsked = 0, jaWired = null, jaWiredTo = null;
+let latinPairs = '', jaDict = { state: 'none', part: 0, size: 0, why: null }, jaAsked = 0, latinWiredTo = null, pairsWired = '', jaWired = false;
 const jaWaiting = new Map();
 const readJapanese = (lines) => new Promise((done) => {
   const ask = ++jaAsked;
@@ -464,11 +464,11 @@ const readJapanese = (lines) => new Promise((done) => {
 });
 function wireLatin(api) {
   if (!api || !api.engine.useJapaneseDictionary) return;
-  if (latinPairs) api.engine.setSimplified(latinPairs);
+  // (Only what changed: each redraws the lyrics, and the dictionary's download says how far it is many times.)
+  if (api !== latinWiredTo) { latinWiredTo = api; pairsWired = ''; jaWired = false; }
+  if (latinPairs !== pairsWired) { pairsWired = latinPairs; api.engine.setSimplified(latinPairs); }
   const have = jaDict.state === 'have';
-  if (have === jaWired && api === jaWiredTo) return;
-  jaWired = have; jaWiredTo = api;
-  api.engine.useJapaneseDictionary(have ? readJapanese : null);
+  if (have !== jaWired) { jaWired = have; api.engine.useJapaneseDictionary(have ? readJapanese : null); }
 }
 const JA_DICT_SAYS = {
   net: 'The download didn’t finish. Check your internet connection, then try again.',
