@@ -594,7 +594,9 @@ public static class AiTiming
 
     // When each character of a line's words was heard: the first moment the path is on its letter. One the
     // model hardly heard there (never LetterSure likely while the path is on it) is left out, but for the
-    // word's first, which is where the word starts.
+    // word's first, which is where the word starts. (A character that is a whole syllable is kept however
+    // unsure: it's one of thousands, so the model is seldom sure of it, and it was in the right place all the
+    // same. Three Korean songs people timed, 2026-12-31: 63% to 85% of syllables within 0.1 s.)
     const float LetterSure = 0.05f;
     static double?[]?[] LettersAt(float[,] em, int f0, int[] path, List<int> tok, int P, int L, List<int> owner, List<int> chars, string[] words)
     {
@@ -612,8 +614,9 @@ public static class AiTiming
         {
             int w = owner[i];
             bool first = res[w] == null;
-            res[w] ??= new double?[words[w].Normalize(NormalizationForm.FormC).Length];
-            if (at[i] < 0 || chars[i] >= res[w]!.Length || !first && MathF.Exp(best[i]) < LetterSure) continue;
+            var word = words[w].Normalize(NormalizationForm.FormC);
+            res[w] ??= new double?[word.Length];
+            if (at[i] < 0 || chars[i] >= res[w]!.Length || !first && !AiLetters.Syllable(word[chars[i]]) && MathF.Exp(best[i]) < LetterSure) continue;
             res[w]![chars[i]] ??= Math.Round(at[i] / (double)Fps, 2);
         }
         return res;
