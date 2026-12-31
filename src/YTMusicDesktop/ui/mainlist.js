@@ -294,14 +294,16 @@ else window.MainList = (() => {
 
   // From a Spotify playlist. When Spotify doesn't start it there, or doesn't answer, the song plays as before.
   const ANSWER_MS = 25000; // (as long as Spotify's page takes at most: app.js, onSpotifyFound)
-  let waiting = null, sending = false;
+  let waiting = null, sending = false, there = null;
+  // The song itself on Spotify, as the playlist kept here has it: { album, track, title, dur }, or null.
+  const placeOf = (playlist, track) => { const s = track && (spotify.get(playlist)?.songs || []).find((x) => x.id === track); return s && s.albumId ? { album: s.albumId, track, title: s.title, dur: s.dur } : null; };
   function playSpotify(playlist, track, at, name, title, again) {
     dropSpotifyAsk();
     Mixes.onPlayAsked();
     drop();
-    waiting = { playlist, name, title, again, timer: setTimeout(() => fallBack('noAnswer'), ANSWER_MS) };
+    waiting = { playlist, track, name, title, again, timer: setTimeout(() => fallBack('noAnswer'), ANSWER_MS) };
     sending = true;
-    try { send('spotifyPlayList', 0, JSON.stringify({ playlist, track, at })); } finally { sending = false; }
+    try { send('spotifyPlayList', 0, JSON.stringify({ playlist, track, at, quick: true })); } finally { sending = false; }
   }
   function drop() { if (waiting) clearTimeout(waiting.timer); waiting = null; }
   // (Not tried there a second time when nothing sounded, only slower: it plays from YouTube Music.)
@@ -313,8 +315,11 @@ else window.MainList = (() => {
     if (state.source === 'spotify' && state.playing && coreTitle(state.title || '') === coreTitle(w.title)) return;
     SpotifyRest.failed(why);
     send('uiProblem', 0, `spotify did not start a song from its playlist: ${why || 'no'}`);
-    asIs(w.again);
-    if (SpotifyRest.on) toast(SpotifyRest.SAYS); else toast(w.name ? `Couldn't start it from ${w.name}` : 'Couldn\'t start it from its playlist');
+    // (Only its row wasn't found: the song is still played there, by its own place. app.js: spotifyFirst)
+    there = why === 'notFound' ? placeOf(w.playlist, w.track) : null;
+    try { asIs(w.again); } finally { there = null; }
+    if (spotifyAsk && spotifyAsk.playing) toast(w.name ? `Couldn't start it from ${w.name}. Trying the song by itself…` : 'Couldn\'t start it from its playlist. Trying the song by itself…');
+    else if (SpotifyRest.on) toast(SpotifyRest.SAYS); else toast(w.name ? `Couldn't start it from ${w.name}` : 'Couldn\'t start it from its playlist');
   }
   /** Spotify's answer: true when it was about a song started here. */
   function onPlayed(m) {
@@ -472,5 +477,5 @@ else window.MainList = (() => {
   const keptSpotify = async () => { await loaded; return [...spotify.values()]; };
   /** The songs of one of them, or null. */
   const songsKept = async (id) => { await loaded; const l = spotify.get(id); return l ? l.songs : null; };
-  return { takesItem, takesSpotify, single, fromSearch, asIs, onPlayed, onSend, keep, countsKept, keptSpotify, songsKept, showSetting, get choice() { return choice; } };
+  return { takesItem, takesSpotify, single, fromSearch, asIs, onPlayed, onSend, keep, countsKept, get there() { return there; }, keptSpotify, songsKept, showSetting, get choice() { return choice; } };
 })();

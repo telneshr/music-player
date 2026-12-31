@@ -476,7 +476,7 @@
   const playTrack = async (c) => {
     const turn = ++playTurn, finds = playFinds, still = () => turn === playTurn && finds === playFinds;
     let radioWhy = '';
-    const reply = (ok, why, track, radio) => { if (still()) post({ type: 'played', ok, why: why || '', track: track || '', ...(c.radio ? { radio: radio || '', radioWhy } : {}) }); };
+    const reply = (ok, why, track, radio) => { if (still()) post({ type: 'played', ok, why: why || '', track: track || '', ...(why === 'notStarted' ? { saw } : {}), ...(c.radio ? { radio: radio || '', radioWhy } : {}) }); };
     if (otherDevice()) return reply(false, 'elsewhere');
     // A single song clicked: from its own radio, so songs like it come next. Whatever goes wrong there, its album has it.
     if (c.radio) {
@@ -499,17 +499,18 @@
     // (Playing already, as when it's clicked twice: its button says pause. It starts over. Without this it
     // counted as a song that can't be played, and YouTube Music took over, 2026-12-23.)
     if (playsHere() && pauseOn(hit)) { seekHere(0); return reply(true, '', hit.id); }
-    const why = await startRow(hit, still);
+    const why = await startRow(hit, still, radioWhy === 'notStarted');
     if (why !== null) reply(!why, why, hit.id);
   };
   // (While a song is being started its own answer says how it went, and the app plays it from YouTube Music on that: told
   // by watchStuck as well, it began twice there and ended a mixed playlist. 2026-12-24)
+  let saw = ''; // what the page showed when a song didn't start, told along with that (no names)
   let starting = 0, gaveUp = -1e9, droppedAt = -1e9, hushTill = -1e9;
   // Presses a row's own Play and waits to hear the song: '' once it plays, else why not (null: another ask came).
-  const startRow = async (hit, still) => {
+  const startRow = async (hit, still, brief) => {
     starting++;
     try {
-      const why = await pressRow(hit, still);
+      const why = await pressRow(hit, still, brief);
       if (why === 'notStarted') gaveUp = performance.now();
       return why;
     } finally { starting--; }
@@ -519,28 +520,41 @@
   const dropStart = () => {
     playTurn++;
     droppedAt = performance.now();
-    if (starting) hushTill = droppedAt + 8000;
+    // (Given up a moment ago, it can still come too.)
+    if (starting || droppedAt - gaveUp < 10000) hushTill = droppedAt + 8000;
   };
   const askedAgain = () => { droppedAt = hushTill = -1e9; };
   const hushed = () => performance.now() < hushTill;
   const hush = () => { if (hushed() && playsHere()) commands.pause(); };
-  const pressRow = async (hit, still) => {
+  // `brief`: its radio's row was pressed twice for nothing just now, so its album's isn't waited for as long.
+  const pressRow = async (hit, still, brief) => {
     const button = (what) => [...hit.r.querySelectorAll('button')].find((b) => what.test(b.getAttribute('aria-label') || ''));
     const play = button(/^play\b/i);
     if (!play || hit.r.getAttribute('aria-disabled') === 'true') return 'unavailable';
     if (otherDevice()) return 'elsewhere';
     play.click();
-    for (let i = 0; i < 44 && still(); i++) {
+    // (Did Spotify take it? Then its row or its bar says so, and it's given its time to load.)
+    const took = () => pauseOn(hit) || playsElsewhere();
+    let claimed = '', again = false, most = brief ? 20 : 44;
+    saw = '';
+    for (let i = 0; i < most && still(); i++) {
       await wait(250);
       const m = navigator.mediaSession.metadata;
       if (playsHere() && m && core(m.title) === core(hit.t)) return '';
+      if (took()) most = 44;
       // Nothing after 3 s: Spotify may be sending the play to a player that's gone. This page takes it back.
-      if (i === 11 && !playsHere() && !playsElsewhere() && await claimHere() && still()) {
-        const again = button(/^play\b/i);
-        if (again && hit.r.isConnected) again.click();
+      if (i === 11 && !brief && !playsHere() && !playsElsewhere()) {
+        claimed = await claimHere() ? 'yes' : 'no';
+        // (Pressed once more either way, while its button still says play and nothing plays anywhere.)
+        const more = button(/^play\b/i);
+        if (more && hit.r.isConnected && still() && !playsHere() && !playsElsewhere() && !otherDevice()) { more.click(); again = true; }
+        // (And when Spotify shows nothing of it then either, 5 s more are enough.)
+        most = 32;
       }
     }
     if (!still()) return null;
+    const m = navigator.mediaSession.metadata;
+    saw = `row=${!hit.r.isConnected ? 'gone' : pauseOn(hit) ? 'pause' : 'play'} bar=${playsElsewhere() ? 'pause' : 'play'} name=${m && core(m.title) === core(hit.t) ? 'same' : 'other'} sound=${playsHere() ? 'yes' : 'no'} claimed=${claimed || 'untried'} again=${again ? 'yes' : 'no'}`;
     // (Heard, under a name that isn't the row's: the row itself says it's the one playing.)
     return playsHere() && pauseOn(hit) ? '' : 'notStarted';
   };
@@ -565,8 +579,9 @@
     await until(() => { const h = hit(); return !still() || (!!h && h.off < 3); }, 2000);
     if (hit() || !still()) return hit();
     // ...and, when the playlist has changed since, through all of it.
-    box.scrollTop = 0;
-    for (let i = 0; i < 400 && still(); i++) {
+    // (`quick`: a song clicked by itself, which can be played without its playlist too: from a little above, and not for long.)
+    box.scrollTop = c.quick ? Math.max(0, top + (c.at - 60) * high) : 0;
+    for (let i = 0; i < (c.quick ? 16 : 400) && still(); i++) {
       await wait(250);
       if (hit()) return hit();
       const was = box.scrollTop;
@@ -588,7 +603,7 @@
   let listBusy = 0; // (reading the playlist waits while a song is looked for in it: plRead)
   const playList = async (c) => {
     const turn = ++playTurn, still = () => turn === playTurn;
-    const reply = (ok, why) => { if (still()) post({ type: 'played', list: c.playlist, ok, why: why || '', track: c.track }); };
+    const reply = (ok, why) => { if (still()) post({ type: 'played', list: c.playlist, ok, why: why || '', track: c.track, ...(why === 'notStarted' ? { saw } : {}) }); };
     if (c.playlist.startsWith('37i9dQZF1EYkqdzj')) return reply(false, 'notFound');
     if (otherDevice()) return reply(false, 'elsewhere');
     listBusy++;
@@ -1325,7 +1340,7 @@
       return;
     }
     if (c && c.cmd === 'playList' && /^[A-Za-z0-9]{22}$/.test(c.playlist || '') && /^[A-Za-z0-9]{22}$/.test(c.track || '')) {
-      playList({ playlist: c.playlist, track: c.track, at: Math.max(0, Math.floor(Number(c.at) || 0)), shuffle: c.shuffle })
+      playList({ playlist: c.playlist, track: c.track, at: Math.max(0, Math.floor(Number(c.at) || 0)), shuffle: c.shuffle, quick: c.quick === true })
         .catch(() => post({ type: 'played', list: c.playlist, ok: false, why: 'notStarted', track: '' }));
       return;
     }

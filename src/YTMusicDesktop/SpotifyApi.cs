@@ -448,13 +448,18 @@ public partial class MainWindow
     // Spotify's page draws only the rows in view, and folds its library up when it's narrow. Out of sight it's as
     // big as telnes' window: a few pixels high while that is minimized. So while its lists are read, the page is
     // told it has a screen's room (nothing on screen changes size), and then the window's own again.
+    // (Put on screen meanwhile, it gets the window's size at once, else it stood there small until the reading was done:
+    // ShowPage, and TopBar.cs as the window comes back. 2026-12-31)
     int spRoomTurn;
+    bool spRoomy;
+    void SpRoomOnScreen() { if (spRoomy && spotifyPage && WindowState != WindowState.Minimized) SpRoom(false); }
     async void SpRoom(bool roomy)
     {
         var turn = ++spRoomTurn;
         try
         {
             if (Spotify.CoreWebView2 is not { } core) return;
+            spRoomy = roomy && !(spotifyPage && WindowState != WindowState.Minimized);
             if (!roomy) { await core.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}"); return; }
             if (spotifyPage && WindowState != WindowState.Minimized) return; // (on screen: it has room, and mustn't jump)
             await core.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride", """{"width":1440,"height":1000,"deviceScaleFactor":0,"mobile":false}""");

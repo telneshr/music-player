@@ -126,6 +126,21 @@ test('the recording asked for is the one taken from Spotify, in whatever order i
   assert.equal(first([list[0]], 'Paper Boats (Official Video)', 'Demo Band', 243), 'solo');
 });
 
+test('a radio edit isn\'t taken for the song itself because its single is called the same', () => {
+  const { spotifyHits } = page();
+  const hit = (track, title, albumName) => ({ track, title, artists: ['Demo Band'], dur: 200, albumName });
+  const song = hit('song', 'Paper Boats', 'Best Of'), radio = hit('radio', 'Paper Boats (Radio Edit)', 'Paper Boats (Radio Edit)');
+  const first = (l, title, album) => spotifyHits(l, { title, album: { name: album } }, 'Demo Band', 200)[0].track;
+  for (const l of [[song, radio], [radio, song]]) {
+    assert.equal(first(l, 'Paper Boats', 'Paper Boats'), 'song');
+    assert.equal(first(l, 'Paper Boats (Radio Edit)', 'Paper Boats'), 'radio');
+    assert.equal(first(l, 'Paper Boats [Radio Version]', 'Best Of'), 'radio');
+  }
+  assert.equal(first([radio], 'Paper Boats', 'Paper Boats'), 'radio'); // (all that's there, and as long: 2026-12-23)
+  const own = hit('own', 'Paper Boats', 'Demo Album');
+  assert.equal(first([song, own, radio], 'Paper Boats', 'Demo Album'), 'own');
+});
+
 test('app.js and plsync.js decide the same about guests', () => {
   const { hasOtherGuest } = page();
   const songs = [solo, jid, song('Demo Band', 'Paper Boats'), song('Demo Band', 'Paper Boats (feat. Other)'),

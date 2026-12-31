@@ -701,6 +701,7 @@
     [/^Playing from (.+)$/, (m, n) => 'Svira s playliste: ' + n],
     [/^(\d+) songs ready on YouTube Music, (\d+) on Spotify$/, (m, n, s) => 'Spremno pjesama: ' + n + ' (YouTube Music), ' + s + ' (Spotify)'],
     [/^(\d+) songs? ready(?: on (Spotify|YouTube Music))?$/, (m, n, on) => 'Spremno pjesama: ' + n + (on ? ' (' + on + ')' : '')],
+    [/^Couldn't start it from (.+)\. Trying the song by itself…$/, (m, n) => (n === 'its playlist' ? 'Nije krenula s playliste.' : 'Nije krenula s playliste ' + n + '.') + ' Pokušavam samo pjesmu…'],
     [/^Couldn't start it from (.+)$/, (m, n) => (n === 'its playlist' ? 'Nije krenula s playliste' : 'Nije krenula s playliste ' + n)],
     [/^Spotify is playing, and (.+) can't be looked for there\.$/, (m, n) => 'Spotify svira, a ' + (n === 'this' ? 'ovo' : n) + ' se tamo ne može potražiti.'],
     [/^Adding to Spotify's queue: (.+)$/, (m, n) => 'Dodavanje u Spotify red: ' + n],

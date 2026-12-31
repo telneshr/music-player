@@ -248,7 +248,7 @@ test('the list under the search box counts as Search, on any screen', async () =
 test('from a Spotify playlist: said once it plays', async () => {
   const p = await page({ lists: NUMB, songs: ROAD });
   assert.equal(p.click(loose('b', 'Believer', 'Imagine Dragons', '3:24')), true);
-  assert.deepEqual(p.plays(), [['spotifyPlayList', { playlist: LIST, track: 'T'.repeat(22), at: 0 }]]);
+  assert.deepEqual(p.plays(), [['spotifyPlayList', { playlist: LIST, track: 'T'.repeat(22), at: 0, quick: true }]]);
   assert.deepEqual(p.toasts, []);
   assert.equal(p.L.onPlayed({ list: 'other', ok: true }), false);
   assert.equal(p.L.onPlayed({ list: LIST, ok: true, why: '' }), true);
@@ -277,6 +277,21 @@ test('when Spotify can\'t start it there, or doesn\'t answer, the song plays as 
   assert.equal(p.plays().length, 5);
 });
 
+test('a song whose row isn\'t in the Spotify playlist: its own place there is handed on, only for that try', async () => {
+  const p = await page({ songs: ROAD }), seen = [];
+  const again = () => { seen.push(p.L.there && { ...p.L.there }); p.context.spotifyAsk = { playing: true }; };
+  p.L.takesItem(loose('b', 'Believer', 'Imagine Dragons'), again);
+  p.L.onPlayed({ list: LIST, ok: false, why: 'notFound' });
+  assert.deepEqual(seen, [{ album: 'A'.repeat(22), track: 'T'.repeat(22), title: 'Believer', dur: 204 }]);
+  assert.equal(p.L.there, null);
+  assert.equal(p.toasts.at(-1), 'Couldn\'t start it from Road trip. Trying the song by itself…');
+  assert.equal(p.context.SpotifyRest.on, false);
+  p.context.spotifyAsk = null;
+  p.L.takesItem(loose('b', 'Believer', 'Imagine Dragons'), () => seen.push(p.L.there));
+  p.L.onPlayed({ list: LIST, ok: false, why: 'unavailable' }); // (greyed out there: another release is looked for)
+  assert.equal(seen[1], null);
+});
+
 test('while Spotify doesn\'t start songs, a main playlist on YouTube Music still plays', async () => {
   const p = await page({ lists: NUMB, songs: ROAD });
   p.context.SpotifyRest.failed('notStarted');
@@ -300,7 +315,7 @@ test('Spotify songs: found on either service, and a row of a Spotify playlist pl
   assert.equal(p.plays()[0][1].watchEndpoint.playlistId, 'PLmain');
   assert.equal(p.clickSp({ albumId: 'B'.repeat(22), title: 'Yellow', artist: 'Coldplay' }), false);
   assert.equal(p.clickSp({ id: 'Y'.repeat(22), title: 'Yellow', artist: 'Coldplay', list: LIST, listName: 'Road trip', at: 4 }), true);
-  assert.deepEqual(p.plays()[1], ['spotifyPlayList', { playlist: LIST, track: 'Y'.repeat(22), at: 4 }]);
+  assert.deepEqual(p.plays()[1], ['spotifyPlayList', { playlist: LIST, track: 'Y'.repeat(22), at: 4, quick: true }]);
 });
 
 test('with Spotify off its playlists aren\'t used', async () => {
@@ -326,7 +341,7 @@ test('songs from Spotify first: the same playlist there goes before the main one
   const first = { spotifyFirst: true }, numb = loose('v1', 'Numb', 'Linkin Park', '3:20');
   const p = await page({ lists: here, saved: first, songs: there(songs) });
   p.click(numb); // (the very version clicked is on YouTube Music, but Spotify is where songs play)
-  assert.deepEqual(p.plays(), [['spotifyPlayList', { playlist: LIST, track: '1'.repeat(22), at: 1 }]]);
+  assert.deepEqual(p.plays(), [['spotifyPlayList', { playlist: LIST, track: '1'.repeat(22), at: 1, quick: true }]]);
   p.context.current = 'settings';
   p.L.showSetting();
   assert.equal(p.context.$('mainListSays').textContent, '4 songs ready on YouTube Music, 4 on Spotify');

@@ -463,6 +463,7 @@
     'Turn on listening stats in Settings, and songs show up here from then on.': 'Uključi statistiku slušanja u postavkama i pjesme će se otad pojavljivati ovdje.',
     'Listening stats are turned off in Settings, so new songs don\'t show up here.': 'Statistika slušanja isključena je u postavkama pa se nove pjesme ne pojavljuju ovdje.',
     'Spotify isn\'t starting songs right now, so this one plays from YouTube Music.': 'Spotify trenutačno ne pokreće pjesme pa ova svira s YouTube Musica.',
+    'Spotify is slow to start this song. Still trying…': 'Spotify sporo pokreće ovu pjesmu. Još pokušavam…',
     'Spotify isn\'t starting songs right now. Looking for this one on YouTube Music…': 'Spotify trenutačno ne pokreće pjesme. Tražim ovu na YouTube Musicu…',
     'Songs you play on YouTube Music show up here.': 'Ovdje se prikazuju pjesme koje slušaš na YouTube Musicu.',
     'Spotify picks the songs': 'Spotify bira pjesme',

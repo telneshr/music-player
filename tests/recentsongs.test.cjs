@@ -68,6 +68,8 @@ test('everything it says has its Croatian', () => {
   const code = read('recentsongs.js'), said = [...code.matchAll(/(?:emptyState\(|'note', |label: |\[)'((?:[^'\\]|\\.)*)'(?:, '((?:[^'\\]|\\.)*)')?/g)].flatMap((m) => [m[1], m[2]]).filter((s) => s && /^[a-zA-Z]+ .|^Sign in$/.test(s)).map(text);
   assert.ok(said.length >= 10, String(said.length));
   said.push(require(path.join(UI, 'spotifyrest.js')).SAYS, 'Spotify isn\'t starting songs right now. Looking for this one on YouTube Music…',
+    'Spotify is slow to start this song. Still trying…', 'Couldn\'t start it from its playlist. Trying the song by itself…',
     'Today', 'Yesterday', 'This week', 'Last week', 'December 2026', 'Played in telnes', 'YouTube Music history', 'What you played with your account, on any device');
   for (const s of said) assert.notEqual(I18N.tr(s), s, s);
+  assert.equal(I18N.tr('Couldn\'t start it from Road trip. Trying the song by itself…'), 'Nije krenula s playliste Road trip. Pokušavam samo pjesmu…');
 });

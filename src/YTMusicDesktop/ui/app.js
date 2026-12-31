@@ -860,6 +860,8 @@ async function playTwinInstead(m, off = false, none = null) {
   toast(off ? 'Spotify isn\'t on. Looking for this song on YouTube Music…' : none ? 'Spotify isn\'t starting songs right now. Looking for this one on YouTube Music…' : 'Spotify couldn\'t start this song. Looking for it on YouTube Music…', true);
   const twin = await youTubeTwin({ ...m, source: 'spotify', id: m.id || 'stuck:' + m.title });
   if (turn !== twinTurn) return; // (something else was picked meanwhile)
+  // (Spotify began it after all while it was looked for: not a second time.)
+  if (!off && !none && state.source === 'spotify' && state.playing && coreTitle(state.title || '') === coreTitle(m.title || '')) return;
   if (off && twin && twin.endpoint && twin.endpoint.watchEndpoint) { toast('Spotify isn\'t on, so this song plays from YouTube Music.'); send('play', 0, JSON.stringify({ watchEndpoint: { ...twin.endpoint.watchEndpoint, ...(m.from ? { startTimeSeconds: m.from } : {}) } })); return; }
   if (off) { toast(twinSearchFailed ? 'Spotify isn\'t on, and YouTube Music didn\'t answer the search. Try playing it again.' : 'Spotify isn\'t on, and this song wasn\'t found on YouTube Music.'); return; }
   if (none && !(twin && twin.endpoint && twin.endpoint.watchEndpoint)) { none(); return; }
@@ -922,10 +924,12 @@ function onNewerChoice(cmd) {
   // (A song started on Spotify counts too: the DJ asked for before it doesn't come over it.)
   if (NEW_CHOICE.includes(cmd) && typeof SpotifyDj !== 'undefined') SpotifyDj.drop();
   if (!askingSpotify && NEW_CHOICE.includes(cmd)) dropStarting();
+  if (cmd === 'spotifyPlay' || cmd === 'spotifyPlayList') SpotifyRest.asked();
 }
 // (Paused by the person too, from anywhere, or Spotify switched off: nothing starts by itself seconds later.)
 function dropStarting() {
   twinTurn++;
+  SpotifyRest.answered();
   dropSpotifyAsk();
   dropSpotifyDirect();
   if (typeof SpotifyDj !== 'undefined') SpotifyDj.drop();
@@ -1920,8 +1924,11 @@ function spotifyFirst(item, e, always = false) {
   dropStarting();
   if (typeof Mixes !== 'undefined') Mixes.onPlayAsked();
   const id = 'sf' + (++spotifyAskTurn);
-  const [q, ...more] = spotifyWords(item.title, artist);
+  const [q, ...more] = spotifyWords(item.title, artist), there = MainList.there;
   spotifyAsk = { id, item, e, artist, dur: lengthIn(item.time) || lengthIn(item.subtitle) || 0, playing: false, more, since: performance.now(), tries, radio: SongRadio.wanted(item) };
+  // (Its place on Spotify is known from the playlist it was looked for in: that very song, without a search that could come
+  // up with another release of it, and sooner.)
+  if (there) { playOnSpotifyFirst(spotifyAsk, there); return true; }
   spotifyAsk.timer = setTimeout(() => spotifyFallBack(id), 7000);
   send('spotifyFind', 0, JSON.stringify({ q, id }));
   return true;
@@ -2015,8 +2022,11 @@ function spotifyHits(found, item, artist, dur) {
     .sort((a, b) => a.missing - b.missing || bySecond(a.x) - bySecond(b.x) || a.apart - b.apart || a.i - b.i);
   const same = near.map((c) => c.x);
   const album = albumWords(albumOfItem(item)), bare = albumWords(coreTitle(albumOfItem(item)));
-  const first = (album && (same.find((x) => albumWords(x.albumName) === album)
-    || same.find((x) => albumWords(coreTitle(x.albumName || '')) === bare))) || same[0];
+  // (A radio edit's single is called as the song's own is, but for the brackets: it isn't taken for it while the song is
+  // there without them, and the other way round. 2026-12-31)
+  const cutOne = (t) => /\b(?:radio|edit)\b/i.test(besideName(t)), alike = same.filter((x) => cutOne(x.title) === cutOne(item.title)), own = alike.length ? alike : same;
+  const first = (album && (own.find((x) => albumWords(x.albumName) === album)
+    || own.find((x) => albumWords(coreTitle(x.albumName || '')) === bare))) || own[0];
   return first ? [first, ...same.filter((x) => x !== first)] : [];
 }
 function onSpotifyFound(m) {
@@ -2031,6 +2041,9 @@ function onSpotifyFound(m) {
     send('spotifyFind', 0, JSON.stringify({ q: a.more.shift(), id }));
     return;
   }
+  playOnSpotifyFirst(a, hit);
+}
+function playOnSpotifyFirst(a, hit) {
   a.playing = true;
   a.hit = hit;
   clearTimeout(a.timer);
@@ -4759,7 +4772,7 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'uiSize') { Size.take(m); Welcome.refresh(); }
   else if (m.type === 'account') Welcome.take(m); // (who is signed in, and whether the welcome is due)
   else if (m.type === 'queue') applyQueue(m.items, m.autoplay);
-  else if (m.type === 'spotifyPlayed') { if (m.ok && !m.why && m.list) Playlists.noteHeard('sp:' + m.list); SongRadio.onPlayed(m); if (!SpotifyDj.onPlayed(m) && !MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyDirectPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
+  else if (m.type === 'spotifyPlayed') { SpotifyRest.answered(); if (!m.ok && m.saw) send('uiProblem', 0, 'spotify start: ' + m.saw); if (m.ok && !m.why && m.list) Playlists.noteHeard('sp:' + m.list); SongRadio.onPlayed(m); if (!SpotifyDj.onPlayed(m) && !MainList.onPlayed(m) && !SpPage.onPlayed(m) && !onSpotifyDirectPlayed(m) && !onSpotifyFirstPlayed(m)) Mixes.onSpotifyPlayed(m); }
   else if (m.type === 'spotifyStuck') onSpotifyStuck(m);
   else if (m.type === 'spApi' || m.type === 'spPage') PlLink.answer(m);
   else if (m.type === 'spotifyFound') { if (!PlLink.onFound(m) && !onSpotifySaveFound(m) && !onSpotifyQueueFound(m)) onSpotifyFound(m); }
