@@ -180,7 +180,9 @@ public partial class MainWindow
             if (spotifyLoadedTold) Ui.CoreWebView2!.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "spotifyLoaded", id = loaded }));
         }
         if (Started(ref spotifyPlayed, playing) && !SpotifyPlays) UseSource("spotify");
-        if (SpotifyPlays) OnSongState(json, root);
+        if (!SpotifyPlays) return;
+        aiListen?.OnSong("spotify"); // (the YouTube Music song the AI listened to is over: its sound comes from there only)
+        OnSongState(json, root);
     }
 
     // The source changes when a song starts on the other page: the one before is paused.

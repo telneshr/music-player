@@ -71,6 +71,9 @@ sealed class AiListen
         public bool Ending; // (the song is over: its last pieces are awaited)
         public readonly List<(double from, double to)> Heard = [];
         public double JumpedTo = -1; // (where the song was last moved to)
+        public bool Played; // (the page has said the song plays since it was asked)
+        public long EndedAt = -1, QuietAt = -1; // (since when the song is over; since when it plays and no sound came. Milliseconds)
+        public bool AskedAgain; // (the page was asked for its sound a second time)
         public int Waits; // (pieces come in while the song's last seconds are waited for; see AddAudio)
     }
 
@@ -197,6 +200,9 @@ sealed class AiListen
         Listen(want.Video);
         Say(want.Key, want.Jump ? "listeningLines" : want.Whole ? "listeningWhole" : "listening", want.Auto); // (the page shows it while it lasts; a toast only when asked)
         if (want.Jump) JumpTo(job, -1);
+        // (The whole song is needed, so it plays from its start: asked in the middle of it, or a few seconds in
+        // after moving here from Spotify, it was listened to until its end for nothing. 2026-12-31.)
+        else if (want.Whole && !want.Auto) toPlayer(JsonSerializer.Serialize(new { cmd = "seek", value = 0 }));
     }
 
     /// <summary>A few seconds of the song: {id, at, rate, data} (16-bit stereo, base64).</summary>
@@ -207,6 +213,7 @@ sealed class AiListen
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         if (root.GetProperty("id").GetString() != j.Want.Video) return;
+        j.QuietAt = -1; j.AskedAgain = false;
         double at = root.GetProperty("at").GetDouble();
         int rate = root.GetProperty("rate").GetInt32();
         var bytes = Convert.FromBase64String(root.GetProperty("data").GetString() ?? "");
@@ -223,7 +230,7 @@ sealed class AiListen
         int n = Math.Min(frames, j.L.Length - start);
         if (n <= 0) return;
         for (int i = 0; i < n; i++) { j.L[start + i] = pcm[2 * i] / 32768f; j.R[start + i] = pcm[2 * i + 1] / 32768f; }
-        AddRange(j.Heard, (at, at + n / (double)rate));
+        AddRange(j.Heard, (at, at + n / (double)rate), j.Want.Whole ? WholeJoin : Join);
         if (j.Want.Needed.All(w => Covers(j.Heard, w, j.Want.Jump)))
         {
             // What's needed reaches the song's last seconds (heard only as far as they surely come, see
@@ -262,11 +269,30 @@ sealed class AiListen
     }
 
     /// <summary>The page's state: another song means the one listened to is over. Its last seconds are
-    /// still on their way from the page (it sends every few seconds), so they're waited for first.</summary>
-    public void OnSong(string video)
+    /// still on their way from the page (it sends every few seconds), so they're waited for first.
+    /// The same song: listening ends too when it's over and nothing follows it, or when it plays but no
+    /// sound comes from the page (asked for once more first).</summary>
+    public void OnSong(string video, bool playing = false, bool ended = false, bool ad = false)
     {
         var j = job;
-        if (j == null || video.Length == 0 || video == j.Want.Video || j.Ending) return;
+        if (j == null || video.Length == 0 || j.Ending) return;
+        if (video == j.Want.Video)
+        {
+            long now = Environment.TickCount64;
+            if (playing && !ended) j.Played = true;
+            // (Over before it was asked about: it's about to play again. Over for a moment only: it repeats, or
+            // is moved to a line marked.)
+            if (!ended || !j.Played) j.EndedAt = -1;
+            else if (j.EndedAt < 0) j.EndedAt = now;
+            else if (now - j.EndedAt >= EndedFor) { log("ai: the song is over"); Finish(j); return; }
+            if (!playing || ended || ad) { j.QuietAt = -1; return; }
+            if (j.QuietAt < 0) { j.QuietAt = now; return; }
+            if (now - j.QuietAt < QuietFor) return;
+            j.QuietAt = -1;
+            if (!j.AskedAgain) { j.AskedAgain = true; log("ai: no sound came, asked for again"); Listen(j.Want.Video); return; }
+            log("ai: no sound came"); Finish(j);
+            return;
+        }
         j.Ending = true;
         _ = Task.Delay(TimeSpan.FromSeconds(1.5)).ContinueWith(_ => toUiThread(() => { if (job == j) Finish(j); }));
     }
@@ -283,13 +309,17 @@ sealed class AiListen
     // Pieces closer than this count as one stretch heard: the page re-reads the player's clock now and
     // then (after a stall, or as it drifts), and the gap that leaves is silence too short to matter.
     const double Join = 0.35;
+    // (The whole song wanted, a longer hiccup counts as heard too: one of half a second anywhere in it made all of
+    // the song count as not heard.)
+    const double WholeJoin = 1.5;
+    const long EndedFor = 1500, QuietFor = 12000; // (milliseconds; see OnSong)
 
-    static void AddRange(List<(double from, double to)> list, (double from, double to) r)
+    static void AddRange(List<(double from, double to)> list, (double from, double to) r, double join = Join)
     {
         list.Add(r);
         list.Sort((a, b) => a.from.CompareTo(b.from));
         for (int i = list.Count - 1; i > 0; i--)
-            if (list[i].from <= list[i - 1].to + Join)
+            if (list[i].from <= list[i - 1].to + join)
             {
                 list[i - 1] = (list[i - 1].from, Math.Max(list[i - 1].to, list[i].to));
                 list.RemoveAt(i);
@@ -301,11 +331,14 @@ sealed class AiListen
         if (job == j) { job = null; Listen(""); }
         // (Lines marked, part of a stretch heard: what's in it is timed; the rest of the song keeps its timing.)
         bool any = j.Rate > 0 && j.Want.Needed.Any(w => Covers(j.Heard, w, j.Want.Jump) || (j.Want.Jump && Some(j.Heard, w)));
-        log($"ai: listening ended, {j.Heard.Count} stretch(es) heard, {j.Want.Needed.Count(w => Covers(j.Heard, w, j.Want.Jump))} of {j.Want.Needed.Count} wanted fully");
+        log($"ai: listening ended, {j.Heard.Count} stretch(es) heard, {j.Want.Needed.Count(w => Covers(j.Heard, w, j.Want.Jump))} of {j.Want.Needed.Count} wanted fully{Where(j)}");
         if (!any) { log("ai: not enough heard"); Say(j.Want.Key, j.Want.Whole ? "partlyWhole" : "partly", j.Want.Auto); return; }
         Say(j.Want.Key, "working", j.Want.Auto);
         Go(j.Want, null, j);
     }
+
+    // Where in the song it heard, for the log (times only).
+    static string Where(Job j) => $" ({string.Join(", ", j.Heard.Take(8).Select(h => $"{h.from:0.0}-{h.to:0.0}"))} of {j.Want.Length:0.0} s)";
 
     void Go(Ask_ want, Kept? k, Job? j)
     {
@@ -322,6 +355,7 @@ sealed class AiListen
         if (j != null && (key.Length == 0 || j.Want.Key == key))
         {
             job = null; Listen("");
+            log("ai: listening stopped" + Where(j));
             j.Want.Stopped = true; j.L = []; j.R = [];
             keys.Add(j.Want.Key);
         }

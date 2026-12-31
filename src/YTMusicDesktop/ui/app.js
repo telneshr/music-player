@@ -544,7 +544,7 @@ let aiBack = null; // { key, video, from, pos, dur, ended }
 function aiBackFollow(s) {
   const b = aiBack;
   if (!b || s.source === 'spotify') { if (b && s.source === 'spotify' && s.playing) aiBack = null; return; }
-  if (s.id === b.video) { b.pos = Number(s.pos) || 0; b.dur = Number(s.dur) || b.dur; b.ended = false; return; }
+  if (s.id === b.video) { b.pos = Number(s.pos) || 0; b.dur = Number(s.dur) || b.dur; b.ended = s.playerState === 0; return; }
   if (!s.id) return;
   // Another song: the twin's end (the page went on by itself) or one picked.
   if (!b.ended && b.dur > 0 && b.pos >= b.dur - 4) { b.ended = true; b.video = ''; return; }
@@ -555,6 +555,8 @@ function aiBackDone(key, st) {
   if (!b || b.key !== key || /^listening/.test(st)) return; // ('working': all heard, the rest is on this PC)
   aiBack = null;
   if (st === 'stopped' || state.source === 'spotify' || !$('spotifyOn').checked) return;
+  // (Heard to its last seconds: Spotify goes on with its next song, not with the end of this one.)
+  if (state.id === b.video && b.dur > 0 && b.pos >= b.dur - 4) b.ended = true;
   const here = !b.ended && state.id === b.video;
   if (!here && !b.ended) return;
   send('spotifyBack', 0, JSON.stringify({ title: b.from, at: here ? Math.max(0, Number(lastStateSeen && lastStateSeen.pos) || b.pos) : -1 }));

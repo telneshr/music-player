@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- When the AI's listening ends (AiListen.cs), with a made-up song and silent sound: the AI itself isn't run, and
+       nothing of the real telnes is read or changed. Needs the AI's files on this PC.
+       Run, after building telnes: dotnet run (in this folder), with the folder that has telnes.dll after it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>

@@ -783,11 +783,11 @@ public static class AiTiming
         lines.Select(l => l.Start is double s && (l.Word == null || l.WordFixes != null) ? l with { T = s, At = s } : l).ToList();
 
     /// <summary>Every timed line's window, in order: the stretches of the song that must be heard. Lyrics
-    /// not timed by line need the whole song (from its start to a few seconds before its end).</summary>
+    /// not timed by line need the whole song (from its first seconds to a few before its end).</summary>
     public static List<(double from, double to)> Windows(IReadOnlyList<LineIn> lines, double length = 0)
     {
         if (lines.Count > 0 && lines.All(l => l.T == null))
-            return length > 10 ? [(0.5, length - 4)] : [];
+            return length > 10 ? [(Math.Min(3, length / 4), length - 4)] : [];
         return Enumerable.Range(0, lines.Count).Select(k => Window(lines, k, length)).OfType<(double, double)>().ToList();
     }
 

@@ -508,7 +508,9 @@ public partial class MainWindow : Window
                 else SpotifyWaits(false);
             }
             if (SpotifyPlays) return;
-            aiListen?.OnSong(root.TryGetProperty("id", out var vid) ? vid.GetString() ?? "" : "");
+            aiListen?.OnSong(root.TryGetProperty("id", out var vid) ? vid.GetString() ?? "" : "", root.GetProperty("playing").GetBoolean(),
+                root.TryGetProperty("playerState", out var ps) && ps.ValueKind == JsonValueKind.Number && ps.GetInt32() == 0, // (over)
+                root.TryGetProperty("page", out var pg) && pg.ValueKind == JsonValueKind.Object && pg.TryGetProperty("ad", out var ad) && ad.ValueKind == JsonValueKind.True);
             OnSongState(json, root);
             return;
         }
