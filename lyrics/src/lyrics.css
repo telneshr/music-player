@@ -130,7 +130,13 @@ html:not(.big) .lyrics-root.has-lyrics .np-status:not(:empty) { display: -webkit
   padding: .06em .16em; margin: -.06em -.16em;
 }
 .w.glow, .wg.glow { filter: drop-shadow(0 0 .2em color-mix(in srgb, var(--fill, #fff) calc(var(--g, 0) * 80%), transparent)); }
-/* Who the lyrics are from, under the last line. */
+/* Unison's credit, under the last line: small and quiet, its two parts links. */
+.lcredit { padding: 1.6em 0 .4em; font: 500 14px/1.7 var(--font); color: rgba(255, 255, 255, .6); text-align: var(--align); }
+.lcredit .sm-link { color: inherit; }
+.lcredit .sm-link:hover { color: #fff; }
+.lcredit.far { visibility: hidden; }
+.browsing .lcredit { visibility: visible; }
+html.big .lcredit { font-size: 16px; }
 /* Where the lyrics come from: the source's icon and name, always in the corner. A click opens a small menu
    above it (.lmenu.srcmenu), drawn as the other small menus are (.lmenu, .lmenu-item). */
 .credit { position: absolute; right: 10px; bottom: 8px; z-index: 2; max-width: calc(100% - 20px); font-size: 14px; }

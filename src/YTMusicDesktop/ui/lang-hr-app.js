@@ -294,6 +294,14 @@
     'Words the singer draws out light up syllable by syllable. For songs the AI times from now on; time a song again to add it.':
       'Riječi koje pjevač otegne osvjetljavaju se slog po slog. Za pjesme koje AI uskladi od sada; ponovno uskladi pjesmu da ih dobije.',
     'API key': 'API ključ',
+    'In the EEA, Switzerland and the UK, use a Gemini key with billing turned on: Google’s terms allow only its paid service there in apps offered to people. It’s your key, so keeping to its company’s terms is your responsibility.':
+      'U EGP-u, Švicarskoj i Ujedinjenom Kraljevstvu koristi Gemini ključ s uključenom naplatom: Googleovi uvjeti ondje u aplikacijama koje se nude ljudima dopuštaju samo plaćenu uslugu. Ključ je tvoj, pa je pridržavanje uvjeta njegove tvrtke tvoja odgovornost.',
+    'YouTube says blocking ads goes against its terms, so this is your own choice.':
+      'YouTube kaže da je blokiranje oglasa protivno njegovim uvjetima, pa je to tvoj vlastiti izbor.',
+    'About telnes':
+      'O telnesu',
+    'telnes is an unofficial, personal project. It isn’t made by or affiliated with YouTube, Google, Spotify, Apple, Discord or the lyrics’ sources. It works with your own accounts, and their terms apply to you. Lyrics belong to their writers and publishers. telnes comes as it is, without any warranty, and using it is your own responsibility.':
+      'telnes je neslužben, osoban projekt. Nisu ga napravili YouTube, Google, Spotify, Apple, Discord ni izvori tekstova i nije s njima povezan. Radi s tvojim vlastitim računima, a za tebe vrijede njihovi uvjeti. Tekstovi pripadaju svojim autorima i izdavačima. telnes dolazi takav kakav jest, bez ikakvog jamstva, a koristiš ga na vlastitu odgovornost.',
     'What an AI key sends':
       'Što AI ključ šalje',
     'What your AI key sends':
@@ -322,8 +330,8 @@
       'Što Mistral kaže o treniranju',
     'DeepSeek’s privacy policy':
       'DeepSeekova pravila privatnosti',
-    'Optional. Translates and explains lyrics, reads Japanese and your timing notes, and works out messy titles. With a free key, Google may use what is sent to improve its products, and people may read it. Its terms say it isn’t used that way with a paid key, or in the EEA, Switzerland and the UK.':
-      'Neobavezno. Prevodi i objašnjava tekstove, čita japanski i tvoje bilješke o usklađivanju te razrješava neuredne naslove. Uz besplatni ključ Google poslano može koristiti za poboljšanje svojih proizvoda, a mogu ga čitati i ljudi. Prema njegovim uvjetima tako se ne koristi uz plaćeni ključ ni u EGP-u, Švicarskoj i Ujedinjenom Kraljevstvu.',
+    'Optional. Translates and explains lyrics, reads Japanese and your timing notes, and works out messy titles. With a free key, Google may use what is sent to improve its products, and people may read it. Its terms say it isn’t used that way with a paid key, or in the EEA, Switzerland and the UK. There, use a key with billing turned on: its terms allow only the paid service in apps offered to people. It’s your key, so keeping to them is your responsibility.':
+      'Neobavezno. Prevodi i objašnjava tekstove, čita japanski i tvoje bilješke o usklađivanju te razrješava neuredne naslove. Uz besplatni ključ Google poslano može koristiti za poboljšanje svojih proizvoda, a mogu ga čitati i ljudi. Prema njegovim uvjetima tako se ne koristi uz plaćeni ključ ni u EGP-u, Švicarskoj i Ujedinjenom Kraljevstvu. Ondje koristi ključ s uključenom naplatom: uvjeti u aplikacijama koje se nude ljudima dopuštaju samo plaćenu uslugu. Ključ je tvoj, pa je pridržavanje uvjeta tvoja odgovornost.',
     'Optional. Does the same as Gemini’s. With more than one key, each is a backup for the others. Free-plan Mistral keys stop working for this on 1 January 2027. Mistral may train its AI on what is sent, unless you turn that off in its Admin panel, under Privacy.':
       'Neobavezno. Radi isto što i Geminijev. Uz više ključeva svaki je rezerva ostalima. Besplatni Mistral ključevi za ovo prestaju raditi 1. siječnja 2027. Mistral svoj AI može trenirati na onome što se pošalje, osim ako to isključiš u njegovu Admin panelu, pod Privacy.',
     'Optional. Does the same as Gemini’s, using your DeepSeek credit. DeepSeek may train its AI on what is sent, and stores it in China. Its privacy policy says you can opt out.':

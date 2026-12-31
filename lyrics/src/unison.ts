@@ -291,6 +291,11 @@ export function chooseLyrics(u: LrcRecord | null | undefined, l: LrcRecord | nul
 
 /** The page on Unison of the lyrics shown (where they can also be voted on, reported or fixed). */
 export const unisonPage = (c: UnisonCredit) => 'song/' + encodeURIComponent(c.video) + (c.id ? '?variantId=' + c.id : '');
+/** The Unison entries among these credits (the lyrics', or each source's of combined ones), to name under the last
+    line. Unison asks for it from 7 February 2027: "Lyrics from Unison · submitted by …", both parts linked, at the
+    end of the lyrics or always in sight, not only in a menu (docs.betterlyrics.org/unison, read 2027-01-01). */
+export const unisonNamed = (credits: (UnisonCredit | undefined)[]): UnisonCredit[] =>
+  credits.filter((c): c is UnisonCredit => !!c && !c.api && !!c.video);
 export const unisonCurator = (c: UnisonCredit) => 'curator/' + encodeURIComponent(c.key);
 
 /* ---------- asking ---------- */

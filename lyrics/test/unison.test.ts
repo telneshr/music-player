@@ -6,7 +6,7 @@ import { MemoryStorage, Store } from '../src/cache.ts';
 import { hasSynced, hasWordTiming } from '../src/record.ts';
 import { buildItems, buildLyrics } from '../src/lyrics.ts';
 import { parseLyricsfile } from '../src/parse.ts';
-import { chooseLyrics, LYRICS_PRIORITY, parseTTML, rankOf, recordOf, Unison } from '../src/unison.ts';
+import { chooseLyrics, LYRICS_PRIORITY, parseTTML, rankOf, recordOf, Unison, unisonNamed } from '../src/unison.ts';
 import { apiRecordOf } from '../src/betterlyrics.ts';
 import { lrcRedRecordOf } from '../src/lrcred.ts';
 import { amllRecordOf } from '../src/amll.ts';
@@ -288,4 +288,14 @@ test('"Search again" forgets what was saved and asks every source anew, once in 
   assert.ok(lrclibAsked() > l0, 'LRCLIB asked again, not answered from the saved copy');
   assert.ok(unisonAsked > u0, 'Unison asked again');
   assert.ok(!e.canSearchAgain(), 'not again straight away');
+});
+
+// Asked of every app by 7 February 2027; the other sources' credits carry the same type, but aren't Unison's.
+test('the credit under the last line names Unison entries only, each of combined ones too', () => {
+  const c = { id: 1, video: 'abcdefghijk', name: 'Someone', key: 'k1', confidence: 'high', timing: 'word' as const };
+  const better = { ...c, id: 0, api: true }, amll = { ...c, api: true, amll: 'someone' };
+  assert.deepEqual(unisonNamed([c]), [c]);
+  assert.deepEqual(unisonNamed([undefined, better, amll]), []);
+  assert.deepEqual(unisonNamed([amll, c]), [c]);
+  assert.equal(unisonNamed([c, { ...c, id: 2 }]).length, 2);
 });

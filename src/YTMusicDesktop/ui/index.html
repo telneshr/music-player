@@ -425,7 +425,7 @@
                 <p class="setstatus" id="spApiStatus" role="status"></p>
               </form>
               <label class="setrow">
-                <span class="settext"><span class="setname">uBlock Origin</span><span class="setdesc" id="adblockDesc">Blocks ads. Updates by itself. Turn it off if YouTube has problems.</span></span>
+                <span class="settext"><span class="setname">uBlock Origin</span><span class="setdesc" id="adblockDesc">Blocks ads. Updates by itself. Turn it off if YouTube has problems.</span><span class="setdesc">YouTube says blocking ads goes against its terms, so this is your own choice.</span></span>
                 <input class="switch" id="adblock" type="checkbox">
               </label>
             </div>
@@ -647,13 +647,14 @@
                   <li>A song whose lyrics are hard to find: its title, artist and album. This happens by itself.</li>
                 </ul>
                 <p class="aitrains">The company may use this to train its AI, depending on its terms and your plan. Using a key is your own choice and your own responsibility. telnes works without one, and the offline dictionary can read Japanese instead.</p>
+                <p>In the EEA, Switzerland and the UK, use a Gemini key with billing turned on: Google’s terms allow only its paid service there in apps offered to people. It’s your key, so keeping to its company’s terms is your responsibility.</p>
                 <p>The AI that times the words runs on this PC. The sound of your music is never sent.</p>
               </div>
             </div>
             <h3 class="setsubh" id="set-gemini">Gemini</h3>
             <div class="setpanel">
               <form id="keyForm" class="setrow block">
-                <label class="settext" for="geminiKey"><span class="setname">API key</span><span class="setdesc">Optional. Translates and explains lyrics, reads Japanese and your timing notes, and works out messy titles. With a free key, Google may use what is sent to improve its products, and people may read it. Its terms say it isn’t used that way with a paid key, or in the EEA, Switzerland and the UK.</span></label>
+                <label class="settext" for="geminiKey"><span class="setname">API key</span><span class="setdesc">Optional. Translates and explains lyrics, reads Japanese and your timing notes, and works out messy titles. With a free key, Google may use what is sent to improve its products, and people may read it. Its terms say it isn’t used that way with a paid key, or in the EEA, Switzerland and the UK. There, use a key with billing turned on: its terms allow only the paid service in apps offered to people. It’s your key, so keeping to them is your responsibility.</span></label>
                 <div class="setform">
                   <span class="field"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><input id="geminiKey" class="text" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"></span>
                   <button class="btn" type="submit">Save</button>
@@ -816,6 +817,9 @@
               <div class="setrow block" id="gamesRow" hidden>
                 <span class="settext"><span class="setname">Games telnes noticed</span><span class="setdesc">Turn one off and telnes no longer treats it as a game: animated covers and full drawing stay on while it runs.</span></span>
                 <ul class="gamelist" id="gameList"></ul>
+              </div>
+              <div class="setrow block">
+                <span class="settext"><span class="setname">About telnes</span><span class="setdesc">telnes is an unofficial, personal project. It isn’t made by or affiliated with YouTube, Google, Spotify, Apple, Discord or the lyrics’ sources. It works with your own accounts, and their terms apply to you. Lyrics belong to their writers and publishers. telnes comes as it is, without any warranty, and using it is your own responsibility.</span></span>
               </div>
             </div>
           </section>
@@ -1155,6 +1159,7 @@
       <li>A song whose lyrics are hard to find: its title, artist and album. This happens by itself.</li>
     </ul>
     <p class="aitrains">The company may use this to train its AI, depending on its terms and your plan. Using a key is your own choice and your own responsibility. telnes works without one, and the offline dictionary can read Japanese instead.</p>
+    <p>In the EEA, Switzerland and the UK, use a Gemini key with billing turned on: Google’s terms allow only its paid service there in apps offered to people. It’s your key, so keeping to its company’s terms is your responsibility.</p>
     <p>The AI that times the words runs on this PC. The sound of your music is never sent.</p>
     <p>You can read this again in Settings, under AI, and remove your key there.</p>
   </div>

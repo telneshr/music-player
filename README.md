@@ -65,4 +65,4 @@ If telnes says the WebView2 Runtime is missing (it sometimes goes when apps like
 | `release.ps1` | Makes the download for the Releases page (`telnes-setup.exe`). |
 | `src/TelnesSetup` | The setup program: installs, updates and removes telnes, and gets WebView2 when it's missing. |
 
-telnes is a personal project and isn't affiliated with YouTube or Google.
+telnes is an unofficial, personal project. It isn't made by or affiliated with YouTube, Google, Spotify, Apple, Discord or the lyrics' sources. It works with your own accounts, and their terms apply to you. YouTube says blocking ads goes against its terms, so using the ad blocker is your own choice. Lyrics belong to their writers and publishers. telnes comes as it is, without any warranty, and using it is your own responsibility.

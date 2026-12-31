@@ -4696,6 +4696,7 @@ ${exception.mark.snippet}`;
     return rankOf(a) < rankOf(b) ? a : b;
   }
   var unisonPage = (c) => "song/" + encodeURIComponent(c.video) + (c.id ? "?variantId=" + c.id : "");
+  var unisonNamed = (credits) => credits.filter((c) => !!c && !c.api && !!c.video);
   var unisonCurator = (c) => "curator/" + encodeURIComponent(c.key);
   function nameToAsk(m) {
     const lead = cleanText(m.artist).replace(/\s*-\s*topic$/i, "").replace(/vevo$/i, "").trim().split(/\s*(?:,|&|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i)[0];
@@ -36550,6 +36551,8 @@ ${JSON.stringify(lines)}` }] }],
     giveBtn;
     toastEl;
     nodes = [];
+    /** Unison's credit under the last line, while its lyrics show. */
+    under = null;
     idx = -2;
     geoKey = 0;
     jumping = false;
@@ -37101,6 +37104,7 @@ ${JSON.stringify(lines)}` }] }],
       if (this.explSong !== e.key) this.closeExplanation();
       this.track.textContent = "";
       this.nodes = [];
+      this.under = null;
       this.idx = -2;
       this.held = [];
       this.showBars(-1);
@@ -37117,6 +37121,7 @@ ${JSON.stringify(lines)}` }] }],
           this.track.appendChild(n);
           this.nodes.push(n);
         }
+        this.creditUnder();
         return;
       }
       if (m.kind !== "synced") return;
@@ -37226,6 +37231,7 @@ ${JSON.stringify(lines)}` }] }],
         this.track.appendChild(n);
         this.nodes.push(n);
       }
+      this.creditUnder();
       this.markLonger();
     }
     // The small line under a line: the original's letters, or the Latin ones, word by word when they're timed.
@@ -37300,6 +37306,29 @@ ${JSON.stringify(lines)}` }] }],
       else out = this.creditOf(c, id);
       if (e.ownPick) out.text.push(" · your pick");
       return out;
+    }
+    // Unison's credit, under the last line (see unisonNamed). The corner and its menu have it too, for every source.
+    creditUnder() {
+      const e = this.engine, m = e.model, both = m.kind === "synced" ? e.joinedShown() : null;
+      if (!both && (m.mine || e.yourWordsShown() || e.aiWordsShown())) return;
+      const named = unisonNamed(both ? both.joined.parts.map((p) => p.credit) : [m.credit]);
+      if (!named.length) return;
+      const link = (text, title, page) => {
+        const x = this.button("sm-link", text, () => {
+          if (this.onUnison) this.onUnison(page);
+        });
+        x.title = title;
+        return x;
+      };
+      const box = el2("div", "lcredit");
+      for (const c of named) {
+        const row = el2("div"), who = c.name && c.key ? link(c.name, "Open this person’s page on Unison", unisonCurator(c)) : null;
+        if (who) who.setAttribute("data-notr", "");
+        row.append(link("Lyrics from Unison", "Open on Unison", unisonPage(c)), ...who ? [" · submitted by ", who] : []);
+        box.append(row);
+      }
+      this.track.appendChild(box);
+      this.under = box;
     }
     // A source's own credit (id: LRCLIB's upload, when it's not one of the others).
     creditOf(c, id) {
@@ -37665,6 +37694,7 @@ ${JSON.stringify(lines)}` }] }],
       [title, artist, album].forEach((f) => f.box.addEventListener("keydown", enter));
       this.menu.replaceChildren(
         el2("div", "lmenu-note", (d.update ? "LRCLIB has lyrics for this song: these go in as a new version, and it keeps the ones before. " : "") + "Everyone who uses LRCLIB will see them, and an upload can’t be taken back. Check the names match the song as it was released."),
+        el2("div", "lmenu-note", "The words belong to whoever wrote them. Uploading them is your own choice and your own responsibility."),
         title.row,
         artist.row,
         album.row,
@@ -38537,6 +38567,7 @@ ${JSON.stringify(lines)}` }] }],
           }
         }
       });
+      if (this.under) this.under.classList.toggle("far", this.nodes.length - focus > 5);
       const n = this.nodes[focus];
       if (!n) return;
       const y = this.stage.clientHeight * 0.47 - (n.offsetTop + n.offsetHeight / 2), shift = y - this.followY;
@@ -38553,9 +38584,10 @@ ${JSON.stringify(lines)}` }] }],
       this.track.style.transform = `translateY(${y}px)`;
       void this.track.offsetHeight;
       this.track.style.transition = "";
-      for (let i = Math.max(0, focus - SCROLL_LINES); i <= Math.min(this.nodes.length - 1, focus + SCROLL_LINES); i++) {
+      const rows = this.under ? [...this.nodes, this.under] : this.nodes;
+      for (let i = Math.max(0, focus - SCROLL_LINES); i <= Math.min(rows.length - 1, focus + SCROLL_LINES); i++) {
         const behind = Math.max(0, (shift < 0 ? i - focus : focus - i) + 1);
-        this.nodes[i].animate([{ translate: `0 ${-shift}px` }, { translate: "0 0" }], {
+        rows[i].animate([{ translate: `0 ${-shift}px` }, { translate: "0 0" }], {
           duration: SCROLL_MS,
           delay: behind * SCROLL_STAGGER_MS,
           easing: SCROLL_EASE,

@@ -1,6 +1,6 @@
 /* The lyrics view: scrolling lines, and the word fill with its soft edge (ported from the wallpaper). */
 import { LINE_LEAD, lengthText, type LyricsEngine } from './engine.ts';
-import { unisonCurator, unisonPage } from './unison.ts';
+import { unisonCurator, unisonNamed, unisonPage } from './unison.ts';
 import type { Item, UnisonCredit, Word } from './types.ts';
 import { drawJoinMenu } from './joinmenu.ts';
 import { joinedName } from './join.ts';
@@ -197,6 +197,8 @@ export class LyricsView {
   private readonly giveBtn: HTMLButtonElement;
   private readonly toastEl: HTMLElement;
   private nodes: HTMLElement[] = [];
+  /** Unison's credit under the last line, while its lyrics show. */
+  private under: HTMLElement | null = null;
   private idx = -2;
   private geoKey = 0;
   private jumping = false;
@@ -705,6 +707,7 @@ export class LyricsView {
     if (this.explSong !== e.key) this.closeExplanation();
     this.track.textContent = '';
     this.nodes = [];
+    this.under = null;
     this.idx = -2;
     this.held = [];
     this.showBars(-1);
@@ -720,6 +723,7 @@ export class LyricsView {
         if (trText && it.text) n.appendChild(el('span', 'tr', e.shown(trText)));
         this.track.appendChild(n); this.nodes.push(n);
       }
+      this.creditUnder();
       return;
     }
     if (m.kind !== 'synced') return;
@@ -826,6 +830,7 @@ export class LyricsView {
       this.track.appendChild(n);
       this.nodes.push(n);
     }
+    this.creditUnder();
     this.markLonger();
   }
 
@@ -887,6 +892,27 @@ export class LyricsView {
     else out = this.creditOf(c, id);
     if (e.ownPick) out.text.push(' · your pick');
     return out;
+  }
+  // Unison's credit, under the last line (see unisonNamed). The corner and its menu have it too, for every source.
+  private creditUnder() {
+    const e = this.engine, m = e.model, both = m.kind === 'synced' ? e.joinedShown() : null;
+    if (!both && (m.mine || e.yourWordsShown() || e.aiWordsShown())) return;
+    const named = unisonNamed(both ? both.joined!.parts.map((p) => p.credit) : [m.credit]);
+    if (!named.length) return;
+    const link = (text: string, title: string, page: string) => {
+      const x = this.button('sm-link', text, () => { if (this.onUnison) this.onUnison(page); });
+      x.title = title;
+      return x;
+    };
+    const box = el('div', 'lcredit');
+    for (const c of named) {
+      const row = el('div'), who = c.name && c.key ? link(c.name, 'Open this person’s page on Unison', unisonCurator(c)) : null;
+      if (who) who.setAttribute('data-notr', '');
+      row.append(link('Lyrics from Unison', 'Open on Unison', unisonPage(c)), ...(who ? [' · submitted by ', who] : []));
+      box.append(row);
+    }
+    this.track.appendChild(box);
+    this.under = box;
   }
   // A source's own credit (id: LRCLIB's upload, when it's not one of the others).
   private creditOf(c: UnisonCredit | undefined, id: number): SourceInfo {
@@ -1185,6 +1211,7 @@ export class LyricsView {
     this.menu.replaceChildren(
       el('div', 'lmenu-note', (d.update ? 'LRCLIB has lyrics for this song: these go in as a new version, and it keeps the ones before. ' : '')
         + 'Everyone who uses LRCLIB will see them, and an upload can’t be taken back. Check the names match the song as it was released.'),
+      el('div', 'lmenu-note', 'The words belong to whoever wrote them. Uploading them is your own choice and your own responsibility.'),
       title.row, artist.row, album.row,
       ...(d.timing !== 'none' ? [timesRow] : []),
       summary,
@@ -1959,6 +1986,7 @@ export class LyricsView {
         for (const s of Array.from(n.querySelectorAll('.l')) as (HTMLElement & { lwWave?: string })[]) { s.style.transform = ''; s.classList.remove('lg'); s.lwWave = ''; }
       }
     });
+    if (this.under) this.under.classList.toggle('far', this.nodes.length - focus > 5); // (as a line there would be)
     const n = this.nodes[focus];
     if (!n) return;
     const y = this.stage.clientHeight * 0.47 - (n.offsetTop + n.offsetHeight / 2), shift = y - this.followY;
@@ -1976,9 +2004,10 @@ export class LyricsView {
     this.track.style.transform = `translateY(${y}px)`;
     void this.track.offsetHeight; // apply the new position before turning the animation back on
     this.track.style.transition = '';
-    for (let i = Math.max(0, focus - SCROLL_LINES); i <= Math.min(this.nodes.length - 1, focus + SCROLL_LINES); i++) {
+    const rows = this.under ? [...this.nodes, this.under] : this.nodes;
+    for (let i = Math.max(0, focus - SCROLL_LINES); i <= Math.min(rows.length - 1, focus + SCROLL_LINES); i++) {
       const behind = Math.max(0, (shift < 0 ? i - focus : focus - i) + 1); // (going back a line, the upper ones follow)
-      this.nodes[i].animate([{ translate: `0 ${-shift}px` }, { translate: '0 0' }], {
+      rows[i].animate([{ translate: `0 ${-shift}px` }, { translate: '0 0' }], {
         duration: SCROLL_MS, delay: behind * SCROLL_STAGGER_MS, easing: SCROLL_EASE, fill: 'backwards', composite: 'add',
       });
     }

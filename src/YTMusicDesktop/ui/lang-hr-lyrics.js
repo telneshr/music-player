@@ -292,6 +292,7 @@
     'Upload to LRCLIB…': 'Učitaj na LRCLIB…',
     'Everyone who uses LRCLIB will see them, and an upload can’t be taken back. Check the names match the song as it was released.': 'Vidjet će ih svi koji koriste LRCLIB, a učitavanje se ne može poništiti. Provjeri odgovaraju li imena pjesmi onako kako je izdana.',
     'LRCLIB has lyrics for this song: these go in as a new version, and it keeps the ones before. Everyone who uses LRCLIB will see them, and an upload can’t be taken back. Check the names match the song as it was released.': 'LRCLIB već ima tekst za ovu pjesmu: ovaj se dodaje kao nova verzija, a prethodni ostaju. Vidjet će ga svi koji koriste LRCLIB, a učitavanje se ne može poništiti. Provjeri odgovaraju li imena pjesmi onako kako je izdana.',
+    'The words belong to whoever wrote them. Uploading them is your own choice and your own responsibility.': 'Riječi pripadaju onome tko ih je napisao. Učitavaš ih po vlastitom izboru i na vlastitu odgovornost.',
     'The title and the artist are needed.': 'Potrebni su naslov i izvođač.',
     'An upload to LRCLIB is still on its way.': 'Učitavanje na LRCLIB još traje.',
     'Uploading to LRCLIB. It first gives a small puzzle to solve, which can take a minute.': 'Učitavam na LRCLIB. Prvo traži rješavanje male zagonetke, što može potrajati minutu.',
