@@ -856,12 +856,12 @@ function onSpotifyStuck(m) {
 // `off`: Spotify is switched off in telnes, or not signed in: it wasn't asked at all. `none`: it rests (spotifyrest.js), so
 // it wasn't asked either; what to do when YouTube Music doesn't have the song.
 async function playTwinInstead(m, off = false, none = null) {
-  const turn = ++twinTurn;
+  const turn = ++twinTurn, itPlays = () => state.source === 'spotify' && state.playing && coreTitle(state.title || '') === coreTitle(m.title || ''), had = itPlays();
   toast(off ? 'Spotify isn\'t on. Looking for this song on YouTube Music…' : none ? 'Spotify isn\'t starting songs right now. Looking for this one on YouTube Music…' : 'Spotify couldn\'t start this song. Looking for it on YouTube Music…', true);
   const twin = await youTubeTwin({ ...m, source: 'spotify', id: m.id || 'stuck:' + m.title });
   if (turn !== twinTurn) return; // (something else was picked meanwhile)
   // (Spotify began it after all while it was looked for: not a second time.)
-  if (!off && !none && state.source === 'spotify' && state.playing && coreTitle(state.title || '') === coreTitle(m.title || '')) return;
+  if (!off && !had && itPlays()) { $('toast').classList.remove('on'); return; }
   if (off && twin && twin.endpoint && twin.endpoint.watchEndpoint) { toast('Spotify isn\'t on, so this song plays from YouTube Music.'); send('play', 0, JSON.stringify({ watchEndpoint: { ...twin.endpoint.watchEndpoint, ...(m.from ? { startTimeSeconds: m.from } : {}) } })); return; }
   if (off) { toast(twinSearchFailed ? 'Spotify isn\'t on, and YouTube Music didn\'t answer the search. Try playing it again.' : 'Spotify isn\'t on, and this song wasn\'t found on YouTube Music.'); return; }
   if (none && !(twin && twin.endpoint && twin.endpoint.watchEndpoint)) { none(); return; }
@@ -2024,7 +2024,8 @@ function spotifyHits(found, item, artist, dur) {
   const album = albumWords(albumOfItem(item)), bare = albumWords(coreTitle(albumOfItem(item)));
   // (A radio edit's single is called as the song's own is, but for the brackets: it isn't taken for it while the song is
   // there without them, and the other way round. 2026-12-31)
-  const cutOne = (t) => /\b(?:radio|edit)\b/i.test(besideName(t)), alike = same.filter((x) => cutOne(x.title) === cutOne(item.title)), own = alike.length ? alike : same;
+  // (Never at the price of a singer: only among those as whole as the best one.)
+  const cutOne = (t) => /\b(?:radio|edit)\b/i.test(besideName(t)), alike = near.filter((c) => c.missing === near[0].missing).map((c) => c.x).filter((x) => cutOne(x.title) === cutOne(item.title)), own = alike.length ? alike : same;
   const first = (album && (own.find((x) => albumWords(x.albumName) === album)
     || own.find((x) => albumWords(coreTitle(x.albumName || '')) === bare))) || own[0];
   return first ? [first, ...same.filter((x) => x !== first)] : [];

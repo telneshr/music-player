@@ -137,6 +137,12 @@ test('a radio edit isn\'t taken for the song itself because its single is called
     assert.equal(first(l, 'Paper Boats [Radio Version]', 'Best Of'), 'radio');
   }
   assert.equal(first([radio], 'Paper Boats', 'Paper Boats'), 'radio'); // (all that's there, and as long: 2026-12-23)
+  // (With two singers asked for, the one that has both, radio edit or not.)
+  const both = { ...hit('both', 'Paper Boats - Radio Version', 'A'), artists: ['Demo Band', 'Other'], dur: 243 }, solo = { ...hit('solo', 'Paper Boats', 'B'), dur: 242 };
+  const duet = (l, title) => spotifyHits(l, { title }, 'Demo Band & Other', 243)[0].track;
+  for (const l of [[both, solo], [solo, both]]) assert.equal(duet(l, 'Paper Boats'), 'both');
+  const whole = { ...both, track: 'whole', title: 'Paper Boats' }, edit = { ...solo, track: 'edit', title: 'Paper Boats (Radio Edit)' };
+  for (const l of [[whole, edit], [edit, whole]]) assert.equal(duet(l, 'Paper Boats [Radio Version]'), 'whole');
   const own = hit('own', 'Paper Boats', 'Demo Album');
   assert.equal(first([song, own, radio], 'Paper Boats', 'Demo Album'), 'own');
 });

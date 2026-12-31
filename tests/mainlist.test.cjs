@@ -266,10 +266,10 @@ test('when Spotify can\'t start it there, or doesn\'t answer, the song plays as 
   assert.deepEqual(p.plays().slice(3), [['before', 'b']]);
   assert.match(p.toasts.at(-1), /^Spotify isn't starting songs right now/);
   assert.deepEqual(p.notes, ['spotify did not start a song from its playlist: elsewhere', 'spotify did not start a song from its playlist: noAnswer']);
-  // (Left alone for a few minutes then: the next click plays at once, without a try there.)
+  // (Left alone for a minute then: the next click plays at once, without a try there.)
   assert.equal(p.click(believer), false);
   assert.equal(p.clickSp({ id: 'Y'.repeat(22), title: 'Yellow', artist: 'Coldplay', list: LIST, listName: 'Road trip', at: 4 }), false);
-  p.context.clock += 4 * 60000;
+  p.context.clock += 61000;
   // (It plays already, only the answer was late.)
   p.click(believer);
   p.context.state = { source: 'spotify', playing: true, title: 'Believer' };

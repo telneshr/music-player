@@ -2,10 +2,10 @@
 
 // Spotify was asked for a song and nothing sounded. Each such try takes about 15 seconds, and a song clicked could be
 // tried twice there (in the main playlist, then by its name) before YouTube Music played it, and the next song clicked
-// again: it looked as if songs couldn't be played at all (2026-12-31). So after one Spotify is left alone for a few
-// minutes, and what's clicked plays from YouTube Music at once. Hearing another song from Spotify ends it.
+// again: it looked as if songs couldn't be played at all (2026-12-31). So after one Spotify is left alone for a
+// minute (it can be back just as soon: that same day it was), and what's clicked plays from YouTube Music at once. Hearing another song from Spotify ends it.
 const SpotifyRest = (() => {
-  const REST_MS = 3 * 60000;
+  const REST_MS = 60000;
   // (Not when it said why at once: a song it can't play, or one playing on a phone, says nothing about the next one.)
   const SILENT = ['notStarted', 'noAnswer', 'tooSlow'];
   const SLOW_MS = 4000, SLOW = 'Spotify is slow to start this song. Still trying…';

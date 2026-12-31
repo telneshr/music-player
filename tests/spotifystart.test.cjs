@@ -15,7 +15,7 @@ function telnes({ twin = { endpoint: { watchEndpoint: { videoId: 'v1' } } } } = 
     sent: [], toasts: [], timers: new Map(), n: 0, state: { source: 'youtube' }, offline: false, performance, console,
     window: { chrome: { webview: { postMessage: (m) => c.sent.push(m) } } },
     setTimeout: (f, ms) => { c.timers.set(++c.n, { f, ms }); return c.n; }, clearTimeout: (id) => c.timers.delete(id),
-    $: () => ({ checked: true }), toast: (t) => c.toasts.push(t), coreTitle: (t) => String(t).toLowerCase(), twinSearchFailed: false,
+    hidden: 0, $: () => ({ checked: true, classList: { remove: () => { c.hidden++; } } }), toast: (t) => c.toasts.push(t), coreTitle: (t) => String(t).toLowerCase(), twinSearchFailed: false,
     MainList: { onSend: () => {}, takesSpotify: () => false }, Mixes: { onPlayAsked: () => {} }, SongRadio: { ask: (hit) => JSON.stringify(hit), wanted: () => false },
     find: null, youTubeTwin: (s) => new Promise((r) => { c.find = () => r(s.source === 'spotify' && s.id && s.title && s.artist ? twin : null); }), resuming: false, spotifyHolds: () => false, lastSong: null, resumeStarted: false, resumeTo: null, Downloads: {},
     SpotifyRest: vm.runInNewContext(read('ui/spotifyrest.js') + ';SpotifyRest', { performance: { now: () => c.clock }, setTimeout: (f, ms) => { c.slow = { f, ms }; return 1; }, clearTimeout: () => { c.slow = null; }, toast: (t) => c.toasts.push(t), I18N: { tr: (s) => s }, $: () => ({ textContent: '', classList: { remove() {} } }) }), clock: 1000,
@@ -53,7 +53,7 @@ test('no answer from Spotify at all: the same, after its time', async () => {
   wait.f(); t.c.find(); await settle();
   assert.deepEqual(t.cmds(), ['spotifyPlay', 'play']);
 });
-test('when nothing sounded, the next song picked plays from YouTube Music at once, for a few minutes', async () => {
+test('when nothing sounded, the next song picked plays from YouTube Music at once, for a minute', async () => {
   const t = telnes();
   t.playSpotifyId(SONG);
   t.played({ ok: false, why: 'notStarted' });
@@ -63,7 +63,7 @@ test('when nothing sounded, the next song picked plays from YouTube Music at onc
   assert.deepEqual(t.cmds(), ['spotifyPlay', 'play', 'play']);
   assert.match(t.c.toasts.at(-1), /^Spotify isn't starting songs right now, so/);
   assert.equal(t.first({ title: 'Skyfall', time: '4:46' }, { watchEndpoint: { videoId: 'v2' } }), false);
-  t.c.clock += 4 * 60000;
+  t.c.clock += 61000;
   t.playSpotifyId(SONG);
   assert.deepEqual(t.cmds().slice(3), ['spotifyPlay']);
 });
@@ -87,7 +87,14 @@ test('Spotify began it after all while YouTube Music was searched: it isn\'t sta
   t.played({ ok: false, why: 'notStarted' });
   t.c.state = { source: 'spotify', playing: true, title: 'Hello' };
   t.c.find(); await settle();
-  assert.deepEqual(t.cmds(), ['spotifyPlay']);
+  assert.deepEqual([t.cmds(), t.c.hidden], [['spotifyPlay'], 1]); // (nor does "Looking for it" stay up)
+  // The same when its playlist was tried first, so that Spotify rests already.
+  const r = telnes();
+  r.c.SpotifyRest.failed('notStarted');
+  r.playSpotifyId(SONG);
+  r.c.state = { source: 'spotify', playing: true, title: 'Hello' };
+  r.c.find(); await settle();
+  assert.deepEqual(r.cmds(), []);
 });
 test('a song whose place on Spotify is known is played from there without a search', () => {
   const t = telnes(), there = { album: ALBUM, track: 'x'.repeat(22), title: 'Skyfall', dur: 286 };
