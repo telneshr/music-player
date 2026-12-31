@@ -129,3 +129,11 @@ button.pick:hover { background: var(--hover); }
   .detailgrid .headtxt { flex: none; width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .btn.dlbusy .ic { animation: none; } .libtab, .libtile, .railadd { transition: none; } }
+
+/* ---------- the "Recently played" tab: a song, where it was heard and when ---------- */
+.track.heard { grid-template-columns: 44px minmax(0, 1fr) 16px 52px; padding-left: 8px; }
+.track.heard .thumb.small { width: 44px; height: 44px; }
+.track.heard :is(.album, .plays) { display: none; }
+.heardon { display: grid; }
+.heardon :is(.ytlogo, .splogo) { width: 16px; height: 16px; }
+.trackwrap:has(> .heard) .rowacts { right: 100px; }

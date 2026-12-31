@@ -104,7 +104,7 @@ test('anything else about the radio: the song plays from its album', async () =>
 
 test('a radio that opens but doesn’t start: the album is tried too', async () => {
   const s = await fromAlbum({ silent: ['radio'] }, 'notStarted');
-  assert.deepEqual(s.presses, ['radio', 'album']);
+  assert.deepEqual(s.presses, ['radio', 'radio', 'album']); // (its own row once more first)
   assert.deepEqual((await fromAlbum({ dead: ['radio'] }, 'unavailable')).presses, ['album']);
 });
 
@@ -117,7 +117,7 @@ test('only when its album can’t play it either is Spotify given up', async () 
   const s = page({ silent: ['radio', 'album'] });
   await s.ask();
   assert.deepEqual([last(s).ok, last(s).why], [false, 'notStarted']);
-  assert.ok(s.clock < 45000);
+  assert.ok(s.clock < 16000, String(s.clock));
   const phone = page({ phone: true });
   await phone.ask();
   assert.deepEqual([last(phone).why, phone.presses, phone.went], ['elsewhere', [], []]);

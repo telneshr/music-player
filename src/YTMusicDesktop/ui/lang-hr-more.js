@@ -378,6 +378,8 @@
   const songs = (n) => n + ' ' + hrPlural(n, 'pjesma', 'pjesme', 'pjesama');
   const changes = (n) => n + ' ' + hrPlural(n, 'promjenu', 'promjene', 'promjena');
   hr.patterns.push(
+    // (The months of YouTube Music's history.)
+    [/^(January|February|March|April|May|June|July|August|September|October|November|December) (\d{4})$/, (m, month, year) => { const n = new Date(`${month} 1, ${year}`).toLocaleDateString('hr-HR', { month: 'long', year: 'numeric' }); return n[0].toUpperCase() + n.slice(1); }],
     [/^Pick the Spotify playlist that “(.+)” is kept the same as\. (.+)$/, (m, a, h) => 'Odaberi Spotify playlistu koja će se usklađivati s „' + a + '”. ' + howOf(h)],
     [/^Kept the same as “(.+)” on Spotify\. (.+)$/, (m, a, h) => 'Usklađuje se s „' + a + '” na Spotifyju. ' + howOf(h)],
     [/^“(.+)” on YouTube Music and “(.+)” on Spotify\. (.+)$/, (m, a, b, h) => '„' + a + '” na YouTube Musicu i „' + b + '” na Spotifyju. ' + howOf(h)],
@@ -450,6 +452,19 @@
     'No albums yet': 'Još nema albuma',
     'Albums you save on YouTube Music show up here.': 'Ovdje se prikazuju albumi koje spremiš na YouTube Music.',
     'Nothing played yet': 'Još ništa nije slušano',
+    // "Recently played" (recentsongs.js)
+    'Played in telnes': 'Slušano u telnesu',
+    'YouTube Music history': 'Povijest s YouTube Musica',
+    'What you played with your account, on any device': 'Što je slušano s tvojim računom, na bilo kojem uređaju',
+    'Yesterday': 'Jučer',
+    'Last week': 'Prošli tjedan',
+    'Open Settings': 'Otvori postavke',
+    'telnes isn\'t noting what you play': 'telnes ne bilježi što slušaš',
+    'Turn on listening stats in Settings, and songs show up here from then on.': 'Uključi statistiku slušanja u postavkama i pjesme će se otad pojavljivati ovdje.',
+    'Listening stats are turned off in Settings, so new songs don\'t show up here.': 'Statistika slušanja isključena je u postavkama pa se nove pjesme ne pojavljuju ovdje.',
+    'Spotify isn\'t starting songs right now, so this one plays from YouTube Music.': 'Spotify trenutačno ne pokreće pjesme pa ova svira s YouTube Musica.',
+    'Spotify is slow to start this song. Still trying…': 'Spotify sporo pokreće ovu pjesmu. Još pokušavam…',
+    'Spotify isn\'t starting songs right now. Looking for this one on YouTube Music…': 'Spotify trenutačno ne pokreće pjesme. Tražim ovu na YouTube Musicu…',
     'Songs you play on YouTube Music show up here.': 'Ovdje se prikazuju pjesme koje slušaš na YouTube Musicu.',
     'Spotify picks the songs': 'Spotify bira pjesme',
     'Updates by itself': 'Ažurira se sama',

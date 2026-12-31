@@ -416,6 +416,7 @@ public partial class MainWindow : Window
         // The pages move off-screen rather than being hidden, so they keep running like visible pages.
         Place(Player, open && !spotifyPage);
         if (spotifyOn) Place(Spotify, spotifyPage);
+        SpRoomOnScreen();
         TellShown();
         // (While the interface starts again, it stays hidden until it's ready: see LightDrawing.cs.)
         Ui.Visibility = open || switching ? Visibility.Hidden : Visibility.Visible;

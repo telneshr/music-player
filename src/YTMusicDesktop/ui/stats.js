@@ -40,6 +40,9 @@ const Stats = (() => {
   let lastId = '', lastPos = 0, lastDur = 0, lastAt = 0, session = 0, counted = false, savedAt = 0, dirty = false;
 
   const dayKey = (d = new Date()) => d.toLocaleDateString('sv');
+  // A day keeps, for each song, [seconds heard, plays, when it was last played]: the last one in seconds since that
+  // midnight, and only since 2026-12-31. One that was only begun, or played before then, has no such time.
+  const clockNow = (d = new Date()) => d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
 
   // (Songs heard in the days kept here stay whole: they're on Home and in the views.)
   function slim(max) {
@@ -142,7 +145,9 @@ const Stats = (() => {
       if (!counted && session >= Math.min(30, (s.dur || 60) / 2)) {
         counted = true;
         entry[1]++;
+        entry[2] = clockNow();
         song.p++;
+        if (typeof RecentSongs !== 'undefined') RecentSongs.changed();
       }
       dirty = true;
     }
@@ -282,16 +287,17 @@ const Stats = (() => {
     };
   }
 
-  // The songs heard lately, newest first: the latest day first, and within a day the song heard for the
-  // first time that day last (the days keep songs in that order, so a song played twice in one day stays
-  // where it first came). Songs from Spotify are in too (their ids start with "sp:").
+  // A day's songs, the one played last first. Those without a time of their own come after: the days keep songs in the
+  // order they were first heard that day, so of these the one heard for the first time last goes first.
+  const lastFirst = (day) => Object.keys(day).reverse().sort((a, b) => (day[b][2] ?? -1) - (day[a][2] ?? -1));
+
+  // The songs heard lately, newest first. Songs from Spotify are in too (their ids start with "sp:").
   // (`days`: only songs that counted as played, not those only begun, and only in so many days.)
   function recent(max = 20, days = 0) {
     const from = days ? dayKey(new Date(Date.now() - days * 86400000)) : '';
     const seen = new Set(), list = [], listed = [];
     for (const day of Object.keys(data.days).sort().reverse()) {
-      const ids = Object.keys(data.days[day]).reverse();
-      for (const id of ids) {
+      for (const id of lastFirst(data.days[day])) {
         const song = data.songs[id];
         if (!song || !song.t || seen.has(id) || day < from || (days && !data.days[day][id][1])) continue;
         seen.add(id);
@@ -304,6 +310,24 @@ const Stats = (() => {
       }
     }
     return list;
+  }
+
+  /** The days kept here, newest first, with the songs played on each (counted as played, not those only begun), the last
+   *  one first: [{ day: '2026-12-31', songs: [{ id, title, artist, art, artists, at }] }]. A song heard on both services
+   *  that day is there once, as it was heard last. `at`: seconds since midnight, or null when that isn't known. */
+  function playedDays() {
+    return Object.keys(data.days).sort().reverse().map((day) => {
+      const byName = new Map(), songs = []; // (title as compared → the ones listed)
+      for (const id of lastFirst(data.days[day])) {
+        const song = data.songs[id], [, plays, at] = data.days[day][id];
+        if (!song || !song.t || !plays) continue;
+        const spotify = isSpotifyId(id), name = nameOf(song), had = byName.get(name.core) || [];
+        if (had.some((x) => x.spotify !== spotify && sameSong(x.name, name))) continue;
+        byName.set(name.core, [...had, { spotify, name }]);
+        songs.push({ id, title: song.t, artist: song.a || '', art: song.art || '', artists: linksOf(song), at: at ?? null });
+      }
+      return { day, songs };
+    }).filter((d) => d.songs.length);
   }
 
   // Songs played often and then not for three weeks, most played first: Home's "Not played lately".
@@ -539,9 +563,9 @@ const Stats = (() => {
       if (testCopy) return { ok: true };
       try { await inArchive((days) => days.clear()); return { ok: true }; } catch { return { ok: false, error: 'Could not delete your stats. Try again in a moment.' }; }
     },
-    done: () => { data = empty(); dirty = false; store('stats', data); toast('Stats cleared'); if (current === 'stats') render(); },
+    done: () => { data = empty(); dirty = false; store('stats', data); toast('Stats cleared'); if (typeof RecentSongs !== 'undefined') RecentSongs.changed(); if (current === 'stats') render(); },
   }));
   window.addEventListener('beforeunload', save);
 
-  return { note, render, save, handOver, takeOver, recent, top, forgotten, taste, playedToday, counter, since, everyDay, timeText, nameOf, sameSong, sameAtHome, songs: () => data.songs, get on() { return on; } };
+  return { note, render, save, handOver, takeOver, recent, playedDays, top, forgotten, taste, playedToday, counter, since, everyDay, timeText, nameOf, sameSong, sameAtHome, songs: () => data.songs, get on() { return on; } };
 })();

@@ -365,3 +365,31 @@ test('played lately: counted, and in the days asked for; and what was played tod
   const today = stats.playedToday();
   assert.deepEqual([{ id: 'a' }, { id: 'sp:1', title: 'A', artist: 'Demo' }, { id: 'b', title: 'B', artist: 'Demo' }].map((x) => today({ title: '', artist: '', ...x })), [true, true, false]);
 });
+
+// ---------- "Recently played" ----------
+const secsNow = () => { const d = new Date(); return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(); };
+
+test('a day notes when a song was last played, once it counts; one only begun has no time', async () => {
+  const app = load({ songs: {}, days: {} }), before = secsNow();
+  await app.hear('a', 'Paper Boats', 'Demo Band', 40);
+  await app.hear('b', 'Night Bus', 'Demo Band', 6);
+  const today = Object.values(app.saved().days)[0];
+  assert.equal(today.a[1], 1);
+  assert.ok(today.a[2] >= before && today.a[2] <= before + 60, String(today.a[2])); // (not at midnight sharp)
+  assert.equal(today.b.length, 2);
+});
+
+test('the songs of a day: the last played first, those without a time after them, those only begun not at all', () => {
+  const names = { a: 'Paper Boats', b: 'Night Bus', c: 'Glass House', d: 'Stone River', e: 'Just Begun' };
+  const songs = Object.fromEntries(Object.entries(names).map(([id, t]) => [id, song(t, 'Demo Band', 100, 1)]));
+  const app = load({ songs, days: { [day(0)]: { a: [90, 2, 50000], b: [40, 1], c: [40, 1, 20000], d: [40, 1], e: [3, 0] }, [day(2)]: { a: [40, 1], e: [2, 0] }, [day(3)]: { e: [2, 0] } } });
+  assert.deepEqual(plain(app.stats.playedDays().map((d) => [d.day, d.songs.map((x) => [x.id, x.at])])), [[day(0), [['a', 50000], ['c', 20000], ['d', null], ['b', null]]], [day(2), [['a', null]]]]);
+  assert.deepEqual(ids(app.stats.recent(20, 90)), ['a', 'c', 'd', 'b']); // (Home's row is the same)
+  assert.equal(app.saved().days[day(3)].e[0], 2, 'nothing of the record is changed');
+});
+
+test('a song heard on both services is there once a day, as it was heard last', () => {
+  const app = load({ songs: { yt1: song('Paper Boats (Official Video)', 'Demo Band', 100, 1), [SP(1, 'Paper Boats')]: song('Paper Boats', 'Demo Band', 100, 1), yt2: song('Paper Boats (Live)', 'Demo Band', 100, 1) },
+    days: { [day(0)]: { [SP(1, 'Paper Boats')]: [40, 1, 100], yt1: [40, 1, 900], yt2: [40, 1, 500] }, [day(1)]: { yt1: [40, 1, 100], [SP(1, 'Paper Boats')]: [40, 1, 900] } } });
+  assert.deepEqual(plain(app.stats.playedDays().map((d) => d.songs.map((x) => x.id))), [['yt1', 'yt2'], [SP(1, 'Paper Boats')]]);
+});

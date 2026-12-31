@@ -26,7 +26,7 @@ public partial class MainWindow
     void StartOwnBar()
     {
         HwndSource.FromHwnd(Hwnd)?.AddHook(OnBarMessage);
-        StateChanged += (_, _) => { PlaceMaxSpot(); PostBar(); };
+        StateChanged += (_, _) => { PlaceMaxSpot(); PostBar(); SpRoomOnScreen(); };
         StartSize(); // (places it again whenever the window's size changes)
         DpiChanged += (_, _) => PlaceMaxSpot();
         Activated += (_, _) => PostBar();

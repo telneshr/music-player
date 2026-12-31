@@ -238,7 +238,16 @@
         <div class="libtiles" id="libHiddenList" hidden></div>
       </div>
       <div data-panel="albums" hidden><div id="libAlbums"></div></div>
-      <div data-panel="history" hidden><div id="libHistory"></div></div>
+      <div data-panel="history" hidden>
+        <div class="libbar">
+          <div class="chips" id="recentChips" role="group" aria-label="Show">
+            <button class="chip on" data-from="telnes" type="button" aria-pressed="true">Played in telnes</button>
+            <button class="chip" data-from="yt" type="button" aria-pressed="false" title="What you played with your account, on any device">YouTube Music history</button>
+          </div>
+          <label class="findbox" id="recentFindBox" hidden><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="recentFind" type="search" autocomplete="off" spellcheck="false" aria-label="Find a song" placeholder="Find a song"></label>
+        </div>
+        <div id="libHistory"></div>
+      </div>
     </section>
 
     <section class="view scroll off" id="view-detail" aria-label="Album or playlist">
@@ -1152,6 +1161,7 @@
 <script src="names.js"></script>
 <script src="controls.js"></script>
 <script src="lyricsfollow.js"></script>
+<script src="spotifyrest.js"></script>
 <script src="app.js"></script>
 <script src="welcomestage.js"></script>
 <script src="welcome.js"></script>
@@ -1173,6 +1183,7 @@
 <script src="drag.js"></script>
 <script src="songdrag.js"></script>
 <script src="search.js"></script>
+<script src="recentsongs.js"></script>
 <script src="downloads.js"></script>
 <script src="lang-hr-home.js"></script>
 <script src="ownpicks.js"></script>

@@ -72,7 +72,7 @@ function spotify({ count = 300, name = 'Road trip', shuffle = false, context = n
     'const coverIn = () => "";', cut('  const plRead = async', '  const plChange = async'),
   ].join('\n');
   const api = vm.runInNewContext(`${code}\n({ playList, plRead })`, context_);
-  return { ...api, page, presses, posts, went, box };
+  return { ...api, page, presses, posts, went, box, now: () => clock };
 }
 
 test('a song far down the list is started from its own row, and the list is the one playing', async () => {
@@ -89,6 +89,16 @@ test('a song that moved in the list is still found; one that is gone is said to 
   assert.deepEqual(s.presses, [3]);
   await s.playList({ playlist: LIST, track: 'Z'.repeat(22), at: 5 });
   assert.deepEqual([s.presses.length, s.posts[1].ok, s.posts[1].why], [1, false, 'notFound']);
+});
+
+test('a song clicked by itself isn\'t looked for all through a long playlist, only around its place', async () => {
+  const s = spotify({ count: 2000 });
+  await s.playList({ playlist: LIST, track: idOf(1030), at: 1000, quick: true });
+  assert.deepEqual(s.presses, [1030]);
+  const from = s.now();
+  await s.playList({ playlist: LIST, track: 'Z'.repeat(22), at: 1000, quick: true });
+  assert.equal(s.posts[1].why, 'notFound');
+  assert.ok(s.now() - from < 7500, String(s.now() - from));
 });
 
 test('a song twice in the list plays the one clicked', async () => {
