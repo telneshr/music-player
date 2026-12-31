@@ -66,7 +66,7 @@ const BackupModel = (() => {
   // song, the newer one counts; more: only ever added or renewed.
   const LYRICS = {
     'mytiming:': 'group', 'yourwords:': 'group', 'aiwords:': 'group', 'pick|': 'group', 'aioff:': 'group',
-    'review:': 'note', 'speakers:': 'note', 'music:': 'note', 'brackets:': 'note', 'hshift:': 'note',
+    'review:': 'note', 'speakers:': 'note', 'music:': 'note', 'brackets:': 'note', 'hshift:': 'note', 'joined:': 'note',
     'tr:': 'more', 'ex:': 'more',
     'ai:': { out: 'a name tidied by the AI, asked again' }, 'nofit:': { out: 'from an older telnes, only read' },
     'amll|': { out: 'looked up again' }, 'betterapi|': { out: 'looked up again' }, 'lrcred|': { out: 'looked up again' }, 'unison3|': { out: 'looked up again' },
@@ -150,7 +150,7 @@ const BackupModel = (() => {
     if (!isObj(v)) return false;
     if (kind === 'mytiming:') return typeof v.file === 'string' && isObj(v.r);
     if (kind === 'yourwords:') return typeof v.text === 'string' && isObj(v.r);
-    if (kind === 'aiwords:') return isObj(v.r);
+    if (kind === 'aiwords:' || kind === 'joined:') return isObj(v.r);
     if (kind === 'pick|') return isObj(v.r) && typeof v.k === 'string';
     if (kind === 'speakers:' || kind === 'music:' || kind === 'brackets:') return isObj(v.set);
     if (kind === 'tr:') return isObj(v.t);
@@ -209,7 +209,7 @@ const BackupModel = (() => {
       timings: songs.filter((s) => s.has['mytiming:'] || (s.has['yourwords:'] && s.has['yourwords:'].timed) || s.has['aiwords:']).length,
       checked: songs.filter((s) => confirmed(s.has)).length,
       words: has('yourwords:'), scores: has('review:'), picks: has('pick|'),
-      marks: songs.filter((s) => s.has['speakers:'] || s.has['music:'] || s.has['brackets:'] || s.has['hshift:']).length,
+      marks: songs.filter((s) => s.has['speakers:'] || s.has['music:'] || s.has['brackets:'] || s.has['hshift:'] || s.has['joined:']).length,
       translations: Object.keys(data.lyrics).filter((k) => k.startsWith('tr:') && !data.lyrics[k].same).length,
       mixes: (data.things.mixes || []).filter(mixOk).length, links: (data.things.plLinks || []).filter(linkOk).length,
       covers: Object.keys(data.things.covers || {}).length, songs: Object.keys(stats.songs).length, days: dates.length, since: dates[0] || '',
@@ -285,7 +285,7 @@ const BackupModel = (() => {
     }
     return [...by.values()];
   }
-  const WORK = ['yourwords:', 'mytiming:', 'aiwords:'], GROUP = ['pick|', ...WORK, 'aioff:'], NOTES = ['review:', 'speakers:', 'music:', 'brackets:', 'hshift:'];
+  const WORK = ['yourwords:', 'mytiming:', 'aiwords:'], GROUP = ['pick|', ...WORK, 'aioff:'], NOTES = ['review:', 'speakers:', 'music:', 'brackets:', 'hshift:', 'joined:'];
   // t-sync: the person said the timing is right.
   const confirmed = (has) => WORK.some((k) => has[k] && has[k].checked === true);
   const confirmedAt = (has) => Math.max(0, ...WORK.filter((k) => has[k] && has[k].checked === true).map((k) => time(has[k])));

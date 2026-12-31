@@ -118,6 +118,27 @@ export interface UnisonCredit {
   detailed?: boolean;
 }
 
+/** One of the two sources in joined lyrics (see join.ts): who to credit, and how much of them is from it. */
+export interface JoinedPart {
+  source: string;
+  /** Its own id: an LRCLIB upload's number, or as the source's module names it. */
+  id?: number | string;
+  credit?: UnisonCredit;
+  /** How its lines are timed (word: all of them by word). */
+  timing: 'word' | 'line';
+  /** How many lines are from it, gaps included. */
+  lines: number;
+  /** How far they were moved to fit the other source's (seconds). */
+  shift?: number;
+  /** A translation came with it. */
+  tr?: boolean;
+}
+/** What belongs to a line of joined lyrics beside its words and times. */
+export type JoinedLine = Partial<Pick<Line, 'tr' | 'who' | 'sc' | 'speaker' | 'fill' | 'borrowed'>>;
+/** Lyrics joined from two sources: the first up to `at` (seconds), the second from there on. a, b and cut say
+    how they were made (each source's lyrics, and the second one's line), to change them; more: by line number. */
+export interface JoinedFrom { at: number; cut: number; a: string; b: string; parts: JoinedPart[]; more: Record<number, JoinedLine> }
+
 /** An LRCLIB record (as the API returns it), plus what this engine adds to it. */
 export interface LrcRecord {
   id?: number | string;
@@ -155,6 +176,8 @@ export interface LrcRecord {
   unison?: UnisonCredit;
   /** Timed here, by tapping along, on the words of this LRCLIB upload (see owntiming.ts). */
   mine?: number;
+  /** Two sources' lyrics joined by the person (see join.ts). */
+  joined?: JoinedFrom;
 }
 
 /** What the host says is playing. */

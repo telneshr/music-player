@@ -16,7 +16,8 @@ import type { UploadDraft } from './publish.ts';
 import { Store, type KeyValueStorage } from './cache.ts';
 import { Gemini, trFor } from './gemini.ts';
 import { Finder, ALT_VERSION, cacheKeyOf, type CacheEntry } from './lookup.ts';
-import { buildLyrics, MUSIC_END, PLACE, speakerKeys } from './lyrics.ts';
+import { buildLyrics, MUSIC_END, PLACE, shownLines, speakerKeys } from './lyrics.ts';
+import { joinedName, type JoinSide } from './join.ts';
 import { PlaybackClock } from './clock.ts';
 import { VersionPicker } from './picker.ts';
 import { hasAny, hasSynced, hasWordTiming } from './record.ts';
@@ -120,6 +121,8 @@ export interface LyricsChoice {
 // The lyrics a person picked for a song stay its lyrics until they pick "Automatic" (or for this long
 // unplayed: the store keeps the songs played most recently).
 interface OwnPick { at: number; r: LrcRecord; k: string }
+// Two sources' lyrics combined by the person (see join.ts), kept for good. before: what they had picked until then.
+interface JoinedEntry { at: number; r: LrcRecord; before?: string }
 // Word timing tapped here, kept for good: the store never drops keys like "mytiming:…" (see Store.prune).
 interface OwnTimingEntry { at: number; file: string; r: LrcRecord; checked?: boolean }
 /** Words the AI wrote down for a song with no lyrics: the lyrics made of them, and the hint it was given. */
@@ -389,7 +392,7 @@ const SHARED_AGAIN_MS = 5 * 60000;
 // The sources telnes.de knows (as sourceOf names them); the person's own words and timings aren't among them.
 const AMLL_AGAIN_MS = 65 * 1000; // (a little after AMLL's list may be read again)
 const SITE_SOURCES = ['LRCLIB', 'Better Lyrics', 'Unison', 'lrc.red', 'AMLL TTML DB'];
-const sourceOf = (r: LrcRecord) => (r.yourWords ? 'Your lyrics' : r.aiWritten ? 'The AI’s words' : r.mine ? 'Your timing' : !r.unison ? 'LRCLIB' : r.unison.lrcred ? 'lrc.red' : r.unison.amll != null ? 'AMLL TTML DB' : r.unison.api ? 'Better Lyrics' : 'Unison');
+const sourceOf = (r: LrcRecord) => (r.joined ? joinedName(r) : r.yourWords ? 'Your lyrics' : r.aiWritten ? 'The AI’s words' : r.mine ? 'Your timing' : !r.unison ? 'LRCLIB' : r.unison.lrcred ? 'lrc.red' : r.unison.amll != null ? 'AMLL TTML DB' : r.unison.api ? 'Better Lyrics' : 'Unison');
 /** How an answer is timed, as telnes.de keeps it (syllable timing counts as word by word). */
 export function timingTypeOf(r: LrcRecord): 'word' | 'line' | 'plain' | 'instrumental' {
   if (r.instrumental && !hasSynced(r) && !r.plainLyrics) return 'instrumental';
@@ -399,6 +402,7 @@ export function timingTypeOf(r: LrcRecord): 'word' | 'line' | 'plain' | 'instrum
 /** How an answer is timed, in words. */
 export function timingText(r: LrcRecord): string {
   const t = r.unison ? r.unison.timing : hasWordTiming(r) ? 'word' : hasSynced(r) ? 'line' : 'plain';
+  if (r.joined && new Set(r.joined.parts.map((p) => p.timing)).size > 1) return 'partly timed by word';
   if (r.fit) return 'timing fitted from another version';
   if (t === 'plain') return r.instrumental ? 'instrumental' : 'not timed';
   return 'timed by ' + t;
@@ -2234,8 +2238,17 @@ export class LyricsEngine implements LyricsHost {
     const sh = this.handShiftOf(r);
     const m = buildLyrics(r && sh ? { ...r, shift: (r.shift || 0) + sh } : r, this.media, this.speakersFor(this.key), this.musicFor(this.key));
     if (r && sh) m.shift = r.shift || 0; // (moved by hand, not fitted to another version: not said as such)
+    if (r && r.joined) this.sentWithJoined(r, m);
     this.lend(m);
     return m;
+  }
+  // The translations the two sources of joined lyrics sent with them, in the language asked for.
+  private sentWithJoined(r: LrcRecord, m: LyricsModel) {
+    const all = Object.values(r.sentTrs || {}), into = this.sentInto(r.sentTrs) || {};
+    for (const it of m.items) {
+      const k = it.gap || !it.text ? '' : norm(it.text);
+      if (k && (!it.tr || all.some((t) => t[k] === it.tr))) it.tr = into[k] || '';
+    }
   }
   /** Puts a translation someone wrote under lyrics that have none, before the AI's: LRCLIB's entry's first ("Nân",
    *  Alis: Better Lyrics has the word timing, LRCLIB the English, 2026-12-27), then the ones Better Lyrics and
@@ -2264,6 +2277,7 @@ export class LyricsEngine implements LyricsHost {
     for (const it of this.textItems()) { delete it.aiTr; it.aiOver = false; if (lent) it.tr = ''; }
     this.lentFrom.delete(this.model);
     if (!this.key) return;
+    if (this.showing && this.showing.joined && this.model.kind === 'synced') this.sentWithJoined(this.showing, this.model);
     this.lend(this.model);
     this.applyCachedTr();
     this.followTranslation();
@@ -2530,6 +2544,74 @@ export class LyricsEngine implements LyricsHost {
     const p = song ? this.store.get<OwnPick>(this.pickKey(song)) : null;
     return p && p.r && typeof p.k === 'string' ? p : null;
   }
+
+  // ---------- two sources' lyrics combined by the person (see join.ts, joinmenu.ts) ----------
+  // Kept on their own ("joined:…"), and picked for the song: the sources' lyrics, and any words or timing made
+  // here, stay as they are. telnes.de isn't sent them: it knows one source for a song (see SITE_SOURCES).
+  private joinedKey(song: string) { return 'joined:' + song; }
+  private joinedFor(song: string): JoinedEntry | null {
+    const e = song ? this.store.get<JoinedEntry>(this.joinedKey(song)) : null;
+    return e && e.r && e.r.joined && Array.isArray(e.r.joined.parts) ? e : null;
+  }
+  /** The combined lyrics kept for this song, or null. */
+  joinedKept(): LrcRecord | null { return this.joinedFor(this.key)?.r ?? null; }
+  /** The combined lyrics, when they're the ones shown. */
+  joinedShown(): LrcRecord | null { return this.key && this.showing && this.showing.joined ? this.showing : null; }
+  /** The sources' timed lyrics found for the song, best first, as each shows on its own: those that can be combined. */
+  joinSides(): JoinSide[] {
+    const o = this.offered;
+    if (!o || o.key !== this.key) return [];
+    return (this.choices || []).flatMap((c): JoinSide[] => {
+      const r = o.recs.get(c.key);
+      if (!r || c.doubt || !SITE_SOURCES.includes(c.source) || !hasSynced(r)) return [];
+      const sh = this.handShiftOf(r), lines = shownLines(sh ? { ...r, shift: (r.shift || 0) + sh } : r, this.media);
+      if (lines.filter((l) => l.text).length < 2) return [];
+      const sent = r.sentTrs || (c.source === 'Better Lyrics' ? this.betterApi : c.source === 'lrc.red' ? this.lrcRed : null)?.savedTranslations(this.media);
+      return [{ key: c.key, source: c.source, detail: c.detail, r: sent ? { ...r, sentTrs: sent } : r, lines, rank: rankOf(r), ...(sh ? { moved: true } : {}) }];
+    });
+  }
+  /** Can two sources be combined for this song (cheap: asked for the menus)? */
+  canJoin(): boolean {
+    const o = this.offered;
+    return !!o && o.key === this.key && !this.timing
+      && (this.choices || []).filter((c) => !c.doubt && SITE_SOURCES.includes(c.source) && hasSynced(o.recs.get(c.key))).length > 1;
+  }
+  /** Which of the lyrics found is shown (its key among the choices). */
+  shownKey(): string { return this.showing ? choiceKeyOf(this.showing) : ''; }
+  /** Keeps these combined lyrics for the song, and shows them. */
+  keepJoined(r: LrcRecord): boolean {
+    const key = this.key, o = this.lastOffer;
+    if (!key || !r.joined || !o || o.key !== key) return false;
+    const pick = this.ownPickFor(key), before = pick ? (pick.r.joined ? this.joinedFor(key)?.before : pick.k) : undefined;
+    this.store.set(this.joinedKey(key), { at: this.now(), r, ...(before ? { before } : {}) } satisfies JoinedEntry);
+    this.offerChoices(o.best, o.answers);
+    this.choose(choiceKeyOf(r));
+    return true;
+  }
+  /** Forgets them. If they were shown, the song goes back to what the person had picked before, or to "Automatic". */
+  deleteJoined(): void {
+    const key = this.key, asked = this.asked, e = this.joinedFor(key), shown = !!this.joinedShown(), o = this.lastOffer;
+    if (!key || !asked || !e) return;
+    this.store.remove(this.joinedKey(key));
+    if (this.ownPickFor(key)?.r.joined) this.store.remove(this.pickKey(key));
+    if (!shown) { this.reoffer(); return; }
+    if (o && o.key === key && !this.gathering) {
+      this.offerChoices(o.best, o.answers);
+      const was = e.before && this.offered!.recs.has(e.before) ? e.before : 'auto';
+      if (was !== 'auto' || this.offered!.auto) { this.choose(was); return; }
+    }
+    // (The sources haven't all answered yet: looked up as usual.)
+    this.abort();
+    this.picker.stop();
+    this.dropChoices();
+    this.ownPick = false;
+    this.showing = null;
+    this.model = emptyModel('loading');
+    this.onChange('lyrics');
+    const ctl = this.ctl = new AbortController();
+    void this.runLookup({ ...asked, key, ctl, attempt: 0 });
+  }
+
   private dropChoices() {
     const had = !!this.choices || this.gathering;
     this.choices = null; this.offered = null; this.gathering = false; this.lastOffer = null;
@@ -2545,10 +2627,11 @@ export class LyricsEngine implements LyricsHost {
     // The person's own come first: their lyrics, their timing, the words the AI wrote.
     const y = this.yourWordsFor(key), mine = y ? null : this.ownTimingFor(key), w = this.aiWrittenFor(key);
     const auto = (y && y.r) || mine || best || (w && w.r) || null;
-    answers = [['Your lyrics', y ? y.r : null], ['Your timing', mine], ['The AI’s words', w ? w.r : null], ...answers];
+    const both = this.joinedFor(key);
+    answers = [['Your lyrics', y ? y.r : null], ['Your timing', mine], ['The AI’s words', w ? w.r : null], ...(both ? [[joinedName(both.r), both.r] as [string, LrcRecord]] : []), ...answers];
     const recs = new Map<string, LrcRecord>(), list: LyricsChoice[] = [];
     // (LRCLIB uploads sharing few words with every curated source: "Anyway", Baby Lasagna, 2026-12-10.)
-    const curated = answers.filter(([s]) => s !== 'LRCLIB' && !s.startsWith('Your') && !s.startsWith('The AI')).map(([, r]) => r);
+    const curated = answers.filter(([s, r]) => s !== 'LRCLIB' && !s.startsWith('Your') && !s.startsWith('The AI') && !r?.joined).map(([, r]) => r);
     const add = (r: LrcRecord | null | undefined, source: string, extra = '') => {
       if (!r || !hasAny(r) || list.length >= OFFER_MAX) return;
       const key = choiceKeyOf(r);
@@ -2567,7 +2650,7 @@ export class LyricsEngine implements LyricsHost {
       withLines(r, source);
       for (const x of (r && r.alts) || []) withLines(x, source, 'another upload');
     }
-    const rank = (r: LrcRecord | undefined) => (r && (r.mine || r.yourWords) ? -1 : rankOf(r));
+    const rank = (r: LrcRecord | undefined) => (r && (r.mine || r.yourWords) ? -1 : r && r.joined ? -0.5 : rankOf(r));
     list.sort((x, y) => rank(recs.get(x.key)) - rank(recs.get(y.key)) || 0);
     this.offered = { key: this.key, auto, recs };
     this.choices = list.length ? [{ key: 'auto', source: 'Automatic', detail: auto ? sourceOf(auto) + ', ' + timingText(auto) : 'none found', length: '', current: false }, ...list] : null;
@@ -2855,7 +2938,7 @@ export class LyricsEngine implements LyricsHost {
   translationVisible(): boolean { return this.trShown() && (this.hasBuiltinTr() || this.hasAiTr()); }
 
   // Where the translation someone wrote is from: lent to these lyrics, or in them.
-  private writtenBy(): string { return this.lentFrom.get(this.model) || (this.showing && !this.showing.mine ? sourceOf(this.showing) : 'LRCLIB'); }
+  private writtenBy(): string { return this.lentFrom.get(this.model) || (this.showing && this.showing.joined ? this.showing.joined.parts.filter((p) => p.tr).map((p) => p.source).join(' + ') : '') || (this.showing && !this.showing.mine ? sourceOf(this.showing) : 'LRCLIB'); }
   /** Whose translation is on screen: a source's name, the AI's, or both when the AI filled in lines (null: none is). */
   translationFrom(): { source: string; ai: string } | null {
     if (!this.translationVisible()) return null;

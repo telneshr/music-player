@@ -1,7 +1,9 @@
 /* The lyrics view: scrolling lines, and the word fill with its soft edge (ported from the wallpaper). */
 import { LINE_LEAD, lengthText, type LyricsEngine } from './engine.ts';
 import { unisonCurator, unisonPage } from './unison.ts';
-import type { Item, Word } from './types.ts';
+import type { Item, UnisonCredit, Word } from './types.ts';
+import { drawJoinMenu } from './joinmenu.ts';
+import { joinedName } from './join.ts';
 import { candidates } from './match.ts';
 import { heldWords } from './held.ts';
 import { inSyllables } from './syllable.ts';
@@ -100,6 +102,8 @@ const OWN_ICONS: Record<string, string> = {
   'Your timing': '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
   'The AI’s words': '<path d="M12 5l1.8 5.2L19 12l-5.2 1.8L12 19l-1.8-5.2L5 12l5.2-1.8z"/>',
 };
+// (Lyrics combined from two sources, "AMLL TTML DB + Better Lyrics": one line, then the other.)
+const JOINED_ICON = '<path d="M4 6h9M4 10h9M11 14h9M11 18h9"/><path d="M18 4v5M15.8 7.2L18 9.5l2.2-2.3"/>';
 const AIS = ['AI', 'Gemini', 'Mistral', 'DeepSeek']; // (who can have translated the lyrics, see translationFrom)
 // The app's Translate icon, before who a translation is from.
 const TR_ICON = '<svg class="tr-ic" viewBox="0 -960 960 960" aria-hidden="true"><path d="m603-202-34 97q-4 11-14 18t-22 7q-20 0-32.5-16.5T496-133l152-402q5-11 15-18t22-7h30q12 0 22 7t15 18l152 403q8 19-4 35.5T868-80q-13 0-22.5-7T831-106l-34-96H603ZM362-401 188-228q-11 11-27.5 11.5T132-228q-11-11-11-28t11-28l174-174q-35-35-63.5-80T190-640h84q20 39 40 68t48 58q33-33 68.5-92.5T484-720H80q-17 0-28.5-11.5T40-760q0-17 11.5-28.5T80-800h240v-40q0-17 11.5-28.5T360-880q17 0 28.5 11.5T400-840v40h240q17 0 28.5 11.5T680-760q0 17-11.5 28.5T640-720h-76q-21 72-63 148t-83 116l96 98-30 82-122-125Zm266 129h144l-72-204-72 204Z"/></svg>';
@@ -113,6 +117,7 @@ const MENU_ICONS: [RegExp, string][] = [
   [/^Show translation|^Use the translation/, '<path d="M3 6h10M8 4v2M11 6c-1 4-4 7-7.5 8M5.5 9c1.2 2.5 3 4 5.5 5M12.5 20l4-9 4 9M14 17h5"/>'],
   [/^Show the original/, '<path d="M4 6h16M4 12h16M4 18h10"/>'],
   [/^Translate again/, '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>'],
+  [/^Combine two|^Change the combined/, JOINED_ICON],
   [/^Shift the whole/, '<path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/>'],
   [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
   [/music part/, '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'],
@@ -146,6 +151,10 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   if (text != null) e.textContent = text;
   return e;
 };
+
+/** Where the lyrics shown are from: the credit in words, and the source's page (label, what opens it; pages, for
+ *  lyrics from two sources: each one's name before those). */
+interface SourceInfo { name: string; icon: string; text: (HTMLElement | string)[]; page: [string, () => void] | null; pages?: [string, string, () => void][] }
 
 /** What each lyrics button can do right now, for a host drawing its own buttons. */
 export interface ButtonState {
@@ -534,10 +543,10 @@ export class LyricsView {
     }, true);
     // (Not a panel being typed in, the lyrics being changed or a note: clicking another app to copy
     // something from it closed it, and what was typed went, 2026-12-13.)
-    window.addEventListener('blur', () => { if (!this.menu.querySelector('textarea, input')) this.closeMenu(); });
+    window.addEventListener('blur', () => { if (!this.menu.querySelector('textarea, input') && !this.menu.classList.contains('joinmenu')) this.closeMenu(); });
     // Ahead of the app's own keys, so Esc closes these instead of leaving the screen.
     window.addEventListener('keydown', (ev) => this.onKey(ev), true);
-    window.addEventListener('resize', () => { this.geoKey++; if (engine.model.kind === 'synced') this.layoutTo(this.idx); if (engine.timing) this.placeTimingPop(); if (this.menu.classList.contains('srcmenu')) this.placeSourceMenu(); });
+    window.addEventListener('resize', () => { this.geoKey++; if (engine.model.kind === 'synced') this.layoutTo(this.idx); if (engine.timing) this.placeTimingPop(); if (this.menu.classList.contains('srcmenu') || this.menu.classList.contains('joinmenu')) this.placeSourceMenu(); });
     if (document.fonts && document.fonts.ready) void document.fonts.ready.then(() => { this.geoKey++; }); // word widths change with the font
   }
 
@@ -820,10 +829,28 @@ export class LyricsView {
   // Unison · submitted by …" (Unison asks for both; LRCLIB's uploads carry no name), the names as links,
   // then every source's lyrics for the song to choose from (once "Search again" has them), the lyrics'
   // page, and "Search again".
-  private sourceInfo(): { name: string; icon: string; text: (HTMLElement | string)[]; page: [string, () => void] | null } | null {
+  private sourceInfo(): SourceInfo | null {
     const e = this.engine, m = e.model, c = m.credit, id = Number(m.trackId), mine = m.mine;
-    const yours = e.yourWordsShown(), ais = e.aiWordsShown();
+    const yours = e.yourWordsShown(), ais = e.aiWordsShown(), both = e.joinedShown();
+    if (both && m.kind === 'synced') {
+      // Both sources, each credited as it is alone, and when the second takes over.
+      const [x, y] = both.joined!.parts.map((p) => this.creditOf(p.credit, Number(p.id)));
+      return { name: joinedName(both), icon: '', page: null, pages: [x, y].map((p) => [p.name, ...p.page!]),
+        text: [...x.text.slice(0, 2), ' up to ' + (lengthText(both.joined!.at) || '0:00'), ...x.text.slice(2), ' · then from ', ...y.text.slice(1), ...(e.ownPick ? [' · your pick'] : [])] };
+    }
     if (!(m.kind === 'synced' || m.kind === 'plain') || (!c && !(id > 0) && !mine && !yours && !ais)) return null;
+    const b = (t: string) => el('b', '', t);
+    let out: SourceInfo;
+    if (yours) out = { name: 'Your lyrics', icon: '', text: [b('Your lyrics'), yours.timed ? ' · words timed by AI' : ' · kept on this PC'], page: null };
+    else if (ais) out = { name: 'The AI’s words', icon: '', text: [b('Words written by AI'), ' · a test, may be wrong'], page: null };
+    else if (mine) out = { name: 'LRCLIB', icon: SOURCE_ICONS.lrclib, page: ['Open on LRCLIB', () => { if (this.onLrclib) this.onLrclib(mine); }],
+      text: [e.ownTimingMade(e.key) === 'ai' ? (e.handFixedLines() ? 'Timed by AI and you' : 'Timed by AI') : 'Timed by you', ' · words from ', b('LRCLIB')] };
+    else out = this.creditOf(c, id);
+    if (e.ownPick) out.text.push(' · your pick');
+    return out;
+  }
+  // A source's own credit (id: LRCLIB's upload, when it's not one of the others).
+  private creditOf(c: UnisonCredit | undefined, id: number): SourceInfo {
     const b = (t: string) => el('b', '', t);
     const link = (text: string, title: string, open: () => void) => {
       const x = this.button('sm-link', text, () => { this.closeMenu(); open(); });
@@ -832,12 +859,8 @@ export class LyricsView {
     };
     const unison = (page: string) => () => { if (this.onUnison) this.onUnison(page); };
     const lrclib = (n: number) => () => { if (this.onLrclib) this.onLrclib(n); };
-    let out: { name: string; icon: string; text: (HTMLElement | string)[]; page: [string, () => void] | null };
-    if (yours) out = { name: 'Your lyrics', icon: '', text: [b('Your lyrics'), yours.timed ? ' · words timed by AI' : ' · kept on this PC'], page: null };
-    else if (ais) out = { name: 'The AI’s words', icon: '', text: [b('Words written by AI'), ' · a test, may be wrong'], page: null };
-    else if (mine) out = { name: 'LRCLIB', icon: SOURCE_ICONS.lrclib, page: ['Open on LRCLIB', lrclib(mine)],
-      text: [e.ownTimingMade(e.key) === 'ai' ? (e.handFixedLines() ? 'Timed by AI and you' : 'Timed by AI') : 'Timed by you', ' · words from ', b('LRCLIB')] };
-    else if (c && c.amll != null) {
+    let out: SourceInfo;
+    if (c && c.amll != null) {
       // AMLL asks for a link to it, or the name of whoever timed the lyrics: both are here.
       const who = c.amll;
       out = { name: 'AMLL TTML DB', icon: SOURCE_ICONS.amll, page: ['Open AMLL TTML DB', () => { if (this.onAmll) this.onAmll(''); }],
@@ -849,7 +872,6 @@ export class LyricsView {
     else if (c) out = { name: 'Unison', icon: SOURCE_ICONS.unison, page: ['Open on Unison', unison(unisonPage(c))],
       text: ['Lyrics from ', b('Unison'), ...(c.name && c.key ? [' · submitted by ', link(c.name, 'Open this person’s page on Unison', unison(unisonCurator(c)))] : [])] };
     else out = { name: 'LRCLIB', icon: SOURCE_ICONS.lrclib, page: ['Open on LRCLIB', lrclib(id)], text: ['Lyrics from ', b('LRCLIB')] };
-    if (e.ownPick) out.text.push(' · your pick');
     return out;
   }
 
@@ -909,7 +931,7 @@ export class LyricsView {
       return img;
     }
     const drawn = el('span', cls + ' drawn');
-    drawn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (OWN_ICONS[AIS.includes(name) ? 'The AI’s words' : name] || OWN_ICONS.Automatic) + '</svg>';
+    drawn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (OWN_ICONS[AIS.includes(name) ? 'The AI’s words' : name] || (name.includes(' + ') ? JOINED_ICON : OWN_ICONS.Automatic)) + '</svg>';
     return drawn;
   }
 
@@ -968,7 +990,8 @@ export class LyricsView {
       b.setAttribute('role', 'menuitemradio');
       b.setAttribute('aria-checked', String(ch.current));
       b.title = [ch.source, ch.detail, ch.length].filter(Boolean).join(' · ');
-      b.append(this.sourceIcon(ch.source, '', 'sm-ic'), el('b', '', ch.source), el('i', '', ch.detail));
+      const both = ch.source.includes(' + '); // (two names would take the others' room)
+      b.append(this.sourceIcon(ch.source, '', 'sm-ic'), el('b', '', both ? 'Combined' : ch.source), el('i', '', both ? ch.source : ch.detail));
       if (ch.length) b.append(el('span', 'sm-len', ch.length));
       b.insertAdjacentHTML('beforeend', '<svg class="sm-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>');
       listBox.append(b);
@@ -980,6 +1003,14 @@ export class LyricsView {
     // The source's site; then two icons: the lyrics (what a song with none offers, and searching again),
     // and the word timing (as in a line's menu).
     const row = el('div', 'sm-row');
+    // (Lyrics from two sources: each one's icon opens its page.)
+    for (const [name, label, go] of info.pages || []) {
+      const site = this.button('sm-icbtn', '', () => { this.closeMenu(); go(); });
+      site.title = label;
+      site.setAttribute('aria-label', label);
+      site.append(this.sourceIcon(name, '', 'sm-ic'));
+      row.append(site);
+    }
     if (info.page) {
       const [label, go] = info.page;
       const site = this.button('sm-btn', '', () => { this.closeMenu(); go(); });
@@ -987,6 +1018,13 @@ export class LyricsView {
       site.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>');
       site.append('Website');
       row.append(site);
+    }
+    if (e.canJoin()) {
+      const both = this.button('sm-btn', '', () => this.openJoin());
+      both.title = e.joinedKept() ? 'Change the combined lyrics…' : 'Combine two sources…';
+      both.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true">' + JOINED_ICON + '</svg>');
+      both.append('Combine');
+      row.append(both);
     }
     row.append(el('span', 'sm-gap'));
     const icon = (label: string, title: string, svg: string, open: (near: DOMRect) => void) => {
@@ -1307,9 +1345,19 @@ export class LyricsView {
     return [
       e.canGiveWords() ? this.menuEntry(yours ? 'Change your lyrics…' : e.showsSourceLyrics() ? 'Add the lyrics yourself…' : 'Correct the lyrics…', () => this.openYourWords(near)) : null,
       e.canGiveWords() && yours ? this.menuEntry('Delete your lyrics', () => e.deleteYourWords()) : null,
+      e.canJoin() ? this.menuEntry(e.joinedKept() ? 'Change the combined lyrics…' : 'Combine two sources…', () => this.openJoin()) : null,
+      e.joinedKept() ? this.menuEntry('Delete the combined lyrics', () => { e.deleteJoined(); this.toast('The combined lyrics are deleted.', 2500); }) : null,
       this.onAiWrite && e.aiWriteRequest(true) ? this.menuEntry(written ? 'Write the words again with AI…' : 'Write the words with AI…', () => (written ? this.openAiHint(near) : this.openAiWrite(near))) : null,
       e.canSearchAgain() ? this.menuEntry('Search again on every source', () => { e.searchAgain(); this.reopenFor = e.key; }) : null,
     ].filter((b): b is HTMLButtonElement => !!b);
+  }
+
+  // Combining two sources' lyrics (see joinmenu.ts), in the lyrics menu's place.
+  private openJoin() {
+    this.closeMenu();
+    this.menu.classList.add('joinmenu');
+    if (!drawJoinMenu({ engine: this.engine, menu: this.menu, icon: (name, cls) => this.sourceIcon(name, '', cls), close: () => this.closeMenu(), toast: (msg, ms) => this.toast(msg, ms) })) { this.closeMenu(); return; }
+    this.placeSourceMenu();
   }
 
   openTimingMenu(near: DOMRect) { this.openSmallMenu(this.timingEntries(() => near), near); }
@@ -1928,7 +1976,7 @@ export class LyricsView {
     if (!this.menu.hidden && this.menu.contains(ev.target as Node)) return; // (a long menu scrolls itself)
     ev.preventDefault();
     // (A menu being typed in stays open: the lyrics scroll behind it.)
-    if (!this.menu.querySelector('textarea, input')) this.closeMenu();
+    if (!this.menu.querySelector('textarea, input') && !this.menu.classList.contains('joinmenu')) this.closeMenu();
     this.startFree(true);
     this.track.classList.add('scrolling');
     const middle = this.stage.clientHeight * 0.47;
@@ -2075,7 +2123,7 @@ export class LyricsView {
 
   private closeMenu() {
     // (The lyrics' choice is a panel in a fixed place; the other menus open where they're asked for.)
-    this.menu.classList.remove('lmenu-panel', 'again', 'srcmenu', 'trmenu');
+    this.menu.classList.remove('lmenu-panel', 'again', 'srcmenu', 'trmenu', 'joinmenu');
     this.menuBack = null;
     if (this.shifting) { this.shifting.stop(); this.shifting = null; }
     this.menu.style.right = this.menu.style.bottom = this.menu.style.maxHeight = '';

@@ -246,3 +246,13 @@ test('a late answer never takes the place of lyrics the person gave, or of a sou
   await until(() => sources(marked).includes('AMLL TTML DB'));
   assert.equal(marked.shownSource(), 'LRCLIB');
 });
+
+test('its words are read exactly as the file has them: syllables put together, backing vocals in their place, no letter added or lost', () => {
+  const s = (t: number, w: string) => `<span begin="${t}" end="${t + 0.4}">${w}</span>`;
+  const file = '<tt xmlns:ttm="m"><body><div>'
+    + `<p begin="1" end="4">${s(1, 'Har')}${s(1.4, 'bour')} ${s(2, 'lights')} <span ttm:role="x-bg">${s(2.4, '(ooh)')}</span>${s(3, 'don&apos;t')} ${s(3.5, 'sleep')}</p>\n`
+    + `<p begin="5" end="8">${s(5, 'an')} ${s(5.5, 'other ')}${s(6, 'other')}${s(6.4, 'wise')} ${s(7, 'day')}</p></div></body></tt>`;
+  const r = amllRecordOf(file, readIndex(INDEX)[2], 'x.ttml')!;
+  const lines = JSON.parse(r.lyricsfile!).lines.map((l: { text: string }) => l.text.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(lines, ["Harbour lights (ooh) don't sleep", 'an other otherwise day']);
+});
