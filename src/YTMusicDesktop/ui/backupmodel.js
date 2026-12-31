@@ -52,7 +52,7 @@ const BackupModel = (() => {
       'checkStyle', 'letterEffect', 'latinLetters', 'lineByLine', 'speakerColours', 'showTranslations', 'translateTo', 'offsetMs',
       'aiAuto', 'aiModel', 'syllables', 'aiFirst', 'spotifyFirst', 'spotifyAutoLike', 'spotifyCovers', 'statsOn', 'stopTimeOn', 'wrappedOnHome', 'animations', 'uiSize', 'mistralFirst', 'setLayout',
       'setLayoutsFound', 'setPreviewHidden', 'mainList'].map((k) => [k, 'set'])),
-    hiddenPlaylists: 'list', homeHidden: 'list', pinnedLists: 'list',
+    hiddenPlaylists: 'list', homeHidden: 'list', homeRemoved: 'list', pinnedLists: 'list',
     // made here
     mixes: 'mixes', covers: 'covers', plLinks: 'links', stats: 'stats', listHeard: 'heard', heardAt: 'latest',
     // left out

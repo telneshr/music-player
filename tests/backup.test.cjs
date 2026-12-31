@@ -519,3 +519,9 @@ test('the last five stay and the oldest goes; copies from before a restore are c
 test('copies of an emptied telnes never push out the fullest one', () => {
   assert.deepEqual(B.toDrop([...[0, 7, 14, 21, 28, 35].map((d) => copyOf('empty' + d, d, 'auto', 0)), copyOf('good', 42, 'auto', 300)]), ['empty35']);
 });
+test('songs removed from Home are in the backup: both ways of restoring bring them, none of them twice', async () => {
+  const s = (id) => ({ id, title: id, artist: 'Demo Band', art: '' }), from = here({ things: { homeRemoved: [s('a'), s('b')] } }), to = () => here({ things: { homeRemoved: [s('c'), s('a')] } });
+  assert.deepEqual((await restore(from, here())).thing('homeRemoved'), [s('a'), s('b')]);
+  assert.deepEqual((await restore(from, to())).thing('homeRemoved'), [s('c'), s('a'), s('b')]);
+  assert.deepEqual((await restore(from, to(), 'back')).thing('homeRemoved'), [s('a'), s('b')]);
+});

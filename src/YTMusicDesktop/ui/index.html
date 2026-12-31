@@ -699,6 +699,10 @@
                 <span class="settext"><span class="setname">Hidden playlists</span><span class="setdesc" id="hiddenStatus"></span></span>
                 <button class="btn" id="showHidden" type="button"><svg class="ic" aria-hidden="true"><use href="#i-show"/></svg>Show them again</button>
               </div>
+              <div class="setrow">
+                <span class="settext"><span class="setname">Songs removed from Home</span><span class="setdesc" id="goneStatus"></span></span>
+                <button class="btn" id="goneOpen" type="button" hidden>See songs</button>
+              </div>
               <label class="setrow">
                 <span class="settext"><span class="setname">Keep listening stats</span><span class="setdesc">Kept on this PC, never sent anywhere.</span></span>
                 <input class="switch" id="statsOn" type="checkbox">
@@ -1099,6 +1103,13 @@
   <div class="editbtns"><span class="spacer"></span><button class="btn" id="barDone" type="button">Done</button></div>
 </dialog>
 
+<dialog id="goneDialog" class="editor small" aria-labelledby="goneHead">
+  <h2 class="sec first" id="goneHead">Songs removed from Home</h2>
+  <p class="t2 wrap" data-tr>Bring one back and Home can show it again.</p>
+  <div class="gonelist scroll" id="goneList"></div>
+  <div class="editbtns"><span class="spacer"></span><button class="btn" id="goneDone" type="button">Done</button></div>
+</dialog>
+
 <dialog id="confirmDialog" class="editor small" aria-labelledby="confirmHead">
   <h2 class="sec first" id="confirmHead"></h2>
   <p class="t2 wrap" id="confirmText" data-tr></p>
@@ -1177,6 +1188,7 @@
 <script src="playlists.js"></script>
 <script src="themes.js"></script>
 <script src="stats.js"></script>
+<script src="homeremoved.js"></script>
 <script src="playsort.js"></script>
 <script src="sleeptimer.js"></script>
 <script src="lists.js"></script>

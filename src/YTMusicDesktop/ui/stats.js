@@ -292,8 +292,10 @@ const Stats = (() => {
   const lastFirst = (day) => Object.keys(day).reverse().sort((a, b) => (day[b][2] ?? -1) - (day[a][2] ?? -1));
 
   // The songs heard lately, newest first. Songs from Spotify are in too (their ids start with "sp:").
-  // (`days`: only songs that counted as played, not those only begun, and only in so many days.)
-  function recent(max = 20, days = 0) {
+  // (`days`: only songs that counted as played, not those only begun, and only in so many days. `without`: tells which songs
+  // to leave out, here and in the two below; the ones after them take their place.)
+  const none = () => false;
+  function recent(max = 20, days = 0, without = none) {
     const from = days ? dayKey(new Date(Date.now() - days * 86400000)) : '';
     const seen = new Set(), list = [], listed = [];
     for (const day of Object.keys(data.days).sort().reverse()) {
@@ -305,7 +307,9 @@ const Stats = (() => {
         const spotify = isSpotifyId(id), name = nameOf(song);
         if (listed.some((x) => x.spotify !== spotify && sameSong(x.name, name))) continue;
         listed.push({ spotify, name });
-        list.push({ id, title: song.t, artist: song.a || '', art: song.art || '', artists: linksOf(song) });
+        const x = { id, title: song.t, artist: song.a || '', art: song.art || '', artists: linksOf(song) };
+        if (without(x)) continue;
+        list.push(x);
         if (list.length >= max) return list;
       }
     }
@@ -330,9 +334,46 @@ const Stats = (() => {
     }).filter((d) => d.songs.length);
   }
 
+  /** Takes a song out of what was counted: "Remove from Recently played". As if it had never been played, on either service;
+   *  heard again, it counts from then on. The days in the older days' database keep it, but nothing shows a song that isn't
+   *  among `songs`. Answers what puts it all back, or null when it isn't there. */
+  function forget({ id, title, artist }) {
+    const mine = data, name = nameOf({ t: title, a: artist }), songs = {}, days = {};
+    for (const [k, song] of Object.entries(mine.songs)) if (k === id || sameSong(nameOf(song), name)) songs[k] = song;
+    if (!Object.keys(songs).length) return null;
+    const left = (box) => Object.fromEntries(Object.entries(box).filter(([k]) => !(k in songs)));
+    for (const [d, day] of Object.entries(mine.days)) {
+      if (!Object.keys(day).some((k) => k in songs)) continue;
+      days[d] = day;
+      mine.days[d] = left(day);
+    }
+    mine.songs = left(mine.songs); // (another object: "Made by telnes" is worked out anew when it is)
+    const saveNow = () => { dirty = true; save(); };
+    saveNow();
+    return () => {
+      if (mine !== data) return; // (the stats were cleared since)
+      const sum = (a, b) => Math.round((a + b) * 10) / 10, back = { ...mine.songs };
+      for (const [k, song] of Object.entries(songs)) back[k] = back[k] ? { ...song, s: sum(song.s, back[k].s), p: song.p + back[k].p } : song;
+      mine.songs = back;
+      for (const [d, was] of Object.entries(days)) {
+        const now = mine.days[d], day = {};
+        if (!now) continue; // (moved to the older days' database since)
+        // (In the order they were first heard in, which is all there is to go by where a song has no time.)
+        for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
+          const a = k in songs ? was[k] : null, b = now[k];
+          if (!a || !b) { if (a || b) day[k] = a || b; continue; }
+          const at = b[2] ?? a[2];
+          day[k] = [sum(a[0], b[0]), a[1] + b[1], ...(at === undefined ? [] : [at])];
+        }
+        mine.days[d] = day;
+      }
+      saveNow();
+    };
+  }
+
   // Songs played often and then not for three weeks, most played first: Home's "Not played lately".
-  function forgotten(max = 20) {
-    return taste().filter((x) => x.plays >= 3 && x.last > 21).sort((a, b) => b.plays - a.plays || b.secs - a.secs).slice(0, max)
+  function forgotten(max = 20, without = none) {
+    return taste().filter((x) => x.plays >= 3 && x.last > 21 && !without(x)).sort((a, b) => b.plays - a.plays || b.secs - a.secs).slice(0, max)
       .map(({ id, title, artist, art, artists }) => ({ id, title, artist, art, artists }));
   }
 
@@ -380,9 +421,9 @@ const Stats = (() => {
 
   // Most played first (songs and artists), for Home: this month (days = 30) or all time (days = 0). A song
   // needs one counted play; plays decide, listening time breaks a tie.
-  function top(days, max = 20) {
+  function top(days, max = 20, without = none) {
     const sum = summary(days);
-    const songs = sum.songs.filter((x) => x.p > 0).sort((a, b) => b.p - a.p || b.s - a.s).slice(0, max)
+    const songs = sum.songs.filter((x) => x.p > 0 && !without({ id: x.id, title: x.song.t, artist: x.song.a || '', art: x.song.art || '' })).sort((a, b) => b.p - a.p || b.s - a.s).slice(0, max)
       .map((x) => ({ id: x.id, title: x.song.t, artist: x.song.a || '', art: x.song.art || '', artists: linksOf(x.song), plays: x.p, ...(x.sp ? { sp: x.sp.id } : {}) })); // (`sp`: heard from Spotify too, its id there)
     const artists = sum.artists.slice(0, max).map((a) => ({ name: a.name, browseId: a.browseId || '', art: a.art || '', secs: a.s }));
     return { songs, artists };
@@ -567,5 +608,5 @@ const Stats = (() => {
   }));
   window.addEventListener('beforeunload', save);
 
-  return { note, render, save, handOver, takeOver, recent, playedDays, top, forgotten, taste, playedToday, counter, since, everyDay, timeText, nameOf, sameSong, sameAtHome, songs: () => data.songs, get on() { return on; } };
+  return { note, render, save, handOver, takeOver, recent, playedDays, forget, top, forgotten, taste, playedToday, counter, since, everyDay, timeText, nameOf, sameSong, sameAtHome, songs: () => data.songs, get on() { return on; } };
 })();

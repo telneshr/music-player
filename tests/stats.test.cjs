@@ -393,3 +393,46 @@ test('a song heard on both services is there once a day, as it was heard last', 
     days: { [day(0)]: { [SP(1, 'Paper Boats')]: [40, 1, 100], yt1: [40, 1, 900], yt2: [40, 1, 500] }, [day(1)]: { yt1: [40, 1, 100], [SP(1, 'Paper Boats')]: [40, 1, 900] } } });
   assert.deepEqual(plain(app.stats.playedDays().map((d) => d.songs.map((x) => x.id))), [['yt1', 'yt2'], [SP(1, 'Paper Boats')]]);
 });
+
+// ---------- songs left out of Home, and "Remove from Recently played" ----------
+const heardBefore = () => ({
+  songs: { a: song('Hello', 'Adele', 400, 5), b: song('Numb', 'Linkin Park', 300, 4), c: song('Halo', 'Beyoncé', 200, 3), [SP_NUMB]: song('Numb', 'Linkin Park', 90, 2) },
+  days: { [day(40)]: { b: [100, 3], a: [80, 4] }, [day(1)]: { a: [30, 1], b: [60, 1, 500], c: [30, 3] }, [day(0)]: { [SP_NUMB]: [90, 2, 900] } },
+});
+const SP_NUMB = `sp:${'A'.repeat(22)}:Numb`;
+test('songs left out give their place to the next, and nothing is left out unless asked', () => {
+  const { stats } = load(heardBefore()), ids = (list) => plain(list.map((x) => x.id)), numb = (x) => x.title === 'Numb';
+  assert.deepEqual(ids(stats.recent(2, 90)), [SP_NUMB, 'c']);
+  assert.deepEqual(ids(stats.recent(2, 90, numb)), ['c', 'a']);
+  assert.deepEqual(ids(stats.top(0, 2).songs), ['b', 'a']);
+  assert.deepEqual(ids(stats.top(0, 2, numb).songs), ['a', 'c']);
+  assert.equal(stats.top(0, 9, numb).artists.length, 3); // (the artists are as they were)
+  const old = load({ songs: { a: song('Hello', 'Adele', 400, 5), b: song('Numb', 'Linkin Park', 300, 4) }, days: { [day(40)]: { a: [400, 5], b: [300, 4] } } }).stats;
+  assert.deepEqual([ids(old.forgotten(1)), ids(old.forgotten(1, (x) => x.title === 'Hello'))], [['a'], ['b']]);
+});
+test('a song taken out of what was counted is gone from both services, days and totals, saved at once', () => {
+  const app = load(heardBefore()), was = app.stats.songs();
+  assert.equal(typeof app.stats.forget({ id: SP_NUMB, title: 'Numb', artist: 'Linkin Park' }), 'function');
+  assert.deepEqual(Object.keys(app.saved().songs), ['a', 'c']);
+  assert.deepEqual(app.saved().days, { [day(40)]: { a: [80, 4] }, [day(1)]: { a: [30, 1], c: [30, 3] }, [day(0)]: {} });
+  assert.notEqual(app.stats.songs(), was); // ("Made by telnes" goes by that)
+  assert.ok(!app.stats.taste(true).some((x) => x.title === 'Numb') && !app.stats.playedDays().some((d) => d.songs.some((x) => x.title === 'Numb')));
+  assert.equal(app.stats.forget({ id: 'zz', title: 'Nobody Knows This', artist: 'Nobody' }), null);
+});
+test('and "Undo" puts everything back, in its order, with what was heard meanwhile', async () => {
+  const same = load(heardBefore());
+  same.stats.forget({ id: 'b', title: 'Numb', artist: 'Linkin Park' })();
+  assert.deepEqual(same.saved(), JSON.parse(JSON.stringify(heardBefore())));
+  assert.deepEqual(Object.keys(same.saved().days[day(40)]), ['b', 'a']);
+  const app = load(heardBefore()), undo = app.stats.forget({ id: 'b', title: 'Numb', artist: 'Linkin Park' });
+  await app.hear('b', 'Numb', 'Linkin Park', 40);
+  assert.equal(app.saved().songs.b.p, 1);
+  undo();
+  assert.deepEqual([app.saved().songs.b.p, app.saved().songs.b.s, app.saved().days[day(1)].b], [5, 340, [60, 1, 500]]);
+  assert.equal(app.saved().days[day(0)].b[1], 1);
+});
+test('a live version or another artist\'s song of that name stays', () => {
+  const app = load({ songs: { a: song('Hello', 'Adele', 9, 1), b: song('Hello (Live)', 'Adele', 9, 1), c: song('Hello', 'Lionel Richie', 9, 1) }, days: {} });
+  app.stats.forget({ id: 'a', title: 'Hello', artist: 'Adele' });
+  assert.deepEqual(Object.keys(app.saved().songs), ['b', 'c']);
+});
