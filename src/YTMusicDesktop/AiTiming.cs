@@ -1055,12 +1055,18 @@ public static class AiTiming
                 // Roll with the Wind, 2026-12-04, a lone "I" held two seconds went out after 0.2 s.)
                 int same = lastTok[w] >= 0 ? tok[lastTok[w]] : -1;
                 bool vowel = line.Words[w].LastOrDefault(char.IsLetter) is char lc && "aeiouyáéíóúàèìòùäöüåæøœ".Contains(char.ToLowerInvariant(lc));
-                int stop = Math.Min(VoiceStops(level, em, first, usualTo, from_, limit, hold: hold, same: same, breath: vowel && !line.AnyWrong("long")), limit);
+                // (A character that is a whole syllable, as in Chinese, Japanese and Korean, is marked where its
+                // first sound begins: see VoiceStops. Inside a line, what is heard before the next one was put is
+                // still this one: a kanji's second sound, heard as another character, ended it: Lemon.)
+                bool syllable = line.Words[w].LastOrDefault(char.IsLetter) is char ls && AiLetters.Syllable(ls) && !line.AnyWrong("long");
+                int stop = Math.Min(VoiceStops(level, em, first, usualTo, from_, limit, hold: hold, same: same, breath: vowel && !line.AnyWrong("long"), syllable: syllable, others: syllable && nextW >= 0), limit);
                 if (nextW >= 0 && stop >= nextW - 1) continue; // (it lasts until the next word: no end needed)
                 // The line's last word, still sung where the next line was put: it may go on into it while the
                 // voice does and no new word is heard yet (the next line put too early), a second at most. One
                 // voice can't sing two lines at once, so where the next line's letters are heard it ends there.
-                if (nextW < 0 && afterAt >= 0 && stop >= afterAt - 1 && level != null)
+                // (Not for characters: each is one of thousands, too seldom heard surely enough to tell that the
+                // next line has begun, and the line before stayed lit over it.)
+                if (nextW < 0 && afterAt >= 0 && stop >= afterAt - 1 && level != null && !syllable)
                 {
                     int on = VoiceStops(level, em, first, usualTo, afterAt, Math.Min(frames, afterAt + (int)(RunOn * Fps)), grace: 0);
                     if (on - afterAt >= RunOnMin * Fps) { stop = on; runOn.Add(k); }
@@ -1509,7 +1515,8 @@ public static class AiTiming
     const double RunOnMin = 0.2; // (less than this: it ends where the next line starts, as other words do)
 
     // same: the word's own last letter, which heard on is the word still sung (a held note), not a new sound.
-    static int VoiceStops(float[]? level, float[,] em, int lineFirst, int lineLast, int last, int limit, int grace = 6, int hold = 3 * Fps, int same = -1, bool breath = false)
+    // others: other letters heard don't end it either.
+    static int VoiceStops(float[]? level, float[,] em, int lineFirst, int lineLast, int last, int limit, int grace = 6, int hold = 3 * Fps, int same = -1, bool breath = false, bool syllable = false, bool others = false)
     {
         int V = em.GetLength(1), frames = em.GetLength(0);
         int max = Math.Min(Math.Min(limit, frames), last + (level == null ? Math.Min(hold, (int)(0.3 * Fps)) : hold));
@@ -1522,9 +1529,11 @@ public static class AiTiming
         }
         const float NewSound = -0.92f; // (a letter more likely than 40%)
         int f = last + 1, below = 0;
+        // (A syllable starting softly, or with a sound without voice, isn't over before its voice has come.)
+        bool begun = !syllable || level == null || last < level.Length && level[Math.Max(0, last)] >= quiet;
         for (; f < max; f++)
         {
-            if (f >= last + grace)
+            if (f >= last + grace && !others)
             {
                 float m = float.NegativeInfinity;
                 for (int v = 4; v < V; v++) if (v != same) m = Math.Max(m, em[f, v]);
@@ -1532,15 +1541,34 @@ public static class AiTiming
             }
             if (level != null && level[f] < quiet)
             {
+                if (!begun && f - last <= (int)(SyllableBegins * Fps)) continue;
                 if (++below < 3) continue;
                 // (A breath in a held note: the same letter heard again soon after, nothing else between, and
                 // it's the same word still sung.)
                 if (breath && HeldOn(level, em, f + 1, Math.Min(max, f + (int)(BreathIn * Fps)), max, quiet) is int back) { f = back; below = 0; continue; }
+                if (syllable && DipOver(level, em, f + 1, Math.Min(max, f - 2 + (int)(SyllableDip * Fps)), quiet, same) is int on) { f = on; below = 0; continue; }
                 return f - 2;
             }
-            else below = 0;
+            else { below = 0; begun = true; }
         }
         return f - below;
+    }
+
+    // A character that is a whole syllable: its voice comes within SyllableBegins of where it was marked, and
+    // may drop for up to SyllableDip and come back strong with no other sound heard: the same note held on.
+    // (Chinese, Japanese and Korean songs people timed, 2026-12-31: held characters went out at the first
+    // short dip, up to half a second early.) Where the voice is back, or null.
+    const double SyllableBegins = 0.3, SyllableDip = 0.2;
+    static int? DipOver(float[] level, float[,] em, int from, int to, float quiet, int same)
+    {
+        int V = em.GetLength(1);
+        to = Math.Min(to, Math.Min(level.Length, em.GetLength(0)));
+        for (int g = from; g < to; g++)
+        {
+            for (int v = 4; v < V; v++) if (v != same && em[g, v] > -0.92f) return null;
+            if (level[g] >= quiet * 2) return g;
+        }
+        return null;
     }
 
     // How long a breath in a held note may be.
