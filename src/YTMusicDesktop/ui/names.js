@@ -39,6 +39,16 @@ const ArtistNames = (() => {
     const named = allNamed(artist);
     return without(name, (word, who) => named(who) || (word !== 'with' && !VERSION.test(who)));
   };
-  return { once, song, album };
+  // An album can be named after its artist (Boney M.'s "Boney M.", Metallica's "Metallica"): in a line of both,
+  // "Boney M. · Boney M." says the name once. Only what's shown, as above: the album keeps its name everywhere else.
+  const plain = (s) => words(s).join(' ') || fold(s); // (a name of signs alone, "!!!", has no words)
+  function line(text) {
+    const parts = String(text || '').split(/(\s+[•·]\s+)/); // (every second one is the mark between two)
+    return parts.filter((p, i) => {
+      const at = i + (i % 2); // (a mark goes with the part after it)
+      return at < 2 || !parts[at].trim() || plain(parts[at]) !== plain(parts[at - 2]);
+    }).join('');
+  }
+  return { once, song, album, line };
 })();
 if (typeof module !== 'undefined') module.exports = ArtistNames;
