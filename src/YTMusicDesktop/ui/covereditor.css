@@ -1,0 +1,53 @@
+/* The editor for playlist covers (covereditor.js): the cover on the left, always in view, and what can be changed on the right. */
+.covered { width: min(1060px, calc(100vw - 48px)); }
+.covered .editgrid { grid-template-columns: minmax(240px, 1fr) minmax(0, 1.25fr); }
+.covside { position: sticky; top: 0; }
+.covered .coverpreview { touch-action: none; }
+.covtools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.covhint { flex-basis: 100%; font-size: 13px; color: var(--muted); }
+/* (As tall as the tallest tab, or as the window allows, so the window doesn't jump from one tab to the next.) */
+.covpanel { min-height: min(546px, calc(100vh - 306px)); }
+.covered .tab { flex: 1 1 auto; padding: 0 12px; font-size: 14px; text-align: center; }
+.covpanel .chips { margin-bottom: 16px; }
+.covpanel .lab { margin: 16px 0 8px; }
+.covpanel > .lab:first-child, .covpanel [data-when] > .lab:first-child { margin-top: 0; }
+.covpanel [data-when] + [data-when], .covpanel .editrow, #coverIconCol { margin-top: 16px; }
+.covpanel .editrow .lab { margin-top: 0; }
+.stylegrid.large { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+.stylepick > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.covnote { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.covnote:empty { display: none; }
+.covnote.errortext { color: #ff9a9a; }
+
+/* A slider with its name before it. */
+.covslides { display: flex; flex-direction: column; margin-top: 12px; }
+.covslide { display: grid; grid-template-columns: minmax(96px, 30%) minmax(0, 1fr); align-items: center; gap: 16px; min-height: 40px; font-size: 14px; font-weight: 600; }
+.covslide input { width: 100%; margin: 0; }
+.covchecks { display: flex; flex-wrap: wrap; gap: 0 24px; }
+
+.covmore { margin-top: 12px; }
+.covmore > summary { display: inline-flex; align-items: center; min-height: 40px; border-radius: 10px; font-size: 14px; font-weight: 700; color: var(--text-2); cursor: pointer; list-style: none; }
+.covmore > summary::after { content: ''; width: 7px; height: 7px; margin: -4px 4px 0 10px; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; transition: rotate .16s cubic-bezier(.22, .8, .24, 1); }
+.covmore[open] > summary::after { margin-top: 4px; rotate: 225deg; }
+.covmore > summary:hover { color: var(--text); }
+.covmore > summary:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.covmore .covslides { margin-top: 0; }
+
+.covicons { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 4px; }
+.covicon { display: grid; place-items: center; height: 48px; border: 2px solid transparent; border-radius: 10px; font: 24px/1 'Segoe UI Symbol', 'Segoe UI Emoji'; }
+.covicon.none { font: 600 12px/1 Manrope, 'Segoe UI', sans-serif; color: var(--muted); }
+.covicon:hover { background: var(--hover); }
+.covicon.on { border-color: var(--text); }
+#coverIconOwn { width: 120px; }
+
+@media (max-width: 860px) {
+  /* One column: a small cover stays at the top with its buttons beside it. */
+  .covered .editgrid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .covside { z-index: 2; top: -26px; display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 16px; margin: 0 -28px; padding: 12px 28px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .covered .coverpreview { max-width: none; }
+  .covtools { align-content: center; margin: 0; }
+  .covpanel { min-height: 0; }
+}
+@media (max-width: 860px) and (max-height: 640px) { .covside { grid-template-columns: 128px minmax(0, 1fr); } }
+@media (max-width: 480px) { .covered .tab { padding: 0 8px; font-size: 13px; } }
+@media (prefers-reduced-motion: reduce) { .covmore > summary::after { transition: none; } }

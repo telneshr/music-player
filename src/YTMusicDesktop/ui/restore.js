@@ -39,7 +39,7 @@
     const undo = JSON.parse(parts.join('')), real = B.stores();
     const env = test ? B.memory(await real.now()) : real;
     for (let i = 0; ; i++) {
-      try { await B.apply({ local: undo.local || {}, days: undo.days || {} }, env); return { ok: true }; } catch (e) { if (i === 2) throw e; }
+      try { await B.apply({ local: undo.local || {}, days: undo.days || {}, pictures: undo.pictures || {} }, env); return { ok: true }; } catch (e) { if (i === 2) throw e; }
     }
   }
 
