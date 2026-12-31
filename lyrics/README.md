@@ -169,6 +169,7 @@ npm run check
 | `src/host.ts` | The interface the host calls |
 | `src/engine.ts` | Song and playback state, lookups and retries, translations |
 | `src/clock.ts` | The smooth playback clock |
+| `src/join.ts`, `src/joinmenu.ts` | Combining two sources' lyrics for a song: the lining up and joining, and the panel to choose them |
 | `src/lookup.ts` | LRCLIB lookup, timing families, the cache entries |
 | `src/match.ts` | Candidate titles and scoring |
 | `src/timing.ts` | Comparing timings, fitting another version's timing |

@@ -37,7 +37,7 @@ const full = () => here({
     'aiwords:demo band|heard': { at: 1003, r: rec('heard', { aiWritten: true }), hint: '', language: 'English' }, 'pick|demo band|chosen': pick(1004), 'aioff:demo band|off': { at: 1005 },
     'review:demo band|paper boats': { v: 2, source: 'Your timing', score: 9, notes: ['good “quotes” 🎵'], explicit: false, at: 1006 },
     'speakers:demo band|paper boats': { at: 1007, set: { 'la la': 'Ana' } }, 'music:demo band|paper boats': { at: 1008, set: { x: true } }, 'brackets:demo band|paper boats': { at: 1009, set: { y: 'left' } },
-    'hshift:demo band|chosen': { at: 1010, entry: '55', ms: -300 }, 'tr:english:demo band|paper boats': { t: { 'la la': 'na na' }, v: 9, at: 1011 }, 'ex:english:demo band|paper boats:ab12': { text: 'It means la.', at: 1012 },
+    'hshift:demo band|chosen': { at: 1010, entry: '55', ms: -300 }, 'joined:demo band|chosen': { at: 1013, r: rec('two sources', { joined: { at: 30, cut: 4, a: 'x:w', b: 'y:w', parts: [], more: {} } }), before: '55:l' }, 'tr:english:demo band|paper boats': { t: { 'la la': 'na na' }, v: 9, at: 1011 }, 'ex:english:demo band|paper boats:ab12': { text: 'It means la.', at: 1012 },
     // (found by looking it up: not in a backup)
     'demo band|paper boats': { hit: true, at: 5, r: rec('found') }, 'amll|abc': { at: 5, r: rec('found') }, 'ai:demo band|x': { list: [], at: 5 },
   },
@@ -411,7 +411,7 @@ test('every kind of entry in the lyrics store is named too', () => {
     for (const m of code.matchAll(/'([a-z0-9]+[:|])' \+/g)) { if (IDS.has(m[1])) continue; seen.add(m[1]); assert.ok(Object.hasOwn(B.LYRICS, m[1]), `lyrics/src/${f} stores "${m[1]}…": name it in LYRICS in ui/backupmodel.js`); }
     for (const m of code.matchAll(/localStorage\.setItem\('([^']+)'/g)) assert.ok(Object.hasOwn(B.PLAIN, m[1]), m[1]);
   }
-  for (const k of ['mytiming:', 'yourwords:', 'pick|', 'tr:', 'review:', 'hshift:', 'amll|']) assert.ok(seen.has(k), k);
+  for (const k of ['mytiming:', 'yourwords:', 'pick|', 'tr:', 'review:', 'hshift:', 'joined:', 'amll|']) assert.ok(seen.has(k), k);
 });
 test('every file the app keeps is in the map', () => {
   const dir = path.join(__dirname, '../src/YTMusicDesktop'), map = fs.readFileSync(path.join(ui, 'backupmodel.js'), 'utf8').split('const BackupModel')[0];

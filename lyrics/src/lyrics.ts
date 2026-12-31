@@ -3,6 +3,7 @@ import { parseLRC, parseLyricsfile, splitTranslations, borrowedTr } from './pars
 import { backgroundFlags, estimateWords, EST, leadingParens, lyricsLang, songRate, syllables } from './estimate.ts';
 import { applyAnchors, applyMoves, timingEnd } from './timing.ts';
 import { hasSynced } from './record.ts';
+import { joinedLines } from './join.ts';
 import { cleanText, LEAD_LABEL, lineLike, norm, REPEAT_MARK, SECTION, sungPart, writtenSpeakers } from './text.ts';
 import type { Item, Line, LrcRecord, LyricsModel, Media, Word } from './types.ts';
 
@@ -398,6 +399,17 @@ export function setSpeakers(lines: Line[], set?: Record<string, string> | null):
   });
 }
 
+// A source's lines as they're shown: names and headings read, translations split off, holes filled.
+const asShown = (lines: Line[], r: LrcRecord, media: Pick<Media, 'title' | 'artist'>): Line[] =>
+  fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full);
+/** The same, from the record (see join.ts). None: not timed, or not readable. */
+export function shownLines(r: LrcRecord, media: Pick<Media, 'title' | 'artist'>): Line[] {
+  let lines: Line[] = [];
+  try { lines = (r.lyricsfile && parseLyricsfile(r.lyricsfile)?.lines) || []; } catch { /* (its plain LRC, then) */ }
+  if (!lines.length && r.syncedLyrics) lines = parseLRC(r.syncedLyrics);
+  return asShown(withAnchors(applyMoves(lines, r.moves), r), r, media);
+}
+
 /** Everything the view needs to show this record's lyrics. */
 export function buildLyrics(r: LrcRecord | null, media: Media, speakers?: Record<string, string> | null, music?: Record<string, boolean> | null): LyricsModel {
   const lyr = emptyModel();
@@ -411,7 +423,8 @@ export function buildLyrics(r: LrcRecord | null, media: Media, speakers?: Record
   if (!r) return lyr;
   if (r.instrumental) { lyr.kind = 'instrumental'; return lyr; }
   const dur = media.duration || r.duration || 0;
-  const prep = (lines: Line[]) => buildItems(setSpeakers(fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full), speakers), dur, music);
+  // (Joined lyrics were read as each source's own when they were joined.)
+  const prep = (lines: Line[]) => buildItems(setSpeakers(r.joined ? shiftLines(joinedLines(lines, r), r.shift || 0) : asShown(lines, r, media), speakers), dur, music);
   let lfPlain: string | null = null;
   if (r.lyricsfile) {
     try {

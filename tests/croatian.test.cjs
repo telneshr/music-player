@@ -65,3 +65,19 @@ test('counts of plays are whole in Croatian', () => {
 test('"Nothing playing" is marked as telnes\' own words from the start', () => {
   assert.equal(read('index.html').split('data-title>Nothing playing').length - 1, 0);
 });
+test('combining two sources\' lyrics has its Croatian, in the panel, the menus and the credit', () => {
+  const src = (f) => fs.readFileSync(path.join(__dirname, '../lyrics/src', f), 'utf8');
+  // Everything the panel says as it stands (its messages with names in them are below).
+  const panel = [...src('joinmenu.ts').matchAll(/(?:el\('div', '[^']*', |pick\('[ab]', |button\('[^']*', |toast\(|push\(|'aria-label', )'([A-Z][^']+)'/g)].map((m) => m[1]);
+  assert.ok(panel.length >= 9, String(panel.length));
+  const view = src('view.ts');
+  for (const s of ['Combine two sources…', 'Change the combined lyrics…', 'Delete the combined lyrics', 'The combined lyrics are deleted.', 'Combined']) { assert.ok(view.includes("'" + s + "'"), s); panel.push(s); }
+  for (const s of [...panel, 'From here', '· then from', 'up to 0:34', 'partly timed by word']) assert.notEqual(tr(s), s, s);
+  assert.equal(tr('AMLL TTML DB has 1 line at the start that Better Lyrics doesn’t have.'), 'AMLL TTML DB ima 1 redak na početku, a Better Lyrics ga nema.');
+  assert.equal(tr('Better Lyrics has 5 lines at the end that lrc.red doesn’t have.'), 'Better Lyrics ima 5 redaka na kraju, a lrc.red ih nema.');
+  assert.equal(tr('LRCLIB is moved 1.2 s later to fit the other.'), 'LRCLIB je pomaknut 1,2 s kasnije da odgovara drugom.');
+  assert.equal(tr('Every line is from Unison now. Pick another line.'), 'Sada su svi retci iz izvora Unison. Odaberi drugi redak.');
+  assert.equal(tr('AMLL TTML DB + Better Lyrics · partly timed by word · 3:20'), 'AMLL TTML DB + Better Lyrics · djelomično sinkronizirano po riječima · 3:20');
+  assert.equal(tr('Lyrics from AMLL TTML DB up to 0:34 · timed by lyric-maker · then from Unison · submitted by Ana · your pick (other lyrics, search again)'),
+    'Tekst iz AMLL TTML DB do 0:34 · sinkronizirao korisnik lyric-maker · zatim iz Unison · dodao korisnik Ana · tvoj odabir (drugi tekstovi, ponovno traženje)');
+});

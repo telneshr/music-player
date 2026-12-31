@@ -406,8 +406,8 @@
   var VARIANT = /\b(remix|mix|edit|version|versi[oó]n|live|acoustic|unplugged|instrumental|karaoke|sped|slowed|rework|bootleg|vip|cover|remaster(ed)?|demo|extended|club|dub)\b/gi;
   function variantOf(title) {
     const extra = String(title || "").match(/[\(\[][^\)\]]*[\)\]]|\s[-–—]\s.*$/g) || [];
-    const words = extra.join(" ").replace(NOISE, " ").match(VARIANT) || [];
-    return [...new Set(words.map((w) => w.toLowerCase().replace(/ed$/, "").replace("versión", "version")))].sort().join(" ");
+    const words2 = extra.join(" ").replace(NOISE, " ").match(VARIANT) || [];
+    return [...new Set(words2.map((w) => w.toLowerCase().replace(/ed$/, "").replace("versión", "version")))].sort().join(" ");
   }
   function lineLike(a, b) {
     a = norm(a).replace(/ /g, "");
@@ -470,9 +470,9 @@
   var NOT_ENGLISH = /[äöüåøæßčćžšđłńśźżőűğışñõãœ\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Devanagari}]/iu;
   function plainlyNotIn(lang, line, names = "") {
     if (norm(lang).split(" ")[0] !== "english") return false;
-    const words = (s) => fixLookalikes(s).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(Boolean);
-    const skip = new Set(words(names));
-    return words(line).some((w) => !skip.has(w) && NOT_ENGLISH.test(w));
+    const words2 = (s) => fixLookalikes(s).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(Boolean);
+    const skip = new Set(words2(names));
+    return words2(line).some((w) => !skip.has(w) && NOT_ENGLISH.test(w));
   }
   var ENGLISH_SMALL = /(?:^| )(?:the|you|your|and|my|are|with|that|this|what|have|of|it|we|not|when|will|from|i m|don t|can t)(?= |$)/;
   function translatedToEnglish(lines) {
@@ -3032,23 +3032,23 @@ ${exception.mark.snippet}`;
       }
       if (!stamps.length) continue;
       let body = raw.slice(last);
-      let words = null;
+      let words2 = null;
       const wRe = /<(\d+):(\d{1,2})(?:[.:](\d{1,3}))?>([^<]*)/g;
       if (/<\d+:\d{1,2}/.test(body)) {
-        words = [];
+        words2 = [];
         let wm;
         while (wm = wRe.exec(body)) {
           const frac = wm[3] ? parseInt(wm[3].padEnd(3, "0"), 10) / 1e3 : 0;
           const t = parseInt(wm[1], 10) * 60 + parseInt(wm[2], 10) + frac;
-          if (wm[4] !== "") words.push({ t, text: wm[4] });
+          if (wm[4] !== "") words2.push({ t, text: wm[4] });
         }
-        const ws = words.map((w) => ({ t: w.t, end: null, text: w.text }));
+        const ws = words2.map((w) => ({ t: w.t, end: null, text: w.text }));
         bgWords(ws);
-        words = ws.map((w) => ({ t: w.t, ...w.end != null ? { end: w.end } : {}, text: w.text }));
-        body = words.map((w) => w.text).join("");
-        if (!words.length) words = null;
+        words2 = ws.map((w) => ({ t: w.t, ...w.end != null ? { end: w.end } : {}, text: w.text }));
+        body = words2.map((w) => w.text).join("");
+        if (!words2.length) words2 = null;
       } else body = bgMarks(body);
-      for (const t of stamps) out.push({ t: t - offset, text: cleanText(body), words: stamps.length === 1 ? words : null });
+      for (const t of stamps) out.push({ t: t - offset, text: cleanText(body), words: stamps.length === 1 ? words2 : null });
     }
     out.sort((a, b) => a.t - b.t);
     return out;
@@ -3101,7 +3101,7 @@ ${exception.mark.snippet}`;
       if (!isObj(ln) || typeof ln.start_ms !== "number") continue;
       const t = ln.start_ms / 1e3 - offset;
       const end = typeof ln.end_ms === "number" ? ln.end_ms / 1e3 - offset : null;
-      let words = null;
+      let words2 = null;
       const lw = Array.isArray(ln.words) ? ln.words.filter((w) => isObj(w) && w.text != null) : [];
       const timed2 = lw.filter((w) => typeof w.start_ms === "number").length;
       if (lw.length && timed2 >= Math.ceil(lw.length / 2)) {
@@ -3121,10 +3121,10 @@ ${exception.mark.snippet}`;
           for (let k = i; k < j; k++) ws[k].t = a + (b - a) * (k - i + 1) / (j - i + 1);
           i = j - 1;
         }
-        words = ws;
+        words2 = ws;
       }
-      const text = words ? cleanText(words.map((w) => w.text).join("")) : cleanText(bgMarks(String(ln.text ?? "")));
-      out.push({ t, end, text, words, ...typeof ln.agent === "string" && /^v\d{1,4}$/.test(ln.agent) ? { agent: ln.agent } : {} });
+      const text = words2 ? cleanText(words2.map((w) => w.text).join("")) : cleanText(bgMarks(String(ln.text ?? "")));
+      out.push({ t, end, text, words: words2, ...typeof ln.agent === "string" && /^v\d{1,4}$/.test(ln.agent) ? { agent: ln.agent } : {} });
     }
     out.sort((a, b) => a.t - b.t);
     const plain2 = typeof doc.plain === "string" ? doc.plain : null;
@@ -3210,17 +3210,17 @@ ${exception.mark.snippet}`;
   var LANG_MARKS = { sc: /[čćžšđ]|[а-яёђјљњћџ]/g, de: /[äöüß]/g, fr: /[éèêàçùûœ]/g, es: /[ñ¿¡áíóú]/g, nl: /\bij|ij\b/g };
   function lyricsLang(lines) {
     const text = lines.map((l) => l.text || "").join(" ").toLowerCase().replace(/[’`]/g, "'");
-    const words = text.match(/[\p{L}\p{N}_']+/gu) || [];
-    if (!words.length) return "";
+    const words2 = text.match(/[\p{L}\p{N}_']+/gu) || [];
+    if (!words2.length) return "";
     const score2 = {};
     for (const [k, set] of Object.entries(LANG_SETS)) {
       let n = 0;
-      for (const x of words) if (set.has(x)) n++;
+      for (const x of words2) if (set.has(x)) n++;
       score2[k] = n;
     }
     for (const [k, rx] of Object.entries(LANG_MARKS)) score2[k] += 3 * (text.match(rx) || []).length;
     const best = Object.keys(score2).reduce((a, b) => score2[b] > score2[a] ? b : a);
-    return score2[best] >= Math.max(3, 0.08 * words.length) ? best : "";
+    return score2[best] >= Math.max(3, 0.08 * words2.length) ? best : "";
   }
   var PAUSE_AFTER = /[,;:…!?.–—]["'’”)\]]*\s*$/;
   var EST = {
@@ -3986,8 +3986,8 @@ ${exception.mark.snippet}`;
         } else if (line) {
           const text = cleanText(line.pieces.map((p) => p.text).join(""));
           const timed2 = line.pieces.filter((p) => p.t != null);
-          const words = !lineOnly && timed2.length && !(line.pieces.length === 1 && /\s/.test(line.pieces[0].text.trim())) ? line.pieces.map((p) => ({ t: p.t, end: p.end, text: p.text })) : null;
-          if (text) out.push({ t: line.t, end: line.end, text, words, ...line.agent ? { agent: line.agent } : {}, ...line.key ? { key: line.key } : {} });
+          const words2 = !lineOnly && timed2.length && !(line.pieces.length === 1 && /\s/.test(line.pieces[0].text.trim())) ? line.pieces.map((p) => ({ t: p.t, end: p.end, text: p.text })) : null;
+          if (text) out.push({ t: line.t, end: line.end, text, words: words2, ...line.agent ? { agent: line.agent } : {}, ...line.key ? { key: line.key } : {} });
           line = null;
         }
         continue;
@@ -4132,7 +4132,7 @@ ${exception.mark.snippet}`;
     return r && r.unison && extraGuest(m.title, m.artist, r.trackName, r.artistName) ? { ...r, unison: { ...r.unison, guest: true } } : r;
   }
   function sameText(a, b) {
-    const words = (r) => {
+    const words2 = (r) => {
       let text = String(r.syncedLyrics || r.plainLyrics || "").replace(/\[[^\]]*\]/g, " ");
       if (!text && r.lyricsfile) try {
         text = (parseLyricsfile(r.lyricsfile)?.lines || []).map((l) => l.text).join(" ");
@@ -4140,7 +4140,7 @@ ${exception.mark.snippet}`;
       }
       return new Set(norm(text).split(" ").filter(Boolean));
     };
-    const A = words(a), B = words(b);
+    const A = words2(a), B = words2(b);
     let n = 0;
     for (const w of A) if (B.has(w)) n++;
     return n > 0 && n / (A.size + B.size - n) >= 0.75;
@@ -4827,22 +4827,22 @@ ${exception.mark.snippet}`;
         lines.push(null);
         continue;
       }
-      let words;
+      let words2;
       if (old) {
         const [a, b] = m[2].split("|");
         const starts = a.trim().split(/\s+/).map(num);
         const end = b != null && b.trim() ? num(b.trim()) : null;
         if (end != null && !Number.isFinite(end)) return null;
-        words = starts.map((t, j) => ({ t, end: j + 1 < starts.length ? starts[j + 1] : end }));
+        words2 = starts.map((t, j) => ({ t, end: j + 1 < starts.length ? starts[j + 1] : end }));
       } else {
-        words = m[2].split(/\s+/).map((p) => {
+        words2 = m[2].split(/\s+/).map((p) => {
           if (p === "~") return { t: null, end: null };
           const [a, b] = p.split("-");
           return { t: num(a), end: b != null ? num(b) : null };
         });
       }
-      if (!words.length || words.some((w) => w.t != null && !Number.isFinite(w.t) || w.end != null && !(Number.isFinite(w.end) && w.t != null && w.end > w.t))) return null;
-      lines.push(words);
+      if (!words2.length || words2.some((w) => w.t != null && !Number.isFinite(w.t) || w.end != null && !(Number.isFinite(w.end) && w.t != null && w.end > w.t))) return null;
+      lines.push(words2);
     }
     for (const [i, row] of syls) for (const part of row.split(/\s+/)) {
       const m = part.match(/^(\d+):((?:\d+=\d+(?:\.\d+)?)(?:,\d+=\d+(?:\.\d+)?)*)$/), w = m ? lines[i]?.[Number(m[1]) - 1] : null;
@@ -4931,9 +4931,9 @@ ${exception.mark.snippet}`;
         return;
       }
       anyWords = true;
-      const words = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w, ...sameText2 && lt[j].syl ? { syl: lt[j].syl } : {} }));
-      words[words.length - 1].text = words[words.length - 1].text.trimEnd();
-      out.push({ t: words[0].t, end: words[words.length - 1].end, text: l, words });
+      const words2 = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w, ...sameText2 && lt[j].syl ? { syl: lt[j].syl } : {} }));
+      words2[words2.length - 1].text = words2[words2.length - 1].text.trimEnd();
+      out.push({ t: words2[0].t, end: words2[words2.length - 1].end, text: l, words: words2 });
     });
     if (!anyWords) return null;
     out.sort((a, b) => a.t - b.t);
@@ -6186,9 +6186,9 @@ ${JSON.stringify(lines)}` }] }],
         return scoreResult(xs, c, ref) >= 60 && variantOf(xs.trackName) === variantOf(r.trackName);
       });
       const all = [r, ...same];
-      const words = all.map((x) => new Set(norm(String(x.syncedLyrics || x.plainLyrics || "").replace(/\[[^\]]*\]/g, " ")).split(" ").filter(Boolean)));
+      const words2 = all.map((x) => new Set(norm(String(x.syncedLyrics || x.plainLyrics || "").replace(/\[[^\]]*\]/g, " ")).split(" ").filter(Boolean)));
       const agree = (i, j) => {
-        const A = words[i], B = words[j];
+        const A = words2[i], B = words2[j];
         if (!A.size || !B.size) return false;
         let n = 0;
         for (const w of A) if (B.has(w)) n++;
@@ -6417,6 +6417,238 @@ ${JSON.stringify(lines)}` }] }],
     return fitRecord(bestR, bestR, L.map((l) => l.text), T, k, 0, [[+k.toFixed(4), 0]], D);
   }
 
+  // src/join.ts
+  var PAIRS_MIN = 4;
+  var EVEN_S = 0.4;
+  var NEAR = 9;
+  var SAME_S = 0.15;
+  var REACH_S = 8;
+  var OWN_SHARE = 0.34;
+  var STRAY = 0.2;
+  var SOON_S = 0.3;
+  var EDGE_S = 1.5;
+  function moved(lines, sh) {
+    const edge = (t) => Math.max(t, -sh);
+    const held = sh >= 0 ? lines : lines.map((l) => l.t >= -sh || l.t + sh < -EDGE_S ? l : { ...l, t: -sh, ...l.words ? { words: l.words.map((w) => ({ ...w, t: edge(w.t), ...w.end != null ? { end: edge(w.end) } : {} })) } : {} });
+    return shiftLines(held, sh);
+  }
+  var words = (l) => norm(l.text).split(" ").filter(Boolean);
+  var middle = (xs) => {
+    const s = [...xs].sort((a, b) => a - b);
+    return s[s.length >> 1];
+  };
+  var evenly = (xs) => {
+    const m = middle(xs);
+    return { m, even: middle(xs.map((x) => Math.abs(x - m))) <= EVEN_S };
+  };
+  var Joint = class {
+    a;
+    b;
+    A;
+    B;
+    // Lines both have: their numbers, and how much later the second has it.
+    pairs;
+    even;
+    // For each of the first's lines, where its words are in the second.
+    found;
+    end;
+    constructor(a, b) {
+      this.a = a;
+      this.b = b;
+      this.A = a.lines;
+      this.B = b.lines;
+      const sung = (ls) => ls.map((l, i) => ({ l, i })).filter(({ l }) => l.text && !l.fill);
+      const P = sung(this.A), O = sung(this.B);
+      this.pairs = P.length && O.length ? pairLines(P.map((x) => x.l), O.map((x) => x.l)).map(([p, o]) => ({ i: P[p].i, k: O[o].i, d: O[o].l.t - P[p].l.t })) : [];
+      const all = this.pairs.length >= PAIRS_MIN ? evenly(this.pairs.map((x) => x.d)) : null;
+      this.even = all && all.even ? all.m : null;
+      this.found = this.wordsFound();
+      this.end = this.after();
+    }
+    /** How much later the second source has the lines around its line k, or null when that can't be told. */
+    apart(k) {
+      if (this.even != null) return this.even;
+      if (this.pairs.length < PAIRS_MIN) return null;
+      const near = evenly([...this.pairs].sort((x, y) => Math.abs(x.k - k) - Math.abs(y.k - k)).slice(0, NEAR).map((x) => x.d));
+      return near.even ? near.m : null;
+    }
+    wordsFound() {
+      const list = (ls) => ls.flatMap((l, line) => words(l).map((w, i, all) => ({ w, line, t: l.t, first: !i, last: i === all.length - 1 })));
+      const P = list(this.A), O = list(this.B), n = P.length, m = O.length, out = this.A.map(() => []);
+      if (!n || !m || n * m > 4e6) return out;
+      const off = this.even ?? (this.pairs.length ? middle(this.pairs.map((x) => x.d)) : 0);
+      const same = (i, k) => P[i].w === O[k].w && Math.abs(O[k].t - off - P[i].t) <= REACH_S;
+      const W = m + 1, dp = new Uint16Array((n + 1) * W);
+      for (let i = n - 1; i >= 0; i--) for (let k = m - 1; k >= 0; k--) {
+        const c = i * W + k;
+        dp[c] = Math.max(dp[c + W], dp[c + 1], same(i, k) ? dp[c + W + 1] + 1 : 0);
+      }
+      for (let i = 0, k = 0; i < n && k < m; ) {
+        const c = i * W + k;
+        if (same(i, k) && dp[c] === dp[c + W + 1] + 1) {
+          out[P[i].line].push({ k: O[k].line, from: P[i].first, to: P[i].last, starts: O[k].first, ends: O[k].last });
+          i++;
+          k++;
+        } else if (dp[c + W] >= dp[c + 1]) i++;
+        else k++;
+      }
+      return out;
+    }
+    // Where a line's words are in the second source: before its line k, from there on, or not there (null).
+    sideOf(i, k) {
+      const hits = this.found[i], n = words(this.A[i]).length;
+      if (!hits.length || hits.length < n * OWN_SHARE) return null;
+      const early = hits.filter((x) => x.k < k), late = hits.filter((x) => x.k >= k), before = early.length, after = late.length;
+      const across = !!before && !!after && (Math.min(before, after) > hits.length * STRAY || (before < after ? early[0].from && early[before - 1].ends : late[0].starts && late[after - 1].to));
+      return { before, after, first: Math.min(...hits.map((x) => x.k)), across };
+    }
+    /** The first source's lyrics up to line k of the second's, which go on from there. */
+    at(k) {
+      let cut = Math.max(0, Math.min(this.B.length, k, this.end.from));
+      for (let again = true; again; ) {
+        again = false;
+        for (let i = 0; i < this.A.length; i++) {
+          const s = this.sideOf(i, cut);
+          if (!s || !s.across) continue;
+          cut = s.first;
+          again = true;
+        }
+      }
+      while (cut < this.B.length && !this.B[cut].text) cut++;
+      const d = this.apart(cut), fits2 = d != null, gap = d != null && Math.abs(d) >= SAME_S ? Math.round(d * 100) / 100 : 0;
+      const keepA = !!this.a.moved !== !!this.b.moved ? !!this.a.moved : this.a.rank < this.b.rank;
+      const shiftA = gap && !keepA ? gap : 0, shiftB = gap && keepA ? -gap : 0;
+      const until = this.B[cut] ? this.B[cut].t - (d ?? 0) : Infinity;
+      const first = this.A.flatMap((l, i) => {
+        const s = l.text ? this.sideOf(i, cut) : null;
+        return (s ? s.before >= s.after : l.t < until - (l.text ? SOON_S : 0)) ? moved([l], shiftA).map((x) => ({ l: x, i })) : [];
+      });
+      const any = first.some((x) => x.l.text), a = any ? first.map((x) => x.l) : [], from = any ? first.map((x) => x.i) : [], b = moved(this.B.slice(cut), shiftB);
+      const pause = cut > 0 && !this.B[cut - 1].text ? shiftLines([this.B[cut - 1]], shiftB)[0] : null, last = a[a.length - 1];
+      if (pause && last && last.text && last.end == null && b.length && pause.t > (last.words?.[last.words.length - 1]?.t ?? last.t) + 1 && pause.t < b[0].t) {
+        a.push(pause);
+        from.push(-1);
+      }
+      return { a: this.sameSingers(tidyEnd(a, b[0])), b: this.named(a, b), from, cut, at: b.length ? b[0].t : 0, shiftA, shiftB, fits: fits2 };
+    }
+    /** The line of the second source to switch at, for the switch to come at line i of the first (as it was given). */
+    lineFor(i) {
+      const hits = this.found[i].map((x) => x.k), s = this.sideOf(i, 0);
+      if (s) {
+        const m = middle(hits);
+        return Math.min(...hits.filter((x) => Math.abs(x - m) <= 2));
+      }
+      const from = this.A[i].t + (this.even ?? this.apart(this.B.length >> 1) ?? 0) - SOON_S;
+      const k = this.B.findIndex((l) => l.text && l.t >= from);
+      return k < 0 ? this.B.length : k;
+    }
+    /** Lines the first source has before anything of the second. */
+    before() {
+      return this.at(0).a.filter((l) => l.text && !l.fill).length;
+    }
+    /** Lines the second source has after everything of the first, and the first of them. */
+    after() {
+      const all = this.found.flat(), lastA = [...this.A].reverse().find((l) => l.text);
+      const end = lastA ? Math.max(lastA.t, lastA.words?.[lastA.words.length - 1]?.t ?? 0) + (this.apart(this.B.length) ?? 0) + SOON_S : 0;
+      let from = all.length ? Math.max(...all.map((x) => x.k)) + 1 : 0;
+      while (from < this.B.length && (!this.B[from].text || this.B[from].t <= end)) from++;
+      return { lines: this.B.slice(from).filter((l) => l.text && !l.fill).length, from };
+    }
+    // "v1" can be one singer in one source and the other singer in the other: the lines both have tell.
+    sameSingers(a) {
+      const seen = /* @__PURE__ */ new Map();
+      for (const { i, k } of this.pairs) {
+        const x = this.A[i].agent, y = this.B[k].agent;
+        if (!x || !y) continue;
+        const m = seen.get(x) || /* @__PURE__ */ new Map();
+        m.set(y, (m.get(y) || 0) + 1);
+        seen.set(x, m);
+      }
+      const to = /* @__PURE__ */ new Map();
+      for (const [x, m] of seen) {
+        const [best, n] = [...m].sort((p, q2) => q2[1] - p[1])[0], all = [...m.values()].reduce((s, v) => s + v, 0);
+        if (n >= 2 && n / all >= 0.7) to.set(x, best);
+      }
+      if (new Set(to.values()).size < to.size) return a;
+      return a.map((l) => l.agent && to.has(l.agent) && to.get(l.agent) !== l.agent ? { ...l, agent: to.get(l.agent) } : l);
+    }
+    // The second source's first line says who sings it, when its name stood above a line left out.
+    named(a, b) {
+      const l = b[0], last = [...a].reverse().find((x) => x.text);
+      return l && l.speaker && !l.who && norm(l.speaker) !== norm(last && last.speaker) ? [{ ...l, who: l.speaker }, ...b.slice(1)] : b;
+    }
+  };
+  function tidyEnd(a, next) {
+    if (!next) return a;
+    return a.map((l) => {
+      if (!l.text || l.t >= next.t || (l.words || []).some((w) => w.t >= next.t)) return l;
+      const cap = (t) => t != null && t > next.t ? next.t : t;
+      return { ...l, end: cap(l.end), ...l.words ? { words: l.words.map((w) => w.end != null && w.end > next.t ? { ...w, end: next.t } : w) } : {} };
+    });
+  }
+  function suggestJoin(sides, shown, now) {
+    if (sides.length < 2) return null;
+    const s = sides.find((x) => x.key === shown) || sides[0], others = sides.filter((x, i) => x.source !== s.source && sides.findIndex((y) => y.source === x.source) === i);
+    if (!others.length) others.push(...sides.filter((x) => x !== s).slice(0, 1));
+    const ideas = (o2, x) => {
+      const start = new Joint(o2, x), end = new Joint(x, o2), tail = end.after();
+      return [
+        ...start.at(0).fits ? [{ a: o2.key, b: x.key, cut: 0, why: "start", lines: start.before() }] : [],
+        ...end.at(tail.from).fits ? [{ a: x.key, b: o2.key, cut: tail.from, why: "end", lines: tail.lines }] : []
+      ].filter((i) => i.lines > 0);
+    };
+    const most = (list) => list.reduce((m, i) => !m || i.lines > m.lines ? i : m, null);
+    const found = most(others.flatMap((o2) => ideas(o2, s))) || most(others.flatMap((o2) => ideas(s, o2)));
+    if (found) return found;
+    const o = others[0], texts = o.lines.flatMap((l, i) => l.text ? [i] : []);
+    const next = texts.findIndex((i) => o.lines[i].t >= now);
+    return { a: s.key, b: o.key, cut: texts[Math.max(Math.min(1, texts.length - 1), next < 0 ? texts.length - 1 : next)] ?? 0, why: null, lines: 0 };
+  }
+  var partOf = (s, lines, shift) => ({
+    source: s.source,
+    id: s.r.id,
+    timing: lines.every((l) => !l.text || l.words?.length) ? "word" : "line",
+    ...s.r.unison ? { credit: s.r.unison } : {},
+    lines: lines.length,
+    ...shift ? { shift } : {},
+    ...lines.some((l) => l.tr) || s.r.sentTrs ? { tr: true } : {}
+  });
+  var extrasOf = (l) => ({
+    ...l.tr ? { tr: l.tr } : {},
+    ...l.who ? { who: l.who } : {},
+    ...l.sc != null ? { sc: l.sc } : {},
+    ...l.speaker ? { speaker: l.speaker } : {},
+    ...l.fill ? { fill: true } : {},
+    ...l.borrowed ? { borrowed: l.borrowed } : {}
+  });
+  function joinedRecord(a, b, j, song) {
+    if (!j.a.some((l) => l.text) || !j.b.some((l) => l.text)) return null;
+    const lines = [...j.a, ...j.b].map((l, i) => ({ l, i })).sort((x, y) => Math.round(x.l.t * 1e3) - Math.round(y.l.t * 1e3) || x.i - y.i).map((x) => x.l);
+    const names = [...new Set(lines.filter((l) => l.sc != null && l.sc >= 0 && l.speaker).map((l) => norm(l.speaker)))];
+    const more = {};
+    lines.forEach((l, i) => {
+      const x = extrasOf(l.sc != null && l.sc >= 0 && l.speaker ? { ...l, sc: names.indexOf(norm(l.speaker)) % 4 } : l);
+      if (Object.keys(x).length) more[i] = x;
+    });
+    const sentTrs = {};
+    for (const t of [b.r.sentTrs, a.r.sentTrs]) for (const [lang, by] of Object.entries(t || {})) sentTrs[lang] = { ...sentTrs[lang], ...by };
+    return {
+      id: "joined:" + a.key + "+" + b.key,
+      trackName: song.title,
+      artistName: song.artist,
+      duration: song.duration || a.r.duration || b.r.duration,
+      instrumental: false,
+      syncedLyrics: null,
+      plainLyrics: null,
+      lyricsfile: toLyricsfile(lines),
+      hasWordSync: lines.some((l) => l.words && l.words.length),
+      ...Object.keys(sentTrs).length ? { sentTrs } : {},
+      joined: { at: Math.round(j.at * 100) / 100, cut: j.cut, a: a.key, b: b.key, parts: [partOf(a, j.a, j.shiftA), partOf(b, j.b, j.shiftB)], more }
+    };
+  }
+  var joinedLines = (lines, r) => lines.map((l, i) => r.joined && r.joined.more[i] ? { ...l, ...r.joined.more[i] } : l);
+  var joinedName = (r) => r.joined ? r.joined.parts.map((p) => p.source).join(" + ") : "";
+
   // src/lyrics.ts
   var MUSIC_END = "$end";
   var MUSIC_AFTER_MIN = 1.5;
@@ -6437,18 +6669,18 @@ ${JSON.stringify(lines)}` }] }],
         out.push(l);
         continue;
       }
-      let words = l.words;
-      if (words && words.length > 1) {
-        words = words.slice();
-        const last = words[words.length - 1];
-        if (REPEAT_MARK.test(last.text.trim()) && words.slice(0, -1).some((w) => new RegExp("\\p{L}", "u").test(w.text))) {
-          words.pop();
-          const prev = words[words.length - 1], to = last.end ?? null;
-          if (to != null && to > prev.t) words[words.length - 1] = { ...prev, end: Math.max(prev.end ?? 0, to) };
+      let words2 = l.words;
+      if (words2 && words2.length > 1) {
+        words2 = words2.slice();
+        const last = words2[words2.length - 1];
+        if (REPEAT_MARK.test(last.text.trim()) && words2.slice(0, -1).some((w) => new RegExp("\\p{L}", "u").test(w.text))) {
+          words2.pop();
+          const prev = words2[words2.length - 1], to = last.end ?? null;
+          if (to != null && to > prev.t) words2[words2.length - 1] = { ...prev, end: Math.max(prev.end ?? 0, to) };
         }
-        if (words.length > 1 && LEAD_LABEL.test(words[0].text.trim())) words.shift();
+        if (words2.length > 1 && LEAD_LABEL.test(words2[0].text.trim())) words2.shift();
       }
-      out.push({ ...l, text, words });
+      out.push({ ...l, text, words: words2 });
     }
     return out;
   }
@@ -6532,10 +6764,10 @@ ${JSON.stringify(lines)}` }] }],
       const m = txt.match(/^([^:]{2,40}):\s+(.+)$/);
       if (m && isLabel(m[1])) {
         const k = m[1].trim().split(/\s+/).length;
-        const words = l.words && l.words.length > k ? l.words.slice(k) : null;
+        const words2 = l.words && l.words.length > k ? l.words.slice(k) : null;
         sc = colourOf(m[1]);
         speaker = one(m[1]);
-        out.push({ ...l, t: words ? words[0].t : l.t, text: cleanText(m[2]), words, who: m[1].trim(), sc, speaker });
+        out.push({ ...l, t: words2 ? words2[0].t : l.t, text: cleanText(m[2]), words: words2, who: m[1].trim(), sc, speaker });
         who = "";
         continue;
       }
@@ -6628,31 +6860,31 @@ ${JSON.stringify(lines)}` }] }],
       const ownEnd = Math.max(l.end ?? 0, ...(l.words || []).map((w) => w.end ?? 0));
       const until = next && next.text !== "" && ownEnd - nextT >= HOLD_MIN ? Math.min(ownEnd, nextT + HOLD_MAX) : void 0;
       const sungTo = until ?? end;
-      let words = null;
+      let words2 = null;
       if (l.words && l.words.length) {
         const lw = l.words;
-        words = lw.map((w, j) => {
+        words2 = lw.map((w, j) => {
           const nw = lw[j + 1];
           let we = w.end != null && w.end > w.t ? w.end : nw ? nw.t : sungTo;
           if (!nw && we - w.t > 2.5) we = w.t + Math.min(2.5, Math.max(0.4, sungTo - w.t));
           return { t: w.t, end: Math.max(we, w.t + 0.05), text: w.text, ...w.syl ? { syl: w.syl } : {} };
         });
-        const ws2 = words;
+        const ws2 = words2;
         backgroundFlags(ws2.map((w) => w.text)).forEach((b, j) => {
           if (b) ws2[j].bgTimed = true;
         });
       }
       const span = l.end == null ? repeatSpan(l) : Infinity;
-      const est = words || l.fill ? null : l.borrowed && l.borrowed.length === (l.text.match(/\S+\s*/g) || []).length ? l.borrowed.map((w, j, a) => {
+      const est = words2 || l.fill ? null : l.borrowed && l.borrowed.length === (l.text.match(/\S+\s*/g) || []).length ? l.borrowed.map((w, j, a) => {
         if (w.bg) return { t: w.t, end: Math.max(w.t + 0.1, Math.min(sungTo, w.end)), text: w.text, bg: true };
         const nx = a.slice(j + 1).find((x) => !x.bg);
         return { t: w.t, end: nx ? nx.t : Math.min(sungTo, w.t + Math.max(0.4, syllables(w.text, lang) * rate + 0.3)), text: w.text };
       }) : estimateWords(l.text, l.t, span < end - l.t - 0.3 ? l.t + span : sungTo, lineRate.get(l) || rate, lang);
-      const ws = words || est, lp = ws ? leadingParens(ws.map((w) => w.text)) : 0;
+      const ws = words2 || est, lp = ws ? leadingParens(ws.map((w) => w.text)) : 0;
       if (ws && lp && lp < ws.length) {
         for (let j = 0; j < lp; j++) if (!ws[j].bg) ws[j].bgTimed = true;
       }
-      items.push({ t: l.t, end, until, side: sideOf(l), speaker: l.speaker || "", text: l.text, tr: l.tr || "", who: l.who || "", sc: l.sc ?? null, fill: !!l.fill, words, est });
+      items.push({ t: l.t, end, until, side: sideOf(l), speaker: l.speaker || "", text: l.text, tr: l.tr || "", who: l.who || "", sc: l.sc ?? null, fill: !!l.fill, words: words2, est });
       let gapped = false;
       if (l.end != null && next && next.t - l.end >= GAP_MIN && next.text !== "") {
         items.push({ t: l.end, end: next.t, gap: true });
@@ -6666,7 +6898,7 @@ ${JSON.stringify(lines)}` }] }],
         if (isLast ? music[MUSIC_END] : music[mKey.get(l)]) {
           const nt = isLast ? null : src.slice(i + 1).find((x) => x.text);
           const to = isLast ? duration : nt ? nt.t : 0;
-          const from = words && words.length ? Math.max(...words.map((w) => w.end)) : l.end != null ? l.end : est && est.length ? Math.max(...est.map((w) => w.end)) : l.t + Math.max(2.5, sylCount(l.text, lang) * rate * 1.5 + 0.8);
+          const from = words2 && words2.length ? Math.max(...words2.map((w) => w.end)) : l.end != null ? l.end : est && est.length ? Math.max(...est.map((w) => w.end)) : l.t + Math.max(2.5, sylCount(l.text, lang) * rate * 1.5 + 0.8);
           const nextGap = src[i + 1] && src[i + 1].text === "" && nextT - src[i + 1].t >= GAP_MIN - 1;
           if (!nextGap && to - from >= (isLast ? MUSIC_END_MIN : MUSIC_AFTER_MIN) && from > l.t) {
             const it = items[items.length - 1];
@@ -6793,6 +7025,16 @@ ${JSON.stringify(lines)}` }] }],
       return { ...l, who: first ? l.speaker : "", sc: order.length >= 2 ? order.indexOf(s) % 4 : null };
     });
   }
+  var asShown = (lines, r, media) => fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full);
+  function shownLines(r, media) {
+    let lines = [];
+    try {
+      lines = r.lyricsfile && parseLyricsfile(r.lyricsfile)?.lines || [];
+    } catch {
+    }
+    if (!lines.length && r.syncedLyrics) lines = parseLRC(r.syncedLyrics);
+    return asShown(withAnchors(applyMoves(lines, r.moves), r), r, media);
+  }
   function buildLyrics(r, media, speakers, music) {
     const lyr = emptyModel();
     lyr.matchDuration = r && r.duration ? r.duration : 0;
@@ -6808,7 +7050,7 @@ ${JSON.stringify(lines)}` }] }],
       return lyr;
     }
     const dur = media.duration || r.duration || 0;
-    const prep = (lines) => buildItems(setSpeakers(fillHoles(borrowedTr(splitTranslations(singerLabels(dropMarks(shiftLines(lines, r.shift || 0)), r, media), true), r), r.full), speakers), dur, music);
+    const prep = (lines) => buildItems(setSpeakers(r.joined ? shiftLines(joinedLines(lines, r), r.shift || 0) : asShown(lines, r, media), speakers), dur, music);
     let lfPlain = null;
     if (r.lyricsfile) {
       try {
@@ -6881,17 +7123,17 @@ ${JSON.stringify(lines)}` }] }],
       return this.playing ? (now - fromT) / 1e3 : 0;
     }
     advance(now) {
-      const el2 = this.elapsed(this.refT, now);
-      if (el2) {
-        this.L += el2 * (1 - DRIFT);
-        this.U += el2 * (1 + DRIFT);
+      const el3 = this.elapsed(this.refT, now);
+      if (el3) {
+        this.L += el3 * (1 - DRIFT);
+        this.U += el3 * (1 + DRIFT);
       }
       this.refT = now;
     }
     target(now) {
       if (!this.has) return 0;
-      const el2 = this.elapsed(this.refT, now);
-      const L = this.L + el2 * (1 - DRIFT), U = this.U + el2 * (1 + DRIFT);
+      const el3 = this.elapsed(this.refT, now);
+      const L = this.L + el3 * (1 - DRIFT), U = this.U + el3 * (1 + DRIFT);
       return Math.max(0, L + Math.min(MAX_LEAD, Math.max(0, (U - L) / 2)));
     }
     /** A new song: start from its beginning (or the given position). */
@@ -7155,20 +7397,20 @@ ${JSON.stringify(lines)}` }] }],
   // src/engine.ts
   var FIXES = ["early", "late", "long", "fast", "again"];
   var letterKey = (w) => w.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  function wordNamed(words, word, pos) {
+  function wordNamed(words2, word, pos) {
     const k = typeof word === "string" ? letterKey(word) : "";
-    if (!words || !k) return -1;
+    if (!words2 || !k) return -1;
     const p = Math.round(Number(pos)) - 1;
-    if (p >= 0 && p < words.length && letterKey(words[p].text) === k) return p;
-    return words.findIndex((w) => letterKey(w.text) === k);
+    if (p >= 0 && p < words2.length && letterKey(words2[p].text) === k) return p;
+    return words2.findIndex((w) => letterKey(w.text) === k);
   }
-  function sameWordIn(shown, at, words) {
+  function sameWordIn(shown, at, words2) {
     const key = (w) => letterKey(toLatin(w));
     const k = key(shown[at] || "");
     if (!k) return -1;
     let n = 0;
     for (let j = 0; j < at; j++) if (key(shown[j]) === k) n++;
-    for (let j = 0; j < words.length; j++) if (key(words[j]) === k && n-- === 0) return j;
+    for (let j = 0; j < words2.length; j++) if (key(words2[j]) === k && n-- === 0) return j;
     return -1;
   }
   var LINE_LEAD = 0.15;
@@ -7200,11 +7442,11 @@ ${JSON.stringify(lines)}` }] }],
     const c = Math.max(0, Math.round(t * 100));
     return `[${String(Math.floor(c / 6e3)).padStart(2, "0")}:${String(Math.floor(c / 100) % 60).padStart(2, "0")}.${String(c % 100).padStart(2, "0")}]`;
   };
-  function repeatsOf(words) {
-    if (words.length < 2) return 1;
-    const m = /^\(?\s*[x×]\s*(\d+)\s*\)?$/i.exec(words[words.length - 1].trim());
+  function repeatsOf(words2) {
+    if (words2.length < 2) return 1;
+    const m = /^\(?\s*[x×]\s*(\d+)\s*\)?$/i.exec(words2[words2.length - 1].trim());
     const n = m ? Number(m[1]) : 1;
-    return n >= 2 && n <= 8 && words.slice(0, -1).some((w) => new RegExp("\\p{L}", "u").test(w)) ? n : 1;
+    return n >= 2 && n <= 8 && words2.slice(0, -1).some((w) => new RegExp("\\p{L}", "u").test(w)) ? n : 1;
   }
   var wordEnds = (e, n) => Array.isArray(e) ? Array.from({ length: n }, (_, j) => typeof e[j] === "number" && Number.isFinite(e[j]) ? e[j] : null) : Array.from({ length: n }, (_, j) => j === n - 1 && typeof e === "number" && Number.isFinite(e) ? e : null);
   var withEnds = (st, en) => st.map((t, j) => {
@@ -7294,9 +7536,9 @@ ${JSON.stringify(lines)}` }] }],
     return { t, end, ...o && o.syl && o.t === t && o.end === end ? { syl: o.syl } : {} };
   }) : null);
   var PICK_BEFORE_S = 0.5;
-  function bracketVoice(words) {
+  function bracketVoice(words2) {
     let depth = 0;
-    const f = words.map((p) => {
+    const f = words2.map((p) => {
       const w = p.trim();
       if (w.startsWith("(")) depth++;
       const inside = depth > 0;
@@ -7327,11 +7569,11 @@ ${JSON.stringify(lines)}` }] }],
       return !o || Math.abs(o[1] - t) >= 0.1;
     }));
   }
-  function withSyllables(ws, words, heard, next, lang) {
+  function withSyllables(ws, words2, heard, next, lang) {
     if (!heard) return ws;
     return ws.map((w, j) => {
       if (w.t == null) return w;
-      const syl = syllablesHeard(words[j], w.t, w.end ?? ws.slice(j + 1).find((x) => x.t != null)?.t ?? next, heard[j], lang);
+      const syl = syllablesHeard(words2[j], w.t, w.end ?? ws.slice(j + 1).find((x) => x.t != null)?.t ?? next, heard[j], lang);
       return syl ? { ...w, syl } : w;
     });
   }
@@ -7339,10 +7581,10 @@ ${JSON.stringify(lines)}` }] }],
     const lang = lyricsLang(lines.map((text) => ({ text })));
     const onlyMarked = marked.size > 0 && !!old;
     const fresh = (i) => {
-      const st = starts[i], words = wordsOf(lines[i]), n = words.length;
+      const st = starts[i], words2 = wordsOf(lines[i]), n = words2.length;
       if (!st || st.length !== n || !st.some((t) => t != null)) return null;
       const next = starts.slice(i + 1).map((l) => (l || []).find((t) => t != null)).find((t) => t != null) ?? null;
-      const ws = withParts(withSyllables(withEnds(st, wordEnds(ends ? ends[i] : null, n)), words, letters?.[i], next, lang), parts?.[i], next);
+      const ws = withParts(withSyllables(withEnds(st, wordEnds(ends ? ends[i] : null, n)), words2, letters?.[i], next, lang), parts?.[i], next);
       return ws.map((w, j) => {
         const o = old?.[i]?.length === n ? old[i][j] : null;
         return !w.syl && o && o.syl && o.t === w.t && o.end === w.end ? { ...w, syl: o.syl } : w;
@@ -7387,7 +7629,7 @@ ${JSON.stringify(lines)}` }] }],
   var SHARED_AGAIN_MS = 5 * 6e4;
   var AMLL_AGAIN_MS = 65 * 1e3;
   var SITE_SOURCES = ["LRCLIB", "Better Lyrics", "Unison", "lrc.red", "AMLL TTML DB"];
-  var sourceOf = (r) => r.yourWords ? "Your lyrics" : r.aiWritten ? "The AI’s words" : r.mine ? "Your timing" : !r.unison ? "LRCLIB" : r.unison.lrcred ? "lrc.red" : r.unison.amll != null ? "AMLL TTML DB" : r.unison.api ? "Better Lyrics" : "Unison";
+  var sourceOf = (r) => r.joined ? joinedName(r) : r.yourWords ? "Your lyrics" : r.aiWritten ? "The AI’s words" : r.mine ? "Your timing" : !r.unison ? "LRCLIB" : r.unison.lrcred ? "lrc.red" : r.unison.amll != null ? "AMLL TTML DB" : r.unison.api ? "Better Lyrics" : "Unison";
   function timingTypeOf(r) {
     if (r.instrumental && !hasSynced(r) && !r.plainLyrics) return "instrumental";
     const t = r.unison ? r.unison.timing : hasWordTiming(r) ? "word" : hasSynced(r) ? "line" : "plain";
@@ -7395,6 +7637,7 @@ ${JSON.stringify(lines)}` }] }],
   }
   function timingText(r) {
     const t = r.unison ? r.unison.timing : hasWordTiming(r) ? "word" : hasSynced(r) ? "line" : "plain";
+    if (r.joined && new Set(r.joined.parts.map((p) => p.timing)).size > 1) return "partly timed by word";
     if (r.fit) return "timing fitted from another version";
     if (t === "plain") return r.instrumental ? "instrumental" : "not timed";
     return "timed by " + t;
@@ -7403,10 +7646,10 @@ ${JSON.stringify(lines)}` }] }],
   var UNISON_GRACE_MS = 1200;
   function otherSongsWords(r, others) {
     if (!r || r.unison || r.mine || r.yourWords || r.aiWritten) return false;
-    const words = (x) => new Set(textLines(x).join(" ").toLowerCase().normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").match(/[\p{L}\p{N}']+/gu) || []);
-    const mine = words(r);
+    const words2 = (x) => new Set(textLines(x).join(" ").toLowerCase().normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").match(/[\p{L}\p{N}']+/gu) || []);
+    const mine = words2(r);
     if (mine.size < 8) return false;
-    const known = others.filter((o) => !!o && o !== r).map(words).filter((w) => w.size >= 8);
+    const known = others.filter((o) => !!o && o !== r).map(words2).filter((w) => w.size >= 8);
     if (!known.length) return false;
     const share = (o) => {
       let n = 0;
@@ -7857,15 +8100,15 @@ ${JSON.stringify(lines)}` }] }],
       const y = this.yoursToTime();
       const base = y ? this.yourRecord(y.text) : this.timingBase();
       if (!this.key || !base) return false;
-      const lines = textLines(base), words = lines.map(wordsOf);
+      const lines = textLines(base), words2 = lines.map(wordsOf);
       if (!lines.length) return false;
-      const starts = words.map((w) => w.map(() => null)), ends = words.map((w) => w.map(() => null));
+      const starts = words2.map((w) => w.map(() => null)), ends = words2.map((w) => w.map(() => null));
       const e = y ? null : this.store.get(this.timingKey(this.key));
       const f = e ? parseTiming(e.file) : null;
       let from = null, handBefore = [];
-      const was = words.map(() => null);
+      const was = words2.map(() => null);
       const fill = (ls) => ls.forEach((l, i) => {
-        if (l && l.length === words[i].length) {
+        if (l && l.length === words2[i].length) {
           was[i] = l;
           l.forEach((w, j) => {
             starts[i][j] = w.t;
@@ -7885,7 +8128,7 @@ ${JSON.stringify(lines)}` }] }],
         fill(f.lines);
       }
       this.picker.stop();
-      this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words, starts, ends, marked: words.map((w) => w.map(() => false)), was, from, ...y ? { yours: true } : {}, handBefore, touched: words.map(() => false), line: -1, word: -1, changed: false };
+      this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words: words2, starts, ends, marked: words2.map((w) => w.map(() => false)), was, from, ...y ? { yours: true } : {}, handBefore, touched: words2.map(() => false), line: -1, word: -1, changed: false };
       this.onChange("timing");
       return true;
     }
@@ -8218,7 +8461,7 @@ ${JSON.stringify(lines)}` }] }],
       const key = this.key, { title, artist, duration } = this.media;
       let base = this.timingBase();
       if (!key || this.timing || this.ownTimingMade(key) === "hand" || !base && !byName) return "none";
-      const made = this.ownTimingMade(key), picked = this.store.get(this.pickKey(key)), words = () => this.store.get(this.yourKey(key))?.at, given = words();
+      const made = this.ownTimingMade(key), picked = this.store.get(this.pickKey(key)), words2 = () => this.store.get(this.yourKey(key))?.at, given = words2();
       let got = base ? await sharedTiming(this.siteFetch, base) : "none";
       if (byName && (got === "none" || got === "mismatch") && this.key === key) {
         const id = await sharedUpload(this.siteFetch, title, artist);
@@ -8235,7 +8478,7 @@ ${JSON.stringify(lines)}` }] }],
       }
       if (typeof got === "string" || !base) return typeof got === "string" ? got : "none";
       if (this.key !== key || this.timing) return "failed";
-      if (this.ownTimingMade(key) !== made || !picked && this.store.get(this.pickKey(key)) || words() !== given || quietly && (this.checkedSource(key) || this.showing?.aiWritten)) return "none";
+      if (this.ownTimingMade(key) !== made || !picked && this.store.get(this.pickKey(key)) || words2() !== given || quietly && (this.checkedSource(key) || this.showing?.aiWritten)) return "none";
       const r = applyTiming(base, got.f);
       if (!r) return "mismatch";
       this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(got.f), r, checked: true });
@@ -8384,13 +8627,13 @@ ${JSON.stringify(lines)}` }] }],
       this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
       const out = lines.map((l, i) => {
         if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: [] };
-        let words = wordsOf(l).map((w) => UNSUNG.test(w.trim()) ? "" : toLatin(w.trim()));
+        let words2 = wordsOf(l).map((w) => UNSUNG.test(w.trim()) ? "" : toLatin(w.trim()));
         if (reps[i] > 1) {
-          const sung = words.slice(0, -1);
-          words = Array.from({ length: reps[i] }, () => sung).flat();
+          const sung = words2.slice(0, -1);
+          words2 = Array.from({ length: reps[i] }, () => sung).flat();
         }
         const stop = stopOf(i);
-        return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words, ...stop != null ? { stop } : {} };
+        return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: words2, ...stop != null ? { stop } : {} };
       });
       const units = out.map((l) => {
         const u = l.words.map((w) => this.aiUnits(w));
@@ -8441,21 +8684,21 @@ ${JSON.stringify(lines)}` }] }],
           const w = it.words[f.word], end = w.end ?? it.words[f.word + 1]?.t ?? it.end;
           p.words.push({ at, fix: new Set(fix), was: Math.round(w.t * 100) / 100, ...end != null && Number.isFinite(end) ? { end: Math.round(end * 100) / 100 } : {}, ...f.start != null ? { start: f.start } : {} });
         }
-        for (const [q2, { it, line, words, start }] of per) {
+        for (const [q2, { it, line, words: words2, start }] of per) {
           const old = it.words && it.words.length ? it.words.map((w) => w.t) : [it.t];
           const lineWas = Math.round((it.words && it.words.length ? it.words[0].t : it.t) * 100) / 100;
-          const marked = { words: words.map(({ at, was, end }) => ({ at, was, ...end != null ? { end } : {} })), line: line.size > 0 };
-          if (!words.length) out[q2] = { ...out[q2], fix: [...line], was: lineWas, ...start != null ? { start } : {} };
-          else if (words.length === 1 && !line.size) out[q2] = { ...out[q2], fix: [...words[0].fix], was: words[0].was, ...words[0].end != null ? { wasEnd: words[0].end } : {}, word: words[0].at, ...words[0].start != null ? { start: words[0].start } : {} };
+          const marked = { words: words2.map(({ at, was, end }) => ({ at, was, ...end != null ? { end } : {} })), line: line.size > 0 };
+          if (!words2.length) out[q2] = { ...out[q2], fix: [...line], was: lineWas, ...start != null ? { start } : {} };
+          else if (words2.length === 1 && !line.size) out[q2] = { ...out[q2], fix: [...words2[0].fix], was: words2[0].was, ...words2[0].end != null ? { wasEnd: words2[0].end } : {}, word: words2[0].at, ...words2[0].start != null ? { start: words2[0].start } : {} };
           else {
-            const all = /* @__PURE__ */ new Set([...line, ...words.flatMap((w) => [...w.fix])]);
+            const all = /* @__PURE__ */ new Set([...line, ...words2.flatMap((w) => [...w.fix])]);
             out[q2] = {
               ...out[q2],
               fix: [...all],
               was: lineWas,
               lineFix: [...line],
               ...start != null ? { start } : {},
-              wordFixes: words.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was, ...w.end != null ? { wasEnd: w.end } : {}, ...w.start != null ? { start: w.start } : {} }))
+              wordFixes: words2.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was, ...w.end != null ? { wasEnd: w.end } : {}, ...w.start != null ? { start: w.start } : {} }))
             };
           }
           if (line.size && it.words && it.words.length) {
@@ -8471,8 +8714,8 @@ ${JSON.stringify(lines)}` }] }],
             if (s.some((x) => x != null)) out[q2] = { ...out[q2], shown: s, shownEnd: e };
           }
           const bv = bracketVoice(out[q2].words);
-          const bracketsOnly = words.length > 0 && !line.size && words.every((w) => bv[w.at]) && bv.some((b, j) => !b && !!out[q2].words[j]);
-          marks.set(q2, { old, ...words.length ? marked : {}, ...bracketsOnly ? { brackets: bv } : {}, ...units[q2] ? { parts: partsKey(it.words) } : {} });
+          const bracketsOnly = words2.length > 0 && !line.size && words2.every((w) => bv[w.at]) && bv.some((b, j) => !b && !!out[q2].words[j]);
+          marks.set(q2, { old, ...words2.length ? marked : {}, ...bracketsOnly ? { brackets: bv } : {}, ...units[q2] ? { parts: partsKey(it.words) } : {} });
         }
       }
       if (units.some(Boolean)) {
@@ -8521,14 +8764,14 @@ ${JSON.stringify(lines)}` }] }],
           st[i] = null;
           return;
         }
-        const words = [], wordEnd = [], own = [], syls = [];
+        const words2 = [], wordEnd = [], own = [], syls = [];
         let p = 0;
         for (const ats of u) {
           const t = s.slice(p, p + ats.length), first = t.findIndex((x) => x != null);
           let last = t.length - 1;
           while (last >= 0 && t[last] == null) last--;
           const t0 = first < 0 ? null : t[first];
-          words.push(t0);
+          words2.push(t0);
           wordEnd.push(last >= 0 && Array.isArray(e) ? e[p + last] ?? null : null);
           own.push(ats.length === 1 && letters?.[i] ? letters[i][p] ?? null : null);
           const syl = [];
@@ -8542,7 +8785,7 @@ ${JSON.stringify(lines)}` }] }],
           syls.push(t0 != null && syl.length ? { t: t0, syl } : null);
           p += ats.length;
         }
-        st[i] = words;
+        st[i] = words2;
         if (en) en[i] = wordEnd;
         if (le) le[i] = own;
         parts[i] = syls;
@@ -8677,17 +8920,17 @@ ${JSON.stringify(lines)}` }] }],
       if (!marks) return;
       this.aiMarks.delete(key);
       let changed = 0;
-      for (const [q2, { old, words, line, parts: was }] of marks) {
+      for (const [q2, { old, words: words2, line, parts: was }] of marks) {
         const now = starts[q2];
         const lineMoved = !!now && (now.some((t, i) => t != null && (old[i] == null || Math.abs(t - old[i]) >= 0.1)) || was != null && partsMoved(was, parts?.[q2]));
-        if (words && words.length) {
+        if (words2 && words2.length) {
           const e = ends ? ends[q2] : null;
-          const moved = words.some((word) => {
+          const moved2 = words2.some((word) => {
             const t = now ? now[word.at] : null;
             const end = Array.isArray(e) ? e[word.at] ?? (now ? now[word.at + 1] : null) : now && word.at === now.length - 1 ? e : now ? now[word.at + 1] : null;
             return t != null && Math.abs(t - word.was) >= 0.1 || end != null && word.end != null && Math.abs(end - word.end) >= 0.1;
           });
-          if (moved || line && lineMoved) changed++;
+          if (moved2 || line && lineMoved) changed++;
           continue;
         }
         if (lineMoved) changed++;
@@ -8787,9 +9030,9 @@ ${JSON.stringify(lines)}` }] }],
           const syls = withSyllables(timed2, ws, l.letters, next, lang);
           if (filled) {
             anyWords = true;
-            const words = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w, ...syls[j].syl ? { syl: syls[j].syl } : {} }));
-            words[words.length - 1].text = words[words.length - 1].text.trimEnd();
-            out.push({ t: words[0].t, end: words[words.length - 1].end, text, words });
+            const words2 = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w, ...syls[j].syl ? { syl: syls[j].syl } : {} }));
+            words2[words2.length - 1].text = words2[words2.length - 1].text.trimEnd();
+            out.push({ t: words2[0].t, end: words2[words2.length - 1].end, text, words: words2 });
             return;
           }
         }
@@ -9370,8 +9613,17 @@ ${JSON.stringify(lines)}` }] }],
       const sh = this.handShiftOf(r);
       const m = buildLyrics(r && sh ? { ...r, shift: (r.shift || 0) + sh } : r, this.media, this.speakersFor(this.key), this.musicFor(this.key));
       if (r && sh) m.shift = r.shift || 0;
+      if (r && r.joined) this.sentWithJoined(r, m);
       this.lend(m);
       return m;
+    }
+    // The translations the two sources of joined lyrics sent with them, in the language asked for.
+    sentWithJoined(r, m) {
+      const all = Object.values(r.sentTrs || {}), into = this.sentInto(r.sentTrs) || {};
+      for (const it of m.items) {
+        const k = it.gap || !it.text ? "" : norm(it.text);
+        if (k && (!it.tr || all.some((t) => t[k] === it.tr))) it.tr = into[k] || "";
+      }
     }
     /** Puts a translation someone wrote under lyrics that have none, before the AI's: LRCLIB's entry's first ("Nân",
      *  Alis: Better Lyrics has the word timing, LRCLIB the English, 2026-12-27), then the ones Better Lyrics and
@@ -9404,6 +9656,7 @@ ${JSON.stringify(lines)}` }] }],
       }
       this.lentFrom.delete(this.model);
       if (!this.key) return;
+      if (this.showing && this.showing.joined && this.model.kind === "synced") this.sentWithJoined(this.showing, this.model);
       this.lend(this.model);
       this.applyCachedTr();
       this.followTranslation();
@@ -9440,6 +9693,10 @@ ${JSON.stringify(lines)}` }] }],
     }
     handShiftMs(r) {
       if (!_LyricsEngine.shiftable(r) || !this.key) return { ms: 0, site: false };
+      if (r.joined) {
+        const j = this.joinedFor(this.key);
+        return { ms: j && j.r.id === r.id && j.shift || 0, site: false };
+      }
       const entry = String(r.id);
       const own = this.store.get(this.handShiftKey(this.key));
       if (own && own.entry === entry && Number.isFinite(own.ms)) return { ms: own.ms, site: false };
@@ -9461,9 +9718,13 @@ ${JSON.stringify(lines)}` }] }],
     setHandShift(ms3) {
       const r = this.showing, key = this.key;
       if (!key || !this.canShift() || !r) return;
-      if (ms3 == null) this.store.remove(this.handShiftKey(key));
+      const v = Math.max(-SHIFT_MAX_MS, Math.min(SHIFT_MAX_MS, Math.round((ms3 || 0) / 10) * 10));
+      if (r.joined) {
+        const j = this.joinedFor(key);
+        if (!j) return;
+        this.store.set(this.joinedKey(key), { ...j, shift: v });
+      } else if (ms3 == null) this.store.remove(this.handShiftKey(key));
       else {
-        const v = Math.max(-SHIFT_MAX_MS, Math.min(SHIFT_MAX_MS, Math.round(ms3 / 10) * 10));
         this.store.set(this.handShiftKey(key), { at: this.now(), entry: String(r.id), ms: v });
       }
       this.rebuildShown();
@@ -9630,9 +9891,9 @@ ${JSON.stringify(lines)}` }] }],
     lineTiming(item) {
       const src = this.adjustSource(), q2 = src ? this.aiLinesOfItems()[item] : null;
       if (!src || q2 == null) return null;
-      const l = src.lines[q2], words = wordsOf(textLines(src.base)[q2] || "");
-      if (!l || l.length !== words.length || !l.some((w) => w.t != null)) return null;
-      return { words, t: l.map((w) => w.t), end: l.map((w) => w.end) };
+      const l = src.lines[q2], words2 = wordsOf(textLines(src.base)[q2] || "");
+      if (!l || l.length !== words2.length || !l.some((w) => w.t != null)) return null;
+      return { words: words2, t: l.map((w) => w.t), end: l.map((w) => w.end) };
     }
     /** Keeps new times for a line's words (as lineTiming gives them: starts in order, each end after its
      *  start) and shows them. The timing stays the AI's, if it was: timing again with AI redoes the line. */
@@ -9696,6 +9957,85 @@ ${JSON.stringify(lines)}` }] }],
       const p = song ? this.store.get(this.pickKey(song)) : null;
       return p && p.r && typeof p.k === "string" ? p : null;
     }
+    // ---------- two sources' lyrics combined by the person (see join.ts, joinmenu.ts) ----------
+    // Kept on their own ("joined:…"), and picked for the song: the sources' lyrics, and any words or timing made
+    // here, stay as they are. telnes.de isn't sent them: it knows one source for a song (see SITE_SOURCES).
+    joinedKey(song) {
+      return "joined:" + song;
+    }
+    joinedFor(song) {
+      const e = song ? this.store.get(this.joinedKey(song)) : null;
+      return e && e.r && e.r.joined && Array.isArray(e.r.joined.parts) ? e : null;
+    }
+    /** The combined lyrics kept for this song, or null. */
+    joinedKept() {
+      return this.joinedFor(this.key)?.r ?? null;
+    }
+    /** The combined lyrics, when they're the ones shown. */
+    joinedShown() {
+      return this.key && this.showing && this.showing.joined ? this.showing : null;
+    }
+    /** The sources' timed lyrics found for the song, best first, as each shows on its own: those that can be combined. */
+    joinSides() {
+      const o = this.offered;
+      if (!o || o.key !== this.key) return [];
+      return (this.choices || []).flatMap((c) => {
+        const r = o.recs.get(c.key);
+        if (!r || c.doubt || !SITE_SOURCES.includes(c.source) || !hasSynced(r)) return [];
+        const sh = this.handShiftOf(r), lines = shownLines(sh ? { ...r, shift: (r.shift || 0) + sh } : r, this.media);
+        if (lines.filter((l) => l.text).length < 2) return [];
+        const sent = r.sentTrs || (c.source === "Better Lyrics" ? this.betterApi : c.source === "lrc.red" ? this.lrcRed : null)?.savedTranslations(this.media);
+        return [{ key: c.key, source: c.source, detail: c.detail, r: sent ? { ...r, sentTrs: sent } : r, lines, rank: rankOf(r), ...sh ? { moved: true } : {} }];
+      });
+    }
+    /** Can two sources be combined for this song (cheap: asked for the menus)? */
+    canJoin() {
+      const o = this.offered;
+      return !!o && o.key === this.key && !this.timing && (this.choices || []).filter((c) => !c.doubt && SITE_SOURCES.includes(c.source) && hasSynced(o.recs.get(c.key))).length > 1;
+    }
+    /** Which of the lyrics found is shown (its key among the choices). */
+    shownKey() {
+      return this.showing ? choiceKeyOf(this.showing) : "";
+    }
+    /** Keeps these combined lyrics for the song, and shows them. */
+    keepJoined(r) {
+      const key = this.key, o = this.lastOffer;
+      if (!key || !r.joined || !o || o.key !== key) return false;
+      const pick3 = this.ownPickFor(key), before = pick3 ? pick3.r.joined ? this.joinedFor(key)?.before : pick3.k : void 0;
+      const had = this.joinedFor(key), shift = had && had.r.id === r.id && had.shift || 0;
+      this.store.set(this.joinedKey(key), { at: this.now(), r, ...before ? { before } : {}, ...shift ? { shift } : {} });
+      this.offerChoices(o.best, o.answers);
+      this.choose(choiceKeyOf(r));
+      return true;
+    }
+    /** Forgets them. If they were shown, the song goes back to what the person had picked before, or to "Automatic". */
+    deleteJoined() {
+      const key = this.key, asked = this.asked, e = this.joinedFor(key), shown = !!this.joinedShown(), o = this.lastOffer;
+      if (!key || !asked || !e) return;
+      this.store.remove(this.joinedKey(key));
+      if (this.ownPickFor(key)?.r.joined) this.store.remove(this.pickKey(key));
+      if (!shown) {
+        this.reoffer();
+        return;
+      }
+      if (o && o.key === key && !this.gathering) {
+        this.offerChoices(o.best, o.answers);
+        const was = e.before && this.offered.recs.has(e.before) ? e.before : "auto";
+        if (was !== "auto" || this.offered.auto) {
+          this.choose(was);
+          return;
+        }
+      }
+      this.abort();
+      this.picker.stop();
+      this.dropChoices();
+      this.ownPick = false;
+      this.showing = null;
+      this.model = emptyModel2("loading");
+      this.onChange("lyrics");
+      const ctl = this.ctl = new AbortController();
+      void this.runLookup({ ...asked, key, ctl, attempt: 0 });
+    }
     dropChoices() {
       const had = !!this.choices || this.gathering;
       this.choices = null;
@@ -9712,9 +10052,10 @@ ${JSON.stringify(lines)}` }] }],
       this.lastOffer = { key, best, answers };
       const y = this.yourWordsFor(key), mine = y ? null : this.ownTimingFor(key), w = this.aiWrittenFor(key);
       const auto = y && y.r || mine || best || w && w.r || null;
-      answers = [["Your lyrics", y ? y.r : null], ["Your timing", mine], ["The AI’s words", w ? w.r : null], ...answers];
+      const both = this.joinedFor(key);
+      answers = [["Your lyrics", y ? y.r : null], ["Your timing", mine], ["The AI’s words", w ? w.r : null], ...both ? [[joinedName(both.r), both.r]] : [], ...answers];
       const recs = /* @__PURE__ */ new Map(), list = [];
-      const curated = answers.filter(([s]) => s !== "LRCLIB" && !s.startsWith("Your") && !s.startsWith("The AI")).map(([, r]) => r);
+      const curated = answers.filter(([s, r]) => s !== "LRCLIB" && !s.startsWith("Your") && !s.startsWith("The AI") && !r?.joined).map(([, r]) => r);
       const add = (r, source, extra = "") => {
         if (!r || !hasAny(r) || list.length >= OFFER_MAX) return;
         const key2 = choiceKeyOf(r);
@@ -9736,7 +10077,7 @@ ${JSON.stringify(lines)}` }] }],
         withLines(r, source);
         for (const x of r && r.alts || []) withLines(x, source, "another upload");
       }
-      const rank = (r) => r && (r.mine || r.yourWords) ? -1 : rankOf(r);
+      const rank = (r) => r && (r.mine || r.yourWords) ? -1 : r && r.joined ? -0.5 : rankOf(r);
       list.sort((x, y2) => rank(recs.get(x.key)) - rank(recs.get(y2.key)) || 0);
       this.offered = { key: this.key, auto, recs };
       this.choices = list.length ? [{ key: "auto", source: "Automatic", detail: auto ? sourceOf(auto) + ", " + timingText(auto) : "none found", length: "", current: false }, ...list] : null;
@@ -10046,7 +10387,7 @@ ${JSON.stringify(lines)}` }] }],
     }
     // Where the translation someone wrote is from: lent to these lyrics, or in them.
     writtenBy() {
-      return this.lentFrom.get(this.model) || (this.showing && !this.showing.mine ? sourceOf(this.showing) : "LRCLIB");
+      return this.lentFrom.get(this.model) || (this.showing && this.showing.joined ? this.showing.joined.parts.filter((p) => p.tr).map((p) => p.source).join(" + ") : "") || (this.showing && !this.showing.mine ? sourceOf(this.showing) : "LRCLIB");
     }
     /** Whose translation is on screen: a source's name, the AI's, or both when the AI filled in lines (null: none is). */
     translationFrom() {
@@ -10380,6 +10721,149 @@ ${JSON.stringify(lines)}` }] }],
     }
   };
 
+  // src/joinmenu.ts
+  var el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  var button = (cls, text, run) => {
+    const b = el("button", cls, text);
+    b.type = "button";
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      run();
+    });
+    return b;
+  };
+  var TICK = '<svg class="lj-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  var DOWN = '<svg class="lj-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>';
+  function drawJoinMenu(h) {
+    const e = h.engine, sides = e.joinSides(), side = (key) => sides.find((s) => s.key === key);
+    const kept = e.joinedKept()?.joined, again = !!(kept && side(kept.a) && side(kept.b));
+    const hint = again ? { a: kept.a, b: kept.b, cut: kept.cut, why: null, lines: 0 } : suggestJoin(sides, e.shownKey(), e.lyricTime());
+    if (!hint) return false;
+    let a = side(hint.a), b = side(hint.b), joint = new Joint(a, b), now = joint.at(hint.cut), picked = again;
+    let why = hint.why ? { side: hint.why, lines: hint.lines } : null;
+    let open = null;
+    const head = el("div", "lj-head"), title = el("div", "lmenu-title", "Combine two sources");
+    head.append(title, el("div", "lj-note", "The song starts with one source’s lyrics and goes on with the other’s. Click the line where the second one should start."));
+    const picks = el("div", "lj-picks"), said = el("div", "lj-said"), list = el("div", "lj-list"), foot = el("div", "lj-foot");
+    said.setAttribute("role", "status");
+    list.setAttribute("role", "group");
+    list.setAttribute("aria-label", "The combined lyrics");
+    const go = button("lj-go", "Combine", () => {
+      const r = joinedRecord(a, b, now, { title: e.media.title, artist: e.media.artist, duration: e.media.duration });
+      h.close();
+      if (r && e.keepJoined(r)) h.toast("Combined. This song keeps these lyrics.", 3500);
+      else h.toast("These two couldn’t be combined. Try again.", 4e3);
+    });
+    foot.append(go, button("lj-cancel", "Cancel", h.close));
+    const empty = () => !now.a.some((l) => l.text) || !now.b.some((l) => l.text);
+    const use = (x, y) => {
+      const next = Math.max(-1, ...now.from) + 1;
+      const next2 = x === b && y === a ? next : y === b ? now.cut : -1, wasA = a;
+      a = x;
+      b = y;
+      joint = new Joint(a, b);
+      if (picked) {
+        now = joint.at(next2 >= 0 ? next2 : next < wasA.lines.length ? joint.lineFor(next) : b.lines.length);
+        why = null;
+      }
+      if (picked && !empty()) return;
+      const s = suggestJoin([a, b], a.key, now.at), fits2 = !!s && s.a === a.key && s.b === b.key;
+      why = fits2 && s.why ? { side: s.why, lines: s.lines } : null;
+      now = joint.at(fits2 ? s.cut : Math.max(0, b.lines.findIndex((l) => l.text && l.t >= now.at)));
+    };
+    const pick3 = (which, label) => {
+      const s = which === "a" ? a : b, box = el("div", "lj-pick");
+      const btn = button("lj-src", "", () => {
+        open = open === which ? null : which;
+        drawPicks();
+        picks.querySelector(open ? '.lj-opt[aria-checked="true"]' : `[data-pick="${which}"]`)?.focus({ preventScroll: true });
+      });
+      btn.dataset.pick = which;
+      btn.setAttribute("aria-expanded", String(open === which));
+      btn.append(h.icon(s.source, "lj-ic"), el("b", "", s.source), el("i", "", s.detail));
+      btn.insertAdjacentHTML("beforeend", DOWN);
+      box.append(el("span", "lj-label", label), btn);
+      if (open !== which) return [box];
+      const opts = el("div", "lj-opts");
+      opts.setAttribute("role", "group");
+      opts.setAttribute("aria-label", label);
+      for (const o of sides) {
+        const x = button("lj-opt", "", () => {
+          open = null;
+          const other = which === "a" ? b : a;
+          if (o !== s) {
+            if (which === "a") use(o, o === other ? s : other);
+            else use(o === other ? s : other, o);
+            draw(true);
+          } else drawPicks();
+          picks.querySelector(`[data-pick="${which}"]`).focus({ preventScroll: true });
+        });
+        x.setAttribute("role", "menuitemradio");
+        x.setAttribute("aria-checked", String(o === s));
+        x.append(h.icon(o.source, "lj-ic"), el("b", "", o.source), el("i", "", o.detail));
+        x.insertAdjacentHTML("beforeend", TICK);
+        opts.append(x);
+      }
+      return [box, opts];
+    };
+    const drawPicks = () => picks.replaceChildren(...pick3("a", "Start with"), ...pick3("b", "Then use"));
+    const row = (l, second, first, run) => {
+      const x = button("lj-line" + (second ? " second" : ""), "", run);
+      const text = el("span", "lj-text", e.shown(l.text));
+      text.setAttribute("data-notr", "");
+      x.append(el("span", "lj-time", lengthText(l.t) || "0:00"), text);
+      if (first) x.setAttribute("aria-current", "true");
+      return x;
+    };
+    const drawList = (middle2, from) => {
+      const was = from && list.contains(from) ? from.offsetTop - list.scrollTop : null;
+      const set = (k) => (ev) => {
+        picked = true;
+        why = null;
+        now = joint.at(k);
+        draw(false, ev);
+      };
+      const line = (l, second, first, k) => {
+        const x = row(l, second, first, () => set(k())(x));
+        return x;
+      };
+      const startsAt = el("div", "lj-switch", "From here");
+      startsAt.append(h.icon(b.source, "lj-ic"), el("b", "", b.source));
+      const firsts = now.a.flatMap((l, i) => l.text ? [line(l, false, false, () => joint.lineFor(now.from[i]))] : []);
+      const off = b.lines.length - now.b.length, seconds2 = now.b.flatMap((l, k) => l.text ? [{ l, k: off + k }] : []);
+      list.replaceChildren(...firsts, startsAt, ...seconds2.map((x, n) => line(x.l, true, !n, () => x.k)));
+      const top = startsAt.nextElementSibling || startsAt;
+      list.scrollTop = was != null ? top.offsetTop - was : middle2 ? startsAt.offsetTop - list.clientHeight * 0.4 : list.scrollTop;
+      if (was != null) top.focus({ preventScroll: true });
+    };
+    const drawSaid = () => {
+      const parts = [], moved2 = now.shiftA ? { s: a, by: now.shiftA } : { s: b, by: now.shiftB };
+      if (why) parts.push(why.side === "start" ? `${a.source} has ${why.lines} ${why.lines === 1 ? "line" : "lines"} at the start that ${b.source} doesn’t have.` : `${b.source} has ${why.lines} ${why.lines === 1 ? "line" : "lines"} at the end that ${a.source} doesn’t have.`);
+      if (!now.fits) parts.push("Their times couldn’t be compared, so listen to whether the change fits.");
+      else if (Math.abs(moved2.by) >= 0.5) parts.push(`${moved2.s.source} is moved ${Math.abs(moved2.by).toFixed(1)} s ${moved2.by > 0 ? "later" : "earlier"} to fit the other.`);
+      const none = !now.a.some((l) => l.text) ? b : !now.b.some((l) => l.text) ? a : null;
+      if (none) parts.push(`Every line is from ${none.source} now. Pick another line.`);
+      go.disabled = !!none;
+      said.replaceChildren(...parts.map((p) => el("div", "", p)));
+      said.hidden = !parts.length;
+    };
+    const draw = (middle2, from = null) => {
+      drawPicks();
+      drawSaid();
+      drawList(middle2, from);
+    };
+    h.menu.replaceChildren(head, picks, said, list, foot);
+    h.menu.hidden = false;
+    draw(true);
+    (list.querySelector("[aria-current]") || go).focus({ preventScroll: true });
+    return true;
+  }
+
   // src/held.ts
   var LONG_WORD_S = 1;
   var HELD_SHORT_S = 0.55;
@@ -10515,6 +10999,7 @@ ${JSON.stringify(lines)}` }] }],
     "Your timing": '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
     "The AI’s words": '<path d="M12 5l1.8 5.2L19 12l-5.2 1.8L12 19l-1.8-5.2L5 12l5.2-1.8z"/>'
   };
+  var JOINED_ICON = '<path d="M4 6h9M4 10h9M11 14h9M11 18h9"/><path d="M18 4v5M15.8 7.2L18 9.5l2.2-2.3"/>';
   var AIS = ["AI", "Gemini", "Mistral", "DeepSeek"];
   var TR_ICON = '<svg class="tr-ic" viewBox="0 -960 960 960" aria-hidden="true"><path d="m603-202-34 97q-4 11-14 18t-22 7q-20 0-32.5-16.5T496-133l152-402q5-11 15-18t22-7h30q12 0 22 7t15 18l152 403q8 19-4 35.5T868-80q-13 0-22.5-7T831-106l-34-96H603ZM362-401 188-228q-11 11-27.5 11.5T132-228q-11-11-11-28t11-28l174-174q-35-35-63.5-80T190-640h84q20 39 40 68t48 58q33-33 68.5-92.5T484-720H80q-17 0-28.5-11.5T40-760q0-17 11.5-28.5T80-800h240v-40q0-17 11.5-28.5T360-880q17 0 28.5 11.5T400-840v40h240q17 0 28.5 11.5T680-760q0 17-11.5 28.5T640-720h-76q-21 72-63 148t-83 116l96 98-30 82-122-125Zm266 129h144l-72-204-72 204Z"/></svg>';
   var CANT_MARK = "That line can’t be matched to the lyrics the AI timed.";
@@ -10525,6 +11010,7 @@ ${JSON.stringify(lines)}` }] }],
     [/^Show translation|^Use the translation/, '<path d="M3 6h10M8 4v2M11 6c-1 4-4 7-7.5 8M5.5 9c1.2 2.5 3 4 5.5 5M12.5 20l4-9 4 9M14 17h5"/>'],
     [/^Show the original/, '<path d="M4 6h16M4 12h16M4 18h10"/>'],
     [/^Translate again/, '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>'],
+    [/^Combine two|^Change the combined/, JOINED_ICON],
     [/^Shift the whole/, '<path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/>'],
     [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
     [/music part/, '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'],
@@ -10554,7 +11040,7 @@ ${JSON.stringify(lines)}` }] }],
       return s;
     }
   };
-  var el = (tag, cls, text) => {
+  var el2 = (tag, cls, text) => {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
     if (text != null) e.textContent = text;
@@ -10729,28 +11215,28 @@ ${JSON.stringify(lines)}` }] }],
       this.root = root2;
       this.engine = engine;
       root2.classList.add("lyrics-root");
-      this.np = el("div", "np");
-      this.npTitle = el("div", "np-title");
-      this.npArtist = el("div", "np-artist");
-      this.npStatus = el("div", "np-status");
+      this.np = el2("div", "np");
+      this.npTitle = el2("div", "np-title");
+      this.npArtist = el2("div", "np-artist");
+      this.npStatus = el2("div", "np-status");
       this.aiWriteBtn = this.button("trbtn aiwrite", "Write the words with AI (test)", () => this.aiWrite(null));
       this.aiWriteBtn.title = "Play the whole song: the AI writes down what it hears, and times it";
       this.giveBtn = this.button("trbtn aiwrite", "Add the lyrics yourself", () => this.openYourWords(this.giveBtn.getBoundingClientRect()));
       this.giveBtn.title = "Paste the song’s lyrics: they show for it from then on, and the AI can time them";
-      const btns = el("div", "np-btns");
+      const btns = el2("div", "np-btns");
       btns.append(this.giveBtn, this.aiWriteBtn);
       this.np.append(this.npTitle, this.npArtist, this.npStatus, btns);
-      this.stage = el("div", "stage");
-      this.track = el("div", "track");
+      this.stage = el2("div", "stage");
+      this.track = el2("div", "track");
       this.stage.appendChild(this.track);
-      this.trbtn = el("button", "trbtn", "Translate");
+      this.trbtn = el2("button", "trbtn", "Translate");
       this.trbtn.type = "button";
       this.trbtn.setAttribute("aria-haspopup", "menu");
       this.trbtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
         this.translate(void 0, () => this.trbtn.focus());
       });
-      this.latbtn = el("button", "trbtn", "Latin letters");
+      this.latbtn = el2("button", "trbtn", "Latin letters");
       this.latbtn.type = "button";
       this.latbtn.addEventListener("click", (ev) => {
         ev.stopPropagation();
@@ -10768,26 +11254,26 @@ ${JSON.stringify(lines)}` }] }],
       this.rpbtn.appendChild(flag);
       this.gnbtn = this.button("trbtn", "Genius", () => this.genius());
       this.gnbtn.title = "Look this song up on Genius, in your browser";
-      const buttons = el("div", "lbtns");
+      const buttons = el2("div", "lbtns");
       buttons.append(this.rpbtn, this.gnbtn, this.latbtn, this.trbtn);
-      this.credit = el("div", "credit");
+      this.credit = el2("div", "credit");
       this.credit.hidden = true;
       if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => this.root.style.setProperty("--credit", this.credit.offsetWidth + "px")).observe(this.credit);
-      this.toastEl = el("div", "toast");
-      this.menu = el("div", "lmenu");
+      this.toastEl = el2("div", "toast");
+      this.menu = el2("div", "lmenu");
       this.menu.addEventListener("keydown", (ev) => ev.stopPropagation());
       this.menu.setAttribute("role", "menu");
       this.menu.hidden = true;
-      this.picker = el("div", "lpicker");
+      this.picker = el2("div", "lpicker");
       this.picker.hidden = true;
-      this.pickerCount = el("span", "lpicker-count");
+      this.pickerCount = el2("span", "lpicker-count");
       this.pickerGo = this.button("lpicker-go", "Explain", () => this.explainChosen());
       this.pickerMark = this.button("lpicker-mark", "Timed wrong…", () => this.markChosen());
       this.pickerSpeaker = this.button("lpicker-speaker", "Speaker…", () => this.openSpeakerMenu([...this.chosen].sort((a, b) => a - b), this.picker.getBoundingClientRect()));
       this.picker.append(this.pickerCount, this.pickerGo, this.pickerSpeaker, this.pickerMark, this.button("lpicker-no", "Cancel", () => this.stopChoosing()));
-      this.marker = el("div", "lmark");
+      this.marker = el2("div", "lmark");
       this.marker.hidden = true;
-      this.markCount = el("span", "lmark-count");
+      this.markCount = el2("span", "lmark-count");
       this.markCount.setAttribute("aria-live", "polite");
       this.markChips = FIX_LABELS.map(([fix, label, , detail]) => {
         const b = this.button("lmark-chip", label, () => this.toggleMark(fix));
@@ -10809,18 +11295,18 @@ ${JSON.stringify(lines)}` }] }],
         }
       });
       this.markGo = this.button("lmark-go", "Time again with AI", () => this.timeMarked());
-      const markTop = el("div", "lmark-row"), markChips = el("div", "lmark-chips"), markBottom = el("div", "lmark-row");
+      const markTop = el2("div", "lmark-row"), markChips = el2("div", "lmark-chips"), markBottom = el2("div", "lmark-row");
       markChips.append(...this.markChips);
       markTop.append(this.markCount);
       markBottom.append(this.markNote, this.button("lmark-no", "Cancel", () => this.stopChoosing()), this.markGo);
       this.marker.append(markTop, markChips, markBottom);
-      this.adjuster = el("div", "lmark ladj");
+      this.adjuster = el2("div", "lmark ladj");
       this.adjuster.hidden = true;
       this.adjuster.setAttribute("role", "group");
       this.adjuster.setAttribute("aria-label", "Adjust the timing of a line");
-      this.adjText = el("span", "lmark-count");
+      this.adjText = el2("span", "lmark-count");
       this.adjText.setAttribute("aria-live", "polite");
-      this.adjWords = el("div", "lmark-chips ladj-words");
+      this.adjWords = el2("div", "lmark-chips ladj-words");
       this.adjAfter = document.createElement("input");
       this.adjAfter.type = "checkbox";
       this.adjAfter.checked = true;
@@ -10830,32 +11316,32 @@ ${JSON.stringify(lines)}` }] }],
           this.drawAdjust();
         }
       });
-      const after = el("label", "ladj-after");
-      after.append(this.adjAfter, el("span", "", "The words after it too"));
+      const after = el2("label", "ladj-after");
+      after.append(this.adjAfter, el2("span", "", "The words after it too"));
       this.adjEarlier = this.button("ladj-move", "Earlier", () => this.nudge(-ADJUST_STEP));
       this.adjLater = this.button("ladj-move", "Later", () => this.nudge(ADJUST_STEP));
       this.adjEarlier.title = "Starts " + ADJUST_STEP + " s sooner (←)";
       this.adjLater.title = "Starts " + ADJUST_STEP + " s later (→)";
       this.adjUndo = this.button("lmark-no", "Undo", () => this.undoAdjust());
-      const adjTop = el("div", "lmark-row"), adjMove = el("div", "lmark-row"), adjBottom = el("div", "lmark-row");
+      const adjTop = el2("div", "lmark-row"), adjMove = el2("div", "lmark-row"), adjBottom = el2("div", "lmark-row");
       adjTop.append(this.adjText);
       adjMove.append(this.adjEarlier, this.adjLater, after);
-      adjBottom.append(this.button("lmark-no", "Play the line", () => this.playAdjusted()), el("span", "sm-gap"), this.adjUndo, this.button("lmark-go", "Done", () => this.stopAdjust(true)));
+      adjBottom.append(this.button("lmark-no", "Play the line", () => this.playAdjusted()), el2("span", "sm-gap"), this.adjUndo, this.button("lmark-go", "Done", () => this.stopAdjust(true)));
       this.adjuster.append(adjTop, this.adjWords, adjMove, adjBottom);
-      this.expl = el("div", "expl");
+      this.expl = el2("div", "expl");
       this.expl.hidden = true;
-      const head = el("div", "expl-head");
+      const head = el2("div", "expl-head");
       const close = this.button("expl-close", "", () => this.closeExplanation());
       close.setAttribute("aria-label", "Close");
-      head.append(el("span", "expl-title", "Explanation"), close);
-      this.explLines = el("div", "expl-lines");
-      this.explText = el("div", "expl-text");
-      this.expl.append(head, this.explLines, this.explText, el("div", "expl-note", "From Gemini, which can be wrong."));
-      this.timingBox = el("div", "ltiming");
+      head.append(el2("span", "expl-title", "Explanation"), close);
+      this.explLines = el2("div", "expl-lines");
+      this.explText = el2("div", "expl-text");
+      this.expl.append(head, this.explLines, this.explText, el2("div", "expl-note", "From Gemini, which can be wrong."));
+      this.timingBox = el2("div", "ltiming");
       this.timingBox.hidden = true;
-      this.timingHint = el("div", "ltiming-hint");
-      this.timingLines = el("div", "ltiming-lines");
-      this.timingPop = el("div", "ltiming-pop");
+      this.timingHint = el2("div", "ltiming-hint");
+      this.timingLines = el2("div", "ltiming-lines");
+      this.timingPop = el2("div", "ltiming-pop");
       this.timingStart = this.button("ltiming-mark", "Start", () => this.markTiming("start"));
       this.timingEnd = this.button("ltiming-mark", "End", () => this.markTiming("end"));
       this.timingStart.title = "The word starts where the song is now";
@@ -10869,13 +11355,13 @@ ${JSON.stringify(lines)}` }] }],
         this.timingNudges.push(b);
         return b;
       };
-      const startGroup = el("div", "ltiming-group"), endGroup = el("div", "ltiming-group");
+      const startGroup = el2("div", "ltiming-group"), endGroup = el2("div", "ltiming-group");
       startGroup.append(nudge("start", -1), this.timingStart, nudge("start", 1));
       endGroup.append(nudge("end", -1), this.timingEnd, nudge("end", 1));
-      const marks = el("div", "ltiming-row");
+      const marks = el2("div", "ltiming-row");
       marks.append(startGroup, endGroup, clear);
-      const steps = el("div", "ltiming-row ltiming-steps");
-      steps.appendChild(el("span", "ltiming-steplabel", "Move by"));
+      const steps = el2("div", "ltiming-row ltiming-steps");
+      steps.appendChild(el2("span", "ltiming-steplabel", "Move by"));
       try {
         const v = Number(localStorage.getItem("lyrics.timingStep"));
         if ([0.01, 0.05, 0.1, 0.25].includes(v)) this.timingStep = v;
@@ -10895,10 +11381,10 @@ ${JSON.stringify(lines)}` }] }],
         steps.appendChild(b);
       }
       this.timingPop.append(marks, steps);
-      this.timingPos = el("span", "ltiming-pos");
-      this.timingCount = el("span", "ltiming-count");
+      this.timingPos = el2("span", "ltiming-pos");
+      this.timingCount = el2("span", "ltiming-count");
       this.timingSave = this.button("ltiming-save", "Save", () => this.saveTiming());
-      this.timingKeys = el("div", "ltiming-keys");
+      this.timingKeys = el2("div", "ltiming-keys");
       this.timingKeys.id = "ltiming-keys";
       const keyGroups = [
         ["Listen", [
@@ -10915,11 +11401,11 @@ ${JSON.stringify(lines)}` }] }],
         ["Fine-tune", [[["[", "]"], "Start earlier or later"], [["Shift", "[ ]"], "End earlier or later"]]]
       ];
       for (const [head2, rows] of keyGroups) {
-        this.timingKeys.appendChild(el("div", "ltiming-keyhead", head2));
+        this.timingKeys.appendChild(el2("div", "ltiming-keyhead", head2));
         for (const [ks, what] of rows) {
-          const k = el("span", "ltiming-keycaps");
-          ks.forEach((x) => k.appendChild(el("kbd", "", x)));
-          this.timingKeys.append(k, el("span", "ltiming-keywhat", what));
+          const k = el2("span", "ltiming-keycaps");
+          ks.forEach((x) => k.appendChild(el2("kbd", "", x)));
+          this.timingKeys.append(k, el2("span", "ltiming-keywhat", what));
         }
       }
       this.useLayoutLabels();
@@ -10940,8 +11426,8 @@ ${JSON.stringify(lines)}` }] }],
       this.timingKeysBtn.setAttribute("aria-controls", "ltiming-keys");
       this.timingKeysBtn.setAttribute("aria-expanded", String(keysOpen));
       this.timingKeysBtn.title = "Show or hide the keys";
-      const bar = el("div", "ltiming-bar");
-      bar.append(this.timingPos, this.timingCount, el("span", "ltiming-spacer"), this.timingKeysBtn, this.timingSave, this.button("", "Close", () => this.cancelTiming()));
+      const bar = el2("div", "ltiming-bar");
+      bar.append(this.timingPos, this.timingCount, el2("span", "ltiming-spacer"), this.timingKeysBtn, this.timingSave, this.button("", "Close", () => this.cancelTiming()));
       this.timingBox.append(this.timingHint, this.timingLines, this.timingKeys, bar);
       this.timingBox.addEventListener("mousedown", (ev) => {
         if (ev.target.closest("button")) ev.preventDefault();
@@ -10974,14 +11460,14 @@ ${JSON.stringify(lines)}` }] }],
         }
       }, true);
       window.addEventListener("blur", () => {
-        if (!this.menu.querySelector("textarea, input")) this.closeMenu();
+        if (!this.menu.querySelector("textarea, input") && !this.menu.classList.contains("joinmenu")) this.closeMenu();
       });
       window.addEventListener("keydown", (ev) => this.onKey(ev), true);
       window.addEventListener("resize", () => {
         this.geoKey++;
         if (engine.model.kind === "synced") this.layoutTo(this.idx);
         if (engine.timing) this.placeTimingPop();
-        if (this.menu.classList.contains("srcmenu")) this.placeSourceMenu();
+        if (this.menu.classList.contains("srcmenu") || this.menu.classList.contains("joinmenu")) this.placeSourceMenu();
       });
       if (document.fonts && document.fonts.ready) void document.fonts.ready.then(() => {
         this.geoKey++;
@@ -11018,7 +11504,7 @@ ${JSON.stringify(lines)}` }] }],
       this.openChoices();
     }
     button(cls, text, run) {
-      const b = el("button", cls, text);
+      const b = el2("button", cls, text);
       b.type = "button";
       b.addEventListener("click", (ev) => {
         ev.stopPropagation();
@@ -11067,7 +11553,7 @@ ${JSON.stringify(lines)}` }] }],
         return;
       }
       const from = this.translationInfo();
-      this.menu.replaceChildren(...from ? [el("div", "lmenu-note", from.label)] : [], ...list.map((c) => this.menuEntry(c.label, () => {
+      this.menu.replaceChildren(...from ? [el2("div", "lmenu-note", from.label)] : [], ...list.map((c) => this.menuEntry(c.label, () => {
         this.engine.chooseTr(c.id);
         if (back) back();
       })));
@@ -11141,9 +11627,9 @@ ${JSON.stringify(lines)}` }] }],
       const trOn = e.trShown();
       if (m.kind === "plain") {
         for (const it of m.plain) {
-          const n = el("div", "line plain-line", e.shown(it.text) || " ");
+          const n = el2("div", "line plain-line", e.shown(it.text) || " ");
           const trText = trOn ? e.trOf(it) : "";
-          if (trText && it.text) n.appendChild(el("span", "tr", e.shown(trText)));
+          if (trText && it.text) n.appendChild(el2("span", "tr", e.shown(trText)));
           this.track.appendChild(n);
           this.nodes.push(n);
         }
@@ -11155,16 +11641,16 @@ ${JSON.stringify(lines)}` }] }],
       for (const it of m.items) {
         ix++;
         it.show = it.gap ? null : it.words ? inSyllables(it.words, !e.options.syllables) : it.est && !e.options.lineByLine ? it.est : null;
-        const n = el("div");
+        const n = el2("div");
         if (it.gap) {
           n.className = "line gap";
-          for (let i = 0; i < 3; i++) n.appendChild(el("span", "dot"));
-          for (let i = 0; i < GAP_BARS; i++) n.appendChild(el("span", "gb"));
+          for (let i = 0; i < 3; i++) n.appendChild(el2("span", "dot"));
+          for (let i = 0; i < GAP_BARS; i++) n.appendChild(el2("span", "gb"));
         } else if (it.show) {
           n.className = "line words";
           let whole = null;
           const inBr = (w) => !!(w.bg || w.bgTimed);
-          const under = it.show.some((w) => !inBr(w) && w.text.trim()) && it.show.some(inBr) ? el("span", "bgline") : null;
+          const under = it.show.some((w) => !inBr(w) && w.text.trim()) && it.show.some(inBr) ? el2("span", "bgline") : null;
           if (under && bsides[ix]) under.classList.add("bg-" + bsides[ix]);
           const shownText = [], groups = [];
           for (const [j, w] of it.show.entries()) {
@@ -11182,12 +11668,12 @@ ${JSON.stringify(lines)}` }] }],
             const loose = unspaced(w.text) || !!next && unspaced(next.text);
             if (loose && whole && unspaced(w.text)) whole = null;
             if (!whole && !loose && !mm[3] && next && !/^\s/.test(next.text)) {
-              whole = el("span", "wg");
+              whole = el2("span", "wg");
               host.appendChild(whole);
             }
             if (mm[2]) {
               const plain2 = w.bg && !w.under;
-              const s = el("span", plain2 ? "bgv" : w.bg || w.bgTimed ? "w bgs" : "w", mm[2]);
+              const s = el2("span", plain2 ? "bgv" : w.bg || w.bgTimed ? "w bgs" : "w", mm[2]);
               (whole || host).appendChild(s);
               if (!plain2) w.el = s;
               shownText[j] = mm[2];
@@ -11231,11 +11717,11 @@ ${JSON.stringify(lines)}` }] }],
           n.style.setProperty("--lo", SINGER_COLOURS[it.sc].replace("1)", ".34)"));
         }
         if (it.who && !it.gap) {
-          const who = n.insertBefore(el("span", "who", e.shown(it.who)), n.firstChild);
+          const who = n.insertBefore(el2("span", "who", e.shown(it.who)), n.firstChild);
           if (it.who === "Not timed on LRCLIB") who.dataset.tr = "";
         }
         const trText = trOn ? e.trOf(it) : "";
-        if (trText && !it.gap) n.appendChild(el("span", "tr", e.shown(trText)));
+        if (trText && !it.gap) n.appendChild(el2("span", "tr", e.shown(trText)));
         if (!it.gap && e.shown(it.text).length > 46) n.classList.add("long");
         if (!it.gap) {
           n.classList.add("seekable");
@@ -11256,7 +11742,7 @@ ${JSON.stringify(lines)}` }] }],
     }
     // Each letter its own element.
     splitLetters(word, text) {
-      const letters = Array.from(text.normalize("NFC")).map((c) => el("span", "l", c));
+      const letters = Array.from(text.normalize("NFC")).map((c) => el2("span", "l", c));
       word.textContent = "";
       word.classList.add("lettered");
       word.append(...letters);
@@ -11269,9 +11755,37 @@ ${JSON.stringify(lines)}` }] }],
     // page, and "Search again".
     sourceInfo() {
       const e = this.engine, m = e.model, c = m.credit, id = Number(m.trackId), mine = m.mine;
-      const yours = e.yourWordsShown(), ais = e.aiWordsShown();
+      const yours = e.yourWordsShown(), ais = e.aiWordsShown(), both = e.joinedShown();
+      if (both && m.kind === "synced") {
+        const [x, y] = both.joined.parts.map((p) => this.creditOf(p.credit, Number(p.id)));
+        return {
+          name: joinedName(both),
+          icon: "",
+          page: null,
+          pages: [x, y].map((p) => [p.name, ...p.page]),
+          text: [...x.text.slice(0, 2), " up to " + (lengthText(both.joined.at) || "0:00"), ...x.text.slice(2), " · then from ", ...y.text.slice(1), ...e.ownPick ? [" · your pick"] : []]
+        };
+      }
       if (!(m.kind === "synced" || m.kind === "plain") || !c && !(id > 0) && !mine && !yours && !ais) return null;
-      const b = (t) => el("b", "", t);
+      const b = (t) => el2("b", "", t);
+      let out;
+      if (yours) out = { name: "Your lyrics", icon: "", text: [b("Your lyrics"), yours.timed ? " · words timed by AI" : " · kept on this PC"], page: null };
+      else if (ais) out = { name: "The AI’s words", icon: "", text: [b("Words written by AI"), " · a test, may be wrong"], page: null };
+      else if (mine) out = {
+        name: "LRCLIB",
+        icon: SOURCE_ICONS.lrclib,
+        page: ["Open on LRCLIB", () => {
+          if (this.onLrclib) this.onLrclib(mine);
+        }],
+        text: [e.ownTimingMade(e.key) === "ai" ? e.handFixedLines() ? "Timed by AI and you" : "Timed by AI" : "Timed by you", " · words from ", b("LRCLIB")]
+      };
+      else out = this.creditOf(c, id);
+      if (e.ownPick) out.text.push(" · your pick");
+      return out;
+    }
+    // A source's own credit (id: LRCLIB's upload, when it's not one of the others).
+    creditOf(c, id) {
+      const b = (t) => el2("b", "", t);
       const link = (text, title, open) => {
         const x = this.button("sm-link", text, () => {
           this.closeMenu();
@@ -11287,15 +11801,7 @@ ${JSON.stringify(lines)}` }] }],
         if (this.onLrclib) this.onLrclib(n);
       };
       let out;
-      if (yours) out = { name: "Your lyrics", icon: "", text: [b("Your lyrics"), yours.timed ? " · words timed by AI" : " · kept on this PC"], page: null };
-      else if (ais) out = { name: "The AI’s words", icon: "", text: [b("Words written by AI"), " · a test, may be wrong"], page: null };
-      else if (mine) out = {
-        name: "LRCLIB",
-        icon: SOURCE_ICONS.lrclib,
-        page: ["Open on LRCLIB", lrclib(mine)],
-        text: [e.ownTimingMade(e.key) === "ai" ? e.handFixedLines() ? "Timed by AI and you" : "Timed by AI" : "Timed by you", " · words from ", b("LRCLIB")]
-      };
-      else if (c && c.amll != null) {
+      if (c && c.amll != null) {
         const who = c.amll;
         out = {
           name: "AMLL TTML DB",
@@ -11322,7 +11828,6 @@ ${JSON.stringify(lines)}` }] }],
         text: ["Lyrics from ", b("Unison"), ...c.name && c.key ? [" · submitted by ", link(c.name, "Open this person’s page on Unison", unison(unisonCurator(c)))] : []]
       };
       else out = { name: "LRCLIB", icon: SOURCE_ICONS.lrclib, page: ["Open on LRCLIB", lrclib(id)], text: ["Lyrics from ", b("LRCLIB")] };
-      if (e.ownPick) out.text.push(" · your pick");
       return out;
     }
     // Whose translation is on screen: in words ("Translated by Gemini", "Translation from LRCLIB"), and each one's
@@ -11367,10 +11872,10 @@ ${JSON.stringify(lines)}` }] }],
       btn.setAttribute("aria-expanded", String(open));
       btn.classList.toggle("open", open);
       btn.append(this.sourceIcon(info.name, info.icon, "sl-icon"));
-      btn.append(el("span", "sl-name", this.engine.aiWordsShown() ? "Written by AI, may be wrong" : info.name));
+      btn.append(el2("span", "sl-name", this.engine.aiWordsShown() ? "Written by AI, may be wrong" : info.name));
       if (tr2) {
         btn.insertAdjacentHTML("beforeend", TR_ICON);
-        for (const [, name] of tr2.by) if (name !== info.name || tr2.by.length > 1) btn.append(this.sourceIcon(name, "", "sl-icon"), el("span", "sl-name sl-by", name));
+        for (const [, name] of tr2.by) if (name !== info.name || tr2.by.length > 1) btn.append(this.sourceIcon(name, "", "sl-icon"), el2("span", "sl-name sl-by", name));
       }
       btn.insertAdjacentHTML("beforeend", '<svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-528 296-344l-56-56 240-240 240 240-56 56-184-184Z"/></svg>');
       box.append(btn);
@@ -11379,7 +11884,7 @@ ${JSON.stringify(lines)}` }] }],
     sourceIcon(name, icon, cls) {
       const src = icon || { LRCLIB: SOURCE_ICONS.lrclib, Unison: SOURCE_ICONS.unison, "Better Lyrics": SOURCE_ICONS.better, "AMLL TTML DB": SOURCE_ICONS.amll, "lrc.red": SOURCE_ICONS.lrcred }[name];
       if (src) {
-        const img = el("img", cls);
+        const img = el2("img", cls);
         img.alt = "";
         img.referrerPolicy = "no-referrer";
         img.addEventListener("error", () => {
@@ -11389,8 +11894,8 @@ ${JSON.stringify(lines)}` }] }],
         img.src = src;
         return img;
       }
-      const drawn = el("span", cls + " drawn");
-      drawn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (OWN_ICONS[AIS.includes(name) ? "The AI’s words" : name] || OWN_ICONS.Automatic) + "</svg>";
+      const drawn = el2("span", cls + " drawn");
+      drawn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (OWN_ICONS[AIS.includes(name) ? "The AI’s words" : name] || (name.includes(" + ") ? JOINED_ICON : OWN_ICONS.Automatic)) + "</svg>";
       return drawn;
     }
     toggleSourceMenu() {
@@ -11423,20 +11928,20 @@ ${JSON.stringify(lines)}` }] }],
       const again = !this.menu.hidden && this.menu.classList.contains("srcmenu");
       const scrolled = again ? this.menu.querySelector(".sm-list")?.scrollTop ?? 0 : 0;
       this.closeMenu();
-      const head = el("div", "sm-head");
+      const head = el2("div", "sm-head");
       head.append(this.sourceIcon(info.name, info.icon, "sm-head-ic"));
-      const text = el("div", "sm-text");
+      const text = el2("div", "sm-text");
       text.append(...info.text);
       text.title = info.text.map((t) => typeof t === "string" ? t : t.textContent).join("");
       head.append(text);
       for (const [said, name] of this.translationInfo()?.by || []) {
-        const by = el("div", "sm-text", said);
-        by.append(el("b", "", name));
+        const by = el2("div", "sm-text", said);
+        by.append(el2("b", "", name));
         head.append(this.sourceIcon(name, "", "sm-head-ic"), by);
       }
       const parts = [head];
       const list = e.choices;
-      const listBox = el("div", "sm-list");
+      const listBox = el2("div", "sm-list");
       listBox.setAttribute("role", "group");
       listBox.setAttribute("aria-label", "Lyrics for this song");
       for (const ch of list || []) {
@@ -11444,16 +11949,27 @@ ${JSON.stringify(lines)}` }] }],
         b.setAttribute("role", "menuitemradio");
         b.setAttribute("aria-checked", String(ch.current));
         b.title = [ch.source, ch.detail, ch.length].filter(Boolean).join(" · ");
-        b.append(this.sourceIcon(ch.source, "", "sm-ic"), el("b", "", ch.source), el("i", "", ch.detail));
-        if (ch.length) b.append(el("span", "sm-len", ch.length));
+        const both = ch.source.includes(" + ");
+        b.append(this.sourceIcon(ch.source, "", "sm-ic"), el2("b", "", both ? "Combined" : ch.source), el2("i", "", both ? ch.source : ch.detail));
+        if (ch.length) b.append(el2("span", "sm-len", ch.length));
         b.insertAdjacentHTML("beforeend", '<svg class="sm-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>');
         listBox.append(b);
       }
-      if (e.gathering) listBox.append(el("div", "sm-wait", list ? "Still asking the other sources…" : "Asking every source…"));
-      else if (!list) listBox.append(el("div", "sm-wait", "No other lyrics found for this song."));
+      if (e.gathering) listBox.append(el2("div", "sm-wait", list ? "Still asking the other sources…" : "Asking every source…"));
+      else if (!list) listBox.append(el2("div", "sm-wait", "No other lyrics found for this song."));
       parts.push(listBox);
-      if (e.siteSilent()) parts.push(el("div", "sm-wait sm-site", "telnes.de isn’t answering right now, so word timing and checks from there can be missing. telnes asks again by itself."));
-      const row = el("div", "sm-row");
+      if (e.siteSilent()) parts.push(el2("div", "sm-wait sm-site", "telnes.de isn’t answering right now, so word timing and checks from there can be missing. telnes asks again by itself."));
+      const row = el2("div", "sm-row");
+      for (const [name, label, go] of info.pages || []) {
+        const site = this.button("sm-icbtn", "", () => {
+          this.closeMenu();
+          go();
+        });
+        site.title = label;
+        site.setAttribute("aria-label", label);
+        site.append(this.sourceIcon(name, "", "sm-ic"));
+        row.append(site);
+      }
       if (info.page) {
         const [label, go] = info.page;
         const site = this.button("sm-btn", "", () => {
@@ -11465,7 +11981,14 @@ ${JSON.stringify(lines)}` }] }],
         site.append("Website");
         row.append(site);
       }
-      row.append(el("span", "sm-gap"));
+      if (e.canJoin()) {
+        const both = this.button("sm-btn", "", () => this.openJoin());
+        both.title = e.joinedKept() ? "Change the combined lyrics…" : "Combine two sources…";
+        both.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" aria-hidden="true">' + JOINED_ICON + "</svg>");
+        both.append("Combine");
+        row.append(both);
+      }
+      row.append(el2("span", "sm-gap"));
       const icon = (label, title, svg, open) => {
         const b = this.button("sm-icbtn" + (e.gathering && label === "Lyrics" ? " busy" : ""), "", () => open(b.getBoundingClientRect()));
         b.title = title;
@@ -11585,8 +12108,8 @@ ${JSON.stringify(lines)}` }] }],
         box.maxLength = max;
         box.spellcheck = false;
         box.setAttribute("aria-label", label);
-        const row = el("label", "lmenu-row");
-        row.append(el("span", "lmenu-label", label), box);
+        const row = el2("label", "lmenu-row");
+        row.append(el2("span", "lmenu-label", label), box);
         return { row, box };
       };
       const title = field("Title", d.trackName, 200), artist = field("Artist", d.artistName, 200), album = field("Album", d.albumName, 200);
@@ -11595,10 +12118,10 @@ ${JSON.stringify(lines)}` }] }],
       const withTimes = document.createElement("input");
       withTimes.type = "checkbox";
       withTimes.checked = d.timing !== "none";
-      const timesRow = el("label", "lmenu-check");
-      timesRow.append(withTimes, el("span", "", "Upload the timing too"));
+      const timesRow = el2("label", "lmenu-check");
+      timesRow.append(withTimes, el2("span", "", "Upload the timing too"));
       const how = () => !withTimes.checked ? "not timed" : d.timing === "word" ? "every word timed" : "timed by line";
-      const summary = el("div", "lmenu-note");
+      const summary = el2("div", "lmenu-note");
       const sum = () => {
         summary.textContent = n + " lines, " + how() + ", " + len + " long.";
       };
@@ -11623,7 +12146,7 @@ ${JSON.stringify(lines)}` }] }],
       };
       [title, artist, album].forEach((f) => f.box.addEventListener("keydown", enter));
       this.menu.replaceChildren(
-        el("div", "lmenu-note", (d.update ? "LRCLIB has lyrics for this song: these go in as a new version, and it keeps the ones before. " : "") + "Everyone who uses LRCLIB will see them, and an upload can’t be taken back. Check the names match the song as it was released."),
+        el2("div", "lmenu-note", (d.update ? "LRCLIB has lyrics for this song: these go in as a new version, and it keeps the ones before. " : "") + "Everyone who uses LRCLIB will see them, and an upload can’t be taken back. Check the names match the song as it was released."),
         title.row,
         artist.row,
         album.row,
@@ -11653,9 +12176,9 @@ ${JSON.stringify(lines)}` }] }],
       if (!e.canShift()) return;
       this.closeMenu();
       const say = (ms3) => ms3 === 0 ? "Not moved" : (Math.abs(ms3) / 1e3).toFixed(1).replace(/\.0$/, "") + " s " + (ms3 > 0 ? "later" : "earlier");
-      const now = el("div", "lshift-now");
+      const now = el2("div", "lshift-now");
       now.setAttribute("aria-live", "polite");
-      const from = el("div", "lmenu-note lshift-from");
+      const from = el2("div", "lmenu-note lshift-from");
       const draw = () => {
         const h = e.handShift();
         now.textContent = say(h.ms);
@@ -11697,7 +12220,7 @@ ${JSON.stringify(lines)}` }] }],
         draw();
       });
       const done = this.button("lmenu-item lmenu-go", "Done", () => this.closeMenu());
-      const row = el("div", "lshift-row");
+      const row = el2("div", "lshift-row");
       row.append(earlier, now, later);
       row.addEventListener("keydown", (ev) => {
         if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
@@ -11707,7 +12230,7 @@ ${JSON.stringify(lines)}` }] }],
         }
       });
       this.menu.replaceChildren(
-        el("div", "lmenu-note", "Moves every line of these lyrics. Kept for this song and these lyrics only."),
+        el2("div", "lmenu-note", "Moves every line of these lyrics. Kept for this song and these lyrics only."),
         row,
         from,
         reset,
@@ -11744,7 +12267,7 @@ ${JSON.stringify(lines)}` }] }],
           go.click();
         }
       });
-      this.menu.replaceChildren(el("div", "lmenu-note", o.note), box, go, this.menuEntry("Cancel", () => {
+      this.menu.replaceChildren(el2("div", "lmenu-note", o.note), box, go, this.menuEntry("Cancel", () => {
       }));
       this.menu.hidden = false;
       const r = this.menu.getBoundingClientRect();
@@ -11803,7 +12326,7 @@ ${JSON.stringify(lines)}` }] }],
         });
         b.setAttribute("role", "menuitemradio");
         b.setAttribute("aria-checked", String(on));
-        b.append(el("span", "lmenu-tick"), el("span", "lmenu-src", label));
+        b.append(el2("span", "lmenu-tick"), el2("span", "lmenu-src", label));
         return b;
       };
       const brLines = lines.filter((i) => {
@@ -11818,7 +12341,7 @@ ${JSON.stringify(lines)}` }] }],
       };
       const brackets = brLines.length ? [
         this.sep(),
-        el("div", "lmenu-note", "Words in brackets"),
+        el2("div", "lmenu-note", "Words in brackets"),
         pick3("Under the line", bAll(void 0), () => setB(null)),
         pick3("Under, on the left", bAll("left"), () => setB("left")),
         pick3("Under, on the right", bAll("right"), () => setB("right"))
@@ -11835,12 +12358,12 @@ ${JSON.stringify(lines)}` }] }],
           });
           b.setAttribute("role", "menuitemcheckbox");
           b.setAttribute("aria-checked", String(on));
-          b.append(el("span", "lmenu-tick"), el("span", "lmenu-src", musicAt === "end" ? "Music part at the end of the song" : "Music part after this line"));
+          b.append(el2("span", "lmenu-tick"), el2("span", "lmenu-src", musicAt === "end" ? "Music part at the end of the song" : "Music part after this line"));
           return b;
         })()
       ];
       this.menu.replaceChildren(
-        el("div", "lmenu-note", its.length === 1 ? "Where does this line go?" : "Where do these " + its.length + " lines go?"),
+        el2("div", "lmenu-note", its.length === 1 ? "Where does this line go?" : "Where do these " + its.length + " lines go?"),
         pick3("Left", all("v1"), () => set("v1")),
         pick3("Right", all("v2"), () => set("v2")),
         ...more.map((n) => pick3("Right, singer " + n, all("v" + n), () => set("v" + n))),
@@ -11870,12 +12393,27 @@ ${JSON.stringify(lines)}` }] }],
       return [
         e.canGiveWords() ? this.menuEntry(yours ? "Change your lyrics…" : e.showsSourceLyrics() ? "Add the lyrics yourself…" : "Correct the lyrics…", () => this.openYourWords(near)) : null,
         e.canGiveWords() && yours ? this.menuEntry("Delete your lyrics", () => e.deleteYourWords()) : null,
+        e.canJoin() ? this.menuEntry(e.joinedKept() ? "Change the combined lyrics…" : "Combine two sources…", () => this.openJoin()) : null,
+        e.joinedKept() ? this.menuEntry("Delete the combined lyrics", () => {
+          e.deleteJoined();
+          this.toast("The combined lyrics are deleted.", 2500);
+        }) : null,
         this.onAiWrite && e.aiWriteRequest(true) ? this.menuEntry(written ? "Write the words again with AI…" : "Write the words with AI…", () => written ? this.openAiHint(near) : this.openAiWrite(near)) : null,
         e.canSearchAgain() ? this.menuEntry("Search again on every source", () => {
           e.searchAgain();
           this.reopenFor = e.key;
         }) : null
       ].filter((b) => !!b);
+    }
+    // Combining two sources' lyrics (see joinmenu.ts), in the lyrics menu's place.
+    openJoin() {
+      this.closeMenu();
+      this.menu.classList.add("joinmenu");
+      if (!drawJoinMenu({ engine: this.engine, menu: this.menu, icon: (name, cls) => this.sourceIcon(name, "", cls), close: () => this.closeMenu(), toast: (msg, ms3) => this.toast(msg, ms3) })) {
+        this.closeMenu();
+        return;
+      }
+      this.placeSourceMenu();
     }
     openTimingMenu(near) {
       this.openSmallMenu(this.timingEntries(() => near), near);
@@ -12127,7 +12665,7 @@ ${JSON.stringify(lines)}` }] }],
           a.sel = j;
           this.drawAdjust();
         });
-        b.append(el("span", "ladj-w", e.shown(w2.trim())), el("span", "ladj-t", t == null ? "–" : t.toFixed(2)));
+        b.append(el2("span", "ladj-w", e.shown(w2.trim())), el2("span", "ladj-t", t == null ? "–" : t.toFixed(2)));
         b.disabled = t == null;
         b.setAttribute("aria-pressed", String(j === a.sel));
         if (on && j !== a.sel) b.classList.add("ladj-with");
@@ -12362,22 +12900,22 @@ ${JSON.stringify(lines)}` }] }],
         this.timingRows = [];
         this.timingWords = [];
         this.timingLines.replaceChildren(...s.lines.map((_, i) => {
-          const row = el("div", "tl");
+          const row = el2("div", "tl");
           row.addEventListener("click", () => this.pickedLine(i));
           const t = s.lineTimes[i];
-          row.appendChild(el("span", "tl-time", t != null ? clockText(t, false) : ""));
-          const words = el("span", "tl-words");
+          row.appendChild(el2("span", "tl-time", t != null ? clockText(t, false) : ""));
+          const words2 = el2("span", "tl-words");
           this.timingWords.push(s.words[i].map((w, j) => {
-            const b = el("button", "tw", this.engine.shown(w).trim());
+            const b = el2("button", "tw", this.engine.shown(w).trim());
             b.type = "button";
             b.addEventListener("click", (ev) => {
               ev.stopPropagation();
               this.pickedWord(i, j);
             });
-            words.appendChild(b);
+            words2.appendChild(b);
             return b;
           }));
-          row.appendChild(words);
+          row.appendChild(words2);
           this.timingRows.push(row);
           return row;
         }));
@@ -12447,7 +12985,7 @@ ${JSON.stringify(lines)}` }] }],
         const old = n.querySelector(":scope > .endnote");
         if (beyond && first) {
           first = false;
-          if (!old) n.insertBefore(el("span", "who endnote", "Lyrics from a longer version"), n.firstChild).dataset.tr = "";
+          if (!old) n.insertBefore(el2("span", "who endnote", "Lyrics from a longer version"), n.firstChild).dataset.tr = "";
         } else if (old) old.remove();
       });
     }
@@ -12537,14 +13075,14 @@ ${JSON.stringify(lines)}` }] }],
       if (!this.nodes.length || this.expl.contains(ev.target) || this.engine.timing) return;
       if (!this.menu.hidden && this.menu.contains(ev.target)) return;
       ev.preventDefault();
-      if (!this.menu.querySelector("textarea, input")) this.closeMenu();
+      if (!this.menu.querySelector("textarea, input") && !this.menu.classList.contains("joinmenu")) this.closeMenu();
       this.startFree(true);
       this.track.classList.add("scrolling");
-      const middle = this.stage.clientHeight * 0.47;
+      const middle2 = this.stage.clientHeight * 0.47;
       const first = this.nodes[0], last = this.nodes[this.nodes.length - 1];
-      const top = middle - (first.offsetTop + first.offsetHeight / 2), bottom = middle - (last.offsetTop + last.offsetHeight / 2);
-      const moved = ev.deltaMode === 1 ? ev.deltaY * 40 : ev.deltaY;
-      this.freeY = Math.min(top, Math.max(bottom, this.freeY - moved));
+      const top = middle2 - (first.offsetTop + first.offsetHeight / 2), bottom = middle2 - (last.offsetTop + last.offsetHeight / 2);
+      const moved2 = ev.deltaMode === 1 ? ev.deltaY * 40 : ev.deltaY;
+      this.freeY = Math.min(top, Math.max(bottom, this.freeY - moved2));
       this.track.style.transform = `translateY(${this.freeY}px)`;
       this.armReturn();
     }
@@ -12624,7 +13162,7 @@ ${JSON.stringify(lines)}` }] }],
       this.closeMenu();
       const fitted = m.kind === "synced" && m.fit, credit = m.credit;
       this.menu.replaceChildren(
-        el("div", "lmenu-note", credit ? "These lyrics come from Unison. Wrong lines can be reported or fixed on their page there." : fitted ? "This timing was fitted here from another version of the song, so LRCLIB’s lyrics aren’t wrong." : "Report these lyrics as wrong to LRCLIB? They’re hidden for the rest of this play."),
+        el2("div", "lmenu-note", credit ? "These lyrics come from Unison. Wrong lines can be reported or fixed on their page there." : fitted ? "This timing was fitted here from another version of the song, so LRCLIB’s lyrics aren’t wrong." : "Report these lyrics as wrong to LRCLIB? They’re hidden for the rest of this play."),
         credit ? this.menuEntry("Open on Unison", () => {
           if (this.onUnison) this.onUnison(unisonPage(credit));
         }) : fitted ? this.menuEntry("Show without timing", () => e.unsync()) : this.menuEntry("Report", () => void e.report()),
@@ -12666,21 +13204,21 @@ ${JSON.stringify(lines)}` }] }],
       b.setAttribute("role", "menuitem");
       const icon = MENU_ICONS.find(([re]) => re.test(label));
       if (icon) {
-        const ic = el("span", "lmenu-ic");
+        const ic = el2("span", "lmenu-ic");
         ic.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon[1]}</svg>`;
         b.append(ic);
       }
-      b.append(el("span", "lmenu-text", label));
+      b.append(el2("span", "lmenu-text", label));
       if (/^Delete\b/.test(label)) b.classList.add("lmenu-danger");
       return b;
     }
     sep() {
-      const s = el("div", "lmenu-sep");
+      const s = el2("div", "lmenu-sep");
       s.setAttribute("role", "separator");
       return s;
     }
     closeMenu() {
-      this.menu.classList.remove("lmenu-panel", "again", "srcmenu", "trmenu");
+      this.menu.classList.remove("lmenu-panel", "again", "srcmenu", "trmenu", "joinmenu");
       this.menuBack = null;
       if (this.shifting) {
         this.shifting.stop();
@@ -12765,7 +13303,7 @@ ${JSON.stringify(lines)}` }] }],
         return;
       }
       const turn = ++this.explTurn, song = this.explSong = this.engine.key;
-      this.explLines.replaceChildren(...lines.map((l) => el("div", "", this.engine.shown(l))));
+      this.explLines.replaceChildren(...lines.map((l) => el2("div", "", this.engine.shown(l))));
       this.explText.textContent = "Asking Gemini…";
       this.expl.classList.add("busy");
       this.expl.hidden = false;
@@ -13102,8 +13640,8 @@ ${JSON.stringify(lines)}` }] }],
       const held = w.held, whole = held ? held.end - held.t : 0, fx = this.engine.options.letterEffect;
       const edge = geo && !w.under ? geo.inWord(w, t) : -g.h + p * (g.total + 2 * g.h);
       const moving = sung && !this.calm.matches, reach = Math.max(0.16, Math.min(0.42, whole * 0.3));
-      w.letters.forEach((el2, i) => {
-        const l = el2;
+      w.letters.forEach((el22, i) => {
+        const l = el22;
         const hp = 100 * g.h / g.widths[i];
         const x = Math.max(-hp - 1, Math.min(100 + hp + 1, 100 * (edge - g.lefts[i] + g.pad) / g.widths[i]));
         l.style.setProperty("--x", x.toFixed(1) + "%");

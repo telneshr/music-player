@@ -19,22 +19,26 @@
   const DET = {
     'timed by word': 'sinkronizirano po riječima',
     'timed by line': 'sinkronizirano po retcima',
+    'timed by syllable': 'sinkronizirano po slogovima',
     'timing fitted from another version': 'sinkronizacija prilagođena iz druge verzije',
     'instrumental': 'instrumentalno',
     'not timed': 'nije sinkronizirano',
+    'partly timed by word': 'djelomično sinkronizirano po riječima',
     'few votes so far': 'za sada malo glasova',
     'another upload': 'drugo učitavanje',
     'same upload': 'isto učitavanje',
     'none found': 'ništa nije pronađeno',
   };
   const MAP = Object.assign({}, SRC, DET);
+  // Lyrics combined from two sources are named by both ("AMLL TTML DB + Better Lyrics").
   const part = (p) => {
     if (Object.prototype.hasOwnProperty.call(MAP, p)) return MAP[p];
     const m = /^(.+?), (.+)$/.exec(p);
     return m && MAP[m[1]] && MAP[m[2]] ? MAP[m[1]] + ', ' + MAP[m[2]] : p;
   };
   const joined = (s) => s.split(' · ').map(part).join(' · ');
-  const SRCS = Object.keys(SRC).map(esc).join('|');
+  const ONE = '(?:' + Object.keys(SRC).map(esc).join('|') + ')';
+  const SRCS = ONE + '(?: \\+ ' + ONE + ')?';
   const DETS = Object.keys(DET).filter((k) => k !== 'none found').map(esc).join('|');
   const DETAIL = '(?:(?:' + DETS + ')(?: · (?:' + DETS + '))*|(?:' + SRCS + '), (?:' + DETS + ')|none found)';
 
@@ -49,8 +53,10 @@
     .replace(' · words timed by AI', ' · riječi sinkronizirao AI')
     .replace(' · kept on this PC', ' · spremljeno na ovom računalu')
     .replace(' · words from ', ' · riječi s ')
-    .replace(' · submitted by ', ' · dodao korisnik ')
-    .replace(' · timed by ', ' · sinkronizirao korisnik ')
+    .replaceAll(' · submitted by ', ' · dodao korisnik ')
+    .replaceAll(' · timed by ', ' · sinkronizirao korisnik ')
+    .replace(/ up to (\d+:\d\d)(?= · )/, ' do $1')
+    .replace(' · then from ', ' · zatim iz ')
     .replace(/ · your pick(?= · | \(|$)/, ' · tvoj odabir')
     .replace(/Translated by ([^ ]+)/, 'Preveo $1')
     .replace(/Translation from (.+?)(?=, the rest by| \(|$)/, 'Prijevod iz $1')
@@ -217,6 +223,24 @@
     '· timed by': '· sinkronizirao korisnik',
     '· words from': '· riječi s',
     '· your pick': '· tvoj odabir',
+    '· then from': '· zatim iz',
+
+    // ---- combining two sources' lyrics
+    'Combine two sources…': 'Spoji dva izvora…',
+    'Change the combined lyrics…': 'Promijeni spojeni tekst…',
+    'Delete the combined lyrics': 'Izbriši spojeni tekst',
+    'The combined lyrics are deleted.': 'Spojeni tekst je izbrisan.',
+    'Combine two sources': 'Spoji dva izvora',
+    'The song starts with one source’s lyrics and goes on with the other’s. Click the line where the second one should start.': 'Pjesma počinje tekstom iz jednog izvora, a nastavlja se tekstom iz drugog. Klikni redak od kojeg treba krenuti drugi.',
+    'Start with': 'Počni s',
+    'Then use': 'Nastavi s',
+    'From here': 'Odavde',
+    'The combined lyrics': 'Spojeni tekst',
+    'Combine': 'Spoji',
+    'Combined': 'Spojeno',
+    'Combined. This song keeps these lyrics.': 'Spojeno. Ova pjesma zadržava taj tekst.',
+    'These two couldn’t be combined. Try again.': 'Ova dva izvora nije bilo moguće spojiti. Pokušaj ponovno.',
+    'Their times couldn’t be compared, so listen to whether the change fits.': 'Njihova vremena nije bilo moguće usporediti, pa poslušaj odgovara li prijelaz.',
     '· words timed by AI': '· riječi sinkronizirao AI',
     '· kept on this PC': '· spremljeno na ovom računalu',
     'Timed by AI and you': 'Sinkronizacija: AI i ti',
@@ -453,6 +477,14 @@
     // ---- translation notices
     [/^Already in (.+)$/, 'Već je na jeziku: $1'],
     [/^Gemini couldn’t translate this (?:(.+) )?song$/, (m, lang) => 'Gemini nije uspio prevesti ovu pjesmu' + (lang ? ' (' + lang + ')' : '')],
+
+    // ---- combining two sources' lyrics
+    [/^up to (\d+:\d\d)$/, 'do $1'],
+    [/^(.+) has (\d+) lines? at the (start|end) that (.+) doesn’t have\.$/,
+      (m, a, n, where, b) => a + ' ima ' + n + ' ' + pl(n, 'redak', 'retka', 'redaka') + ' na ' + (where === 'start' ? 'početku' : 'kraju') + ', a ' + b + (pl(n, 'redak', 'retka', 'redaka') === 'redak' ? ' ga' : ' ih') + ' nema.'],
+    [/^(.+) is moved ([\d.]+) s (later|earlier) to fit the other\.$/,
+      (m, a, s, way) => a + ' je pomaknut ' + s.replace('.', ',') + ' s ' + (way === 'later' ? 'kasnije' : 'ranije') + ' da odgovara drugom.'],
+    [/^Every line is from (.+) now\. Pick another line\.$/, 'Sada su svi retci iz izvora $1. Odaberi drugi redak.'],
 
     // ---- how answers are timed, alone and with a source before them (the picker's title)
     [new RegExp('^' + DETAIL + '$'), (s) => joined(s)],

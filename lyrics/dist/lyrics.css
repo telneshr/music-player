@@ -419,6 +419,57 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .lmenu-detail { font-weight: 500; font-size: 12px; opacity: .66; }
 @media (prefers-reduced-motion: reduce) { .lmenu { animation: none; } .lmenu-item, .lmenu-tick { transition: none; } }
 .lmenu-note { max-width: 250px; padding: 8px 12px 8px; font: 500 13px/1.4 var(--font); color: #fff; opacity: .78; }
+/* Combining two sources' lyrics (joinmenu.ts): the two sources, what's said about them, the lines as they'd
+   show with a divider where the second takes over, and the buttons. It opens where the lyrics menu does. */
+.lmenu.joinmenu {
+  display: flex; flex-direction: column; gap: 8px; width: 440px; max-width: calc(100vw - 32px); height: 600px; padding: 16px; overflow: hidden;
+  color: rgba(255, 255, 255, .66); font: 500 13px/1.4 var(--font); text-align: left;
+}
+.lmenu.joinmenu[hidden] { display: none; }
+.lj-head, .lj-picks, .lj-said, .lj-foot { flex: none; }
+.lj-note { padding-top: 4px; }
+.lj-picks { display: grid; gap: 4px; }
+.lj-pick { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; }
+.lj-src, .lj-opt {
+  all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 8px; min-width: 0; height: 40px; padding: 0 12px;
+  border-radius: 10px; white-space: nowrap; transition: background-color .12s ease;
+}
+.lj-src { background: rgba(255, 255, 255, .05); }
+.lj-src:hover, .lj-opt:hover { background: rgba(255, 255, 255, .1); }
+.lj-src:active, .lj-opt:active { background: rgba(255, 255, 255, .14); }
+.lj-ic { flex: none; width: 18px; height: 18px; border-radius: 4px; object-fit: contain; }
+.lj-ic.drawn { color: rgba(255, 255, 255, .72); }
+:is(.lj-src, .lj-opt) b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: rgba(255, 255, 255, .92); font-size: 14px; font-weight: 600; }
+:is(.lj-src, .lj-opt) i { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-style: normal; }
+.lj-down, .lj-tick { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.lj-src[aria-expanded="true"] .lj-down { rotate: 180deg; }
+.lj-opts { margin-left: 72px; max-height: 176px; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 4px; padding: 4px; border-radius: 10px; background: rgba(0, 0, 0, .25); }
+.lj-tick { visibility: hidden; color: #fff; }
+.lj-opt[aria-checked="true"] .lj-tick { visibility: visible; }
+.lj-said { display: grid; gap: 4px; color: rgba(255, 255, 255, .92); }
+.lj-said[hidden] { display: none; }
+.lj-list { position: relative; flex: 1 1 auto; min-height: 72px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 0; border-block: 1px solid rgba(255, 255, 255, .08); }
+.lj-line {
+  all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: baseline; width: 100%; min-height: 36px;
+  padding: 8px 12px; border-radius: 10px; transition: background-color .12s ease;
+}
+.lj-line:hover { background: rgba(255, 255, 255, .07); }
+.lj-line:active { background: rgba(255, 255, 255, .11); }
+.lj-time { font-size: 12px; font-variant-numeric: tabular-nums; }
+.lj-text { min-width: 0; overflow-wrap: anywhere; color: rgba(255, 255, 255, .92); font-size: 14px; }
+.lj-switch { display: flex; align-items: center; gap: 8px; padding: 8px 12px; color: var(--accent, #ffd23f); font-weight: 600; }
+.lj-switch::after { content: ''; flex: 1; height: 1px; background: currentColor; opacity: .5; }
+.lj-switch b { font-weight: 600; }
+.lj-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.lj-go, .lj-cancel { border: 0; cursor: pointer; height: 40px; padding: 0 20px; border-radius: 999px; font: 700 14px var(--font); transition: background-color .12s ease, opacity .12s ease; }
+.lj-go { background: var(--accent, #ffd23f); color: #111; }
+.lj-go:hover { opacity: .9; }
+.lj-go:disabled { cursor: default; opacity: .4; }
+.lj-cancel { background: rgba(255, 255, 255, .07); color: #fff; }
+.lj-cancel:hover { background: rgba(255, 255, 255, .11); }
+:is(.lj-src, .lj-opt, .lj-line):focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: -2px; }
+:is(.lj-go, .lj-cancel):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .lj-src, .lj-opt, .lj-line, .lj-go, .lj-cancel { transition: none; } }
 .rpbtn { padding: 6px 10px; }
 .rpbtn svg { display: block; width: 15px; height: 15px; fill: currentColor; }
 .rpbtn.on:hover { background: rgba(255, 92, 92, .24); }
