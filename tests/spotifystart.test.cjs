@@ -85,11 +85,17 @@ test('a song Spotify can\'t play says nothing about the next one', async () => {
   assert.deepEqual(t.cmds(), ['spotifyPlay', 'play', 'spotifyPlay']);
 });
 test('Spotify heard playing ends its rest, a song stuck at the start doesn\'t', () => {
-  const { SpotifyRest: rest } = telnes().c, s = { source: 'spotify', playing: true, pos: 0 };
+  const { SpotifyRest: rest } = telnes().c, s = { id: 'x', source: 'spotify', playing: true, pos: 0 };
   rest.failed('tooSlow');
   rest.onState(s); rest.onState({ ...s, source: 'youtube', pos: 50 }); rest.onState({ ...s, playing: false, pos: 50 });
   assert.equal(rest.on, true);
   rest.onState({ ...s, pos: 5 });
+  assert.equal(rest.on, false);
+  // (The song that played there before goes on while the one asked for doesn't start: that isn't Spotify starting songs.)
+  rest.failed('notStarted');
+  rest.onState({ ...s, pos: 7 });
+  assert.equal(rest.on, true);
+  rest.onState({ ...s, id: 'y', pos: 3 });
   assert.equal(rest.on, false);
 });
 test('one that plays after all is not started a second time', async () => {
