@@ -80,6 +80,16 @@
     'Bring my choices back': 'Vrati moj odabir',
     'Your choices are back': 'Tvoj odabir je vraćen',
     'Home is back to its defaults': 'Početna je opet zadana',
+    // Songs taken off Home (homeremoved.js) and off "Recently played" (recentsongs.js)
+    'Remove from Home': 'Ukloni s početne',
+    'Songs removed from Home': 'Pjesme uklonjene s početne',
+    'Right-click a song on Home to remove it from there. It still plays and stays in your playlists.': 'Klikni pjesmu na početnoj desnom tipkom da je ondje ukloniš. I dalje svira i ostaje na tvojim playlistama.',
+    '1 song stays off Home. It still plays and stays in your playlists.': '1 pjesma ne pojavljuje se na početnoj. I dalje svira i ostaje na tvojim playlistama.',
+    'See songs': 'Pogledaj pjesme',
+    'Bring one back and Home can show it again.': 'Vrati pjesmu i početna je opet može prikazati.',
+    'Bring back': 'Vrati',
+    'No songs are removed from Home.': 'Nijedna pjesma nije uklonjena s početne.',
+    'Remove from Recently played': 'Ukloni iz nedavno slušanog',
   });
   hr.patterns.push(
     [/^In (\d+) songs$/, (m, n) => 'Za ' + n + ' ' + many(n, 'pjesmu', 'pjesme', 'pjesama')],
@@ -88,6 +98,9 @@
     [/^Move down: (.+)$/, 'Pomakni dolje: $1'],
     [/^Add: (.+)$/, 'Dodaj: $1'],
     [/^Added: (.+)$/, 'Dodano: $1'],
+    [/^(\d+) songs stay off Home\. They still play and stay in your playlists\.$/, (m, n) => n + ' ' + many(n, 'pjesma ne pojavljuje', 'pjesme ne pojavljuju', 'pjesama ne pojavljuje') + ' se na početnoj. I dalje sviraju i ostaju na tvojim playlistama.'],
+    [/^Bring back: ([\s\S]+)$/, (m, n) => 'Vrati: ' + n],
+    [/^Removed from Recently played and your stats: ([\s\S]+)$/, (m, n) => 'Uklonjeno iz nedavno slušanog i iz statistike: ' + n],
     [/^Show all: (.+)$/, 'Prikaži sve: $1'],
     [/^(.+): (\d+) of (\d+)$/, '$1: $2. od $3'],
   );

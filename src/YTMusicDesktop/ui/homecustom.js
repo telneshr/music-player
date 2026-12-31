@@ -128,7 +128,7 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
 
   // ---------- the rows, from what's already here ----------
   const WAIT = 'wait';
-  const songsOf = (kept) => songsOfShelves(kept.shelves).filter((i) => i.id).map(entryOfItem);
+  const songsOf = (kept) => songsOfShelves(kept.shelves).filter((i) => i.id && !removedFromHome(i)).map(entryOfItem);
   // A row as Home has it now: { title, cards }, or a copy of the real one, or WAIT (its songs aren't here yet), or
   // null (nothing to show, so Home leaves it out).
   function content(key) {
@@ -140,7 +140,7 @@ const HomeCustom = typeof document === 'undefined' ? null : (() => {
     if (key.startsWith('pl:')) { const p = railItems.find((i) => browseIdOf(i) === id && !isHidden(i)); return p && { title: p.title, notr: true, all: true, cards: kept('browse:' + id) }; }
     if (key.startsWith('sp:')) {
       const p = spotifyHomeLists().find((x) => x.id === id), had = (stored('homeSpotifyRows', {}) || {})[id];
-      return p && { title: p.name, notr: true, all: true, cards: had && Array.isArray(had.songs) ? had.songs.map(spSongEntry) : WAIT };
+      return p && { title: p.name, notr: true, all: true, cards: had && Array.isArray(had.songs) ? had.songs.filter((x) => !removedFromHome(x)).map(spSongEntry) : WAIT };
     }
     const s = homeShelves.slice(1).find((x) => x.title === id);
     return s && { title: s.title, notr: true, cards: s.items.map(entryOfItem) };

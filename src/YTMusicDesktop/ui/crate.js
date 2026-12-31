@@ -266,7 +266,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     [...homeShelves.slice(1), ...homeShelves.slice(0, 1)].forEach((s) => s.items.filter((i) => i.id && !browseIdOf(i)).forEach((i) => add(itemRecord(i))));
     const fresh = songs.filter((x) => !lately.has(CrateModel.keyOf(x))), known = songs.filter((x) => lately.has(CrateModel.keyOf(x)));
     songs.length = 0;
-    if (stats) Stats.forgotten(CrateModel.STORE / 2).forEach((x) => add({ ...x, spotify: isSpotifyId(x.id) }));
+    if (stats) Stats.forgotten(CrateModel.STORE / 2, removedFromHome).forEach((x) => add({ ...x, spotify: isSpotifyId(x.id) }));
     picks = [...fresh, ...songs, ...known].slice(0, CrateModel.STORE);
     picksFor = homeShelves;
     return picks;
@@ -275,11 +275,11 @@ const Crate = typeof document === 'undefined' ? null : (() => {
   // "Made by telnes": worked out on this PC from the listening stats (ownpicks.js). One list for the day.
   // How many of them are played now, and how many weren't for a while: "now", "mix" or "old" (Settings).
   let ownMix = stored('ownMix', 'mix');
-  let ownFor = null, ownDay = '', ownAs = '', ownHidden = null, own = [], again = [];
+  let ownFor = null, ownDay = '', ownAs = '', ownHidden = null, ownRemoved = null, own = [], again = [];
   function madeHere() {
     if (typeof Stats === 'undefined' || !Stats.on) return [];
     const sp = $('spotifyOn').checked, day = new Date().toLocaleDateString('sv') + (sp ? '' : ' without Spotify');
-    if (own.length && ownFor === Stats.songs() && ownDay === day && ownAs === ownMix && ownHidden === homeHidden) return own;
+    if (own.length && ownFor === Stats.songs() && ownDay === day && ownAs === ownMix && ownHidden === homeHidden && ownRemoved === HomeRemoved.list) return own;
     const songs = Stats.taste(sp).filter((x) => (sp || !isSpotifyId(x.id)) && !hiddenFromHome(x));
     // (The row leaves out the covers in sight; those further along start with what neither has.)
     const covers = OwnPicks.choose(songs, day, CrateModel.MOST + 2, ownMix);
@@ -289,6 +289,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     ownDay = day;
     ownAs = ownMix;
     ownHidden = homeHidden;
+    ownRemoved = HomeRemoved.list;
     return own;
   }
   // The songs of Home's row "Listen again" when telnes picks; none when that row is YouTube Music's.
@@ -316,7 +317,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
       mix: mixRunning() ? Mixes.upcoming() : null,
       picks: PICKS[settings.homeCovers] ? PICKS[settings.homeCovers](quiet) : null,
       kept: kept ? songsOfShelves(kept.shelves).filter((i) => i.id).map(itemRecord) : null,
-      get recent() { return recent || (recent = typeof Stats === 'undefined' ? [] : Stats.recent(CrateModel.STORE, 30).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }))); },
+      get recent() { return recent || (recent = typeof Stats === 'undefined' ? [] : Stats.recent(CrateModel.STORE, 30, removedFromHome).map((x) => ({ ...x, spotify: isSpotifyId(x.id) }))); },
       get listen() { return listen || (listen = homeShelves.length ? homeShelves[0].items.slice(0, CrateModel.STORE).map(itemRecord) : []); },
       get lists() { return lists || (lists = playlistEntries().map((e) => ({ key: e.key, title: e.title, artist: '', art: artOf(e), spotify: !!e.spotify, entry: e }))); },
       before: shown,
@@ -352,6 +353,16 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     else if (x.item) { const e = entryOfItem(x.item); (browseIdOf(x.item) ? e.open : e.play)(); }
     else if (x.isNew) NewSongs.play(x);
     else songEntry(x).play();
+  }
+
+  // The menu of a cover: a song Home itself put there (picked by telnes or YouTube Music, or played lately). The songs that
+  // really come next have theirs in Up next, and stay here as long as they do.
+  const SUGGESTED = ['picks', 'recent', 'listen'];
+  function menuOf(x) {
+    if (!x || x.entry || !SUGGESTED.includes(x.from) || !x.id || (x.item && browseIdOf(x.item))) return [];
+    const end = [HomeRemoved.entry(x.item || x)]; // (YouTube Music's own says who sings it; the record has only its line of text)
+    if (isSpotifyId(x.id)) return spotifySongEntries(x, end);
+    return entriesFor(x.item || { ...songEntry(x).item, album: x.album || null }, { end });
   }
 
   function forget(b) {
@@ -434,6 +445,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
         b = make('button', 'sleeve');
         b.type = 'button';
         b.addEventListener('click', () => click(b.record));
+        attachEntries(b, () => menuOf(b.record));
         // What it is, on its upper edge once it's out (never on the cover: Spotify's rules).
         b.tag = make('span', 'tag');
         b.tag.setAttribute('aria-hidden', 'true');
@@ -1006,6 +1018,12 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     // Whether the covers chosen have songs to show (else the ones that play next stand there).
     hasPicks: () => !!PICKS[settings.homeCovers] && PICKS[settings.homeCovers](true).length > 0,
     previewTiles,
+    // The front sleeve's menu, when it's a pick: false when it's the song playing.
+    frontMenu(x, y) {
+      if (shown.mode !== 'pick') return false;
+      SongMenu.open(x, y, menuOf(shown.front));
+      return true;
+    },
     // The front sleeve pressed: true when it was a pick (nothing was playing), so there's no screen to open.
     front() {
       if (shown.mode !== 'pick') return false;

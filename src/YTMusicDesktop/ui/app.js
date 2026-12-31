@@ -2175,11 +2175,11 @@ function songRow(item, onClick, menuOptions) {
   return row;
 }
 
-function card(item) {
+function card(item, menuOptions) {
   const b = make('button', 'card');
   b.type = 'button';
   b.addEventListener('click', () => openItem(item));
-  attachMenu(b, item);
+  attachMenu(b, item, menuOptions);
   const img = make('img', 'cardart');
   img.alt = '';
   img.loading = 'lazy';
@@ -2260,7 +2260,7 @@ function trackRow(item, number, fallbackArt, options) {
     },
   });
   const removable = options && options.editable && item.setVideoId;
-  const menuOptions = removable ? { end: [{ label: 'Remove from this playlist', danger: true, run: askRemove }] } : {};
+  const menuOptions = removable ? { end: [{ label: 'Remove from this playlist', danger: true, run: askRemove }] } : options && options.end ? { end: options.end } : {};
   attachMenu(row, item, menuOptions);
   const actions = make('div', 'rowacts');
   actions.append(rowAction('Add to playlist', ADD_ICON, () => {
@@ -3294,13 +3294,25 @@ function loadRailLists() {
 // What you asked YouTube to stop showing stays off Home here, even if YouTube offers it again.
 const MAX_HOME_HIDDEN = 500;
 let homeHidden = stored('homeHidden', []);
-const hiddenFromHome = (i) => homeHidden.includes(i.id || browseIdOf(i)) || (i.artists || []).some((a) => homeHidden.includes(a.browseId));
+const hiddenFromHome = (i) => homeHidden.includes(i.id || browseIdOf(i)) || (i.artists || []).some((a) => homeHidden.includes(a.browseId)) || removedFromHome(i);
+// Songs the person took off Home (homeremoved.js): in none of its rows, whatever the row is made from.
+const removedFromHome = (x) => typeof HomeRemoved !== 'undefined' && HomeRemoved.has(x);
 
 function hideFromHome(key, message) {
   homeHidden = [key, ...homeHidden].slice(0, MAX_HOME_HIDDEN);
   store('homeHidden', homeHidden);
-  if (homeRequest) renderHome(homeShelves, homeRequest);
+  homeRemovedChanged();
   toast(message);
+}
+
+// A song was taken off Home, or brought back: Home at once as it is now, from the songs it has already. Nothing is asked
+// for again, and each row stays where it was scrolled to.
+function homeRemovedChanged() {
+  sortHome(); // (also without any rows of YouTube Music: the covers are worked out anew when `homeShelves` is another list)
+  redrawLazyRows();
+  if (typeof Crate !== 'undefined') Crate.render(true);
+  renderHomeRows(true);
+  if (typeof HomeCustom !== 'undefined') HomeCustom.refresh();
 }
 
 // YouTube's own "less of this", on what Home recommends.
@@ -3310,7 +3322,7 @@ function homeEntries(item) {
   if (item.notInterested) {
     entries.push({ label: 'Not interested', run: async () => {
       const r = await act({ kind: 'feedback', token: item.notInterested });
-      if (r.ok) hideFromHome(item.id || browseIdOf(item), `Removed from Home: ${item.title}`);
+      if (r.ok) { if (item.id && !browseIdOf(item)) HomeRemoved.remove(item, true); else hideFromHome(item.id || browseIdOf(item), `Removed from Home: ${item.title}`); }
       else toast('YouTube didn\'t accept this, so nothing changed. Try again in a moment.');
     } });
   }
@@ -3449,7 +3461,7 @@ function songEntry(x) {
   // (`song`, not `item`: its id means nothing to YouTube Music.)
   if (isSpotifyId(x.id)) return { key: 's:' + x.id, sp: true, song: x, title: x.title, sub: ArtistNames.once(x.artist), cover: (img, size) => setCover(img, x.art, size), open: () => playSpotifyId(x), play: () => playSpotifyId(x) };
   const item = { id: x.id, title: x.title, subtitle: x.artist, art: x.art, artists: x.artists || [], album: null, endpoint: { watchEndpoint: { videoId: x.id } } };
-  return { key: 's:' + x.id, item, title: x.title, cover: (img, size) => setCover(img, x.art, size, x.id), open: () => playItem(item), play: () => playItem(item) };
+  return { key: 's:' + x.id, item, record: x, title: x.title, cover: (img, size) => setCover(img, x.art, size, x.id), open: () => playItem(item), play: () => playItem(item) };
 }
 // Whatever YouTube put on Home or in a playlist: a list opens, a song plays.
 function entryOfItem(item) {
@@ -3462,15 +3474,18 @@ const calmMotion = Motion.calm; // (Settings > Animations too, not only Windows'
 const SQ_GAP = 20;
 const rowWatch = new ResizeObserver((list) => list.forEach((x) => x.target.syncArrows && x.target.syncArrows()));
 
-function sqCard(e) {
+// (`home`: a song in one of Home's rows, which can be removed from there. Search shows these cards too.)
+function sqCard(e, home) {
   const wrap = make('div', 'sq');
   let main;
-  if (e.item && !e.mix) main = card(e.item);
+  // (`record`: the song as the stats have it, which says who sings it even without links to the artists.)
+  if (e.item && !e.mix) main = card(e.item, home && e.item.id && !browseIdOf(e.item) ? { end: [HomeRemoved.entry(e.record || e.item)] } : undefined);
   else {
     // (A mixed playlist, or a song or playlist from Spotify, or an artist: no YouTube menu, which would send them the wrong ids.)
     main = make('button', 'card');
     main.type = 'button';
     main.addEventListener('click', e.open);
+    if (e.song) attachEntries(main, () => spotifySongEntries(e.song, home ? [HomeRemoved.entry(e.song)] : []));
     const img = coverBox(e, 'cardart', 480);
     if (e.round) { img.classList.add('round'); wrap.classList.add('artistsq'); }
     const sub = make('span', 't2', e.sub || '');
@@ -3544,7 +3559,7 @@ function homeRow(title, entries, opts = {}) {
   const prev = arrow(-1, 'Scroll left'), next = arrow(1, 'Scroll right');
   head.append(prev, next);
   const sc = make('div', 'sqrow');
-  sc.append(...entries.map(sqCard));
+  sc.append(...entries.map((e) => sqCard(e, opts.home)));
   sec.append(head, sc);
   wireArrows(sc, prev, next);
   return sec;
@@ -3659,7 +3674,7 @@ const spListEntry = (p) => ({
   key: 'sp:' + p.id, get drawn() { return Covers.has('sp:' + p.id); }, get art() { return this.drawn ? '' : p.art; }, title: p.name, sub: 'Spotify' + (p.count ? ' · ' + songsText(p.count) : ''), tr: true, spotify: true, count: p.count || 0, icon: 'spotify',
   get cover() { return p.art || this.drawn ? (img, size) => setItemCover(img, spListItem(p), size) : null; }, open: () => SpPage.open(p), play: null,
 });
-const spSongEntry = (x) => ({ key: 'sps:' + x.id, title: x.title, sub: ArtistNames.once(x.artist), icon: 'spotify', cover: x.art ? (img, size) => setCover(img, x.art, size) : null, open: () => playSpotifyTrack(x), play: () => playSpotifyTrack(x) });
+const spSongEntry = (x) => ({ key: 'sps:' + x.id, song: { id: `sp:${x.albumId}:${x.title}`, track: x.id, title: x.title, artist: x.artist || '', dur: x.dur || 0, art: x.art || '' }, title: x.title, sub: ArtistNames.once(x.artist), icon: 'spotify', cover: x.art ? (img, size) => setCover(img, x.art, size) : null, open: () => playSpotifyTrack(x), play: () => playSpotifyTrack(x) });
 
 // ---------- a cover for a row card or tile: the picture, or (none yet) a quiet panel with a mark or letter ----------
 function coverBox(e, cls, size) {
@@ -3688,20 +3703,35 @@ const songsOfShelves = (shelves) => shelves.flatMap((s) => s.items).filter((i) =
 // Rows that are fetched: the skeleton shows in their place until they are here (all of them fetched at once);
 // nothing in it, nothing shown. A failed one is tried again after half a minute (or `again` ms).
 const lazyRows = new Map(); // key -> the row (a skeleton while it comes, null when empty)
+const lazySongs = new Map(); // key -> { all, shown, draw }: the songs of a row that came, for drawing it again without asking
+const songsForRow = (all) => all.filter((x) => !removedFromHome(x)).slice(0, HOME_ROW_ITEMS);
+function redrawLazyRows() {
+  for (const [key, r] of lazySongs) {
+    if (!lazyRows.has(key)) { lazySongs.delete(key); continue; }
+    const shown = songsForRow(r.all);
+    if (sameItems(shown, r.shown)) continue;
+    r.shown = shown;
+    lazyRows.set(key, r.draw(shown));
+  }
+}
+const sameItems = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 let lazyAt = Date.now();
 function lazyRow(key, title, notr, load) {
   if (lazyRows.has(key)) return lazyRows.get(key);
   const wait = skeletonRow(title, notr);
   lazyRows.set(key, wait);
-  const done = ({ row, failed, again = 30000 }) => {
+  lazySongs.delete(key);
+  const done = ({ songs = [], draw = () => null, failed, again = 30000 }) => {
     if (lazyRows.get(key) !== wait) return;
+    const shown = songsForRow(songs), row = draw(shown);
     lazyRows.set(key, row);
+    if (!failed) lazySongs.set(key, { all: songs, shown, draw });
     if (failed) setTimeout(() => { if (lazyRows.get(key) === row) lazyRows.delete(key); }, again);
     if (!row) { wait.remove(); return; }
     wait.replaceWith(row);
     if (row.isConnected && current === 'home') Motion.reveal(row);
   };
-  load().then(done, () => done({ row: null, failed: true }));
+  load().then(done, () => done({ failed: true }));
   return wait;
 }
 function chosenPlaylistRow(item) {
@@ -3710,20 +3740,19 @@ function chosenPlaylistRow(item) {
     const query = { kind: 'browse', browseId: id, params: item.endpoint.browseEndpoint.params };
     const key = Lists.keyOf(query), kept = key && Lists.get(key);
     const m = kept ? { ok: true, shelves: kept.shelves } : await fetchData(query);
-    const songs = m.ok ? songsOfShelves(m.shelves).slice(0, HOME_ROW_ITEMS) : [];
-    return { row: homeRow(item.title, songs.map(entryOfItem), { notr: true, seeAll: () => openItem(item) }), failed: !m.ok };
+    return { songs: m.ok ? songsOfShelves(m.shelves) : [], draw: (songs) => homeRow(item.title, songs.map(entryOfItem), { home: true, notr: true, seeAll: () => openItem(item) }), failed: !m.ok };
   });
 }
 function likedRow() {
-  const make20 = (songs) => homeRow('Liked songs', songs.map(entryOfItem));
+  const draw = (songs) => homeRow('Liked songs', songs.map(entryOfItem), { home: true });
   const kept = Lists.get('liked');
   if (kept) {
-    const songs = songsOfShelves(kept.shelves).filter((i) => i.id).slice(0, HOME_ROW_ITEMS);
-    return cachedRow('liked', songs.map((i) => i.id).join(','), () => make20(songs));
+    const songs = songsForRow(songsOfShelves(kept.shelves).filter((i) => i.id));
+    return cachedRow('liked', songs.map((i) => i.id).join(','), () => draw(songs));
   }
   return lazyRow('liked', 'Liked songs', false, async () => {
     const m = await fetchData({ kind: 'liked' });
-    return { row: m.ok ? make20(songsOfShelves(m.shelves).filter((i) => i.id).slice(0, HOME_ROW_ITEMS)) : null, failed: !m.ok };
+    return { songs: m.ok ? songsOfShelves(m.shelves).filter((i) => i.id) : [], draw, failed: !m.ok };
   });
 }
 function spotifyListRow(p) {
@@ -3734,7 +3763,7 @@ function spotifyListRow(p) {
     if (!songs) {
       const r = typeof PlLink !== 'undefined' ? await PlLink.homeSongs(p.id) : null;
       if (r && r.ok && Array.isArray(r.songs)) {
-        songs = r.songs.filter((x) => x.id && x.albumId && x.title).slice(0, HOME_ROW_ITEMS).map((x) => ({ id: x.id, title: x.title, artist: x.artist || '', albumId: x.albumId, art: safeArt(x.art) || '' }));
+        songs = r.songs.filter((x) => x.id && x.albumId && x.title).slice(0, HOME_ROW_ITEMS * 2).map((x) => ({ id: x.id, title: x.title, artist: x.artist || '', albumId: x.albumId, art: safeArt(x.art) || '' })); // (more than the row shows: some may be removed from Home)
         const chosen = homeChoice().spPlaylists, all = stored('homeSpotifyRows', {}) || {};
         Object.keys(all).forEach((k) => { if (!chosen.includes(k)) delete all[k]; });
         all[p.id] = { v: SP_HOME_V, at: Date.now(), songs };
@@ -3742,7 +3771,8 @@ function spotifyListRow(p) {
       } else { songs = []; failed = true; }
     }
     // (Reading it opens it on Spotify's page, so one that can't be read isn't tried again at once.)
-    return { row: homeRow(p.name, songs.map((x, at) => spSongEntry({ ...x, list: p.id, listName: p.name, at })), { notr: true, seeAll: () => SpPage.open(p) }), failed, again: SP_HOME_RETRY };
+    // (`at`: its place in the playlist, whichever of them are shown.)
+    return { songs: songs.map((x, at) => ({ ...x, list: p.id, listName: p.name, at })), draw: (shown) => homeRow(p.name, shown.map(spSongEntry), { home: true, notr: true, seeAll: () => SpPage.open(p) }), failed, again: SP_HOME_RETRY };
   });
 }
 
@@ -3780,7 +3810,7 @@ function ytShelfRow(title) {
   if (!homeYt.loaded) return null;
   if (!homeYt.shelves.has(title)) {
     const s = homeShelves.slice(1).find((x) => x.title === title);
-    homeYt.shelves.set(title, s ? homeRow(s.title, s.items.map(entryOfItem), { notr: true }) : null);
+    homeYt.shelves.set(title, s ? homeRow(s.title, s.items.map(entryOfItem), { home: true, notr: true }) : null);
   }
   return homeYt.shelves.get(title);
 }
@@ -3796,9 +3826,9 @@ function homeKeys(choice) {
 // ("Listen again" is one of them while telnes picks the covers: crate.js. No songs: it's YouTube Music's row.)
 function statsRow(key, all) {
   if (key === 'listenAgain') return { title: 'Listen again', songs: typeof Crate !== 'undefined' ? Crate.listenAgain() : [] };
-  if (key === 'recent') return { title: 'Recently played', songs: Stats.recent(HOME_ROW_ITEMS, 90) }; // (as the Recently played tab: only songs that counted as played)
-  if (key === 'topSongs') return { title: all ? 'Your top songs of all time' : 'Your top songs this month', songs: Stats.top(all ? 0 : 30, HOME_ROW_ITEMS).songs };
-  const songs = Stats.forgotten(HOME_ROW_ITEMS);
+  if (key === 'recent') return { title: 'Recently played', songs: Stats.recent(HOME_ROW_ITEMS, 90, removedFromHome) }; // (as the Recently played tab: only songs that counted as played)
+  if (key === 'topSongs') return { title: all ? 'Your top songs of all time' : 'Your top songs this month', songs: Stats.top(all ? 0 : 30, HOME_ROW_ITEMS, removedFromHome).songs };
+  const songs = Stats.forgotten(HOME_ROW_ITEMS, removedFromHome);
   return { title: 'Not played lately', songs: songs.length < 4 ? [] : songs };
 }
 // (On "Not played lately" and "Listen again" a Spotify song gets no play button over its cover: Spotify's rules. Pressing the cover plays it.)
@@ -3811,7 +3841,7 @@ function buildHomeRow(key, choice) {
     case 'forgotten': {
       const { title, songs } = statsRow(key, choice.topAll);
       if (key === 'listenAgain' && !songs.length) return homeYt.loaded ? homeYt.listen : homeYt.skel;
-      return cachedRow(key, title + songs.map((x) => x.id + (key === 'topSongs' ? x.plays : '')).join(','), () => homeRow(title, statsCards(key, songs)));
+      return cachedRow(key, title + songs.map((x) => x.id + (key === 'topSongs' ? x.plays : '')).join(','), () => homeRow(title, statsCards(key, songs), { home: true }));
     }
     case 'topArtists': return topArtistsRow(choice.topAll);
     case 'liked': return likedRow();
@@ -3823,11 +3853,16 @@ function buildHomeRow(key, choice) {
   if (key.startsWith('yt:')) return ytShelfRow(id);
   return null;
 }
-function renderHomeRows() {
+let homeNodes = new Map(); // key -> the row on Home now
+function renderHomeRows(stay = false) {
   if (typeof Stats === 'undefined' || typeof Lists === 'undefined') return;
-  const choice = homeChoice();
-  const nodes = orderedKeys(homeKeys(choice), choice.order).map((k) => buildHomeRow(k, choice)).filter(Boolean);
-  setNodes($('homeRows'), nodes);
+  const choice = homeChoice(), songsIn = (row) => row.querySelector('.sqrow');
+  const next = new Map(orderedKeys(homeKeys(choice), choice.order).map((k) => [k, buildHomeRow(k, choice)]).filter(([, row]) => row));
+  // (`stay`: a row drawn anew goes on from where the one before was scrolled to.)
+  const at = stay ? [...homeNodes].map(([k, row]) => [k, songsIn(row) ? songsIn(row).scrollLeft : 0]).filter(([k, x]) => x && next.has(k)) : [];
+  setNodes($('homeRows'), [...next.values()]);
+  homeNodes = next;
+  at.forEach(([k, x]) => { const songs = songsIn(next.get(k)); if (songs) songs.scrollLeft = x; });
 }
 function renderHomeLocal() {
   if (typeof Crate !== 'undefined') Crate.render(true);
@@ -3835,11 +3870,12 @@ function renderHomeLocal() {
 }
 if (typeof Mixes !== 'undefined') Mixes.onChange(renderHomeLocal);
 
-let homeShelves = [], homeRequest = null, homeLocalReady = false;
+// (`homeAll`: as YouTube Music sent them. `homeShelves`: without what's hidden from Home, which can come back.)
+let homeAll = [], homeShelves = [], homeRequest = null, homeLocalReady = false;
 function loadHome() {
   lazyRows.clear();
   lazyAt = Date.now();
-  Object.assign(homeYt, { loaded: false, listen: null, skel: skeletonRow(listenTitle()), shelves: new Map() });
+  Object.assign(homeYt, { loaded: false, here: false, listen: null, skel: skeletonRow(listenTitle()), shelves: new Map() });
   renderHomeRows();
   load({ kind: 'home' }, $('homeBody'), null, { home: true });
   // (Its "Loading…" note isn't wanted: the rows are on their way.)
@@ -3857,17 +3893,23 @@ function homeYtFailed(m) {
     setTimeout(() => { if (!offline && !homeYt.listen) loadHome(); }, HOME_AGAIN_MS[homeTries++]);
     if (homeTries === HOME_AGAIN_MS.length) send('uiProblem', 0, `home not loaded from YouTube Music, 3 times: ${m.error || 'no answer'}`);
   }
-  Object.assign(homeYt, { loaded: true, listen: null, shelves: new Map() });
+  Object.assign(homeYt, { loaded: true, here: false, listen: null, shelves: new Map() });
   renderHomeRows();
   if (typeof Crate !== 'undefined') Crate.render();
 }
 
+function sortHome() {
+  homeShelves = homeAll.map((s) => ({ ...s, items: s.items.filter((i) => !hiddenFromHome(i)) })).filter((s) => s.items.length);
+  if (!homeYt.here) return; // (asked for again, or not answered: these are the ones from before)
+  const [first] = homeShelves;
+  Object.assign(homeYt, { listen: first ? homeRow(listenTitle(), songsFirst(first.items).slice(0, 24).map(entryOfItem), { home: true }) : null, shelves: new Map() });
+}
 function renderHome(shelves, req) {
   homeRequest = req;
   homeTries = 0;
-  homeShelves = shelves.map((s) => ({ ...s, items: s.items.filter((i) => !hiddenFromHome(i)) })).filter((s) => s.items.length);
-  const [first] = homeShelves;
-  Object.assign(homeYt, { loaded: true, listen: first ? homeRow(listenTitle(), songsFirst(first.items).slice(0, 24).map(entryOfItem)) : null, shelves: new Map() });
+  homeAll = shelves;
+  homeYt.loaded = homeYt.here = true;
+  sortHome();
   renderHomeRows();
   if (typeof Crate !== 'undefined') Crate.render();
   if (homeYt.listen && homeYt.listen.isConnected && req.options.scrollTo === undefined) Motion.reveal(homeYt.listen);
@@ -4146,6 +4188,7 @@ function showHiddenStatus() {
     ? 'On the Playlists page, a playlist\'s "..." menu can hide it in telnes. Nothing is deleted from your YouTube account.'
     : n + (n === 1 ? ' playlist is' : ' playlists are') + ' hidden in this app. Nothing was deleted from your YouTube account.';
   $('showHidden').hidden = n === 0;
+  HomeRemoved.showStatus();
 }
 
 function showKeyStatus(message) {

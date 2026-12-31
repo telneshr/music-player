@@ -63,7 +63,7 @@ const NewSongs = typeof document === 'undefined' ? null : (() => {
   function now(quiet) {
     if (!on()) return [];
     const kept = stored('newSongsFound', null);
-    if (kept && kept.day === today()) return kept.songs;
+    if (kept && kept.day === today()) return kept.songs.filter((x) => !hiddenFromHome(x));
     if (!quiet && !busy && !offline && !testCopy && performance.now() - triedAt > AGAIN_MS) find();
     return [];
   }

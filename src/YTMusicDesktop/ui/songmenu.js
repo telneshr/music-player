@@ -63,14 +63,23 @@ const SongMenu = (() => {
   return { open, close, isOpen };
 })();
 
-// `stay` keeps it up until the next message, for something still under way.
-function toast(message, stay) {
+// `stay` keeps it up until the next message, for something still under way. `action` ({ label, run }) puts a button in it,
+// such as "Undo": then it's up longer, and doesn't go while it's pointed at or has the keyboard.
+const TOAST_MS = 2400, TOAST_ACTION_MS = 8000;
+function toast(message, stay, action) {
   const t = $('toast');
   if (t.classList.contains('on') && t.textContent !== message) Motion.fade(t);
-  t.textContent = message;
+  t.classList.toggle('acts', !!action);
+  if (action) {
+    const b = make('button', '', action.label);
+    b.type = 'button';
+    b.addEventListener('click', () => { t.classList.remove('on'); action.run(); });
+    t.replaceChildren(make('span', '', message), b);
+  } else t.textContent = message;
   t.classList.add('on');
   clearTimeout(toast.timer);
-  if (!stay) toast.timer = setTimeout(() => t.classList.remove('on'), 2400);
+  const go = () => { if (action && t.matches(':hover, :focus-within')) toast.timer = setTimeout(go, 1000); else t.classList.remove('on'); };
+  if (!stay) toast.timer = setTimeout(go, action ? TOAST_ACTION_MS : TOAST_MS);
 }
 
 // YouTube has to answer first, which can take a while on a bad line, so it says so at once. The page
@@ -238,6 +247,8 @@ const menuButton = (item, options) => entriesButton(() => entriesFor(item, optio
 ['barNow', 'heroOpen'].forEach((id) => {
   $(id).addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    // (With nothing playing, a song to start from stands at the front of Home: its menu, not the playing one's.)
+    if (id === 'heroOpen' && Crate.frontMenu(e.clientX, e.clientY)) return;
     openCurrentMenu(e.clientX, e.clientY);
   });
 });

@@ -41,6 +41,16 @@ else window.RecentSongs = (() => {
   const visible = () => current === 'library' && !body.closest('[data-panel]').hidden;
 
   // ---------- a song's row, with the buttons and the menu songs have in any list ----------
+  // Out of telnes' own record, so it no longer counts for what telnes picks either. (The account's history on YouTube Music
+  // or Spotify stays as it is.)
+  function takeOff(x) {
+    const undo = Stats.forget(x);
+    if (!undo) return;
+    const drawn = () => { changed(); renderHomeLocal(); };
+    drawn();
+    toast(`Removed from Recently played and your stats: ${x.title}`, false, { label: 'Undo', run: () => { undo(); drawn(); } });
+  }
+  const offEntry = (x) => ({ label: 'Remove from Recently played', danger: true, run: () => takeOff(x) });
   function spotifyRow(x) {
     const wrap = make('div', 'trackwrap'), b = make('button', 'track'), img = make('img', 'thumb small'), txt = make('span', 'txt');
     b.type = 'button';
@@ -52,7 +62,7 @@ else window.RecentSongs = (() => {
     txt.append(make('span', 't1', x.title), make('span', 't2', ArtistNames.once(x.artist)));
     b.append(img, txt, make('span', 't2 len'));
     if (x.id === state.id) { b.classList.add('current'); Vis.markRow(b, true); }
-    const entries = () => spotifySongEntries(x);
+    const entries = () => spotifySongEntries(x, [offEntry(x)]);
     attachEntries(b, entries);
     const actions = make('div', 'rowacts');
     actions.append(rowAction('Add to playlist', ADD_ICON, () => addSpotifySongToPlaylist(x)), entriesButton(entries));
@@ -62,7 +72,7 @@ else window.RecentSongs = (() => {
   function row(x) {
     const spotify = isSpotifyId(x.id);
     const item = spotify ? null : { id: x.id, title: x.title, subtitle: ArtistNames.once(x.artist), art: x.art, artists: x.artists, album: null, endpoint: { watchEndpoint: { videoId: x.id } } };
-    const wrap = spotify ? spotifyRow(x) : trackRow(item, null, '', {}), b = wrap.querySelector('.track'), on = make('span', 'heardon');
+    const wrap = spotify ? spotifyRow(x) : trackRow(item, null, '', { end: [offEntry(x)] }), b = wrap.querySelector('.track'), on = make('span', 'heardon');
     if (!safeArt(x.art)) b.querySelector('.thumb').src = NO_COVER;
     b.classList.add('heard');
     // (Where it was heard: a song played on both is there once, as the last one.)
