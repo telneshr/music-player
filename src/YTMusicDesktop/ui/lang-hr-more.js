@@ -166,7 +166,7 @@
     'A ball of glowing dots that swells with the music': 'Kugla svjetlećih točkica koja raste uz glazbu',
     'Bars moving with the music': 'Stupci koji se kreću uz glazbu',
     // ---- covers.js ----
-    'Plain': 'Jednostavno',
+    'Plain': 'Čisto',
     'Circles': 'Krugovi',
     'Stripes': 'Pruge',
     'Blocks': 'Blokovi',

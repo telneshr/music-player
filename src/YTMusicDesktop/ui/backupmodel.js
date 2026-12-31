@@ -15,6 +15,7 @@
 //    - telnes-lists, telnes-mainlist   copies of playlists, read again from YouTube Music and Spotify
 //    - telnes-plcopy     which songs are the same on both services, found again when needed
 //    - telnes-covers     covers of downloaded songs, fetched again
+//    - telnes-coverpictures   IN the backup: the pictures in playlist covers made here (coverpics.js)
 // 3. Files in %LOCALAPPDATA%\YTMusicDesktop:
 //    - discord.json, drawing.json, lrclib-uploads.json   IN the backup (PC below)
 //    - gemini.key, mistral.key, deepseek.key, telnesde.key, spotify-api.key, "telnes.de write key.txt"   SECRETS,
@@ -79,6 +80,13 @@ const BackupModel = (() => {
   };
   // ---------- 4. the app's own files ----------
   const PC = { discord: 'discord.json', drawing: 'drawing.json', uploads: 'lrclib-uploads.json' };
+
+  // ---------- 5. the pictures in playlist covers ----------
+  // Only those a cover names. They're taken whole or not at all, and only as what coverpics.js writes: a picture as text.
+  // (Not looked through for keys as the rest is: among so many random letters some look like the beginning of one.)
+  const PICTURE = /^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/, PICTURE_ID = /^p[a-z0-9]{6,30}$/, PICTURE_MOST = 4000000;
+  const pictureOk = (id, v) => PICTURE_ID.test(id) && typeof v === 'string' && v.length <= PICTURE_MOST && PICTURE.test(v);
+  const picturesIn = (covers) => new Set(Object.values(isObj(covers) ? covers : {}).map((d) => (isObj(d) && d.fill === 'pic' && typeof d.pic === 'string' ? d.pic : '')).filter(Boolean));
 
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   const copy = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
@@ -168,12 +176,13 @@ const BackupModel = (() => {
   /**
    * Everything a backup holds, from the storages as they are.
    *   local: { key: text } of the whole localStorage; days: { date: day } of the stats database;
+   *   pictures: { id: picture } of the database of pictures in covers;
    *   pc: { discord, drawing, uploads } as the app's files have them (their text, or null).
    * Answers { data, skipped }: skipped counts what couldn't be read or looked like a key.
    * asIs: with what looks like a key too, for comparing with a backup: nothing here may count as missing for that.
    */
-  function collect({ local, days = {}, pc = {} }, asIs = false) {
-    const data = { things: {}, plain: {}, lyrics: {}, days: {}, pc: {} };
+  function collect({ local, days = {}, pictures = {}, pc = {} }, asIs = false) {
+    const data = { things: {}, plain: {}, lyrics: {}, days: {}, pictures: {}, pc: {} };
     let skipped = 0;
     const take = (box, key, v, ok, words) => {
       if (UNSAFE.has(key)) return;
@@ -196,6 +205,7 @@ const BackupModel = (() => {
       } else if (Object.hasOwn(PLAIN, key) && PLAIN[key] instanceof RegExp) take(data.plain, key, text, (x) => PLAIN[key].test(x));
     }
     for (const [date, day] of Object.entries(days)) take(data.days, date, day, (x) => DAY.test(date) && okDay(x));
+    for (const id of picturesIn(data.things.covers)) if (Object.hasOwn(pictures, id)) { if (pictureOk(id, pictures[id])) data.pictures[id] = pictures[id]; else skipped++; }
     for (const k of Object.keys(PC)) if (pc[k] != null) { const v = typeof pc[k] === 'string' ? parse(pc[k]) : pc[k]; take(data.pc, k, v, pcOk[k]); }
     return { data, skipped };
   }
@@ -266,9 +276,9 @@ const BackupModel = (() => {
     for (const [k, v] of Object.entries(box('things'))) if (!UNSAFE.has(k)) local[APP_PREFIX + k] = JSON.stringify(v);
     for (const [k, v] of Object.entries(box('lyrics'))) if (!UNSAFE.has(k)) local[LYRICS_PREFIX + k] = JSON.stringify(v);
     for (const [k, v] of Object.entries(box('plain'))) if (!UNSAFE.has(k)) local[k] = String(v);
-    const got = collect({ local, days: box('days'), pc: box('pc') });
-    const size = (d) => ['things', 'plain', 'lyrics', 'days', 'pc'].reduce((n, k) => n + Object.keys(d[k]).length, 0);
-    const all = ['things', 'plain', 'lyrics', 'days', 'pc'].reduce((n, k) => n + Object.keys(box(k)).length, 0);
+    const got = collect({ local, days: box('days'), pictures: box('pictures'), pc: box('pc') });
+    const size = (d) => ['things', 'plain', 'lyrics', 'days', 'pictures', 'pc'].reduce((n, k) => n + Object.keys(d[k]).length, 0);
+    const all = ['things', 'plain', 'lyrics', 'days', 'pictures', 'pc'].reduce((n, k) => n + Object.keys(box(k)).length, 0);
     const knows = box('knows'), names = (k) => new Set(Array.isArray(knows[k]) ? knows[k].filter((x) => typeof x === 'string') : []);
     got.data.knows = { things: names('things'), lyrics: names('lyrics'), pc: names('pc') };
     return { data: got.data, skipped: all - size(got.data) };
@@ -443,11 +453,11 @@ const BackupModel = (() => {
   /**
    * What a restore changes. now: as for collect, the storages as they are; file: from read; how: 'add' (what's
    * missing here) or 'back' (telnes as it was then); today: for tests.
-   * Answers { local: { key: text or null }, days: { date: day or null }, pc: { name: value }, said, fits }.
+   * Answers { local: { key: text or null }, days: { date: day or null }, pictures: { id: picture }, pc: { name: value }, said, fits }.
    */
   function plan(now, file, how = 'add', today = Date.now()) {
     const back = how === 'back', here = collect(now, true).data, there = file.data, knows = there.knows || { things: new Set(), lyrics: new Set(), pc: new Set() };
-    const local = {}, days = {}, pc = {};
+    const local = {}, days = {}, pictures = {}, pc = {};
     const said = { timings: 0, renewed: 0, scores: 0, marks: 0, translations: 0, mixes: 0, mixSongs: 0, links: 0, covers: 0, days: 0, settings: 0, gone: 0, guarded: 0, uploads: 0, unpicked: 0 };
     const put = (key, v, text = JSON.stringify(v)) => { if (now.local[key] !== text) local[key] = text; };
 
@@ -503,6 +513,16 @@ const BackupModel = (() => {
       else if (kind === 'covers') said.covers += Object.keys(v).filter((x) => !same((h || {})[x], v[x])).length;
     }
 
+    // The pictures those covers name and that aren't here. (One no cover names any more goes by itself: covers.js.)
+    if (!odd('things', 'covers', APP_PREFIX + 'covers')) {
+      const text = local[APP_PREFIX + 'covers'], covers = text === undefined ? here.things.covers : parse(text), had = now.pictures || {};
+      for (const id of picturesIn(covers)) if (!Object.hasOwn(had, id) && Object.hasOwn(there.pictures || {}, id)) {
+        pictures[id] = there.pictures[id];
+        // (A cover that was here, but without its picture.)
+        if (picturesIn(here.things.covers).has(id)) said.covers++;
+      }
+    }
+
     // plain settings
     for (const k of Object.keys(PLAIN)) {
       const t = there.plain[k], h = here.plain[k];
@@ -537,8 +557,8 @@ const BackupModel = (() => {
     }
 
     const fits = makeRoom(now.local, local);
-    const changes = Object.keys(local).length + Object.keys(days).length + Object.keys(pc).length;
-    return { local, days, pc, said, fits, changes };
+    const changes = Object.keys(local).length + Object.keys(days).length + Object.keys(pictures).length + Object.keys(pc).length;
+    return { local, days, pictures, pc, said, fits, changes };
   }
   // Uploads to LRCLIB: the same names and length are one entry (LrclibUploads.cs); the one with its number stays.
   function mergeUploads(here, there) {
@@ -571,16 +591,18 @@ const BackupModel = (() => {
     return {
       local: Object.fromEntries(Object.keys(p.local).map((k) => [k, Object.hasOwn(now.local, k) ? now.local[k] : null])),
       days: Object.fromEntries(Object.keys(p.days).map((k) => [k, Object.hasOwn(now.days, k) ? now.days[k] : null])),
+      pictures: Object.fromEntries(Object.keys(p.pictures || {}).map((k) => [k, Object.hasOwn(now.pictures || {}, k) ? now.pictures[k] : null])),
       pc: Object.fromEntries(Object.keys(p.pc).map((k) => [k, now.pc && now.pc[k] != null ? now.pc[k] : null])),
     };
   }
 
   /**
-   * Writes a plan (or an undo). env: { get(key), set(key, text), remove(key), readDays(), writeDays({ date: day or null }) }.
-   * The database takes all days or none; then what goes is removed first, so there's room, and the rest is written and read back.
+   * Writes a plan (or an undo). env: { get(key), set(key, text), remove(key), readDays(), writeDays({ date: day or null }) },
+   * and the same two for pictures. A database takes all days or none; then what goes is removed first, so there's room, and the rest is written and read back.
    */
   async function apply(p, env) {
     if (Object.keys(p.days).length) await env.writeDays(p.days);
+    if (Object.keys(p.pictures || {}).length) await env.writePictures(p.pictures); // (before the covers that name them)
     const keys = Object.keys(p.local);
     keys.filter((k) => p.local[k] === null).forEach((k) => env.remove(k));
     // (The ones that shrink before the ones that grow, for the same reason.)
@@ -593,6 +615,10 @@ const BackupModel = (() => {
     if (Object.keys(p.days).length) {
       const days = await env.readDays();
       for (const [k, v] of Object.entries(p.days)) if (v === null ? days[k] !== undefined : !same(days[k], v)) throw new Error('day not written');
+    }
+    if (Object.keys(p.pictures || {}).length) {
+      const pictures = await env.readPictures();
+      for (const [k, v] of Object.entries(p.pictures)) if (v === null ? pictures[k] !== undefined : pictures[k] !== v) throw new Error('picture not written');
     }
   }
   /** Writes a plan; if any of it fails, puts back what was there. { ok, undone }. */
@@ -627,36 +653,43 @@ const BackupModel = (() => {
   }
 
   // ---------- the browser's storages ----------
-  /** localStorage and the stats database, as collect and apply want them. */
+  /** localStorage and the databases, as collect and apply want them. */
   function stores(ls = globalThis.localStorage, idb = globalThis.indexedDB) {
     const done = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
-    const withDays = async (mode, fn) => {
-      const request = idb.open('telnes-stats', 1);
-      request.onupgradeneeded = () => request.result.createObjectStore('days');
-      const db = await done(request);
-      try {
-        const tx = db.transaction('days', mode), end = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error || new Error('days')); });
-        const out = await fn(tx.objectStore('days'));
-        await end;
-        return out;
-      } finally { db.close(); }
+    const box = (name, store) => {
+      const within = async (mode, fn) => {
+        const request = idb.open(name, 1);
+        request.onupgradeneeded = () => request.result.createObjectStore(store);
+        const db = await done(request);
+        try {
+          const tx = db.transaction(store, mode), end = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onerror = tx.onabort = () => reject(tx.error || new Error(store)); });
+          const out = await fn(tx.objectStore(store));
+          await end;
+          return out;
+        } finally { db.close(); }
+      };
+      return {
+        read: () => within('readonly', async (s) => { const [k, v] = await Promise.all([done(s.getAllKeys()), done(s.getAll())]); return Object.fromEntries(k.map((x, i) => [String(x), v[i]])); }),
+        write: (what) => within('readwrite', async (s) => { for (const [k, v] of Object.entries(what)) if (v === null) s.delete(k); else s.put(v, k); }),
+      };
     };
+    const days = box('telnes-stats', 'days'), pictures = box('telnes-coverpictures', 'pictures');
     const env = {
       all() { const out = {}; for (let i = 0; i < ls.length; i++) { const k = ls.key(i); out[k] = ls.getItem(k); } return out; },
       get: (k) => ls.getItem(k), set: (k, v) => ls.setItem(k, v), remove: (k) => ls.removeItem(k),
-      readDays: () => withDays('readonly', async (s) => { const [k, v] = await Promise.all([done(s.getAllKeys()), done(s.getAll())]); return Object.fromEntries(k.map((x, i) => [String(x), v[i]])); }),
-      writeDays: (days) => withDays('readwrite', async (s) => { for (const [k, v] of Object.entries(days)) if (v === null) s.delete(k); else s.put(v, k); }),
-      now: async (pc = {}) => ({ local: env.all(), days: await env.readDays(), pc }),
+      readDays: days.read, writeDays: days.write, readPictures: pictures.read, writePictures: pictures.write,
+      now: async (pc = {}) => ({ local: env.all(), days: await env.readDays(), pictures: await env.readPictures(), pc }),
     };
     return env;
   }
   /** The same, on a copy in memory: what a test copy of telnes restores into, so nothing real changes. */
   function memory(now) {
-    const local = new Map(Object.entries(now.local)), days = new Map(Object.entries(now.days || {}));
+    const local = new Map(Object.entries(now.local)), days = new Map(Object.entries(now.days || {})), pictures = new Map(Object.entries(now.pictures || {}));
     const env = {
       all: () => Object.fromEntries(local), get: (k) => (local.has(k) ? local.get(k) : null), set: (k, v) => { local.set(k, String(v)); }, remove: (k) => { local.delete(k); },
       readDays: async () => Object.fromEntries(days), writeDays: async (d) => { for (const [k, v] of Object.entries(d)) if (v === null) days.delete(k); else days.set(k, copy(v)); },
-      now: async (pc = {}) => ({ local: env.all(), days: await env.readDays(), pc }),
+      readPictures: async () => Object.fromEntries(pictures), writePictures: async (d) => { for (const [k, v] of Object.entries(d)) if (v === null) pictures.delete(k); else pictures.set(k, v); },
+      now: async (pc = {}) => ({ local: env.all(), days: await env.readDays(), pictures: await env.readPictures(), pc }),
     };
     return env;
   }

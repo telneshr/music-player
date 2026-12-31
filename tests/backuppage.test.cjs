@@ -12,16 +12,17 @@ const B = require(path.join(ui, 'backupmodel.js'));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const until = async (is) => { for (let i = 0; i < 2000; i++) { if (is()) return; await new Promise((r) => setTimeout(r, 1)); } throw new Error('nothing came'); };
 
-// ---------- a made-up browser: localStorage and one database, on plain objects ----------
-function storages(local, days) {
+// ---------- a made-up browser: localStorage and the databases, on plain objects ----------
+function storages(local, days, pictures) {
   const left = { sets: Infinity }; // changes still taken before the storage is full
   const ls = {
     get length() { return Object.keys(local).length; }, key: (i) => Object.keys(local)[i] ?? null, getItem: (k) => (Object.hasOwn(local, k) ? local[k] : null),
     setItem(k, v) { if (left.sets-- <= 0) { left.sets = Infinity; throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); } local[k] = String(v); }, removeItem(k) { delete local[k]; },
   };
   const soon = (r, result) => { queueMicrotask(() => { r.result = result; if (r.onsuccess) r.onsuccess(); }); return r; };
-  const idb = { open: () => soon({}, { close() {}, transaction() {
-    const tx = { objectStore: () => ({ getAllKeys: () => soon({}, Object.keys(days)), getAll: () => soon({}, Object.values(clone(days))), put(v, k) { days[k] = clone(v); }, delete(k) { delete days[k]; } }) };
+  const boxes = { 'telnes-stats': days, 'telnes-coverpictures': pictures };
+  const idb = { open: (name) => soon({}, { close() {}, transaction() {
+    const box = boxes[name], tx = { objectStore: () => ({ getAllKeys: () => soon({}, Object.keys(box)), getAll: () => soon({}, Object.values(clone(box))), put(v, k) { box[k] = clone(v); }, delete(k) { delete box[k]; } }) };
     setTimeout(() => tx.oncomplete && tx.oncomplete(), 0);
     return tx;
   } }) };
@@ -29,8 +30,8 @@ function storages(local, days) {
 }
 
 /** restore.html opened by a made-up app. */
-function page(local, days = {}) {
-  const { ls, idb, left } = storages(local, days), sent = [];
+function page(local, days = {}, pictures = {}) {
+  const { ls, idb, left } = storages(local, days, pictures), sent = [];
   let hear;
   const what = { textContent: '' };
   const g = { localStorage: ls, indexedDB: idb, crypto: globalThis.crypto, TextEncoder, console, setTimeout, queueMicrotask, document: { documentElement: {}, getElementById: () => what } };
@@ -214,4 +215,25 @@ test('the restore window closed while the backup is read stays closed', async ()
     assert.equal(dialog.open, !closes);
     assert.equal(sent.includes('backupClose'), closes);
   }
+});
+
+test("a cover's picture comes back with it, in its own database, and leaves again when the restore was cut off", async () => {
+  const pic = 'data:image/webp;base64,' + 'Ab3x9ZkQ'.repeat(300), covers = JSON.stringify({ PL1: { style: 'Plain', seed: 1, bg: '#121212', fg: '#ffd23f', txt: '#f4f4f5', text: 'Road', font: 'Manrope', size: 70, pos: 'bottom', align: 'left', outline: false, fill: 'pic', pic: 'pmine12345' } });
+  const local = old(), days = oldDays(), pictures = {}, p = page(local, days, pictures), t = theirs();
+  p.give(await B.write(B.collect({ ...t, local: { ...t.local, 'telnes.covers': covers }, pictures: { pmine12345: pic } }).data, { version: '1.4.0' }));
+  p.tell(GO);
+  await p.came('restoreKeep');
+  p.tell({ type: 'restoreOn', ok: true });
+  await p.came('restoreUndo');
+  const undo = p.text('restoreUndo');
+  assert.deepEqual(pictures, {}, 'nothing changes before the undo is on the disk');
+  p.tell({ type: 'restoreOn', ok: true });
+  assert.equal((await p.answer()).ok, true);
+  assert.deepEqual([local['telnes.covers'], pictures], [covers, { pmine12345: pic }]);
+  assert.deepEqual(days, { ...oldDays(), '2025-01-02': { v1: [40, 2] } });
+  const next = page(local, days, pictures);
+  next.give(undo);
+  next.tell({ type: 'restoreBack', test: false });
+  assert.equal((await next.answer()).ok, true);
+  assert.deepEqual([local, days, pictures], [old(), oldDays(), {}]);
 });

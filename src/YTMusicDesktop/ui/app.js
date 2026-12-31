@@ -4134,6 +4134,7 @@ function afterPlaylistGone() {
   const goneId = browseIdOf(detailItem);
   visited = visited.filter((v) => !v.item || browseIdOf(v.item) !== goneId);
   PlLink.forget(goneId.replace(/^VL/, ''));
+  Covers.forget(goneId);
   detailItem = null;
   Playlists.forget('l:' + goneId);
   switchView('library');

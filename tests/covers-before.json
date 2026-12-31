@@ -1,0 +1,474 @@
+{
+ "Plain top left false": [
+  "2240502f3658ec00df35",
+  "f63b72d285b1b06b0e82"
+ ],
+ "Plain top left true": [
+  "caee07c3d034a42ab0db",
+  "10839804d9e5d1d118fb"
+ ],
+ "Plain top center false": [
+  "a93c96af942bd8ee2601",
+  "3659ac5bcf888e1a5aac"
+ ],
+ "Plain top center true": [
+  "6f5457a22458619804ce",
+  "af1464a26a68a9434971"
+ ],
+ "Plain middle left false": [
+  "b3d39ddb86f93a03da57",
+  "8b6019749e91eaf3c630"
+ ],
+ "Plain middle left true": [
+  "1e79f3f964e544d76611",
+  "cc2ac47f2d8c65cc890a"
+ ],
+ "Plain middle center false": [
+  "f7d009337bbead1dabc3",
+  "36e547d69120da9952eb"
+ ],
+ "Plain middle center true": [
+  "98ad615509869c6c75ed",
+  "26c100c9887fdaa0c187"
+ ],
+ "Plain bottom left false": [
+  "3e33cc76869168e99ad0",
+  "e931a6a2e5a928e3ed64"
+ ],
+ "Plain bottom left true": [
+  "1e9ff1155afc5753cee5",
+  "82f1a2d3008f25d94e52"
+ ],
+ "Plain bottom center false": [
+  "4dd08700d754a2155af2",
+  "2470f09091350d3488ed"
+ ],
+ "Plain bottom center true": [
+  "a436c994f99f7fc7e742",
+  "b40f3381d2d6e156a56b"
+ ],
+ "Plain without text": [
+  "e867111914e9bdd5e996",
+  "763daf92968812328f81"
+ ],
+ "Circles top left false": [
+  "8ccd9d47adb9b2c0396c",
+  "5316e0b2add8d2ac11e9"
+ ],
+ "Circles top left true": [
+  "244909dd98b80f438d00",
+  "15e9b3aeab09c26ba337"
+ ],
+ "Circles top center false": [
+  "51f3e52f574e059f3bbe",
+  "b1e294b3f5da11b15d20"
+ ],
+ "Circles top center true": [
+  "cf7644a1f162cc0bc370",
+  "0a292ba6e6950e1390c3"
+ ],
+ "Circles middle left false": [
+  "9f5b4488a250dc338a43",
+  "e46b3bb621750357932c"
+ ],
+ "Circles middle left true": [
+  "fb0ede6660471342407e",
+  "5b949d0e30dadb047581"
+ ],
+ "Circles middle center false": [
+  "5124d79b29c483ff377c",
+  "e052ab6b086387ca7bc4"
+ ],
+ "Circles middle center true": [
+  "2b960331299009895fde",
+  "212461658b1ef5e08f10"
+ ],
+ "Circles bottom left false": [
+  "890b6ffd242b802dc2b0",
+  "0f8881e888571c6b810c"
+ ],
+ "Circles bottom left true": [
+  "743d4a1477eb81197084",
+  "8933524f15c55d573594"
+ ],
+ "Circles bottom center false": [
+  "433cb9da94a96e95be20",
+  "d496c225b22e1ed339ce"
+ ],
+ "Circles bottom center true": [
+  "5d55dd44c8bf8d662718",
+  "02d700958152bf820081"
+ ],
+ "Circles without text": [
+  "0182af2ec8706a4d572d",
+  "7859aa17d1aa4c351765"
+ ],
+ "Stripes top left false": [
+  "146e26c4d054f39ed63a",
+  "377185cf078ab16fc377"
+ ],
+ "Stripes top left true": [
+  "8b9a68a130c3e0781ee2",
+  "5e97efcdc5adfc5225ae"
+ ],
+ "Stripes top center false": [
+  "ef09c181bb1c47e2a0d7",
+  "41bd0ac0b2187dc4409f"
+ ],
+ "Stripes top center true": [
+  "7afcf7f2e6554a45c900",
+  "bce40a22026ca28532f4"
+ ],
+ "Stripes middle left false": [
+  "889127a93f74c1d103d4",
+  "88ab4146c95789c38ef5"
+ ],
+ "Stripes middle left true": [
+  "61737930d3a2166c4477",
+  "c33386903d661c7eb500"
+ ],
+ "Stripes middle center false": [
+  "a42ae0b7f17e1436e9b2",
+  "8cf658b043b2b0af6500"
+ ],
+ "Stripes middle center true": [
+  "dcc9a9f2b8c337d14113",
+  "23799bba2d1c171b6ee4"
+ ],
+ "Stripes bottom left false": [
+  "3dcdddac5956aa1ab705",
+  "87b7ab686fc610df98c5"
+ ],
+ "Stripes bottom left true": [
+  "4d823806d93143f76a7c",
+  "34abebb23cef8c0c2b5f"
+ ],
+ "Stripes bottom center false": [
+  "07707cadfda9cf8920cb",
+  "9c57bdcb7550534cbdc9"
+ ],
+ "Stripes bottom center true": [
+  "b8f78b1cdd576c7b777b",
+  "32224875ec50d1483ab9"
+ ],
+ "Stripes without text": [
+  "d93e28d0d3c161e36c68",
+  "c0e2eedd95f9c3d27aea"
+ ],
+ "Blocks top left false": [
+  "417dadb3ce6a8bf37182",
+  "8d00dbe6e17a3d00f981"
+ ],
+ "Blocks top left true": [
+  "632ecb632a490b2dfd7c",
+  "1744e9b035a6d9c40492"
+ ],
+ "Blocks top center false": [
+  "dc7fbda4c6e74bfc4a67",
+  "c36c529eeefb02278575"
+ ],
+ "Blocks top center true": [
+  "41bfbff0334856f4b7a8",
+  "5987af540273fddf567b"
+ ],
+ "Blocks middle left false": [
+  "1990f72e75865ce19757",
+  "8c692d685b9b89725bf5"
+ ],
+ "Blocks middle left true": [
+  "2045d9459f5f4daa8a91",
+  "99a1da94ad731d1cc745"
+ ],
+ "Blocks middle center false": [
+  "6019fe5018d396463641",
+  "70b8fccf07198f59c205"
+ ],
+ "Blocks middle center true": [
+  "ef3e88033da234d1056d",
+  "6ead6b63d7074a3fc032"
+ ],
+ "Blocks bottom left false": [
+  "6f7274adddf2271ff5d8",
+  "7553949ade679439a67d"
+ ],
+ "Blocks bottom left true": [
+  "606589d9ff0a18a4fef0",
+  "939e2684dd86ea654a41"
+ ],
+ "Blocks bottom center false": [
+  "de34f01b288a74771e72",
+  "6dd3964ef5b6fdd62818"
+ ],
+ "Blocks bottom center true": [
+  "eb254f05f53cc8b3832e",
+  "29882adfb7ba336580c3"
+ ],
+ "Blocks without text": [
+  "4d7d1363879224e9dc2c",
+  "1675eba66f064868dace"
+ ],
+ "Sun top left false": [
+  "915e51b2b046e8245946",
+  "ed7c32bca04db17517e8"
+ ],
+ "Sun top left true": [
+  "15d68ddff6e431c34bae",
+  "036cf8370d85696b6e3b"
+ ],
+ "Sun top center false": [
+  "f9476f2d8aa61255b986",
+  "21bb041cc7d83ce83fd3"
+ ],
+ "Sun top center true": [
+  "2376436a38de29d3c413",
+  "d4271b948b782082323a"
+ ],
+ "Sun middle left false": [
+  "50e735cec458cbac1ae4",
+  "917ceb5c95f7ea6999c9"
+ ],
+ "Sun middle left true": [
+  "eee9c53447a0b5873f8e",
+  "f003a252a0279ef95850"
+ ],
+ "Sun middle center false": [
+  "37db1c5e47f2c56a0017",
+  "31317d553d82f689af98"
+ ],
+ "Sun middle center true": [
+  "f0d4c96f8793ba7e3b5d",
+  "747595688091976e0745"
+ ],
+ "Sun bottom left false": [
+  "fbd986fcd1aeeecaaf7e",
+  "8ce43cf8705aa5ee549e"
+ ],
+ "Sun bottom left true": [
+  "c8f9ae6dbef8b7d14842",
+  "15cf6ed7784d3922067a"
+ ],
+ "Sun bottom center false": [
+  "07dff7f3314d8978b8da",
+  "d3d380cfa7bb1e856ab3"
+ ],
+ "Sun bottom center true": [
+  "eba347b18be33fc6903b",
+  "9895fa215090d2b2b402"
+ ],
+ "Sun without text": [
+  "e3b9c1f4ca77167b8166",
+  "03613c3e3e0d322c73f5"
+ ],
+ "Waves top left false": [
+  "7821107a179a55dd1293",
+  "878dc25e655d29a121d3"
+ ],
+ "Waves top left true": [
+  "b3c94e53c2b546322e64",
+  "bfe2d259ad56ffe7b8db"
+ ],
+ "Waves top center false": [
+  "17276e1107532a70460d",
+  "02df841713983050e218"
+ ],
+ "Waves top center true": [
+  "2521041ea4cd8fa3970a",
+  "8d36b5ab5cceff32db26"
+ ],
+ "Waves middle left false": [
+  "6120008b45cba33ee016",
+  "4fb1cfb1ad47b077229c"
+ ],
+ "Waves middle left true": [
+  "5922a91b833ef063bf78",
+  "37878bd65853906555e7"
+ ],
+ "Waves middle center false": [
+  "b893ad013b8e4d5d01a1",
+  "6d77374490859d0a7cab"
+ ],
+ "Waves middle center true": [
+  "27e226482c6ac9c2625c",
+  "f39285352aa9f45b9663"
+ ],
+ "Waves bottom left false": [
+  "c10abc1a1967fac99d31",
+  "c178381e1d8653b4f7d6"
+ ],
+ "Waves bottom left true": [
+  "e0a6a59bbefaef4d9566",
+  "e0d9b1f805b8442d6e1c"
+ ],
+ "Waves bottom center false": [
+  "6f4deb10b6c1b24fad80",
+  "122d85ba6e5b6de69499"
+ ],
+ "Waves bottom center true": [
+  "0dd141cdd7384777fbf8",
+  "2a82ed231f1d3850e372"
+ ],
+ "Waves without text": [
+  "6c47e90a25d67539fe5f",
+  "565e1a509724f3a928d5"
+ ],
+ "Rings top left false": [
+  "aaeb483e4a396cc683e0",
+  "cb76a7de809c8091ee13"
+ ],
+ "Rings top left true": [
+  "2b16b9d6a99073de9bc2",
+  "7fab0da0eb7d76a9f6f4"
+ ],
+ "Rings top center false": [
+  "c211228e75aa32fcb46b",
+  "06df3963af864139763e"
+ ],
+ "Rings top center true": [
+  "cc7888f8acda6bcd14cb",
+  "3e531058d9fcb032786b"
+ ],
+ "Rings middle left false": [
+  "1d0d4c38bded107b72b0",
+  "bb559a4b713e5143fce2"
+ ],
+ "Rings middle left true": [
+  "63ae23beef04560b42de",
+  "f76c84cba5685fd67edd"
+ ],
+ "Rings middle center false": [
+  "accc1b79de9c5584c276",
+  "331ef4ee63ae658dfd17"
+ ],
+ "Rings middle center true": [
+  "90483ee94f38723a73fe",
+  "23676a71419d04cfacdb"
+ ],
+ "Rings bottom left false": [
+  "a854547bee156723485f",
+  "8622f9b7306255dddb6a"
+ ],
+ "Rings bottom left true": [
+  "85525f7de44a295f6408",
+  "94d22adb8e2e1eebfc4f"
+ ],
+ "Rings bottom center false": [
+  "1d621537adb5c56c8a03",
+  "70f4450b4f411b1f391b"
+ ],
+ "Rings bottom center true": [
+  "72b998f74490fa7a102e",
+  "775e26d06a0139a19875"
+ ],
+ "Rings without text": [
+  "c7bb2903737559139fb1",
+  "dc300054f562ad92c0c4"
+ ],
+ "Split top left false": [
+  "13741ded243c0b5a02af",
+  "4db2a9a33f1cf779a94b"
+ ],
+ "Split top left true": [
+  "46abf906a5116b4ccee4",
+  "a4dbbedb98913986b086"
+ ],
+ "Split top center false": [
+  "13632b9f76cefff5e84e",
+  "a45380803f94218875d0"
+ ],
+ "Split top center true": [
+  "07300e8b43d3f5ab9db8",
+  "5a308904b95fdb002942"
+ ],
+ "Split middle left false": [
+  "4932165309504444805d",
+  "7a7f6b781b068bc6c06d"
+ ],
+ "Split middle left true": [
+  "7334beb775374edca9f7",
+  "c71e8f8e1aab4cd79883"
+ ],
+ "Split middle center false": [
+  "49a7f01e4d5ad2a1e9b4",
+  "fbee672aaa4d2271c962"
+ ],
+ "Split middle center true": [
+  "e6ebc2626e24e3af6953",
+  "2b3627b017e2c7054b7c"
+ ],
+ "Split bottom left false": [
+  "c83af4acfef89a08291e",
+  "0705dee15870cef991df"
+ ],
+ "Split bottom left true": [
+  "3f636b84ceb95c2d620f",
+  "0f5031a97f31bdb3649a"
+ ],
+ "Split bottom center false": [
+  "caf309bfea0200eae751",
+  "961fe871ac476201040e"
+ ],
+ "Split bottom center true": [
+  "be9ccddf61dfc49d0db4",
+  "8af8dc6ef46ed0d986af"
+ ],
+ "Split without text": [
+  "eddbea9b0d2b978f592a",
+  "8b267c7b8563dcd5400c"
+ ],
+ "Unbounded 25": [
+  "186720815be9c263dea1",
+  "8a1931e7a3e912978c99"
+ ],
+ "Unbounded 130": [
+  "e23eb86bab8146c293dd",
+  "8ae18c630c7c2440d8cd"
+ ],
+ "Playfair Display 25": [
+  "d1fc982e4de8cf5b206a",
+  "ab52ab083de06003f30a"
+ ],
+ "Playfair Display 130": [
+  "f559c7b03309fc3470bc",
+  "726ffe53a637ddef0129"
+ ],
+ "Oswald 25": [
+  "f112a6810c410ee1d1a0",
+  "4afeb91dbeaa1014c498"
+ ],
+ "Oswald 130": [
+  "0e0aabfffe25ec20f05f",
+  "adb0b3c9afa7037d6387"
+ ],
+ "Caveat 25": [
+  "f2fe31eeb3df7c781534",
+  "0009db6d58492f175749"
+ ],
+ "Caveat 130": [
+  "769e28e2d196c9828de7",
+  "fe0cfc464a67d3f5d8b2"
+ ],
+ "telnes Script 25": [
+  "7ca138008d446e632bb5",
+  "9c077a4ab7a8a7404001"
+ ],
+ "telnes Script 130": [
+  "e6880c4aba51da4b75b5",
+  "5bb512b2e5b599666196"
+ ],
+ "Gone 25": [
+  "2d33e7f00b0128d68c84",
+  "75d8978d20c8f1223d77"
+ ],
+ "Gone 130": [
+  "e5a1ae677693c385386b",
+  "89969821fda45a231c60"
+ ],
+ "before outlines": [
+  "48e21a9c77f68946441b",
+  "050b2c97d2e2e28ff164"
+ ],
+ "a very long word": [
+  "3808d327a9997dfacadc",
+  "8902866baff56eaad2db"
+ ]
+}

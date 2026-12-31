@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="wrapped.css">
 <link rel="stylesheet" href="welcome.css">
 <link rel="stylesheet" href="backup.css">
+<link rel="stylesheet" href="covereditor.css">
 <link rel="stylesheet" href="big.css">
 <link rel="stylesheet" href="motion.css">
 </head>
@@ -1121,31 +1122,140 @@
   </div>
 </dialog>
 
-<dialog id="coverEditor" class="editor" aria-labelledby="coverHead">
+<dialog id="coverEditor" class="editor covered" aria-labelledby="coverHead">
   <h2 class="sec first" id="coverHead">Playlist cover</h2>
   <p id="coverNote" class="t2 wrap editnote" data-tr>Saved in this app on this PC. Your playlist on YouTube doesn't change.</p>
   <div class="editgrid">
-    <canvas id="coverPreview" class="coverpreview" width="680" height="680" role="img" aria-label="Cover preview"></canvas>
-    <div class="editside">
-      <p class="lab">Shapes</p>
-      <div class="stylegrid" id="coverStyles"></div>
-      <button class="btn small" id="coverShuffle" type="button">New arrangement</button>
-      <p class="lab">Background</p>
-      <div class="swatches" id="coverBg"></div>
-      <p class="lab">Shape colour</p>
-      <div class="swatches" id="coverFg"></div>
-      <label class="lab" for="coverText">Text</label>
-      <input id="coverText" class="text wide" type="text" maxlength="80" autocomplete="off">
-      <div class="editrow">
-        <div><label class="lab" for="coverFont">Font</label><select id="coverFont" class="text"></select></div>
-        <div><label class="lab" for="coverPos">Position</label><select id="coverPos" class="text"><option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option></select></div>
-        <div><label class="lab" for="coverAlign">Align</label><select id="coverAlign" class="text"><option value="left">Left</option><option value="center">Centre</option></select></div>
+    <div class="covside">
+      <canvas id="coverPreview" class="coverpreview" width="680" height="680" role="img" aria-label="Cover preview"></canvas>
+      <div class="covtools">
+        <button class="btn small" id="coverUndo" type="button" title="Undo (Ctrl+Z)">Undo</button>
+        <button class="btn small" id="coverRedo" type="button" title="Redo (Ctrl+Y)">Redo</button>
+        <button class="btn small" id="coverSurprise" type="button" title="Other colours, shapes and letters. Your words and your picture stay.">Surprise me</button>
+        <p class="covhint" id="coverHint">Drag things on the cover to move them.</p>
       </div>
-      <label class="lab" for="coverSize">Text size</label>
-      <input id="coverSize" class="wide" type="range" min="25" max="130" step="5">
-      <p class="lab">Text colour</p>
-      <div class="swatches" id="coverTxt"></div>
-      <label class="check"><input id="coverOutline" type="checkbox"> Outline, like the telnes logo</label>
+    </div>
+    <div class="editside">
+      <div class="tabs" id="coverTabs" role="tablist" aria-label="What to change">
+        <button class="tab" type="button" role="tab" id="covTabLooks" aria-controls="covLooks" data-covtab="looks">Looks</button>
+        <button class="tab" type="button" role="tab" id="covTabBackground" aria-controls="covBackground" data-covtab="background">Background</button>
+        <button class="tab" type="button" role="tab" id="covTabShapes" aria-controls="covShapes" data-covtab="shapes">Shapes</button>
+        <button class="tab" type="button" role="tab" id="covTabText" aria-controls="covText" data-covtab="text">Text</button>
+        <button class="tab" type="button" role="tab" id="covTabIcon" aria-controls="covIcon" data-covtab="icon">Icon</button>
+      </div>
+      <div class="covpanel" id="covLooks" role="tabpanel" aria-labelledby="covTabLooks" data-covpanel="looks">
+        <div class="stylegrid large" id="coverLooks"></div>
+        <div id="coverOthersBox">
+          <p class="lab">From your other covers</p>
+          <div class="stylegrid large" id="coverOthers"></div>
+        </div>
+      </div>
+      <div class="covpanel" id="covBackground" role="tabpanel" aria-labelledby="covTabBackground" data-covpanel="background" hidden>
+        <div class="chips" role="radiogroup" aria-label="Background" data-pick="fill">
+          <button class="chip" type="button" role="radio" data-v="flat">One colour</button>
+          <button class="chip" type="button" role="radio" data-v="line">Gradient</button>
+          <button class="chip" type="button" role="radio" data-v="round">Glow</button>
+          <button class="chip" type="button" role="radio" data-v="pic">Picture</button>
+        </div>
+        <div data-when="fill:pic">
+          <button class="btn small" id="coverPicChoose" type="button">Choose a picture…</button>
+          <input id="coverPicFile" type="file" accept="image/*" hidden>
+          <p class="covnote">Or paste one, or drop it here. It stays on this PC.</p>
+          <p class="covnote" id="coverPicNote" role="status"></p>
+          <div id="coverSongsBox">
+            <p class="lab">Covers of its songs</p>
+            <div class="chips" id="coverSongPics" role="group" aria-label="Covers of its songs"></div>
+          </div>
+          <div class="covslides" data-when="pic">
+            <label class="covslide"><span>Zoom</span><input type="range" data-cover="zoom" min="100" max="400" step="5"></label>
+            <label class="covslide"><span>Darker</span><input type="range" data-cover="dim" min="0" max="90" step="5"></label>
+            <label class="covslide"><span>Blur</span><input type="range" data-cover="blur" min="0" max="100" step="5"></label>
+          </div>
+          <div data-when="pic">
+            <p class="lab">Colours of the picture</p>
+            <div class="chips" role="radiogroup" aria-label="Colours of the picture" data-pick="tone">
+              <button class="chip" type="button" role="radio" data-v="">Its own</button>
+              <button class="chip" type="button" role="radio" data-v="grey">Black and white</button>
+              <button class="chip" type="button" role="radio" data-v="duo">Two colours</button>
+            </div>
+          </div>
+          <div data-when="tone:duo">
+            <p class="lab">Dark parts</p><div class="swatches" role="group" aria-label="Dark parts" data-colour="bg"></div>
+            <p class="lab">Light parts</p><div class="swatches" role="group" aria-label="Light parts" data-colour="fg"></div>
+          </div>
+        </div>
+        <div data-when="fill:flat"><p class="lab">Colour</p><div class="swatches" role="group" aria-label="Background" data-colour="bg"></div></div>
+        <div data-when="fill:line,round">
+          <p class="lab">First colour</p><div class="swatches" role="group" aria-label="First colour" data-colour="bg"></div>
+          <p class="lab">Second colour</p><div class="swatches" role="group" aria-label="Second colour" data-colour="bg2"></div>
+        </div>
+        <details class="covmore"><summary>More options</summary>
+          <div class="covslides">
+            <label class="covslide" data-when="fill:line"><span>Direction</span><input type="range" data-cover="angle" min="0" max="360" step="5"></label>
+            <label class="covslide" data-when="fill:pic"><span>Left to right</span><input type="range" data-cover="picX" min="0" max="100" step="any"></label>
+            <label class="covslide" data-when="fill:pic"><span>Up and down</span><input type="range" data-cover="picY" min="0" max="100" step="any"></label>
+            <label class="covslide"><span>Grain</span><input type="range" data-cover="grain" min="0" max="400" step="20"></label>
+          </div>
+        </details>
+      </div>
+      <div class="covpanel" id="covShapes" role="tabpanel" aria-labelledby="covTabShapes" data-covpanel="shapes" hidden>
+        <div class="stylegrid" id="coverStyles" role="radiogroup" aria-label="Shapes"></div>
+        <button class="btn small" id="coverShuffle" type="button">New arrangement</button>
+        <p class="lab">Shape colour</p>
+        <div class="swatches" role="group" aria-label="Shape colour" data-colour="fg"></div>
+        <details class="covmore"><summary>More options</summary>
+          <div class="covslides">
+            <label class="covslide"><span>Size</span><input type="range" data-cover="shapeSize" min="30" max="250" step="10"></label>
+            <label class="covslide"><span>Amount</span><input type="range" data-cover="amount" min="20" max="250" step="10"></label>
+            <label class="covslide"><span>Turn</span><input type="range" data-cover="turn" min="0" max="360" step="5"></label>
+            <label class="covslide"><span>Strength</span><input type="range" data-cover="strength" min="10" max="100" step="5"></label>
+          </div>
+        </details>
+      </div>
+      <div class="covpanel" id="covText" role="tabpanel" aria-labelledby="covTabText" data-covpanel="text" hidden>
+        <label class="lab" for="coverText">Text</label>
+        <input id="coverText" class="text wide" type="text" maxlength="80" autocomplete="off" data-cover="text">
+        <label class="lab" for="coverLine2">Second line, smaller</label>
+        <input id="coverLine2" class="text wide" type="text" maxlength="60" autocomplete="off" data-cover="line2">
+        <div class="editrow">
+          <div><label class="lab" for="coverFont">Font</label><select id="coverFont" class="text" data-cover="font"></select></div>
+          <div><label class="lab" for="coverPos">Position</label><select id="coverPos" class="text" data-cover="pos"><option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option><option value="free">Anywhere</option></select></div>
+          <div><label class="lab" for="coverAlign">Align</label><select id="coverAlign" class="text" data-cover="align"><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select></div>
+        </div>
+        <div class="covslides">
+          <label class="covslide"><span>Text size</span><input type="range" data-cover="size" min="25" max="200" step="5"></label>
+          <label class="covslide" data-when="pos:free"><span>Left to right</span><input type="range" data-cover="x" min="0" max="100" step="any"></label>
+          <label class="covslide" data-when="pos:free"><span>Up and down</span><input type="range" data-cover="y" min="0" max="100" step="any"></label>
+        </div>
+        <p class="lab">Text colour</p>
+        <div class="swatches" role="group" aria-label="Text colour" data-colour="txt"></div>
+        <details class="covmore"><summary>More options</summary>
+          <div class="covchecks">
+            <label class="check"><input type="checkbox" data-cover="caps"> Capital letters</label>
+            <label class="check"><input type="checkbox" data-cover="shadow"> Shadow</label>
+            <label class="check"><input type="checkbox" data-cover="outline"> Outline, like the telnes logo</label>
+          </div>
+          <div class="covslides">
+            <label class="covslide"><span>Space between letters</span><input type="range" data-cover="spacing" min="-10" max="50" step="1"></label>
+            <label class="covslide"><span>Space between lines</span><input type="range" data-cover="leading" min="80" max="180" step="1"></label>
+            <label class="covslide"><span>Tilt</span><input type="range" data-cover="tilt" min="-45" max="45" step="1"></label>
+            <label class="covslide" data-when="line2"><span>Second line’s size</span><input type="range" data-cover="size2" min="20" max="100" step="5"></label>
+          </div>
+        </details>
+      </div>
+      <div class="covpanel" id="covIcon" role="tabpanel" aria-labelledby="covTabIcon" data-covpanel="icon" hidden>
+        <div class="covicons" id="coverIcons" role="radiogroup" aria-label="Icon"></div>
+        <label class="lab" for="coverIconOwn">Another emoji (press Windows and the full stop)</label>
+        <input id="coverIconOwn" class="text" type="text" maxlength="20" autocomplete="off">
+        <div data-when="icon">
+          <div class="covslides">
+            <label class="covslide"><span>Icon size</span><input type="range" data-cover="iconSize" min="8" max="100" step="2"></label>
+            <label class="covslide"><span>Left to right</span><input type="range" data-cover="iconX" min="0" max="100" step="any"></label>
+            <label class="covslide"><span>Up and down</span><input type="range" data-cover="iconY" min="0" max="100" step="any"></label>
+          </div>
+          <div id="coverIconCol"><p class="lab">Icon colour</p><div class="swatches" role="group" aria-label="Icon colour" data-colour="iconCol"></div></div>
+        </div>
+      </div>
     </div>
   </div>
   <div class="editbtns">
@@ -1163,8 +1273,12 @@
 <script src="lang-hr-lyrics.js"></script>
 <script src="lang-hr-backup.js"></script>
 <script src="lang-hr-common.js"></script>
+<script src="lang-hr-covers.js"></script>
 <script src="motion.js"></script>
+<script src="coverdraw.js"></script>
+<script src="coverpics.js"></script>
 <script src="covers.js"></script>
+<script src="covereditor.js"></script>
 <script src="savedcovers.js"></script>
 <script src="seekbar.js"></script>
 <script src="motioncovers.js"></script>

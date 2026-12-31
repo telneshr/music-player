@@ -1,10 +1,11 @@
-// Tests for covers made in telnes for Spotify playlists (ui/covers.js, with setItemCover and spListEntry in ui/app.js).
+// Tests for covers made in telnes for Spotify playlists (ui/covers.js and covereditor.js, with setItemCover and spListEntry in ui/app.js).
 // The real editor on made-up elements; nothing reaches Spotify.   Run: node --test tests/*.cjs
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { covers } = require('./cover-page.cjs');
 
 const ui = path.join(__dirname, '../src/YTMusicDesktop/ui');
 const read = (f) => fs.readFileSync(path.join(ui, f), 'utf8').replace(/\r\n/g, '\n');
@@ -14,29 +15,14 @@ const ROAD = 'VL' + 'r'.repeat(20), ART = 'https://i.scdn.co/image/road'; // (an
 const rest = () => new Promise((r) => setImmediate(r));
 
 function telnes(saved = {}) {
-  const els = {}, imgs = [], opened = [];
-  const pen = new Proxy({}, { get: (_, k) => (k === 'measureText' ? () => ({ width: 10 }) : () => ({ addColorStop() {} })), set: () => true });
-  const element = (tag) => {
-    const x = {
-      tag, dataset: {}, style: {}, listeners: {}, hidden: false, open: false, width: 0, height: 0,
-      append() {}, replaceChildren() {}, setAttribute() {}, classList: { toggle() {} }, addEventListener(n, f) { x.listeners[n] = f; }, click() { return x.listeners.click(); },
-      showModal() { x.open = true; }, close() { x.open = false; }, getContext: () => pen, toDataURL: () => 'data:image/png,made' + (++drawn),
-    };
-    return x;
-  };
-  let drawn = 0;
-  const $ = (id) => (els[id] = els[id] || element());
-  const context = vm.createContext({
-    $, console, SpPage: { open: (p) => opened.push(p.id) }, songsText: (n) => n + ' songs', safeArt: (a) => a || '', isSpotifyDj: () => false, isArtistItem: () => false, NO_COVER: 'none',
+  const opened = [], page = covers(saved, {
+    SpPage: { open: (p) => opened.push(p.id), songsOf: () => null }, songsText: (n) => n + ' songs', isSpotifyDj: () => false, isArtistItem: () => false, NO_COVER: 'none',
     setCover: (img, url) => { img.src = url; }, bareCover: (img, mark) => { img.src = 'bare ' + mark; }, SpotifyCovers: { free: false },
-    all: () => imgs.filter((i) => i.dataset.coverId), localStorage: { getItem: (k) => saved[k] ?? null, setItem: (k, v) => { saved[k] = v; } },
-    document: { getElementById: $, createElement: element, fonts: { load: async () => [] }, querySelectorAll: () => imgs.filter((i) => i.dataset.coverId) },
+    all: () => page.imgs.filter((i) => i.dataset.coverId),
   });
-  vm.runInContext(read('covers.js') + ';globalThis.Covers = Covers;', context);
   vm.runInContext(cut('const browseIdOf =', '// One of Google\'s Material') + cut('const bareMark =', '// What an icon-only') + cut('const spListItem =', 'const spSongEntry')
-    + ';Object.assign(globalThis, { setItemCover, spListEntry, spListItem, coverIdOf, bareMark });', context);
-  const img = () => { const i = { dataset: {}, src: '' }; imgs.push(i); return i; };
-  return { ...context, $, saved, opened, img };
+    + ';Object.assign(globalThis, { setItemCover, spListEntry, spListItem, coverIdOf, bareMark });', page.context);
+  return { ...page.context, $: page.$, saved, opened, img: page.img };
 }
 
 test('a Spotify playlist gets a cover made here, and Spotify\'s own back', async () => {

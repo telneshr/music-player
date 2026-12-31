@@ -713,7 +713,7 @@ const PlLink = (() => {
   const askDelete = (l, count) => askConfirm({
     title: `Delete “${l.yt.name}”?`, text: `The new YouTube Music playlist goes, with the ${count === 1 ? 'song' : count + ' songs'} in it. The Spotify playlist stays as it is.`, yes: 'Delete',
     run: () => (allowed(l) ? act({ kind: 'deletePlaylist', playlistId: l.yt.id }) : { ok: false, error: whyText('test') }),
-    done: () => { forget(l.yt.id); freshPlaylist(); dlg().close(); toast('Playlist deleted'); },
+    done: () => { forget(l.yt.id); Covers.forget(l.yt.id); freshPlaylist(); dlg().close(); toast('Playlist deleted'); },
   });
 
   // A playlist of the person's was just made: the bar and the Playlists page show it.

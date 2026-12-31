@@ -7,7 +7,7 @@ telnes plays YouTube Music itself: the real music.youtube.com page runs hidden i
 ## What it does
 
 - **Lyrics in time with the song.** Lines scroll with the music and the sung words fill in as they're sung. Lyrics come from LRCLIB, Unison, the Better Lyrics API and lrc.red (you can choose between them with "Search again"), and telnes picks the upload that fits the version playing (album cut, radio edit, music video). Songs with real word-by-word timing get a "Word Synced" badge. A full-screen view puts the lyrics and the visualizer together.
-- **Your library.** Home, search, playlists, liked songs, albums, artists and history, all from your YouTube Music account. Playlists can get covers drawn by telnes.
+- **Your library.** Home, search, playlists, liked songs, albums, artists and history, all from your YouTube Music account. Playlists can get covers made in telnes: from ready-made looks, colours, shapes, text and icons, or from a picture of your own or the songs' covers.
 - **Downloads.** YouTube Music Premium's own downloads, kept inside the app, so songs play without internet for up to 30 days at a time.
 - **Listening stats.** Time listened, top songs and top artists for 7 days, 30 days or all time. They stay on this PC.
 - **Sound and visuals.** A 10-band equalizer with presets, several visualizer styles, small bars beside the song playing, and themes with an accent colour that can follow the song's cover.

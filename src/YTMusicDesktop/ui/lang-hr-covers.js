@@ -1,0 +1,92 @@
+// Croatian for telnes: the editor for playlist covers (covereditor.js, #coverEditor in index.html). Its older words are in lang-hr-app.js. See i18n.js.
+(() => {
+  const L = (window.TELNES_LANG = window.TELNES_LANG || {});
+  const hr = (L.hr = L.hr || { exact: {}, patterns: [] });
+
+  Object.assign(hr.exact, {
+    // beside the cover
+    'Redo': 'Ponovi',
+    'Undo (Ctrl+Z)': 'Poništi (Ctrl+Z)',
+    'Redo (Ctrl+Y)': 'Ponovi (Ctrl+Y)',
+    'Surprise me': 'Iznenadi me',
+    'Other colours, shapes and letters. Your words and your picture stay.': 'Druge boje, oblici i slova. Tvoj tekst i tvoja slika ostaju.',
+    'Drag things on the cover to move them.': 'Povuci tekst, sliku ili ikonu na naslovnici da ih pomakneš.',
+    // looks
+    'What to change': 'Što mijenjaš',
+    'Looks': 'Izgledi',
+    'From your other covers': 'S tvojih drugih naslovnica',
+    'Cover without text': 'Naslovnica bez teksta',
+    'Classic': 'Klasično',
+    'Sunset': 'Zalazak sunca',
+    'Night': 'Noć',
+    'Newsprint': 'Novine',
+    'Record': 'Ploča',
+    'Poster': 'Plakat',
+    'Neon': 'Neon',
+    'Mountains': 'Planine',
+    'Retro': 'Retro',
+    'Sea': 'More',
+    'Handwritten': 'Rukopis',
+    // background
+    'One colour': 'Jedna boja',
+    'Gradient': 'Prijelaz boja',
+    'Glow': 'Sjaj',
+    'Picture': 'Slika',
+    'Choose a picture…': 'Odaberi sliku…',
+    'Or paste one, or drop it here. It stays on this PC.': 'Možeš je i zalijepiti ili dovući ovamo. Ostaje na ovom računalu.',
+    'Reading the picture…': 'Učitavam sliku…',
+    'This picture can’t be read. Try a JPG or PNG.': 'Ova se slika ne može pročitati. Pokušaj s JPG ili PNG slikom.',
+    'Covers of its songs': 'Omoti pjesama s playliste',
+    'The cover of 1 song': 'Omot 1 pjesme',
+    'Press again for other songs': 'Pritisni ponovno za druge pjesme',
+    'The songs’ covers couldn’t be loaded. Check the internet connection and try again.': 'Omoti pjesama nisu se učitali. Provjeri internetsku vezu i pokušaj ponovno.',
+    'Zoom': 'Povećanje',
+    'Darker': 'Tamnije',
+    'Blur': 'Zamućenje',
+    'Colours of the picture': 'Boje slike',
+    'Its own': 'Njezine',
+    'Black and white': 'Crno-bijelo',
+    'Two colours': 'Dvije boje',
+    'Dark parts': 'Tamni dijelovi',
+    'Light parts': 'Svijetli dijelovi',
+    'Colour': 'Boja',
+    'First colour': 'Prva boja',
+    'Second colour': 'Druga boja',
+    'More options': 'Više mogućnosti',
+    'Direction': 'Smjer',
+    'Left to right': 'Lijevo-desno',
+    'Up and down': 'Gore-dolje',
+    'Grain': 'Zrnatost',
+    // shapes
+    'Halftone': 'Točkice',
+    'Rays': 'Zrake',
+    'Zigzag': 'Cik-cak',
+    'Hills': 'Brda',
+    'Arches': 'Lukovi',
+    'Stars': 'Zvijezde',
+    'Amount': 'Količina',
+    'Turn': 'Zakret',
+    'Strength': 'Jačina',
+    // text
+    'Second line, smaller': 'Drugi redak, manji',
+    'Second line’s size': 'Veličina drugog retka',
+    'Anywhere': 'Bilo gdje',
+    'Capital letters': 'Velika slova',
+    'Shadow': 'Sjena',
+    'Space between letters': 'Razmak među slovima',
+    'Space between lines': 'Razmak među redcima',
+    'Tilt': 'Nagib',
+    // icon
+    'Icon': 'Ikona',
+    'None': 'Bez',
+    'Another emoji (press Windows and the full stop)': 'Drugi emoji (pritisni Windows i točku)',
+    'Icon size': 'Veličina ikone',
+    'Icon colour': 'Boja ikone',
+    // saving
+    'The cover couldn’t be saved: telnes has no room left for it.': 'Naslovnica nije spremljena: telnes više nema mjesta za nju.',
+    'The picture couldn’t be saved. The disk may be full.': 'Slika nije spremljena. Disk je možda pun.',
+  });
+  hr.patterns.push(
+    [/^The covers of (\d+) songs$/, (m, n) => 'Omoti ' + n + (n === '4' ? ' pjesme' : ' pjesama')],
+  );
+})();
