@@ -277,7 +277,7 @@ export function joinedRecord(a: JoinSide, b: JoinSide, j: Joined, song: { title:
   return {
     id: 'joined:' + a.key + '+' + b.key, trackName: song.title, artistName: song.artist, duration: song.duration || a.r.duration || b.r.duration, instrumental: false,
     syncedLyrics: null, plainLyrics: null, lyricsfile: toLyricsfile(lines), hasWordSync: lines.some((l) => l.words && l.words.length),
-    ...(Object.keys(sentTrs).length ? { sentTrs } : {}),
+    ...(Object.keys(sentTrs).length ? { sentTrs } : {}), ...(a.r.sentReads || b.r.sentReads ? { sentReads: { ...b.r.sentReads, ...a.r.sentReads } } : {}),
     joined: { at: Math.round(j.at * 100) / 100, cut: j.cut, a: a.key, b: b.key, parts: [partOf(a, j.a, j.shiftA), partOf(b, j.b, j.shiftB)], more },
   };
 }

@@ -5,8 +5,9 @@
    lyrics show: the credit line links to the song's page there. A song is found with one search by
    name and artist, the hit of the same length is taken, and its TTML file read: two requests. */
 import { norm } from './text.ts';
+import { isEastern } from './readings.ts';
 import { extraGuest, scoreResult } from './match.ts';
-import { lengthKnown, markGuest, nameToAsk, parseTTML, timingOf, toLyricsfile, translationsInTTML } from './unison.ts';
+import { lengthKnown, markGuest, nameToAsk, parseTTML, timingOf, toLyricsfile, translationsInTTML, readingsInTTML } from './unison.ts';
 import type { FetchLike } from './lrclib.ts';
 import type { Store } from './cache.ts';
 import type { LrcRecord, Media, UnisonCredit } from './types.ts';
@@ -49,7 +50,7 @@ export function pickHit(hits: Hit[], media: Pick<Media, 'title' | 'artist'>, dur
 export function lrcRedRecordOf(ttml: string, hit: { isrc: string; title?: unknown; artist?: unknown; album?: unknown; duration?: unknown }): LrcRecord | null {
   const lines = parseTTML(ttml);
   if (!lines.some((l) => l.text)) return null;
-  const timing = timingOf(lines), sentTrs = translationsInTTML(ttml, lines);
+  const timing = timingOf(lines), sentTrs = translationsInTTML(ttml, lines), sentReads = readingsInTTML(ttml, lines);
   const credit: UnisonCredit = { id: 0, video: '', name: '', key: '', confidence: 'high', timing, api: true, lrcred: hit.isrc };
   const len = Number(hit.duration);
   return {
@@ -59,7 +60,7 @@ export function lrcRedRecordOf(ttml: string, hit: { isrc: string; title?: unknow
     albumName: typeof hit.album === 'string' ? hit.album : undefined,
     duration: len > 0 ? Math.round(len * 100) / 100 : undefined, instrumental: false,
     syncedLyrics: null, plainLyrics: null, lyricsfile: toLyricsfile(lines), hasWordSync: timing !== 'line', unison: credit,
-    ...(sentTrs ? { sentTrs } : {}),
+    ...(sentTrs ? { sentTrs } : {}), ...(sentReads ? { sentReads } : {}),
   };
 }
 
@@ -71,8 +72,8 @@ export interface LrcRedOptions {
   durationWaitMs?: number;
 }
 // (v: set since another version with a guest isn't taken first: one saved before is looked for again.)
-// (tr: saved since its translations are read too, 2026-12-28.)
-interface Saved { at: number; r: LrcRecord | null; v?: number; tr?: boolean }
+// (tr: saved since its translations are read too, 2026-12-28; rd: and its readings in Latin letters, 2026-12-31.)
+interface Saved { at: number; r: LrcRecord | null; v?: number; tr?: boolean; rd?: boolean }
 const LOOK_VERSION = 1;
 
 export class LrcRed {
@@ -123,7 +124,7 @@ export class LrcRed {
         r = typeof ttml === 'string' ? lrcRedRecordOf(ttml, hit as Hit & { isrc: string }) : null;
       }
       if (signal.aborted) return saved ? saved.r : null;
-      this.store.set(key, { at: this.now(), r, v: LOOK_VERSION, tr: true } satisfies Saved);
+      this.store.set(key, { at: this.now(), r, v: LOOK_VERSION, tr: true, rd: true } satisfies Saved);
       return r;
     } catch {
       return saved ? saved.r : null;
@@ -145,7 +146,22 @@ export class LrcRed {
       return sentTrs || null;
     } catch { return null; }
   }
-  /** The same, as far as they're saved. */
+  /** The readings in Latin letters sent with this song's lyrics. For Chinese, Japanese and Korean lyrics saved before
+   *  those were read it's asked once more, and only the readings are taken, as with the translations. */
+  async readings(media: Media, signal: AbortSignal): Promise<LrcRecord['sentReads'] | null> {
+    const key = this.keyOf(media), saved = this.store.get<Saved>(key), isrc = saved?.r?.unison?.lrcred;
+    if (!saved || !saved.r) return null;
+    if (saved.rd || saved.r.sentReads || !isIsrc(isrc) || !isEastern(saved.r.lyricsfile)) return saved.r.sentReads || null;
+    if (this.now() < this.pauseUntil) return null;
+    try {
+      const ttml = await this.ask(`/s/${isrc}.ttml`, signal, 'text');
+      if (signal.aborted) return null;
+      const sentReads = (typeof ttml === 'string' && lrcRedRecordOf(ttml, { isrc })?.sentReads) || undefined, now = this.store.get<Saved>(key) || saved;
+      this.store.set(key, { ...now, r: { ...saved.r, ...now.r, ...(sentReads ? { sentReads } : {}) }, rd: true } satisfies Saved);
+      return sentReads || null;
+    } catch { return null; }
+  }
+  /** The translations again, as far as they're saved. */
   savedTranslations(media: Media): LrcRecord['sentTrs'] | null { return this.store.get<Saved>(this.keyOf(media))?.r?.sentTrs || null; }
 
   // The answer, or null when lrc.red hasn't got it. Throws when it couldn't be asked.

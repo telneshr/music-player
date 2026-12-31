@@ -236,7 +236,7 @@ const SpotifyCovers = {
 };
 
 // (aiFirst: 1.2.0 kept only whether Mistral goes first.)
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), homeCovers: stored('homeCovers', 'next'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), animations: stored('animations', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), syllables: stored('syllables', true), aiFirst: stored('aiFirst', stored('mistralFirst', false) === true ? 'mistral' : 'gemini'), checkStyle: stored('checkStyle', 'tile'), devMode: false };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), homeCovers: stored('homeCovers', 'next'), latinLetters: stored('latinLetters', false), latinLook: stored('latinLook', 'auto'), latinOff: stored('latinOff', []), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), animations: stored('animations', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), syllables: stored('syllables', true), aiFirst: stored('aiFirst', stored('mistralFirst', false) === true ? 'mistral' : 'gemini'), checkStyle: stored('checkStyle', 'tile'), devMode: false };
 let telnesDeKeySet = false; // (whether telnes.de's write key is saved: it stays with the app too)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '';
@@ -376,8 +376,7 @@ function setUpLyricsView() {
   lyricsTrack = null;
   const api = lyricsApi();
   if (api) {
-    api.setGeminiKey(geminiKey);
-    giveChatKeys(api);
+    giveKeys(api);
     applyLyricsOptions();
     api.view.onSeek = (seconds) => {
       state.pos = seconds; state.at = performance.now();
@@ -396,6 +395,7 @@ function setUpLyricsView() {
       store('latinLetters', on);
       applyQueue(queueNow);
     };
+    api.view.onLatinNames = () => { if (settings.latinLetters) applyQueue(queueNow); };
     // Only the song's name goes to Genius, and only when the button is pressed.
     api.view.onGenius = (title, artist) => send('openGenius', 0, [artist, title].filter(Boolean).join(' '));
     // Unison's own pages, and only when one of its links is pressed.
@@ -408,6 +408,7 @@ function setUpLyricsView() {
     LyricsFollow.setUp(doc, api);
     wireDev(api);
     wireAi(api);
+    wireLatin(api);
     // Timing words by hand plays a few seconds at a time, and pauses to step through them. The player only
     // toggles, and says what it's doing a moment later: what was asked last counts until then.
     let askedPlaying = false, askedAt = -Infinity;
@@ -450,6 +451,40 @@ function wireDev(api) {
 // (aiHears: the characters Omnilingual hears beside Latin letters, as the app says. MMS hears none.)
 let aiHears = '';
 function wireAiHears(api) { if (api && api.engine.setAiHears) api.engine.setAiHears(settings.aiModel === 'omni' ? aiHears : ''); }
+// What the Latin letters need from the app: simplified forms of Chinese characters, and the offline dictionary for
+// Japanese, once it's downloaded in Settings. (Its answers come back by number.)
+let latinPairs = '', jaDict = { state: 'none', part: 0, size: 0, why: null }, jaAsked = 0, latinWiredTo = null, pairsWired = '', jaWired = false;
+const jaWaiting = new Map();
+const readJapanese = (lines) => new Promise((done) => {
+  const ask = ++jaAsked;
+  jaWaiting.set(ask, done);
+  setTimeout(() => { if (jaWaiting.delete(ask)) done(null); }, 20000);
+  send('jaRead', 0, JSON.stringify({ ask, lines }));
+});
+function wireLatin(api) {
+  if (!api || !api.engine.useJapaneseDictionary) return;
+  // (Only what changed: each redraws the lyrics, and the dictionary's download says how far it is many times.)
+  if (api !== latinWiredTo) { latinWiredTo = api; pairsWired = ''; jaWired = false; }
+  if (latinPairs !== pairsWired) { pairsWired = latinPairs; api.engine.setSimplified(latinPairs); }
+  const have = jaDict.state === 'have';
+  if (have !== jaWired) { jaWired = have; api.engine.useJapaneseDictionary(have ? readJapanese : null); }
+}
+const JA_DICT_SAYS = {
+  net: 'The download didn’t finish. Check your internet connection, then try again.',
+  odd: 'The file wasn’t the one telnes expects, so it was deleted and nothing was installed. Try again later.',
+  disk: 'It couldn’t be saved. Check that this PC has room for it, then try again.',
+  damaged: 'The dictionary’s files were damaged, so it was removed. Download it again.',
+  kept: 'Windows wouldn’t let telnes delete it. Try again in a moment.',
+};
+function showJaDict() {
+  const { state: now, part, size, why } = jaDict;
+  $('jaDictDesc').textContent = now === 'getting' ? `Downloading… ${part} %`
+    : JA_DICT_SAYS[why] || (now === 'have' ? 'Downloaded. Kanji are read in Latin letters without internet too.'
+      : `Optional. Reads kanji in Latin letters without internet or an AI key. With a key, the AI goes first: it knows the songs, but gets sent the lyrics (see AI). A download of ${Math.round(size / 1e6)} MB.`);
+  $('jaDictBtn').textContent = now === 'getting' ? 'Cancel' : now === 'have' ? 'Remove' : 'Download';
+  $('jaDictBtn').disabled = false;
+}
+$('jaDictBtn').addEventListener('click', () => send(jaDict.state === 'none' ? 'jaDictGet' : 'jaDictRemove'));
 function wireAi(api) {
   const on = settings.aiDev;
   wireAiHears(api);
@@ -713,7 +748,7 @@ function tellUpcomingSong() {
 // looked up, and Windows and Discord are told, with the original names.
 function latinName(text) {
   const api = lyricsApi();
-  return api ? api.engine.shown(text) : String(text || '');
+  return api ? api.engine.shownName(text) : String(text || '');
 }
 const artistName = (text) => latinName(ArtistNames.line(ArtistNames.once(text))); // (each artist named once: names.js)
 const songName = (title, artist) => latinName(ArtistNames.song(title, artist)); // (without "feat." for someone in the line of artists)
@@ -4212,9 +4247,32 @@ $('keyRemove').addEventListener('click', () => send('setKey', 0, ''));
 const CHAT_AIS = { mistral: ['Mistral', 'setMistralKey'], deepseek: ['DeepSeek', 'setDeepseekKey'] };
 function giveChatKeys(api) {
   if (!api || !api.setAiFirst) return;
-  for (const [id, [, set]] of Object.entries(CHAT_AIS)) api[set](chatKeys[id]);
+  for (const [id, [, set]] of Object.entries(CHAT_AIS)) api[set](aiNoteSeen ? chatKeys[id] : '');
   api.setAiFirst(settings.aiFirst);
 }
+// What a key sends, and that the company may train on it, is said once to everyone who has a key, also one saved
+// before this was said. Until it's been read no key is used; after that it's in Settings, under AI.
+let aiNoteSeen = !!stored('aiNoteSeen', false), aiNoteWaits = 0;
+function giveKeys(api) {
+  if (!api) return;
+  api.setGeminiKey(aiNoteSeen ? geminiKey : '');
+  giveChatKeys(api);
+}
+function tellAiNote() {
+  clearTimeout(aiNoteWaits);
+  if (aiNoteSeen || $('aiNote').open || !(geminiKey || Object.values(chatKeys).some(Boolean))) return;
+  // (Not over another dialog or the setup, and not to nobody.)
+  if (document.hidden || document.querySelector('dialog[open]') || Welcome.isOpen) { aiNoteWaits = setTimeout(tellAiNote, 1500); return; }
+  $('aiNote').showModal();
+}
+$('aiNote').addEventListener('close', () => { // (Esc too)
+  aiNoteSeen = true;
+  store('aiNoteSeen', true);
+  giveKeys(lyricsApi());
+});
+$('aiNoteOk').addEventListener('click', () => $('aiNote').close());
+$('aiNoteSettings').addEventListener('click', () => { $('aiNote').close(); showView('settings'); setGo.find((b) => b.dataset.setGo === 'set-ai').click(); });
+all('[data-terms]').forEach((b) => b.addEventListener('click', () => send('openAiTerms', 0, b.dataset.terms)));
 function showAiFirst() {
   const has = [['gemini', 'Gemini', geminiKey], ...Object.entries(CHAT_AIS).map(([id, [name]]) => [id, name, chatKeys[id]])].filter((x) => x[2]);
   $('aiFirstPanel').hidden = has.length < 2;
@@ -4284,6 +4342,27 @@ $('syllables').checked = settings.syllables;
 $('syllables').addEventListener('change', () => { settings.syllables = $('syllables').checked; store('syllables', settings.syllables); applyLyricsOptions(); });
 $('letterEffect').value = ['pop', 'trail'].includes(settings.letterEffect) ? settings.letterEffect : 'off';
 $('letterEffect').addEventListener('change', () => { settings.letterEffect = $('letterEffect').value; store('letterEffect', settings.letterEffect); applyLyricsOptions(); });
+// The Latin letters button: what a line shows with it on, and which languages it's for.
+if (!Array.isArray(settings.latinOff)) settings.latinOff = [];
+if (!['under', 'above', 'only'].includes(settings.latinLook)) settings.latinLook = 'auto';
+$('latinLook').value = settings.latinLook;
+$('latinLook').addEventListener('change', () => { settings.latinLook = $('latinLook').value; store('latinLook', settings.latinLook); applyLyricsOptions(); });
+function showLatinLangs() {
+  all('[data-latin]').forEach((b) => {
+    const on = !settings.latinOff.includes(b.dataset.latin);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+}
+all('[data-latin]').forEach((b) => b.addEventListener('click', () => {
+  const lang = b.dataset.latin, off = settings.latinOff;
+  settings.latinOff = off.includes(lang) ? off.filter((l) => l !== lang) : [...off, lang];
+  store('latinOff', settings.latinOff);
+  showLatinLangs();
+  applyLyricsOptions();
+  if (settings.latinLetters) applyQueue(queueNow);
+}));
+showLatinLangs();
 $('checkStyle').value = settings.checkStyle;
 $('checkStyle').addEventListener('change', () => { settings.checkStyle = $('checkStyle').value; store('checkStyle', settings.checkStyle); showLocalSync(); });
 $('aiAuto').checked = settings.aiAuto;
@@ -4856,6 +4935,9 @@ window.chrome.webview.addEventListener('message', (e) => {
     if (api) wireAi(api);
     if (settings.aiDev) aiAutoCheck();
   }
+  else if (m.type === 'latinPairs') { latinPairs = String(m.pairs || ''); wireLatin(lyricsApi()); }
+  else if (m.type === 'jaDict') { jaDict = m; showJaDict(); wireLatin(lyricsApi()); }
+  else if (m.type === 'jaWords') { const done = jaWaiting.get(m.ask); if (jaWaiting.delete(m.ask)) done(m.words); }
   else if (m.type === 'aiHears') { aiHears = String(m.omni || ''); wireAiHears(lyricsApi()); }
   else if (m.type === 'drawMode') {
     $('drawMode').value = m.mode;
@@ -4924,14 +5006,15 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'mistralKey' || m.type === 'deepseekKey') {
     const id = m.type.slice(0, -3);
     chatKeys[id] = m.key || '';
-    giveChatKeys(lyricsApi());
+    giveKeys(lyricsApi());
     showChatStatus(id);
+    tellAiNote();
   }
   else if (m.type === 'geminiKey') {
     geminiKey = m.key || '';
-    const api = lyricsApi();
-    if (api) api.setGeminiKey(geminiKey);
+    giveKeys(lyricsApi());
     showKeyStatus();
+    tellAiNote();
   }
   else if (m.type === 'betterLyricsResult' || m.type === 'lrcRedResult') {
     const done = pendingBetter.get(m.reqId);
@@ -4970,23 +5053,25 @@ setInterval(() => {
   let key, message;
   if (m.kind === 'synced' && m.items.length) {
     const i = e.indexAt(e.lyricTime() + 0.15);
-    key = [e.key, m.trackId, m.shift, i, settings.latinLetters, settings.lineByLine, settings.syllables].join('|');
+    key = [e.key, m.trackId, m.shift, i, settings.latinLetters, settings.latinLook, settings.latinOff.join(), settings.lineByLine, settings.syllables].join('|');
     if (key === miniKey) return;
     const it = m.items[i], next = m.items.slice(i + 1).find((x) => !x.gap && x.text);
     const end = it ? it.end : 0;
-    const shown = it && (it.show || it.words || (settings.lineByLine ? null : it.est));
+    // (One line only there: with the Latin letters on it's those, also where they stand small under the original.)
+    const oneLine = (text) => { const l = e.latinLine(text); return l ? l.latin : e.shown(text); };
+    const shown = it && (it.latin || it.show || it.words || (settings.lineByLine ? null : it.est));
     const words = !it || it.gap ? [] : shown && shown.length
       ? shown.filter((w) => w.text.trim()).map((w, j, a) => ({ text: e.shown(w.text).trim(), t: w.t, end: w.end, joined: !/\s$/.test(w.text) && !!a[j + 1] && !/^\s/.test(a[j + 1].text) }))
-      : [{ text: e.shown(it.text), t: it.t, end: settings.lineByLine ? it.t : end }];
-    message = { type: 'line', offset, gap: !it || !!it.gap, words, next: next ? e.shown(next.text) : '' };
+      : [{ text: oneLine(it.text), t: it.t, end: settings.lineByLine ? it.t : end }];
+    message = { type: 'line', offset, gap: !it || !!it.gap, words, next: next ? oneLine(next.text) : '' };
   } else {
     const text = !e.key ? '' : m.kind === 'plain' ? 'Unsynced lyrics' : e.statusText();
-    key = [e.key, m.kind, text, settings.latinLetters].join('|');
+    key = [e.key, m.kind, text, settings.latinLetters, settings.latinOff.join()].join('|');
     if (key === miniKey) return;
     message = { type: 'line', offset, status: text, next: '' };
   }
   // The mini player gets the song's name from Windows' copy of the state, so the Latin one comes along here.
-  if (settings.latinLetters) message.names = { from: state.title, title: e.shown(state.title), artist: e.shown(state.artist) };
+  if (settings.latinLetters) message.names = { from: state.title, title: e.shownName(state.title), artist: e.shownName(state.artist) };
   miniKey = key;
   send('miniLine', 0, JSON.stringify(message));
 }, 150);

@@ -27,7 +27,7 @@
 //    - size.txt          the size telnes is drawn at, known before the page is ("uiSize" above says the same)
 //    - window.json, mini.json, volume.txt, dev-mode, ai-dev.txt, *-off files, discord-worked.txt,
 //      ui-data-moved.txt, continue.json   about this PC, or about this very moment
-//    - ai, extensions, updates, motion-covers.json   downloaded again
+//    - ai, extensions, updates, ja-dictionary, motion-covers.json   downloaded again
 //    - test-log.txt, ui-problems.txt, shots   notes for finding faults
 //    - backups           the copies telnes makes itself (Backup.cs)
 //
@@ -50,7 +50,7 @@ const BackupModel = (() => {
     // settings
     ...Object.fromEntries(['theme', 'followCover', 'wordColour', 'room', 'barStyle', 'playingScreen', 'bigBoth', 'visStyle', 'videoVis',
       'blobPlace', 'smallVis', 'eq', 'animatedCovers', 'homeCovers', 'homeRows', 'ownMix', 'newSongs', 'listSort', 'plSort',
-      'checkStyle', 'letterEffect', 'latinLetters', 'lineByLine', 'speakerColours', 'showTranslations', 'translateTo', 'offsetMs',
+      'checkStyle', 'letterEffect', 'latinLetters', 'latinLook', 'latinOff', 'lineByLine', 'speakerColours', 'showTranslations', 'translateTo', 'offsetMs',
       'aiAuto', 'aiModel', 'syllables', 'aiFirst', 'spotifyFirst', 'spotifyAutoLike', 'spotifyCovers', 'statsOn', 'stopTimeOn', 'wrappedOnHome', 'animations', 'uiSize', 'mistralFirst', 'setLayout',
       'setLayoutsFound', 'setPreviewHidden', 'mainList'].map((k) => [k, 'set'])),
     hiddenPlaylists: 'list', homeHidden: 'list', homeRemoved: 'list', pinnedLists: 'list',
@@ -60,6 +60,7 @@ const BackupModel = (() => {
     ytTwins: { out: 'found again by itself' }, songRadios: { out: 'found again by itself' }, newSongsFound: { out: 'found again every day' },
     homeSpotify: { out: 'read again from Spotify' }, homeSpotifyRows: { out: 'read again from Spotify' }, spotifySaveLists: { out: 'read again from Spotify' },
     homeRecent: { out: 'fills by itself' }, openedLately: { out: 'fills by itself' }, recentSearches: { out: 'fills by itself' }, lastSong: { out: 'about this moment' }, heardBefore: { out: 'about this moment' }, pinsEarly: { out: 'about this moment' },
+    aiNoteSeen: { out: 'said once on each PC' },
     telnesDeFillDone: { out: 'a job done once' }, telnesDeFillTried: { out: 'a job done once' },
   };
   // ---------- 2. the lyrics store ----------
@@ -69,7 +70,7 @@ const BackupModel = (() => {
     'mytiming:': 'group', 'yourwords:': 'group', 'aiwords:': 'group', 'pick|': 'group', 'aioff:': 'group',
     'review:': 'note', 'speakers:': 'note', 'music:': 'note', 'brackets:': 'note', 'hshift:': 'note', 'joined:': 'note',
     'tr:': 'more', 'ex:': 'more',
-    'ai:': { out: 'a name tidied by the AI, asked again' }, 'nofit:': { out: 'from an older telnes, only read' },
+    'ai:': { out: 'a name tidied by the AI, asked again' }, 'reads:': { out: 'how Japanese is read, asked again' }, 'nofit:': { out: 'from an older telnes, only read' },
     'amll|': { out: 'looked up again' }, 'betterapi|': { out: 'looked up again' }, 'lrcred|': { out: 'looked up again' }, 'unison3|': { out: 'looked up again' },
     // (and "<artist>|<title>": the lyrics found for a song, looked up again)
   };
@@ -147,9 +148,10 @@ const BackupModel = (() => {
   // (Settings that are one of two or a number: never the wrong kind, which some screens wouldn't survive.)
   const NUMBERS = new Set(['offsetMs']);
   const OBJECTS = new Set(['eq', 'homeRows', 'listSort', 'mainList']);
-  const TEXTS = new Set(['theme', 'uiSize', 'wordColour', 'room', 'barStyle', 'playingScreen', 'visStyle', 'blobPlace', 'homeCovers', 'ownMix', 'plSort', 'checkStyle', 'letterEffect', 'translateTo', 'aiModel', 'aiFirst', 'setLayout']);
+  const TEXTS = new Set(['theme', 'uiSize', 'wordColour', 'room', 'barStyle', 'playingScreen', 'visStyle', 'blobPlace', 'homeCovers', 'ownMix', 'plSort', 'checkStyle', 'letterEffect', 'latinLook', 'translateTo', 'aiModel', 'aiFirst', 'setLayout']);
   function setOk(key, v) {
     if (NUMBERS.has(key)) return Number.isFinite(v);
+    if (key === 'latinOff') return Array.isArray(v) && v.length < 20 && v.every((l) => typeof l === 'string' && l.length < 20);
     if (OBJECTS.has(key)) return v === null || isObj(v);
     if (TEXTS.has(key)) return typeof v === 'string' && v.length < 200;
     return typeof v === 'boolean';

@@ -7,6 +7,7 @@ import { joinedName } from './join.ts';
 import { candidates } from './match.ts';
 import { heldWords } from './held.ts';
 import { inSyllables } from './syllable.ts';
+import { latinWords } from './readings.ts';
 import { unspaced } from './units.ts';
 import { uploadBody } from './publish.ts';
 import { norm } from './text.ts';
@@ -252,6 +253,9 @@ export class LyricsView {
   onSeek: ((seconds: number) => void) | null = null;
   /** Set by the host: called when the Latin letters button is pressed, so the choice can be remembered. */
   onLatinChange: ((on: boolean) => void) | null = null;
+  /** With the Latin letters on, the song's names read differently now: its language was found, or a reading came. */
+  onLatinNames: (() => void) | null = null;
+  private latinNames = '';
   /** Set by the host when it can open a Genius search in the browser (song title and artist, cleaned up). */
   onGenius: ((title: string, artist: string) => void) | null = null;
   /** Set by the host: opens this page of Unison's (a path such as "song/<video>") in the browser. */
@@ -564,6 +568,10 @@ export class LyricsView {
       else this.reopenWhenDone();
       if (this.adjusting) this.drawAdjust();
     }
+    if (this.onLatinNames && this.engine.options.latinLetters) {
+      const e = this.engine, names = [e.key, e.shownName(e.media.title), e.shownName(e.media.artist)].join('\n');
+      if (names !== this.latinNames) { this.latinNames = names; this.onLatinNames(); }
+    }
     if (what === 'track') { this.markLonger(); if (this.nodes.length && !this.jumping) this.layoutTo(this.idx); }
     if (what === 'timing') this.showTiming();
     if (what === 'choices') {
@@ -660,7 +668,7 @@ export class LyricsView {
     this.root.classList.toggle('idle', !has);
     const showLyrics = m.kind === 'synced' || m.kind === 'plain';
     this.root.classList.toggle('has-lyrics', showLyrics);
-    const title = e.shown(e.media.title), artist = e.shown(e.media.artist);
+    const title = e.shownName(e.media.title), artist = e.shownName(e.media.artist);
     if (this.npTitle.textContent !== title) this.npTitle.textContent = title;
     if (this.npArtist.textContent !== artist) this.npArtist.textContent = artist;
     const st = has ? e.statusText() : 'Nothing playing';
@@ -705,7 +713,9 @@ export class LyricsView {
     const trOn = e.trShown();
     if (m.kind === 'plain') {
       for (const it of m.plain) {
-        const n = el('div', 'line plain-line', e.shown(it.text) || ' ');
+        const lat = e.latinLine(it.text);
+        const n = el('div', 'line plain-line', (lat ? (lat.look === 'above' ? it.text : lat.latin) : e.shown(it.text)) || ' ');
+        if (lat && lat.look !== 'only') n.appendChild(el('span', 'latline', lat.look === 'above' ? lat.latin : it.text));
         const trText = trOn ? e.trOf(it) : '';
         if (trText && it.text) n.appendChild(el('span', 'tr', e.shown(trText)));
         this.track.appendChild(n); this.nodes.push(n);
@@ -720,6 +730,15 @@ export class LyricsView {
       // (Lyrics timed by line: their words at guessed times, unless they're to show a line at a time.)
       // (Long words the AI timed by syllable: in their pieces, only here. Chinese and the like always: a "word" there is a whole line.)
       it.show = it.gap ? null : it.words ? inSyllables(it.words, !e.options.syllables) : it.est && !e.options.lineByLine ? it.est : null;
+      // In Latin letters: the line itself, with the original small under it when that's wanted, or the Latin
+      // letters small under the original. Whichever is the line lights up; small Latin letters do too.
+      const lat = it.gap ? null : e.latinLine(it.show ? it.show.map((w) => w.text).join('') : it.text, it.text);
+      const asIs = lat?.look === 'above', say = (s: string) => (asIs ? s : e.shown(s));
+      it.latin = null;
+      if (lat && it.show) {
+        const said = lat.pieces ? latinWords(it.show, lat.pieces) : asIs ? it.show.map((w) => ({ ...w, text: e.shown(w.text) })) : it.show;
+        if (asIs) it.latin = said; else it.show = said;
+      }
       const n = el('div');
       if (it.gap) {
         n.className = 'line gap';
@@ -740,7 +759,7 @@ export class LyricsView {
           w.under = !!under && inBr(w);
           const host = w.under ? under! : n;
           if (whole && whole.parentNode !== host) whole = null;
-          const mm = e.shown(w.text).match(/^(\s*)(.*?)(\s*)$/s)!;
+          const mm = say(w.text).match(/^(\s*)(.*?)(\s*)$/s)!;
           if (mm[1]) { host.appendChild(document.createTextNode(' ')); whole = null; }
           // Syllables of one word stay together when the line wraps (not where nothing has spaces: the line would run off the edge).
           const next = it.show[j + 1];
@@ -783,7 +802,7 @@ export class LyricsView {
         }
       } else {
         n.className = 'line';
-        n.textContent = e.shown(it.text);
+        n.textContent = lat && !asIs ? lat.latin : say(it.text || '');
       }
       if (it.fill) n.classList.add('fill');
       if (it.side) n.classList.add('side-' + it.side);
@@ -796,9 +815,10 @@ export class LyricsView {
         const who = n.insertBefore(el('span', 'who', e.shown(it.who)), n.firstChild);
         if (it.who === 'Not timed on LRCLIB') who.dataset.tr = ''; // (the app's words, not a singer: translated)
       }
+      if (lat && lat.look !== 'only') n.appendChild(this.latinRow(asIs ? it.latin || lat.latin : it.text || ''));
       const trText = trOn ? e.trOf(it) : '';
       if (trText && !it.gap) n.appendChild(el('span', 'tr', e.shown(trText)));
-      if (!it.gap && e.shown(it.text).length > 46) n.classList.add('long');
+      if (!it.gap && (lat && !asIs ? lat.latin : say(it.text || '')).length > 46) n.classList.add('long');
       if (!it.gap) {
         n.classList.add('seekable');
         n.addEventListener('click', () => { this.stopFree(); if (this.onSeek) this.onSeek(it.t); });
@@ -807,6 +827,25 @@ export class LyricsView {
       this.nodes.push(n);
     }
     this.markLonger();
+  }
+
+  // The small line under a line: the original's letters, or the Latin ones, word by word when they're timed.
+  private latinRow(what: string | Word[]): HTMLElement {
+    const row = el('span', 'latline', typeof what === 'string' ? what : '');
+    row.setAttribute('data-notr', '');
+    if (typeof what === 'string') return row;
+    let whole: HTMLElement | null = null;
+    what.forEach((w, i) => {
+      const [, a, word, b] = w.text.match(/^(\s*)(.*?)(\s*)$/s)!, next = what[i + 1];
+      w.letters = undefined; w.held = undefined; w.el = undefined;
+      w.under = true; // (its own row: not part of the line's one sweep, see fillGeo)
+      if (a) { row.append(' '); whole = null; }
+      if (!whole && !b && next && !/^\s/.test(next.text)) row.append(whole = el('span', 'wg'));
+      if (word) (whole || row).append(w.el = el('span', 'w', word));
+      if (b) { row.append(' '); whole = null; }
+      else if (whole && /[-‐‑–]$/.test(word)) whole = null;
+    });
+    return row;
   }
 
   // Can this word (its timed pieces) be taken apart into letters?
@@ -2469,7 +2508,7 @@ export class LyricsView {
 
   private fillWords(item: Item, t: number) {
     const geo = this.fillGeo(item), over = item.until ?? item.end;
-    for (const w of item.show!) {
+    for (const w of item.latin ? [...item.show!, ...item.latin] : item.show!) {
       const s = w.el as (HTMLElement & { lwLift?: string }) | undefined;
       if (!s) continue;
       const p = Math.min(1, Math.max(0, (t - w.t) / ((w.end as number) - w.t)));

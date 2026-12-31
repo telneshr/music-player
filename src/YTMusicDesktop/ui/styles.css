@@ -1023,6 +1023,14 @@ label.setrow { cursor: pointer; }
 .setform .text { flex: 1 1 260px; max-width: none; }
 .setstatus { margin-top: 10px; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .setstatus:empty { display: none; }
+/* What an AI key sends: in Settings, and once in a dialog. */
+.ainote { font-size: 13px; line-height: 1.45; color: var(--muted); }
+.ainote p, .ainote ul { max-width: 64ch; margin: 0; }
+.ainote p + p, .ainote p + ul, .ainote ul + p { margin-top: 12px; }
+.ainote ul { padding-left: 20px; }
+.ainote .aitrains { color: var(--text); font-weight: 600; }
+#aiNote { width: min(580px, calc(100vw - 48px)); }
+.ainote li + li { margin-top: 4px; }
 .setfoot { padding: 14px 0 16px; font-size: 13px; line-height: 1.45; color: var(--muted); }
 /* The equalizer: one slider per band over the curve they make together. The curve's 0 dB line runs
    through the sliders' middle, and its height spans their travel. */

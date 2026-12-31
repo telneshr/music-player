@@ -573,6 +573,24 @@
                 <select id="letterEffect" class="text"><option value="off">Off</option><option value="pop">Pop in</option><option value="trail">Glowing trail</option></select>
               </div>
               <div class="setrow">
+                <label class="settext" for="latinLook"><span class="setname">Latin letters (abc)</span><span class="setdesc">What a line shows once the Latin letters button is on. Automatic: Chinese, Japanese and Korean stay on top with the Latin letters in small under them, Cyrillic and Greek are replaced.</span></label>
+                <select id="latinLook" class="text"><option value="auto">Automatic</option><option value="above">Original on top, Latin in small</option><option value="under">Latin on top, original in small</option><option value="only">Only Latin letters</option></select>
+              </div>
+              <div class="setrow block">
+                <span class="settext"><span class="setname" id="latinLangsName">Use Latin letters for</span><span class="setdesc">Turn off the ones you can read. They then stay as they are.</span></span>
+                <div class="upchips" id="latinLangs" role="group" aria-labelledby="latinLangsName">
+                  <button class="chip" type="button" data-latin="zh">Chinese</button>
+                  <button class="chip" type="button" data-latin="ja">Japanese</button>
+                  <button class="chip" type="button" data-latin="ko">Korean</button>
+                  <button class="chip" type="button" data-latin="cyrillic">Cyrillic</button>
+                  <button class="chip" type="button" data-latin="greek">Greek</button>
+                </div>
+              </div>
+              <div class="setrow">
+                <span class="settext"><span class="setname">Offline dictionary for Japanese</span><span class="setdesc" id="jaDictDesc" aria-live="polite"></span></span>
+                <button class="btn" id="jaDictBtn" type="button" disabled>Download</button>
+              </div>
+              <div class="setrow">
                 <label class="settext" for="trLang"><span class="setname">Translate lyrics into</span><span class="setdesc">Needs an API key, under AI below.</span></label>
                 <input id="trLang" class="text" type="text" autocomplete="off">
               </div>
@@ -619,40 +637,56 @@
                 <select id="aiFirst" class="text"></select>
               </div>
             </div>
+            <h3 class="setsubh" id="set-aisent">What an AI key sends</h3>
+            <div class="setpanel">
+              <div class="setrow block ainote">
+                <p>With a key saved, telnes sends these to that key’s company: Google (Gemini), Mistral or DeepSeek.</p>
+                <ul>
+                  <li>Translating, explaining a line and reading Japanese: the lyrics, with the song’s title and artist. Once Translate or Latin letters is on, the next songs follow by themselves.</li>
+                  <li>Your notes on the AI’s word timing: the notes, and the lyrics with their times.</li>
+                  <li>A song whose lyrics are hard to find: its title, artist and album. This happens by itself.</li>
+                </ul>
+                <p class="aitrains">The company may use this to train its AI, depending on its terms and your plan. Using a key is your own choice and your own responsibility. telnes works without one, and the offline dictionary can read Japanese instead.</p>
+                <p>The AI that times the words runs on this PC. The sound of your music is never sent.</p>
+              </div>
+            </div>
             <h3 class="setsubh" id="set-gemini">Gemini</h3>
             <div class="setpanel">
               <form id="keyForm" class="setrow block">
-                <label class="settext" for="geminiKey"><span class="setname">API key</span><span class="setdesc">Optional. Translates lyrics when you press Translate, and sends messy song titles to Google when LRCLIB can't find a match.</span></label>
+                <label class="settext" for="geminiKey"><span class="setname">API key</span><span class="setdesc">Optional. Translates and explains lyrics, reads Japanese and your timing notes, and works out messy titles. With a free key, Google may use what is sent to improve its products, and people may read it. Its terms say it isn’t used that way with a paid key, or in the EEA, Switzerland and the UK.</span></label>
                 <div class="setform">
                   <span class="field"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><input id="geminiKey" class="text" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"></span>
                   <button class="btn" type="submit">Save</button>
                   <button class="btn" id="keyRemove" type="button" hidden>Remove</button>
                 </div>
                 <p class="setstatus" id="keyStatus" role="status"></p>
+                <button class="textbtn" type="button" data-terms="gemini">Google’s terms</button>
               </form>
             </div>
             <h3 class="setsubh" id="set-mistral">Mistral</h3>
             <div class="setpanel">
               <form id="mistralForm" class="setrow block">
-                <label class="settext" for="mistralKey"><span class="setname">API key</span><span class="setdesc">Optional. Translates, explains lines, reads your timing notes and works out messy titles. With more than one key, each is a backup for the others. Free-plan Mistral keys stop working for this on 1 January 2027.</span></label>
+                <label class="settext" for="mistralKey"><span class="setname">API key</span><span class="setdesc">Optional. Does the same as Gemini’s. With more than one key, each is a backup for the others. Free-plan Mistral keys stop working for this on 1 January 2027. Mistral may train its AI on what is sent, unless you turn that off in its Admin panel, under Privacy.</span></label>
                 <div class="setform">
                   <span class="field"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><input id="mistralKey" class="text" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"></span>
                   <button class="btn" type="submit">Save</button>
                   <button class="btn" id="mistralRemove" type="button" hidden>Remove</button>
                 </div>
                 <p class="setstatus" id="mistralStatus" role="status"></p>
+                <button class="textbtn" type="button" data-terms="mistral">What Mistral says about training</button>
               </form>
             </div>
             <h3 class="setsubh" id="set-deepseek">DeepSeek</h3>
             <div class="setpanel">
               <form id="deepseekForm" class="setrow block">
-                <label class="settext" for="deepseekKey"><span class="setname">API key</span><span class="setdesc">Optional. Does the same as Mistral's, using your DeepSeek credit.</span></label>
+                <label class="settext" for="deepseekKey"><span class="setname">API key</span><span class="setdesc">Optional. Does the same as Gemini’s, using your DeepSeek credit. DeepSeek may train its AI on what is sent, and stores it in China. Its privacy policy says you can opt out.</span></label>
                 <div class="setform">
                   <span class="field"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><input id="deepseekKey" class="text" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"></span>
                   <button class="btn" type="submit">Save</button>
                   <button class="btn" id="deepseekRemove" type="button" hidden>Remove</button>
                 </div>
                 <p class="setstatus" id="deepseekStatus" role="status"></p>
+                <button class="textbtn" type="button" data-terms="deepseek">DeepSeek’s privacy policy</button>
               </form>
             </div>
           </section>
@@ -1109,6 +1143,26 @@
   <p class="t2 wrap" data-tr>Bring one back and Home can show it again.</p>
   <div class="gonelist scroll" id="goneList"></div>
   <div class="editbtns"><span class="spacer"></span><button class="btn" id="goneDone" type="button">Done</button></div>
+</dialog>
+
+<dialog id="aiNote" class="editor" aria-labelledby="aiNoteHead">
+  <h2 class="sec first" id="aiNoteHead">What your AI key sends</h2>
+  <div class="ainote">
+    <p>With a key saved, telnes sends these to that key’s company: Google (Gemini), Mistral or DeepSeek.</p>
+    <ul>
+      <li>Translating, explaining a line and reading Japanese: the lyrics, with the song’s title and artist. Once Translate or Latin letters is on, the next songs follow by themselves.</li>
+      <li>Your notes on the AI’s word timing: the notes, and the lyrics with their times.</li>
+      <li>A song whose lyrics are hard to find: its title, artist and album. This happens by itself.</li>
+    </ul>
+    <p class="aitrains">The company may use this to train its AI, depending on its terms and your plan. Using a key is your own choice and your own responsibility. telnes works without one, and the offline dictionary can read Japanese instead.</p>
+    <p>The AI that times the words runs on this PC. The sound of your music is never sent.</p>
+    <p>You can read this again in Settings, under AI, and remove your key there.</p>
+  </div>
+  <div class="editbtns">
+    <span class="spacer"></span>
+    <button class="btn primary" id="aiNoteOk" type="button" autofocus>Got it</button>
+    <button class="btn" id="aiNoteSettings" type="button">Open AI settings</button>
+  </div>
 </dialog>
 
 <dialog id="confirmDialog" class="editor small" aria-labelledby="confirmHead">

@@ -5,7 +5,8 @@
    line). LYRICS_PRIORITY says when it's shown. It takes requests from apps, and from web pages only
    at YouTube Music's address, so in the app the host asks it (see useFetch). */
 import { norm } from './text.ts';
-import { lengthKnown, nameToAsk, parseTTML, timingOf, toLyricsfile, translationsInTTML } from './unison.ts';
+import { isEastern } from './readings.ts';
+import { lengthKnown, nameToAsk, parseTTML, timingOf, toLyricsfile, translationsInTTML, readingsInTTML } from './unison.ts';
 import type { FetchLike } from './lrclib.ts';
 import type { Store } from './cache.ts';
 import type { LrcRecord, Media, UnisonCredit } from './types.ts';
@@ -20,14 +21,14 @@ const TIMEOUT_MS = 6000;
 export function apiRecordOf(ttml: string, media: Pick<Media, 'title' | 'artist' | 'album' | 'duration' | 'videoId'>): LrcRecord | null {
   const lines = parseTTML(ttml);
   if (!lines.some((l) => l.text)) return null;
-  const timing = timingOf(lines), sentTrs = translationsInTTML(ttml, lines);
+  const timing = timingOf(lines), sentTrs = translationsInTTML(ttml, lines), sentReads = readingsInTTML(ttml, lines);
   const credit: UnisonCredit = { id: 0, video: '', name: '', key: '', confidence: 'high', timing, api: true };
   return {
     id: 'betterlyrics:' + (media.videoId || norm(media.artist) + '|' + norm(media.title)),
     trackName: media.title, artistName: media.artist, albumName: media.album || undefined,
     duration: media.duration > 0 ? media.duration : undefined, instrumental: false,
     syncedLyrics: null, plainLyrics: null, lyricsfile: toLyricsfile(lines), hasWordSync: timing !== 'line', unison: credit,
-    ...(sentTrs ? { sentTrs } : {}),
+    ...(sentTrs ? { sentTrs } : {}), ...(sentReads ? { sentReads } : {}),
   };
 }
 
@@ -40,8 +41,8 @@ export interface BetterLyricsOptions {
 }
 // (v: how the answer was looked for. A song not found before the way of asking changed, below, is
 // asked again now instead of waiting out its day.)
-// (tr: saved since its translations are read too, 2026-12-28.)
-interface Saved { at: number; r: LrcRecord | null; v?: number; tr?: boolean }
+// (tr: saved since its translations are read too, 2026-12-28; rd: and its readings in Latin letters, 2026-12-31.)
+interface Saved { at: number; r: LrcRecord | null; v?: number; tr?: boolean; rd?: boolean }
 const LOOK_VERSION = 3;
 
 export class BetterLyricsApi {
@@ -97,10 +98,25 @@ export class BetterLyricsApi {
   /** The same, as far as they're saved. */
   savedTranslations(media: Media): LrcRecord['sentTrs'] | null { return this.store.get<Saved>(this.keyOf(media))?.r?.sentTrs || null; }
 
+  /** The readings in Latin letters sent with this song's lyrics. For Chinese, Japanese and Korean lyrics saved before
+   *  those were read it's asked once more, and only the readings are taken, as with the translations. */
+  async readings(media: Media, signal: AbortSignal): Promise<LrcRecord['sentReads'] | null> {
+    const m = { ...media }, key = this.keyOf(m), saved = this.store.get<Saved>(key);
+    if (!saved || !saved.r) return null;
+    if (saved.rd || saved.r.sentReads || !isEastern(saved.r.lyricsfile)) return saved.r.sentReads || null;
+    try {
+      const r = await this.answer(m, media, signal);
+      if (r === undefined || signal.aborted) return null;
+      const sentReads = (r && r.sentReads) || undefined, now = this.store.get<Saved>(key) || saved;
+      this.store.set(key, { ...now, r: { ...saved.r, ...now.r, ...(sentReads ? { sentReads } : {}) }, rd: true } satisfies Saved);
+      return sentReads || null;
+    } catch { return null; }
+  }
+
   private async look(m: Media, live: Media, key: string, signal: AbortSignal, saved: Saved | null): Promise<LrcRecord | null> {
     const r = await this.answer(m, live, signal);
     if (r === undefined) return saved ? saved.r : null;
-    this.store.set(key, { at: this.now(), r, v: LOOK_VERSION, tr: true } satisfies Saved);
+    this.store.set(key, { at: this.now(), r, v: LOOK_VERSION, tr: true, rd: true } satisfies Saved);
     return r;
   }
 

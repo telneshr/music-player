@@ -13,8 +13,8 @@ const GRK: Record<string, string> = {
   α: 'a', β: 'v', γ: 'g', δ: 'd', ε: 'e', ζ: 'z', η: 'i', θ: 'th', ι: 'i', κ: 'k', λ: 'l', μ: 'm', ν: 'n', ξ: 'x', ο: 'o',
   π: 'p', ρ: 'r', σ: 's', ς: 's', τ: 't', υ: 'y', φ: 'f', χ: 'ch', ψ: 'ps', ω: 'o',
 };
-const GREEK = /[Ͱ-Ͽἀ-῿]/;
-const CYRILLIC = /[Ѐ-ӿ]/;
+export const GREEK = /[Ͱ-Ͽἀ-῿]/;
+export const CYRILLIC = /[Ѐ-ӿ]/;
 
 // Cyrillic and Greek letters drawn exactly like Latin ones. Some uploads (and some AI replies) have
 // one inside a Latin word, a Cyrillic "е" in "love" or a "ѕ" in "bastu", invisible on screen.

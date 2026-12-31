@@ -50,6 +50,7 @@ If telnes says the WebView2 Runtime is missing (it sometimes goes when apps like
 - Ads are blocked by uBlock Origin Lite, on unless you switch it off in Settings. It comes from that project's own GitHub releases and keeps itself up to date.
 - There is no local server or open port.
 - Your Gemini key is stored encrypted for your Windows user and is never written to logs. Lyrics are never logged either.
+- An AI key is optional. With one, the lyrics, titles and artists it's used for go to that company (Google, Mistral or DeepSeek), which may train its AI on them. telnes says so before a key is used, and in Settings, under AI. The AI that times words runs on your PC.
 - LRCLIB is asked one request at a time, with gaps between them, and its Retry-After is respected.
 
 ## What's in this repository

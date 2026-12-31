@@ -78,6 +78,8 @@ export interface Item {
   speaker?: string;
   /** Set by the view. */
   show?: Word[] | null;
+  /** Set by the view: the same words in Latin letters on a line of their own, under the original. */
+  latin?: Word[] | null;
   geo?: unknown;
 }
 
@@ -139,6 +141,10 @@ export type JoinedLine = Partial<Pick<Line, 'tr' | 'who' | 'sc' | 'speaker' | 'f
     how they were made (each source's lyrics, and the second one's line), to change them; more: by line number. */
 export interface JoinedFrom { at: number; cut: number; a: string; b: string; parts: JoinedPart[]; more: Record<number, JoinedLine> }
 
+/** A line's reading in Latin letters as a source sent it: up to which of the line's characters (spaces not
+    counted) each part goes, and the part with its spaces. */
+export type SentReading = [to: number, latin: string][];
+
 /** An LRCLIB record (as the API returns it), plus what this engine adds to it. */
 export interface LrcRecord {
   id?: number | string;
@@ -161,6 +167,8 @@ export interface LrcRecord {
   trs?: Record<string, string>;
   /** Translations a source sends with the lyrics: by language (en-US), then by line (norm of its text). */
   sentTrs?: Record<string, Record<string, string>>;
+  /** Readings in Latin letters a source sends with the lyrics (pinyin, romaji): by line (norm of its text). */
+  sentReads?: Record<string, SentReading>;
   fam?: number;
   votes?: number;
   moves?: [number, number][] | null;

@@ -8,9 +8,10 @@ import { parseLRC, parseLyricsfile } from './parse.ts';
 import { hasAny, hasSynced, hasWordTiming } from './record.ts';
 import { overruns } from './timing.ts';
 import { cleanText, norm, variantOf } from './text.ts';
+import { isEastern, readingKey } from './readings.ts';
 import type { FetchLike } from './lrclib.ts';
 import type { Store } from './cache.ts';
-import type { Line, LrcRecord, Media, UnisonCredit, Word } from './types.ts';
+import type { Line, LrcRecord, Media, SentReading, UnisonCredit, Word } from './types.ts';
 
 export const UNISON_API = 'https://unison.betterlyrics.org';
 const RECHECK_MS = 60 * 60 * 1000; // a saved copy is compared with Unison's at most once an hour
@@ -138,6 +139,50 @@ export function translationsInTTML(src: string, lines: Line[]): Record<string, R
   return Object.keys(all).length ? all : null;
 }
 
+/** The readings in Latin letters (pinyin, romaji) a TTML file has for its Chinese, Japanese and Korean lines: beside
+    the line itself (AMLL's x-roman), or in the file's head, there also in the line's own timed pieces. By line
+    (see readingKey); null for none. lines: the file's own, as parseTTML reads them. */
+export function readingsInTTML(src: string, lines: Line[]): Record<string, SentReading> | null {
+  if (!lines.some((l) => isEastern(l.text))) return null;
+  const at = Math.max(0, src.search(/<body[\s>]/i)), head = src.slice(0, at);
+  const out: Record<string, SentReading> = {};
+  const size = (s: string) => s.replace(/\s+/g, '').length;
+  const plain = (s: string) => cleanText(decode(s.replace(/<[^>]*>/g, '')));
+  const keep = (text: string, sent: SentReading) => {
+    const all = sent.map(([, latin]) => latin).join(''), k = readingKey(text);
+    if (k && !out[k] && isEastern(text) && /\p{Script=Latin}/u.test(all) && !isEastern(all)) out[k] = sent;
+  };
+  const byKey = new Map(lines.filter((l) => l.key).map((l) => [l.key as string, l]));
+  for (const [, tag, inner] of head.matchAll(/<transliteration(\s[^>]*)?>([\s\S]*?)<\/transliteration>/gi)) {
+    if (!/-Latn/i.test(attr(tag || '', 'xml:lang') || '-Latn')) continue;
+    for (const [, key, text] of inner.matchAll(/<text\s[^>]*?for=["']([^"']+)["'][^>]*>([\s\S]*?)<\/text>/gi)) {
+      const line = byKey.get(key);
+      if (!line) continue;
+      // Timed as the line is, piece for piece: each goes with its own characters.
+      const timed = [...text.matchAll(/<span\s[^>]*?begin=[^>]*>([^<]*)<\/span>(\s*)/gi)].map((m) => decode(m[1] + (m[2] ? ' ' : '')).replace(/\s+/g, ' '));
+      const words = line.words || [];
+      if (timed.length > 1 && timed.length === words.length) {
+        let to = 0;
+        keep(line.text, timed.map((latin, i) => [to += size(words[i].text), latin]));
+      } else keep(line.text, [[size(line.text), plain(text.replace(/<\/span>\s+/gi, '</span> '))]]);
+    }
+  }
+  for (const [p] of src.slice(at).matchAll(/<p[\s>][\s\S]*?<\/p>/gi)) {
+    // (Its background vocals' own reading is inside their span: put after the line's, in brackets as they're shown.)
+    const said = [...p.matchAll(/<span\s[^>]*?ttm:role=["']x-(roman|bg)["'][^>]*>/gi)];
+    if (!said.some((m) => m[1].toLowerCase() === 'roman')) continue;
+    const line = parseTTML('<body>' + p + '</body>')[0];
+    if (!line) continue;
+    const bg = said.find((m) => m[1].toLowerCase() === 'bg')?.index ?? Infinity, main: string[] = [], back: string[] = [];
+    for (const m of said) if (m[1].toLowerCase() === 'roman') (m.index > bg && /<span\b/i.test(p.slice(bg + 1, m.index)) && depthAt(p, bg, m.index) > 0 ? back : main).push(plain(p.slice(m.index).match(/^<span[^>]*>([\s\S]*?)<\/span>/i)?.[1] || ''));
+    const latin = [main[0], back[0] && '(' + back[0].replace(/^\(|\)$/g, '') + ')'].filter(Boolean).join(' ');
+    if (main[0] || bg === Infinity) keep(line.text, [[size(line.text), latin]]);
+  }
+  return Object.keys(out).length ? out : null;
+}
+// How many spans deep a place is inside the one that opens at `from`.
+const depthAt = (s: string, from: number, to: number) => (s.slice(from, to).match(/<span\b[^>]*[^/]>/gi) || []).length - (s.slice(from, to).match(/<\/span>/gi) || []).length;
+
 const ms = (s: number | null | undefined) => (s == null ? undefined : Math.round(s * 1000));
 // The lines in the shape the rest of the lookup already reads (JSON is a Lyricsfile too).
 export function toLyricsfile(lines: Line[]): string {
@@ -174,7 +219,8 @@ export function recordOf(d: any): LrcRecord | null {
   credit.timing = timingOf(lines);
   const singers = new Set(lines.map((l) => l.agent).filter((a) => a && Number(a.slice(1)) < 1000));
   credit.detailed = credit.timing === 'syllable' || singers.size > 1 || /ttm:role=["']x-bg/.test(d.lyrics);
-  return { ...base, lyricsfile: toLyricsfile(lines), hasWordSync: credit.timing !== 'line' };
+  const sentReads = d.format === 'ttml' ? readingsInTTML(d.lyrics, lines) : null;
+  return { ...base, lyricsfile: toLyricsfile(lines), hasWordSync: credit.timing !== 'line', ...(sentReads ? { sentReads } : {}) };
 }
 
 /* ---------- which lyrics are shown ---------- */

@@ -749,7 +749,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     const width = box.clientWidth, height = $('view-home').clientHeight;
     if (!width) return;
     noteSignedIn();
-    const now = [homeYt.loaded, offline, lastStateSeen.signedIn, settings.latinLetters, settings.homeCovers, ownMix, state.id, state.title, lastStateSeen.art, resuming, numberOf(queueNow), numberOf(autoNow), mixRunning(), numberOf(homeShelves), width, height, 'playing' in lastStateSeen].join('|');
+    const now = [homeYt.loaded, offline, lastStateSeen.signedIn, settings.latinLetters, String(settings.latinOff), settings.homeCovers, ownMix, state.id, state.title, lastStateSeen.art, resuming, numberOf(queueNow), numberOf(autoNow), mixRunning(), numberOf(homeShelves), width, height, 'playing' in lastStateSeen].join('|');
     if (!force && now === sig) return;
     sig = now;
     const f = CrateModel.frontSize(width, height);
