@@ -120,6 +120,7 @@
     'Just time it again': 'Samo ponovno sinkroniziraj',
     'Not timed, or wrong some other way: only this part of the song is heard again': 'Nije sinkronizirano ili je krivo na neki drugi način: ponovno se sluša samo ovaj dio pjesme',
     'A note about the whole song': 'Bilješka o cijeloj pjesmi',
+    'Back to current line': 'Natrag na trenutni redak',
     'A note about this line': 'Bilješka o ovom retku',
     'A note about these lines': 'Bilješka o ovim retcima',
     'A note about the lines picked, or with none picked, the whole song': 'Bilješka o odabranim retcima ili, ako nijedan nije odabran, o cijeloj pjesmi',
