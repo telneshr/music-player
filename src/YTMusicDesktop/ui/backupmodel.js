@@ -49,7 +49,7 @@ const BackupModel = (() => {
     // settings
     ...Object.fromEntries(['theme', 'followCover', 'wordColour', 'room', 'barStyle', 'playingScreen', 'bigBoth', 'visStyle', 'videoVis',
       'blobPlace', 'smallVis', 'eq', 'animatedCovers', 'homeCovers', 'homeRows', 'ownMix', 'newSongs', 'listSort', 'plSort',
-      'checkStyle', 'letterEffect', 'latinLetters', 'lineByLine', 'speakerColours', 'showTranslations', 'translateTo', 'offsetMs',
+      'checkStyle', 'letterEffect', 'latinLetters', 'latinLook', 'latinOff', 'lineByLine', 'speakerColours', 'showTranslations', 'translateTo', 'offsetMs',
       'aiAuto', 'aiModel', 'syllables', 'aiFirst', 'spotifyFirst', 'spotifyAutoLike', 'spotifyCovers', 'statsOn', 'stopTimeOn', 'wrappedOnHome', 'animations', 'uiSize', 'mistralFirst', 'setLayout',
       'setLayoutsFound', 'setPreviewHidden', 'mainList'].map((k) => [k, 'set'])),
     hiddenPlaylists: 'list', homeHidden: 'list', pinnedLists: 'list',
@@ -139,9 +139,10 @@ const BackupModel = (() => {
   // (Settings that are one of two or a number: never the wrong kind, which some screens wouldn't survive.)
   const NUMBERS = new Set(['offsetMs']);
   const OBJECTS = new Set(['eq', 'homeRows', 'listSort', 'mainList']);
-  const TEXTS = new Set(['theme', 'uiSize', 'wordColour', 'room', 'barStyle', 'playingScreen', 'visStyle', 'blobPlace', 'homeCovers', 'ownMix', 'plSort', 'checkStyle', 'letterEffect', 'translateTo', 'aiModel', 'aiFirst', 'setLayout']);
+  const TEXTS = new Set(['theme', 'uiSize', 'wordColour', 'room', 'barStyle', 'playingScreen', 'visStyle', 'blobPlace', 'homeCovers', 'ownMix', 'plSort', 'checkStyle', 'letterEffect', 'latinLook', 'translateTo', 'aiModel', 'aiFirst', 'setLayout']);
   function setOk(key, v) {
     if (NUMBERS.has(key)) return Number.isFinite(v);
+    if (key === 'latinOff') return Array.isArray(v) && v.length < 20 && v.every((l) => typeof l === 'string' && l.length < 20);
     if (OBJECTS.has(key)) return v === null || isObj(v);
     if (TEXTS.has(key)) return typeof v === 'string' && v.length < 200;
     return typeof v === 'boolean';

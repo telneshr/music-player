@@ -30,8 +30,14 @@ export interface LyricsOptions {
   translateTo?: string;
   /** Show translations the lyrics include, under each line (default true). */
   showTranslations?: boolean;
-  /** Show Cyrillic and Greek lyrics and titles in Latin letters (default false). */
+  /** Show lyrics and titles in Chinese, Japanese, Korean, Cyrillic and Greek in Latin letters (default false). */
   latinLetters?: boolean;
+  /** What a line then shows: 'only' the Latin letters, with the original small 'under' them, or the original with
+      the Latin letters small under it ('above'). 'auto' (default): 'under' for Chinese, Japanese and Korean,
+      'only' for Cyrillic and Greek. */
+  latinLook?: LatinLook;
+  /** Languages that stay in their own letters (see LATIN_LANGS), for someone who can read them (default none). */
+  latinOff?: string[];
   /** Moves the lyrics: positive = earlier, in milliseconds (default 0). */
   offsetMs?: number;
   /** Lyrics timed by line light up a line at a time, instead of word by word at guessed times (default false). */
@@ -45,6 +51,7 @@ export interface LyricsOptions {
   letterEffect?: LetterEffect;
 }
 import type { AiName } from './gemini.ts';
+export type LatinLook = 'auto' | 'only' | 'under' | 'above';
 export type LetterEffect = 'off' | 'pop' | 'trail';
 
 /** Everything the host can call. */

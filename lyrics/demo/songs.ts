@@ -115,6 +115,19 @@ export const TWO_BREAKS: [number, string][] = [
   [31.5, 'And the night is short and low'],
 ];
 
+/* 8. Korean and Japanese (kana), for the Latin letters: by word, and by line. */
+export const PAPER_LAMP: [number, string][] = [
+  [2.0, '작은 종이 등을 만들어'],
+  [5.6, '같이 강가에 놓는 밤 (yeah)'],
+  [9.2, '독립한 바람이 좋아'],
+  [12.8, 'Paper lamp, 멀리 가'],
+];
+export const PAPER_BOAT: [number, string][] = [
+  [2.0, 'ちいさなふねをつくって'],
+  [5.6, 'みずのうえにそっとおく'],
+  [9.2, 'きっとどこかへとどくよ、Paper boat'],
+];
+
 export const DEMO_SONGS: DemoSong[] = [
   {
     id: 'lanterns', title: 'Paper Lanterns', artist: 'The Placeholders', album: 'Demo Tapes', duration: 36,
@@ -170,6 +183,22 @@ export const DEMO_SONGS: DemoSong[] = [
     records: [{
       id: 701, trackName: 'Two Breaks', artistName: 'Demo Avenue', albumName: 'Demo Tapes', duration: 36, instrumental: false,
       plainLyrics: toPlain(TWO_BREAKS.filter(([, x]) => x)), syncedLyrics: toLRC(TWO_BREAKS), lyricsfile: null,
+    }],
+  },
+  {
+    id: 'lamp', title: '종이 등', artist: '데모 밴드', album: '', duration: 18,
+    note: 'Korean, by word: the Latin letters button.',
+    records: [{
+      id: 801, trackName: '종이 등', artistName: '데모 밴드', duration: 18, instrumental: false, hasWordSync: true,
+      plainLyrics: toPlain(PAPER_LAMP), syncedLyrics: toLRC(PAPER_LAMP), lyricsfile: toLyricsfile(PAPER_LAMP, '종이 등', '데모 밴드'),
+    }],
+  },
+  {
+    id: 'boat', title: 'かみのふね', artist: 'デモバンド', album: '', duration: 15,
+    note: 'Japanese kana, by line: the Latin letters button.',
+    records: [{
+      id: 811, trackName: 'かみのふね', artistName: 'デモバンド', duration: 15, instrumental: false,
+      plainLyrics: toPlain(PAPER_BOAT), syncedLyrics: toLRC(PAPER_BOAT), lyricsfile: null,
     }],
   },
   {

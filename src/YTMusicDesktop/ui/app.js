@@ -236,7 +236,7 @@ const SpotifyCovers = {
 };
 
 // (aiFirst: 1.2.0 kept only whether Mistral goes first.)
-const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), homeCovers: stored('homeCovers', 'next'), latinLetters: stored('latinLetters', false), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), animations: stored('animations', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), syllables: stored('syllables', true), aiFirst: stored('aiFirst', stored('mistralFirst', false) === true ? 'mistral' : 'gemini'), checkStyle: stored('checkStyle', 'tile'), devMode: false };
+const settings = { translateTo: stored('translateTo', 'English'), showTranslations: stored('showTranslations', true), offsetMs: stored('offsetMs', 0), room: stored('room', 'media'), homeCovers: stored('homeCovers', 'next'), latinLetters: stored('latinLetters', false), latinLook: stored('latinLook', 'auto'), latinOff: stored('latinOff', []), lineByLine: stored('lineByLine', false), speakerColours: stored('speakerColours', true), letterEffect: stored('letterEffect', 'off'), animatedCovers: stored('animatedCovers', true), animations: stored('animations', true), aiAuto: stored('aiAuto', false), aiDev: false, aiModel: stored('aiModel', 'mms'), syllables: stored('syllables', true), aiFirst: stored('aiFirst', stored('mistralFirst', false) === true ? 'mistral' : 'gemini'), checkStyle: stored('checkStyle', 'tile'), devMode: false };
 let telnesDeKeySet = false; // (whether telnes.de's write key is saved: it stays with the app too)
 let hiddenPlaylists = stored('hiddenPlaylists', []);
 let geminiKey = '';
@@ -713,7 +713,7 @@ function tellUpcomingSong() {
 // looked up, and Windows and Discord are told, with the original names.
 function latinName(text) {
   const api = lyricsApi();
-  return api ? api.engine.shown(text) : String(text || '');
+  return api ? api.engine.shownName(text) : String(text || '');
 }
 const artistName = (text) => latinName(ArtistNames.once(text)); // (each artist named once: names.js)
 const songName = (title, artist) => latinName(ArtistNames.song(title, artist)); // (without "feat." for someone in the line of artists)
@@ -4238,6 +4238,27 @@ $('syllables').checked = settings.syllables;
 $('syllables').addEventListener('change', () => { settings.syllables = $('syllables').checked; store('syllables', settings.syllables); applyLyricsOptions(); });
 $('letterEffect').value = ['pop', 'trail'].includes(settings.letterEffect) ? settings.letterEffect : 'off';
 $('letterEffect').addEventListener('change', () => { settings.letterEffect = $('letterEffect').value; store('letterEffect', settings.letterEffect); applyLyricsOptions(); });
+// The Latin letters button: what a line shows with it on, and which languages it's for.
+if (!Array.isArray(settings.latinOff)) settings.latinOff = [];
+if (!['under', 'above', 'only'].includes(settings.latinLook)) settings.latinLook = 'auto';
+$('latinLook').value = settings.latinLook;
+$('latinLook').addEventListener('change', () => { settings.latinLook = $('latinLook').value; store('latinLook', settings.latinLook); applyLyricsOptions(); });
+function showLatinLangs() {
+  all('[data-latin]').forEach((b) => {
+    const on = !settings.latinOff.includes(b.dataset.latin);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+}
+all('[data-latin]').forEach((b) => b.addEventListener('click', () => {
+  const lang = b.dataset.latin, off = settings.latinOff;
+  settings.latinOff = off.includes(lang) ? off.filter((l) => l !== lang) : [...off, lang];
+  store('latinOff', settings.latinOff);
+  showLatinLangs();
+  applyLyricsOptions();
+  if (settings.latinLetters) applyQueue(queueNow);
+}));
+showLatinLangs();
 $('checkStyle').value = settings.checkStyle;
 $('checkStyle').addEventListener('change', () => { settings.checkStyle = $('checkStyle').value; store('checkStyle', settings.checkStyle); showLocalSync(); });
 $('aiAuto').checked = settings.aiAuto;
@@ -4924,23 +4945,25 @@ setInterval(() => {
   let key, message;
   if (m.kind === 'synced' && m.items.length) {
     const i = e.indexAt(e.lyricTime() + 0.15);
-    key = [e.key, m.trackId, m.shift, i, settings.latinLetters, settings.lineByLine, settings.syllables].join('|');
+    key = [e.key, m.trackId, m.shift, i, settings.latinLetters, settings.latinLook, settings.latinOff.join(), settings.lineByLine, settings.syllables].join('|');
     if (key === miniKey) return;
     const it = m.items[i], next = m.items.slice(i + 1).find((x) => !x.gap && x.text);
     const end = it ? it.end : 0;
-    const shown = it && (it.show || it.words || (settings.lineByLine ? null : it.est));
+    // (One line only there: with the Latin letters on it's those, also where they stand small under the original.)
+    const oneLine = (text) => { const l = e.latinLine(text); return l ? l.latin : e.shown(text); };
+    const shown = it && (it.latin || it.show || it.words || (settings.lineByLine ? null : it.est));
     const words = !it || it.gap ? [] : shown && shown.length
       ? shown.filter((w) => w.text.trim()).map((w, j, a) => ({ text: e.shown(w.text).trim(), t: w.t, end: w.end, joined: !/\s$/.test(w.text) && !!a[j + 1] && !/^\s/.test(a[j + 1].text) }))
-      : [{ text: e.shown(it.text), t: it.t, end: settings.lineByLine ? it.t : end }];
-    message = { type: 'line', offset, gap: !it || !!it.gap, words, next: next ? e.shown(next.text) : '' };
+      : [{ text: oneLine(it.text), t: it.t, end: settings.lineByLine ? it.t : end }];
+    message = { type: 'line', offset, gap: !it || !!it.gap, words, next: next ? oneLine(next.text) : '' };
   } else {
     const text = !e.key ? '' : m.kind === 'plain' ? 'Unsynced lyrics' : e.statusText();
-    key = [e.key, m.kind, text, settings.latinLetters].join('|');
+    key = [e.key, m.kind, text, settings.latinLetters, settings.latinOff.join()].join('|');
     if (key === miniKey) return;
     message = { type: 'line', offset, status: text, next: '' };
   }
   // The mini player gets the song's name from Windows' copy of the state, so the Latin one comes along here.
-  if (settings.latinLetters) message.names = { from: state.title, title: e.shown(state.title), artist: e.shown(state.artist) };
+  if (settings.latinLetters) message.names = { from: state.title, title: e.shownName(state.title), artist: e.shownName(state.artist) };
   miniKey = key;
   send('miniLine', 0, JSON.stringify(message));
 }, 150);

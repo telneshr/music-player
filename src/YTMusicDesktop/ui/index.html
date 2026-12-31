@@ -572,6 +572,20 @@
                 <select id="letterEffect" class="text"><option value="off">Off</option><option value="pop">Pop in</option><option value="trail">Glowing trail</option></select>
               </div>
               <div class="setrow">
+                <label class="settext" for="latinLook"><span class="setname">Latin letters (abc)</span><span class="setdesc">What a line shows once the Latin letters button is on. Automatic: Chinese, Japanese and Korean keep the original in small under it, Cyrillic and Greek are replaced.</span></label>
+                <select id="latinLook" class="text"><option value="auto">Automatic</option><option value="under">Original in small under it</option><option value="above">Original on top, Latin in small</option><option value="only">Only Latin letters</option></select>
+              </div>
+              <div class="setrow block">
+                <span class="settext"><span class="setname" id="latinLangsName">Use Latin letters for</span><span class="setdesc">Turn off the ones you can read. They then stay as they are.</span></span>
+                <div class="upchips" id="latinLangs" role="group" aria-labelledby="latinLangsName">
+                  <button class="chip" type="button" data-latin="zh">Chinese</button>
+                  <button class="chip" type="button" data-latin="ja">Japanese</button>
+                  <button class="chip" type="button" data-latin="ko">Korean</button>
+                  <button class="chip" type="button" data-latin="cyrillic">Cyrillic</button>
+                  <button class="chip" type="button" data-latin="greek">Greek</button>
+                </div>
+              </div>
+              <div class="setrow">
                 <label class="settext" for="trLang"><span class="setname">Translate lyrics into</span><span class="setdesc">Needs an API key, under AI below.</span></label>
                 <input id="trLang" class="text" type="text" autocomplete="off">
               </div>

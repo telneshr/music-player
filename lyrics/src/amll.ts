@@ -9,8 +9,9 @@
    song is told apart by its name ("Remix", "Live") and by its timing: lines past this song's end, or
    ending long before it. LYRICS_PRIORITY says when these lyrics are shown. */
 import { scoreResult, type Cand } from './match.ts';
-import { lengthKnown, markGuest, nameToAsk, parseTTML, timingOf, toLyricsfile } from './unison.ts';
+import { lengthKnown, markGuest, nameToAsk, parseTTML, readingsInTTML, timingOf, toLyricsfile } from './unison.ts';
 import { norm, variantOf } from './text.ts';
+import { isEastern } from './readings.ts';
 import type { FetchLike } from './lrclib.ts';
 import type { Store } from './cache.ts';
 import type { Line, LrcRecord, Media, UnisonCredit } from './types.ts';
@@ -116,11 +117,12 @@ const lastEnd = (lines: Line[]) => lines.reduce((m, l) => Math.max(m, l.end ?? l
 export function amllRecordOf(ttml: string, song: AmllSong, file: string): LrcRecord | null {
   const lines = parseTTML(ttml);
   if (!lines.some((l) => l.text)) return null;
-  const timing = timingOf(lines);
+  const timing = timingOf(lines), sentReads = readingsInTTML(ttml, lines);
   const credit: UnisonCredit = { id: 0, video: '', name: '', key: '', confidence: 'high', timing, api: true, amll: song.by };
   return {
     id: 'amll:' + file, trackName: song.names[0], artistName: song.artists.join(', '), instrumental: false,
     syncedLyrics: null, plainLyrics: null, lyricsfile: toLyricsfile(lines), hasWordSync: timing !== 'line', unison: credit,
+    ...(sentReads ? { sentReads } : {}),
   };
 }
 
@@ -137,7 +139,8 @@ export interface AmllOptions {
   /** How long to wait for the song's length before giving up on looking (ms). */
   durationWaitMs?: number;
 }
-interface Saved { at: number; r: LrcRecord | null }
+// (rd: saved since its readings in Latin letters are read too, 2026-12-31.)
+interface Saved { at: number; r: LrcRecord | null; rd?: boolean }
 
 export class Amll {
   private readonly store: Store;
@@ -228,11 +231,27 @@ export class Amll {
         if (r) break;
       }
       if (signal.aborted) return saved ? saved.r : null;
-      this.store.set(key, { at: this.now(), r } satisfies Saved);
+      this.store.set(key, { at: this.now(), r, rd: true } satisfies Saved);
       return r;
     } catch {
       return signal.aborted ? (saved ? saved.r : null) : notYet('again');
     }
+  }
+
+  /** The readings in Latin letters sent with this song's lyrics. For Chinese, Japanese and Korean lyrics saved before
+   *  those were read it's asked once more, and only the readings are taken, as with the translations. */
+  async readings(media: Media, signal: AbortSignal): Promise<LrcRecord['sentReads'] | null> {
+    const key = this.keyOf(media), saved = this.store.get<Saved>(key), r = saved?.r;
+    if (!saved || !r) return null;
+    if (saved.rd || r.sentReads || !isEastern(r.lyricsfile)) return r.sentReads || null;
+    if (this.now() < this.pauseUntil) return null;
+    try {
+      const ttml = await this.get(String(r.id).replace(/^amll:/, ''), signal, FILE_TIMEOUT_MS);
+      if (signal.aborted) return null;
+      const sentReads = (ttml && readingsInTTML(ttml, parseTTML(ttml))) || undefined;
+      this.store.set(key, { ...saved, r: { ...r, ...(sentReads ? { sentReads } : {}) }, rd: true } satisfies Saved);
+      return sentReads || null;
+    } catch { return null; }
   }
 
   // The file's text, or null when there's no such file. Throws when it couldn't be read.

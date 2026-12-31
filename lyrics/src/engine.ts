@@ -21,7 +21,8 @@ import { joinedName, type JoinSide } from './join.ts';
 import { PlaybackClock } from './clock.ts';
 import { VersionPicker } from './picker.ts';
 import { hasAny, hasSynced, hasWordTiming } from './record.ts';
-import { hasOtherLetters, toLatin } from './latin.ts';
+import { toLatin } from './latin.ts';
+import { asName, hanLanguage, isEastern, latinOf, lettersChange, lettersIn, readingKey, readLine, sentPieces, type LatinLang, type Piece, type Readers } from './readings.ts';
 import { HEARABLE, unitsOf, unitStarts, unspaced } from './units.ts';
 import { HEADING, UNSUNG } from './text.ts';
 import { cleanText, lineLike, norm, plainlyNotIn, sameLine, sungPart, translatedToEnglish } from './text.ts';
@@ -479,7 +480,7 @@ export class LyricsEngine implements LyricsHost {
   key = '';
   model: LyricsModel = emptyModel(null);
   private showing: LrcRecord | null = null; // the record behind the model
-  options: Required<LyricsOptions> = { translateTo: 'English', showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false, syllables: true, speakerColours: true, letterEffect: 'off' };
+  options: Required<LyricsOptions> = { translateTo: 'English', showTranslations: true, offsetMs: 0, latinLetters: false, latinLook: 'auto', latinOff: [], lineByLine: false, syllables: true, speakerColours: true, letterEffect: 'off' };
   private tr = { key: '', on: null as boolean | null };
   private readonly asking = new Set<string>(); // songs whose translation the person is waiting for
   private trFill: unknown = null;
@@ -687,6 +688,8 @@ export class LyricsEngine implements LyricsHost {
     if (typeof o.showTranslations === 'boolean') this.options.showTranslations = o.showTranslations;
     if (typeof o.offsetMs === 'number' && Number.isFinite(o.offsetMs)) this.options.offsetMs = o.offsetMs;
     if (typeof o.latinLetters === 'boolean') this.options.latinLetters = o.latinLetters;
+    if (o.latinLook === 'auto' || o.latinLook === 'only' || o.latinLook === 'under' || o.latinLook === 'above') this.options.latinLook = o.latinLook;
+    if (Array.isArray(o.latinOff)) this.options.latinOff = o.latinOff.filter((l) => typeof l === 'string');
     if (typeof o.lineByLine === 'boolean') this.options.lineByLine = o.lineByLine;
     if (typeof o.syllables === 'boolean') this.options.syllables = o.syllables;
     if (typeof o.speakerColours === 'boolean') this.options.speakerColours = o.speakerColours;
@@ -695,15 +698,74 @@ export class LyricsEngine implements LyricsHost {
     this.onChange('translation');
   }
 
-  /** Text as it's shown: in Latin letters when that's turned on. Only ever for showing, never for looking up lyrics. */
+  /** Text as it's shown: Cyrillic and Greek in Latin letters when that's turned on. Only ever for showing, never
+   *  for looking up lyrics. (Chinese, Japanese and Korean are read a whole line at a time: latinLine, shownName.) */
   shown(text: string | null | undefined): string {
-    return this.options.latinLetters ? toLatin(text) : String(text || '');
+    return this.options.latinLetters ? lettersIn(String(text || ''), this.wantsLatin) : String(text || '');
+  }
+  /** A song's, artist's or album's name as it's shown: there the Latin letters always take the original's place. */
+  shownName(text: string | null | undefined): string {
+    const s = String(text || '');
+    if (!this.options.latinLetters || !isEastern(s)) return this.shown(s);
+    const pieces = this.namePieces(s);
+    return this.shown(pieces ? asName(latinOf(pieces)) : s);
+  }
+
+  /** What can read Chinese characters (see readings.ts). */
+  private readers: Readers = {};
+  useReaders(r: Readers): void { this.readers = { ...this.readers, ...r }; this.readKept.clear(); this.onChange('translation'); }
+  private readonly wantsLatin = (l: LatinLang): boolean => !this.options.latinOff.includes(l);
+  // Readings made by people that came with this song's lyrics, whichever source had them.
+  private sentReads: { key: string; by: NonNullable<LrcRecord['sentReads']> } = { key: '', by: {} };
+  private readonly readKept = new Map<string, Piece[] | null>();
+  private readKeptFor = '';
+  private hanKept: { model: LyricsModel; lang: 'zh' | 'ja' | '' } | null = null;
+  // Which language this song's Chinese characters are in.
+  private hanLang(): 'zh' | 'ja' | '' {
+    if (this.hanKept?.model !== this.model) this.hanKept = { model: this.model, lang: hanLanguage(this.textItems().map((it) => it.text)) };
+    return this.hanKept.lang || (hanLanguage([this.media.title, this.media.artist]) === 'ja' ? 'ja' : '');
+  }
+  private gotReads(key: string, by: LrcRecord['sentReads'] | null | undefined) {
+    if (!by || this.key !== key) return;
+    this.sentReads = { key, by: this.sentReads.key === key ? { ...by, ...this.sentReads.by } : by };
+    this.readKept.clear();
+    if (this.options.latinLetters) this.onChange('translation'); else this.onChange('track');
+  }
+  /** The pieces of a line's reading in Latin letters, or null when it has none. line: its whole text, when `text`
+   *  is that text as its timed words have it. */
+  private linePieces(text: string, line = text): Piece[] | null {
+    if (!isEastern(text)) return null;
+    const han = this.hanLang(), about = [this.key, han, this.options.latinOff.join()].join('|');
+    if (this.readKeptFor !== about) { this.readKeptFor = about; this.readKept.clear(); }
+    const k = text + '\n' + line;
+    let p = this.readKept.get(k);
+    if (p === undefined) {
+      const rk = readingKey(line), sent = this.showing?.sentReads?.[rk] || (this.sentReads.key === this.key ? this.sentReads.by[rk] : undefined);
+      const lang: LatinLang = /[가-힣]/.test(text) ? 'ko' : /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) ? 'ja' : han || 'zh';
+      p = (sent && this.wantsLatin(lang) ? sentPieces(text, sent) : null) || readLine(text, han, this.wantsLatin, this.readers);
+      this.readKept.set(k, p);
+    }
+    return p;
+  }
+  // (A name of another song, in the queue, says nothing of its language when it's in Chinese characters alone.)
+  private namePieces(name: string): Piece[] | null {
+    const m = this.media, own = [m.title, m.artist, m.album].some((x) => x && (x.includes(name) || name.includes(x)));
+    return own ? this.linePieces(name) : readLine(name, '', this.wantsLatin, this.readers);
+  }
+  /** How a line looks with the Latin letters on, or null when they change nothing in it. pieces: for Chinese,
+   *  Japanese and Korean, which part is for which characters (see latinWords). */
+  latinLine(text: string | null | undefined, line = text): { latin: string; pieces: Piece[] | null; look: 'only' | 'under' | 'above' } | null {
+    if (!this.options.latinLetters || !text) return null;
+    const pieces = this.linePieces(text, line || text), look = this.options.latinLook;
+    if (!pieces && !lettersChange(text, this.wantsLatin)) return null;
+    return { latin: pieces ? this.shown(latinOf(pieces)) : this.shown(text), pieces, look: look === 'auto' ? (pieces ? 'under' : 'only') : look };
   }
 
   /** Would the Latin letters button change anything for this song? */
   canLatinize(): boolean {
-    return hasOtherLetters(this.media.title) || hasOtherLetters(this.media.artist)
-      || this.textItems().some((it) => hasOtherLetters(it.text) || hasOtherLetters(it.tr) || hasOtherLetters(it.aiTr));
+    const other = (s: string | null | undefined) => lettersChange(s, this.wantsLatin);
+    return [this.media.title, this.media.artist].some((s) => other(s) || (isEastern(s) && !!this.namePieces(s)))
+      || this.textItems().some((it) => other(it.text) || other(it.tr) || other(it.aiTr) || (!!it.text && !!this.linePieces(it.text)));
   }
 
   toggleLatin(): void {
@@ -2857,6 +2919,10 @@ export class LyricsEngine implements LyricsHost {
         sent('Better Lyrics', fromApi, this.betterApi), sent('lrc.red', fromRed, this.lrcRed),
       ]);
       this.lent = lent;
+      const reads = (answer: Promise<LrcRecord | null>, from: BetterLyricsApi | LrcRed | Amll) => void answer
+        .then(async (r) => { if (r && !signal.aborted) this.gotReads(key, r.sentReads || await from.readings(this.media, signal)); }).catch(() => null);
+      reads(fromApi, this.betterApi); reads(fromRed, this.lrcRed); reads(fromAmll, this.amll);
+      void fromUnison.then((r) => this.gotReads(key, r?.sentReads)).catch(() => null);
     }
     const dur = () => this.media.duration;
     const curated = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur());

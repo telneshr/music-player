@@ -271,17 +271,17 @@
     });
   }
   function greekToLatin(s) {
-    const plain2 = s.normalize("NFD").replace(/[̀-ͯ]/g, "");
+    const plain3 = s.normalize("NFD").replace(/[̀-ͯ]/g, "");
     let out = "";
-    for (let i = 0; i < plain2.length; i++) {
-      const ch = plain2[i], lo = ch.toLowerCase();
-      const pair = lo + (plain2[i + 1] || "").toLowerCase();
+    for (let i = 0; i < plain3.length; i++) {
+      const ch = plain3[i], lo = ch.toLowerCase();
+      const pair = lo + (plain3[i + 1] || "").toLowerCase();
       let m, len = 1;
       if (GRK2[pair]) {
         m = GRK2[pair];
         len = 2;
       } else if (pair === "μπ" || pair === "ντ") {
-        const start = i === 0 || !/[Ͱ-Ͽ]/.test(plain2[i - 1]);
+        const start = i === 0 || !/[Ͱ-Ͽ]/.test(plain3[i - 1]);
         m = start ? pair === "μπ" ? "b" : "d" : pair === "μπ" ? "mp" : "nt";
         len = 2;
       } else m = GRK[lo];
@@ -290,7 +290,7 @@
         continue;
       }
       const cap = ch !== lo;
-      const allCaps = cap && (plain2[i + len] || "") !== (plain2[i + len] || "").toLowerCase();
+      const allCaps = cap && (plain3[i + len] || "") !== (plain3[i + len] || "").toLowerCase();
       out += !cap ? m : allCaps ? m.toUpperCase() : m[0].toUpperCase() + m.slice(1);
       i += len - 1;
     }
@@ -406,8 +406,8 @@
   var VARIANT = /\b(remix|mix|edit|version|versi[oó]n|live|acoustic|unplugged|instrumental|karaoke|sped|slowed|rework|bootleg|vip|cover|remaster(ed)?|demo|extended|club|dub)\b/gi;
   function variantOf(title) {
     const extra = String(title || "").match(/[\(\[][^\)\]]*[\)\]]|\s[-–—]\s.*$/g) || [];
-    const words3 = extra.join(" ").replace(NOISE, " ").match(VARIANT) || [];
-    return [...new Set(words3.map((w) => w.toLowerCase().replace(/ed$/, "").replace("versión", "version")))].sort().join(" ");
+    const words4 = extra.join(" ").replace(NOISE, " ").match(VARIANT) || [];
+    return [...new Set(words4.map((w) => w.toLowerCase().replace(/ed$/, "").replace("versión", "version")))].sort().join(" ");
   }
   function lineLike(a, b) {
     a = norm(a).replace(/ /g, "");
@@ -470,18 +470,706 @@
   var NOT_ENGLISH = /[äöüåøæßčćžšđłńśźżőűğışñõãœ\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Devanagari}]/iu;
   function plainlyNotIn(lang, line, names = "") {
     if (norm(lang).split(" ")[0] !== "english") return false;
-    const words3 = (s) => fixLookalikes(s).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(Boolean);
-    const skip = new Set(words3(names));
-    return words3(line).some((w) => !skip.has(w) && NOT_ENGLISH.test(w));
+    const words4 = (s) => fixLookalikes(s).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(Boolean);
+    const skip = new Set(words4(names));
+    return words4(line).some((w) => !skip.has(w) && NOT_ENGLISH.test(w));
   }
   var ENGLISH_SMALL = /(?:^| )(?:the|you|your|and|my|are|with|that|this|what|have|of|it|we|not|when|will|from|i m|don t|can t)(?= |$)/;
   function translatedToEnglish(lines) {
-    const L = lines.filter((l) => l.tr && !sameLine(l.text, l.tr));
-    if (L.length < 4) return false;
-    const share = (f) => L.filter((l) => ENGLISH_SMALL.test(norm(f(l)))).length / L.length;
+    const L2 = lines.filter((l) => l.tr && !sameLine(l.text, l.tr));
+    if (L2.length < 4) return false;
+    const share = (f) => L2.filter((l) => ENGLISH_SMALL.test(norm(f(l)))).length / L2.length;
     const tr2 = share((l) => l.tr);
     return tr2 >= 0.4 && share((l) => l.text) < tr2 / 2;
   }
+
+  // src/hangul.ts
+  var L = ["g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h"];
+  var V = ["a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu", "eu", "ui", "i"];
+  var T = [
+    ["", ""],
+    ["", "g"],
+    ["", "kk"],
+    ["g", "s"],
+    ["", "n"],
+    ["n", "j"],
+    ["n", "h"],
+    ["", "d"],
+    ["", "r"],
+    ["l", "g"],
+    ["l", "m"],
+    ["l", "b"],
+    ["l", "s"],
+    ["l", "t"],
+    ["l", "p"],
+    ["l", "h"],
+    ["", "m"],
+    ["", "b"],
+    ["b", "s"],
+    ["", "s"],
+    ["", "ss"],
+    ["ng", ""],
+    ["", "j"],
+    ["", "ch"],
+    ["", "k"],
+    ["", "t"],
+    ["", "p"],
+    ["", "h"]
+  ];
+  var END = ["", "k", "k", "k", "n", "n", "n", "t", "l", "k", "m", "l", "l", "l", "p", "l", "m", "p", "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t"];
+  var NASAL = { k: "ng", t: "n", p: "m" };
+  var BREATHED = { g: "k", d: "t", b: "p", j: "ch" };
+  var SAID = [
+    [/꽃잎/g, "꼰닙"],
+    [/나뭇잎/g, "나문닙"],
+    [/풀잎/g, "풀립"],
+    [/한여름/g, "한녀름"],
+    [/첫여름/g, "천녀름"],
+    [/서울역/g, "서울력"],
+    [/깻잎/g, "깬닙"],
+    [/밟([고는지다])/g, "밥$1"]
+  ];
+  var HANGUL = /[가-힣]/;
+  function readHangul(word) {
+    for (const [re, as] of SAID) word = word.replace(re, as);
+    const s = [...word].map((c) => {
+      const n = c.charCodeAt(0) - 44032;
+      return { l: L[Math.floor(n / 588)], v: V[Math.floor(n / 28) % 21], t: n % 28, end: "" };
+    });
+    s.forEach((a, i) => {
+      a.end = END[a.t];
+      const b = s[i + 1];
+      if (!b || !a.t) return;
+      const [stays, moves] = T[a.t], h = moves === "h";
+      if (b.l === "" && a.t !== 21) {
+        const i1 = b.v === "i" || b.v === "yeo";
+        a.end = h && stays === "n" ? "" : h && stays === "l" ? "" : stays === "g" ? "k" : stays === "b" ? "p" : stays;
+        b.l = h ? stays === "n" ? "n" : stays === "l" ? "r" : "" : i1 && moves === "d" ? "j" : i1 && moves === "t" ? "ch" : moves;
+      } else if (h && BREATHED[b.l]) {
+        a.end = stays;
+        b.l = BREATHED[b.l];
+      } else if (h && b.l === "s") a.end = stays;
+      else if (h && b.l === "n") {
+        a.end = stays === "l" ? "l" : "n";
+        if (stays === "l") b.l = "l";
+      } else if (b.l === "h" && NASAL[a.end]) {
+        const said = a.end === "k" ? "k" : a.end === "p" ? "p" : moves === "j" || moves === "ch" || moves === "d" && b.v === "i" ? "ch" : "t";
+        a.end = moves && stays === "l" ? "l" : "";
+        b.l = said;
+      } else if (b.l === "h" && a.t === 5) {
+        a.end = "n";
+        b.l = "ch";
+      } else if (NASAL[a.end] && (b.l === "n" || b.l === "m")) a.end = NASAL[a.end];
+      else if (NASAL[a.end] && b.l === "r") {
+        a.end = NASAL[a.end];
+        b.l = "n";
+      } else if ((a.end === "m" || a.end === "ng") && b.l === "r") b.l = "n";
+      else if (a.end === "n" && b.l === "r") {
+        a.end = "l";
+        b.l = "l";
+      } else if (a.end === "l" && (b.l === "n" || b.l === "r")) b.l = "l";
+      else if (a.t === 9 && b.l === "g") a.end = "l";
+    });
+    return s.map((a) => a.l + a.v + a.end);
+  }
+
+  // src/kana.ts
+  var ROWS = {
+    あ: "a",
+    い: "i",
+    う: "u",
+    え: "e",
+    お: "o",
+    か: "ka",
+    き: "ki",
+    く: "ku",
+    け: "ke",
+    こ: "ko",
+    が: "ga",
+    ぎ: "gi",
+    ぐ: "gu",
+    げ: "ge",
+    ご: "go",
+    さ: "sa",
+    し: "shi",
+    す: "su",
+    せ: "se",
+    そ: "so",
+    ざ: "za",
+    じ: "ji",
+    ず: "zu",
+    ぜ: "ze",
+    ぞ: "zo",
+    た: "ta",
+    ち: "chi",
+    つ: "tsu",
+    て: "te",
+    と: "to",
+    だ: "da",
+    ぢ: "ji",
+    づ: "zu",
+    で: "de",
+    ど: "do",
+    な: "na",
+    に: "ni",
+    ぬ: "nu",
+    ね: "ne",
+    の: "no",
+    は: "ha",
+    ひ: "hi",
+    ふ: "fu",
+    へ: "he",
+    ほ: "ho",
+    ば: "ba",
+    び: "bi",
+    ぶ: "bu",
+    べ: "be",
+    ぼ: "bo",
+    ぱ: "pa",
+    ぴ: "pi",
+    ぷ: "pu",
+    ぺ: "pe",
+    ぽ: "po",
+    ま: "ma",
+    み: "mi",
+    む: "mu",
+    め: "me",
+    も: "mo",
+    や: "ya",
+    ゆ: "yu",
+    よ: "yo",
+    ら: "ra",
+    り: "ri",
+    る: "ru",
+    れ: "re",
+    ろ: "ro",
+    わ: "wa",
+    ゐ: "i",
+    ゑ: "e",
+    を: "o",
+    ん: "n",
+    ゔ: "vu",
+    ぁ: "a",
+    ぃ: "i",
+    ぅ: "u",
+    ぇ: "e",
+    ぉ: "o",
+    ゃ: "ya",
+    ゅ: "yu",
+    ょ: "yo",
+    ゎ: "wa",
+    "ゕ": "ka",
+    "ゖ": "ke"
+  };
+  var SMALL = /[ぁぃぅぇぉゃゅょゎ]/;
+  var PARTICLES = { は: "wa", へ: "e", には: "niwa", では: "dewa", とは: "towa" };
+  var WHOLE = { こんにちは: "konnichiwa", こんばんは: "konbanwa" };
+  var ENDINGS = /^(?:た|て|ちゃう?|ちゃった|じゃう|ます|まし|ました|ませ|ません|ない|なかっ|なく|なきゃ|たい|たく|たら|たり|れる|られる|せる|させる|れ|られ|せ|ば|した|う|よう|ん|さ|く|き|い|かっ)$/;
+  var KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
+  var plain = (s) => s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 96));
+  function readKana(text) {
+    const s = plain(text), out = [];
+    let at = 0, double = false;
+    for (let i = 0; i < s.length; ) {
+      if (s[i] === "っ") {
+        double = true;
+        i++;
+        continue;
+      }
+      let n = 1, r;
+      if (s[i] === "ー") r = (out[out.length - 1]?.latin || "").match(/[aeiou](?=[^aeiou]*$)/)?.[0] || "";
+      else {
+        r = ROWS[s[i]] ?? s[i];
+        if (s[i + 1] && SMALL.test(s[i + 1]) && !SMALL.test(s[i])) {
+          const small = ROWS[s[i + 1]], y = small[0] === "y";
+          const stem = r.slice(0, -1);
+          if (y && /i$/.test(r) && r.length > 1) {
+            r = /^(?:sh|ch|j)$/.test(stem) ? stem + small.slice(1) : stem + small;
+            n = 2;
+          } else if (y) {
+            r = stem + small;
+            n = 2;
+          } else if (s[i] === "う") {
+            r = "w" + small;
+            n = 2;
+          } else if (r.length > 1 && r.slice(-1) !== small) {
+            r = (s[i] === "く" ? "kw" : s[i] === "ぐ" ? "gw" : stem) + small;
+            n = 2;
+          }
+        }
+        if (s[i] === "ん" && s[i + 1] && /^[aiueoy]/.test(ROWS[s[i + 1]] || "")) r = "n'";
+      }
+      if (double) {
+        if (/^[bcdfghjkmpqrstvwz]/.test(r)) r = (r.startsWith("ch") ? "t" : r[0]) + r;
+        double = false;
+      }
+      i += n;
+      out.push({ text: text.slice(at, i), latin: r });
+      at = i;
+    }
+    if (at < text.length) {
+      if (out.length) out[out.length - 1].text += text.slice(at);
+      else out.push({ text: text.slice(at), latin: "" });
+    }
+    return out;
+  }
+  function readKanaWord(word, first = false) {
+    const said = WHOLE[word] || !first && PARTICLES[word];
+    if (!said) return readKana(word);
+    const parts = readKana(word), last = parts[parts.length - 1];
+    last.latin = last.text === "は" ? "wa" : "e";
+    return parts;
+  }
+  var words;
+  function kanaWords(run) {
+    if (words === void 0) {
+      try {
+        words = new Intl.Segmenter("ja", { granularity: "word" });
+      } catch {
+        words = null;
+      }
+    }
+    if (!words) return [run];
+    const out = [];
+    for (const { segment } of words.segment(run)) {
+      const last = out[out.length - 1];
+      if (last && (/[っッ]$/.test(last) || segment === "で" && /ない$/.test(last) || ENDINGS.test(segment) || /^[ーっッぁぃぅぇぉゃゅょァィゥェォャュョ]/.test(segment))) out[out.length - 1] += segment;
+      else out.push(segment);
+    }
+    return out;
+  }
+
+  // src/estimate.ts
+  function syllables(w, lang = "") {
+    const s = w.toLowerCase();
+    const cjk = s.match(/[぀-ヿ㐀-鿿가-힯]/g);
+    if (cjk) return cjk.length;
+    if (lang === "en") return sylEn(s);
+    if (lang === "fr") return sylFr(s);
+    if (lang === "sc") return sylSlavic(s);
+    const v = s.match(/[aeiouyàáâãäåæăèéêëěìíîïòóôõöøœùúûüůýÿąęıőűаеёиоуыэюяіїєαεηιουωάέήίόύώϊϋΐΰ]+/g);
+    if (v) return v.length;
+    const letters = (s.match(new RegExp("\\p{L}", "gu")) || []).length;
+    return Math.max(1, Math.round(letters / 2.5));
+  }
+  function sylEn(s) {
+    let w = s.replace(/[^a-z]/g, "");
+    if (w.length <= 3) return 1;
+    w = w.replace(/(?:[^laeiouy]es|[^laeiouy]ed|[^laeiouy]e)$/, "").replace(/^y/, "");
+    return Math.max(1, (w.match(/[aeiouy]{1,2}/g) || []).length);
+  }
+  function sylFr(s) {
+    const w = s.replace(/[^a-zàâäæçéèêëîïôœùûüÿ]/g, "");
+    if (!w) return 1;
+    const w2 = w.length > 3 ? w.replace(/(?<=[^aeiouyàâäéèêëîïôœùûü])(es|e|ent)$/, "") : w;
+    return Math.max(1, (w2.match(/[aeiouyàâäæéèêëîïôœùûüÿ]+/g) || []).length);
+  }
+  function sylSlavic(s) {
+    const w = s.replace(/[^a-zčćžšđа-яёђјљњћџіїєґ]/g, "");
+    if (!w) return 1;
+    let n = (w.match(/[aeiouаеёиоуыэюяіїє]/g) || []).length;
+    n += (w.match(/(?:(?<=[^aeiouаеёиоуыэюяіїє])|^)[rр](?=[^aeiouаеёиоуыэюяіїєrр])/g) || []).length;
+    return Math.max(1, n);
+  }
+  var LANG_WORDS = {
+    en: "the and you i me my your it to a in of is that i'm don't we all be on this what so can just know oh baby when now like never no with for are it's can't got get go want love yeah up down let's gonna wanna",
+    de: "ich und die der das du nicht ist ein eine mich mir dich dir wir es zu auf mit sich auch wie was so noch nur bin hab kein keine wenn aber sie er im den dem von für alles immer nie mein dein",
+    fr: "je tu il elle le la les et un une des de du que qui pas ne mon ma mes ton ta tes est c'est moi toi nous vous dans pour sur avec plus comme mais j'ai oui suis",
+    es: "el la los las y que de en un una mi tu te me no es por con para lo se yo como más pero quiero si ya muy todo eres estoy del al",
+    nl: "ik je jij de het een en niet is dat van op mijn zijn we wij maar met voor ook als nog wat er dan mij me naar",
+    sc: "je i da ne se mi ti sam si sa na u za od to me te ja moj moja tvoj tvoja sve kad kao ali što šta nije bez samo mene tebe još ovo sad ni bi će"
+  };
+  var LANG_SETS = Object.fromEntries(Object.entries(LANG_WORDS).map(([k, v]) => [k, new Set(v.split(" "))]));
+  var LANG_MARKS = { sc: /[čćžšđ]|[а-яёђјљњћџ]/g, de: /[äöüß]/g, fr: /[éèêàçùûœ]/g, es: /[ñ¿¡áíóú]/g, nl: /\bij|ij\b/g };
+  function lyricsLang(lines) {
+    const text = lines.map((l) => l.text || "").join(" ").toLowerCase().replace(/[’`]/g, "'");
+    const words4 = text.match(/[\p{L}\p{N}_']+/gu) || [];
+    if (!words4.length) return "";
+    const score2 = {};
+    for (const [k, set] of Object.entries(LANG_SETS)) {
+      let n = 0;
+      for (const x of words4) if (set.has(x)) n++;
+      score2[k] = n;
+    }
+    for (const [k, rx] of Object.entries(LANG_MARKS)) score2[k] += 3 * (text.match(rx) || []).length;
+    const best = Object.keys(score2).reduce((a, b) => score2[b] > score2[a] ? b : a);
+    return score2[best] >= Math.max(3, 0.08 * words4.length) ? best : "";
+  }
+  var PAUSE_AFTER = /[,;:…!?.–—]["'’”)\]]*\s*$/;
+  var EST = {
+    base: 0.25,
+    basePause: 0.1,
+    lastSpan: 0,
+    pauseMin: 0.35,
+    pauseFrac: 1,
+    pauseMax: 0.8,
+    holdLastFrac: 0.45,
+    holdLastMax: 0.7,
+    holdCommaFrac: 0.3,
+    holdCommaMax: 0.25,
+    dense: 3,
+    rateQ: 0.25,
+    rateMul: 0.98,
+    stretch: 0,
+    alpha: 1,
+    fFirst: 0.85,
+    fLast: 1,
+    fShort: 0.8,
+    fLastRoomy: 1.15,
+    pauseTotal: 1.6,
+    fElong: 1.6,
+    fInterj: 1.6,
+    fElongMax: 4,
+    pauseRel: 0.35,
+    gapRatio: 2.5,
+    pauseRelGap: 0.15,
+    localW: 3,
+    localQ: 0.5,
+    localMax: 3,
+    localMin: 1.8
+  };
+  function backgroundFlags(parts) {
+    let depth = 0;
+    const lead = leadingParens(parts);
+    return parts.map((p, i) => {
+      const w = p.trim();
+      if (w.startsWith("(")) depth++;
+      const inBg = depth > 0 && i >= lead;
+      if (/\)[,.!?;:…"'’]*$/.test(w)) depth = Math.max(0, depth - 1);
+      return inBg;
+    });
+  }
+  function leadingParens(parts) {
+    if (!parts.length || !parts[0].trim().startsWith("(")) return 0;
+    let depth = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const w = parts[i].trim();
+      if (w.startsWith("(")) depth++;
+      if (/\)[,.!?;:…"'’]*$/.test(w)) depth = Math.max(0, depth - 1);
+      if (depth === 0) return i + 1;
+    }
+    return parts.length;
+  }
+  function mostlyMain(bg) {
+    const n = bg.filter(Boolean).length;
+    return n > 0 && n < bg.length / 2;
+  }
+  function estimateWords(text, t, end, rate = 0.26, lang = "") {
+    const parts = text.match(/\S+\s*/g);
+    if (!parts || !parts.length) return null;
+    const bg = backgroundFlags(parts);
+    if (!mostlyMain(bg)) return estimateSung(parts, t, end, rate, lang);
+    const main = estimateSung(parts.filter((_, i) => !bg[i]), t, end, rate, lang);
+    if (!main) return null;
+    const mainEnd = main[main.length - 1].end, span = Math.max(0.3, mainEnd - t);
+    const out = [];
+    let k = 0;
+    for (let i = 0; i < parts.length; ) {
+      if (!bg[i]) {
+        out.push(main[k++]);
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j < parts.length && bg[j]) j++;
+      const seg = parts.slice(i, j), syl = seg.map((p) => Math.max(0.5, syllables(p, lang)));
+      const prev = k > 0 ? main[k - 1] : null, last = j >= parts.length;
+      let a, b;
+      if (!prev) {
+        a = t;
+        b = t + Math.min(span, Math.max(0.6, syl.reduce((x, y) => x + y, 0) * rate));
+      } else if (last) {
+        a = Math.min(t + span * 0.5, mainEnd - 0.4);
+        b = mainEnd;
+      } else {
+        a = prev.end;
+        b = Math.min(mainEnd, a + Math.max(0.5, syl.reduce((x, y) => x + y, 0) * rate));
+      }
+      if (b - a < 0.3) b = a + 0.3;
+      const tot = syl.reduce((x, y) => x + y, 0);
+      let at = a;
+      seg.forEach((p, q4) => {
+        const d = (b - a) * syl[q4] / tot;
+        out.push({ t: at, end: at + d, text: p, bg: true });
+        at += d;
+      });
+      i = j;
+    }
+    const over = Math.max(...out.map((w) => w.end));
+    if (over > end && end > t) {
+      const f = (end - t) / (over - t);
+      for (const w of out) {
+        w.t = t + (w.t - t) * f;
+        w.end = t + (w.end - t) * f;
+      }
+    }
+    return out;
+  }
+  var INTERJ = /^\W*(o+h+|o{2,}|a+h+|ye+a+h*|whoa|woah|e+h|ay+|ai+|m{2,}|hm+)\W*$/i;
+  function drawnOut(p) {
+    let f = INTERJ.test(p) ? EST.fInterj : 1;
+    for (const m of p.toLowerCase().matchAll(new RegExp("(\\p{L})\\1{2,}", "gu"))) f *= 1 + EST.fElong * (m[0].length - 2);
+    return Math.min(EST.fElongMax, f);
+  }
+  function estimateSung(parts, t, end, rate, lang) {
+    const breaks = parts.map((p, i) => i < parts.length - 1 && PAUSE_AFTER.test(p));
+    const nb = breaks.filter(Boolean).length;
+    const raw0 = parts.map((p) => syllables(p, lang));
+    const raw = raw0.map((n, i) => n * drawnOut(parts[i]));
+    const rawTotal = raw.reduce((a, b) => a + b, 0);
+    const avail = end - t - 0.15;
+    const dense = rawTotal / Math.max(0.5, avail) >= EST.dense;
+    const roomy = avail > rawTotal * rate + EST.base + 0.6;
+    const wt = raw.map((n, i) => {
+      let x = Math.max(0.5, n) ** EST.alpha;
+      if (raw0[i] === 1 && parts[i].replace(/[^\p{L}\p{N}_]/gu, "").length <= 3 && !INTERJ.test(parts[i])) x *= EST.fShort;
+      if (i === 0) x *= EST.fFirst;
+      if (i === parts.length - 1) x *= EST.fLast * (roomy ? EST.fLastRoomy : 1);
+      else if (breaks[i] && !dense) x *= EST.fLast;
+      return x;
+    });
+    const total = wt.reduce((a, b) => a + b, 0);
+    const speech = Math.max(0.6, rawTotal * rate + EST.base + EST.lastSpan * rate);
+    const need = rawTotal * rate;
+    const spare = Math.min(avail - Math.max(0.6, need + EST.basePause), (avail > EST.gapRatio * need ? EST.pauseRelGap : EST.pauseRel) * need);
+    const pause = nb && !dense && spare > EST.pauseMin ? Math.min(EST.pauseMax, spare * EST.pauseFrac / nb, EST.pauseTotal / nb) : 0;
+    const room = avail - pause * nb;
+    const sing = Math.max(0.3, Math.min(room, speech + EST.stretch * Math.max(0, room - speech)));
+    const left = Math.max(0, room - sing);
+    const holdLast = dense ? 0 : Math.min(EST.holdLastMax, left * EST.holdLastFrac);
+    const leftComma = avail > EST.gapRatio * need ? Math.min(left - holdLast, EST.pauseRelGap * need) : left - holdLast;
+    const holdComma = dense || !nb ? 0 : Math.min(EST.holdCommaMax, leftComma * EST.holdCommaFrac / nb);
+    let at = t;
+    const out = parts.map((p, i) => {
+      let d = sing * wt[i] / total;
+      if (i === parts.length - 1) d += holdLast;
+      else if (breaks[i]) d += holdComma;
+      const w = { t: at, end: at + d, text: p };
+      at += d + (breaks[i] ? pause : 0);
+      return w;
+    });
+    const last = out[out.length - 1].end;
+    if (last > end && end > t) {
+      const f = (end - t) / (last - t);
+      for (const w of out) {
+        w.t = t + (w.t - t) * f;
+        w.end = t + (w.end - t) * f;
+      }
+    }
+    return out;
+  }
+  function songRate(lines, lang = lyricsLang(lines)) {
+    const r = [];
+    for (let i = 0; i + 1 < lines.length; i++) {
+      const l = lines[i], n = lines[i + 1];
+      if (!l.text || !n.text) continue;
+      const syl = (l.text.match(/\S+/g) || []).reduce((a, w) => a + syllables(w, lang), 0);
+      const dt = n.t - l.t;
+      if (syl >= 4 && dt > 0.4 && dt < 12) r.push(dt / syl);
+    }
+    if (r.length < 6) return 0.26;
+    r.sort((a, b) => a - b);
+    return Math.min(0.45, Math.max(0.13, r[Math.floor(r.length * EST.rateQ)] * EST.rateMul));
+  }
+
+  // src/readings.ts
+  var HAN = /[\p{Script=Han}々〆]/u;
+  var JAPANESE = /[\p{Script=Han}々〆\p{Script=Hiragana}\p{Script=Katakana}ー]/u;
+  var SIGNS = {
+    "、": ",",
+    "，": ",",
+    "。": ".",
+    "．": ".",
+    "！": "!",
+    "？": "?",
+    "：": ":",
+    "；": ";",
+    "（": "(",
+    "）": ")",
+    "「": "“",
+    "」": "”",
+    "『": "“",
+    "』": "”",
+    "《": "“",
+    "》": "”",
+    "〈": "“",
+    "〉": "”",
+    "【": "[",
+    "】": "]",
+    "［": "[",
+    "］": "]",
+    "・": " ",
+    "～": "~",
+    "〜": "~",
+    "…": "…",
+    "　": " "
+  };
+  var OPENING = /[\p{Ps}\p{Pi}]/u;
+  var LETTER = /[\p{L}\p{N}]/u;
+  var isEastern = (text) => !!text && (HANGUL.test(text) || JAPANESE.test(text));
+  function hanLanguage(texts) {
+    let kana = 0, han = 0;
+    for (const t of texts) if (t) {
+      if (KANA.test(t)) kana++;
+      else if (HAN.test(t)) han++;
+    }
+    return !kana && !han ? "" : kana >= Math.max(1, (kana + han) * 0.15) ? "ja" : "zh";
+  }
+  function readLine(text, han, wants, readers = {}) {
+    if (!isEastern(text)) return null;
+    if (KANA.test(text)) han = "ja";
+    const out = [];
+    let changed = false;
+    const add = (from, to, latin, same = false) => {
+      out.push({ from, to, latin, ...same ? { same } : {} });
+      if (!same) changed = true;
+    };
+    const spaced = (at) => at > 0 && !/\s/.test(text[at - 1]);
+    for (let i = 0; i < text.length; ) {
+      let j = i + 1;
+      const c = text[i];
+      if (HANGUL.test(c)) {
+        while (j < text.length && HANGUL.test(text[j])) j++;
+        if (!wants("ko")) {
+          add(i, j, text.slice(i, j), true);
+          i = j;
+          continue;
+        }
+        readHangul(text.slice(i, j)).forEach((r, k) => add(i + k, i + k + 1, r));
+        i = j;
+        continue;
+      }
+      if (JAPANESE.test(c) && (han || !HAN.test(c))) {
+        while (j < text.length && JAPANESE.test(text[j])) j++;
+        const run = text.slice(i, j);
+        if (!wants(han)) {
+          add(i, j, run, true);
+          i = j;
+          continue;
+        }
+        if (han === "zh") {
+          const r = readers.zh ? readers.zh(run) : null;
+          if (!r || r.length !== [...run].length) return null;
+          let at = i;
+          [...run].forEach((ch, k) => {
+            add(at, at + ch.length, (k || spaced(i) ? " " : "") + r[k]);
+            at += ch.length;
+          });
+        } else {
+          const read = readers.ja ? readers.ja(run) : null;
+          if (read && read.map((w) => w.text).join("") !== run) return null;
+          if (!read && HAN.test(run)) return null;
+          let at = i;
+          (read ? read.map((w) => [w]) : kanaWords(run).map((w, k) => readKanaWord(w, i === 0 && k === 0))).forEach((word, k) => word.forEach((p, q4) => {
+            add(at, at + p.text.length, (!q4 && (k || spaced(i)) ? " " : "") + p.latin);
+            at += p.text.length;
+          }));
+        }
+        i = j;
+        continue;
+      }
+      if (HAN.test(c)) return null;
+      if (LETTER.test(c)) {
+        while (j < text.length && !/\s/.test(text[j]) && !JAPANESE.test(text[j]) && !HANGUL.test(text[j]) && !SIGNS[text[j]]) j++;
+        add(i, j, (i > 0 && isEastern(text[i - 1]) ? " " : "") + text.slice(i, j), true);
+        i = j;
+        continue;
+      }
+      const sign = SIGNS[c] ?? c;
+      add(i, j, sign !== c && /[,.!?:;)”\]]/.test(sign) ? sign + " " : sign !== c && /[(“[]/.test(sign) ? " " + sign : sign, true);
+      i = j;
+    }
+    if (!changed) return null;
+    let end = " ";
+    out.forEach((p, k) => {
+      p.latin = p.latin.replace(/\s+/g, " ");
+      if (p.latin.startsWith(" ") && (end === " " || OPENING.test(end))) p.latin = p.latin.slice(1);
+      if (/^ ?[,.!?:;)”\]]/.test(p.latin) && end === " " && k) {
+        const b = out[k - 1];
+        if (b.latin.endsWith(" ")) b.latin = b.latin.slice(0, -1);
+      }
+      if (p.latin) end = p.latin[p.latin.length - 1];
+    });
+    const last = out[out.length - 1];
+    last.latin = last.latin.trimEnd();
+    return out;
+  }
+  var latinOf = (pieces) => pieces.map((p) => p.latin).join("").replace(/\s+/g, " ").trim();
+  function sentPieces(text, sent) {
+    const chars = [];
+    for (let i = 0; i < text.length; i++) if (!/\s/.test(text[i])) chars.push(i);
+    if (!chars.length || !sent.length || sent[sent.length - 1][0] !== chars.length) return null;
+    const at = (n) => n >= chars.length ? text.length : chars[n];
+    if (sent.length > 1) return sent.map(([to, latin2], k) => ({ from: at(k ? sent[k - 1][0] : 0), to: at(to), latin: latin2 }));
+    const latin = sent[0][1], parts = latin.match(/\S+\s*/g) || [];
+    const words4 = [...text.matchAll(/\S+/g)].map((m) => [m.index, m.index + m[0].length]);
+    const units = [...text.matchAll(/[\p{Script=Han}々]|[^\s\p{Script=Han}々\p{P}\p{S}][^\s\p{Script=Han}々]*/gu)].map((m) => [m.index, m.index + m[0].length]);
+    const fit = [words4, units].find((u) => u.length === parts.length);
+    if (!fit) return [{ from: 0, to: text.length, latin }];
+    return fit.map(([from], k) => ({ from: k ? from : 0, to: fit[k + 1] ? fit[k + 1][0] : text.length, latin: parts[k] }));
+  }
+  var weightOf = (latin) => LETTER.test(latin) ? Math.max(1, syllables(latin.normalize("NFD").replace(new RegExp("\\p{M}", "gu"), ""))) : 0;
+  function latinWords(words4, pieces) {
+    const text = words4.map((w) => w.text).join("");
+    const load2 = new Float64Array(text.length + 1);
+    for (const p of pieces) for (let i = p.from; i < Math.min(p.to, text.length); i++) load2[i + 1] = weightOf(p.latin) / Math.max(1, p.to - p.from);
+    for (let i = 1; i <= text.length; i++) load2[i] += load2[i - 1];
+    let n = 0;
+    const spans = words4.map((w) => {
+      const from = n;
+      n += w.text.length;
+      return { w, from, to: n, a: load2[from], b: load2[n] };
+    });
+    const sung = spans.filter((s) => s.b > s.a), E = 1e-6;
+    const timeIn = (s, x) => {
+      const end = s.w.end ?? s.w.t;
+      return s.w.t + (end - s.w.t) * Math.min(1, Math.max(0, (x - s.a) / (s.b - s.a)));
+    };
+    const out = [];
+    let before = "";
+    const put = (latin, x0, x1) => {
+      if (!latin) return;
+      if (!LETTER.test(latin) || !sung.length) {
+        if (out.length && !OPENING.test(latin)) out[out.length - 1].text += latin;
+        else before += latin;
+        return;
+      }
+      const first = sung.find((s) => s.b > x0 + E) || sung[sung.length - 1], last = sung.filter((s) => s.a < x1 - E).pop() || first;
+      const t = timeIn(first, x0), { bg, bgTimed } = first.w;
+      out.push({ t, end: Math.max(t, timeIn(last, x1)), text: before + latin, ...bg ? { bg } : {}, ...bgTimed ? { bgTimed } : {} });
+      before = "";
+    };
+    for (const p of pieces) {
+      const own = p.latin.trim(), a = load2[Math.min(p.from, n)], b = load2[Math.min(p.to, n)];
+      const cuts = p.same && text.slice(p.from, p.to) === own ? spans.filter((s) => s.from > p.from && s.from < p.to).map((s) => s.from) : [];
+      if (cuts.length) {
+        const at = [p.from, ...cuts, p.to], lead = p.latin.indexOf(own);
+        at.slice(1).forEach((to, k) => put((k ? "" : p.latin.slice(0, lead)) + own.slice(at[k] - p.from, to - p.from) + (to === p.to ? p.latin.slice(lead + own.length) : ""), load2[at[k]], load2[to]));
+        continue;
+      }
+      const parts = p.latin.match(/\s*\S+\s*/g) || [p.latin], w = parts.map(weightOf), all = w.reduce((x2, y) => x2 + y, 0) || 1;
+      let x = 0;
+      parts.forEach((part, k) => {
+        put(part, a + (b - a) * x / all, a + (b - a) * (x + w[k]) / all);
+        x += w[k];
+      });
+    }
+    out.forEach((w, i) => {
+      if (/^\s/.test(w.text)) {
+        w.text = w.text.trimStart();
+        if (i && !/\s$/.test(out[i - 1].text)) out[i - 1].text += " ";
+      }
+    });
+    if (before && out.length) out[out.length - 1].text += before;
+    return out;
+  }
+  function lettersIn(text, wants) {
+    if (CYRILLIC.test(text) && !wants("cyrillic") || GREEK.test(text) && !wants("greek")) return text;
+    return toLatin(text);
+  }
+  var lettersChange = (text, wants) => hasOtherLetters(text) && lettersIn(text, wants) !== text;
+  var asName = (latin) => latin.replace(new RegExp("(^|[\\s(“[])(\\p{Ll})", "gu"), (_, a, b) => a + b.toUpperCase());
+  var readingKey = (text) => norm(text);
 
   // src/record.ts
   function hasSynced(r) {
@@ -3032,23 +3720,23 @@ ${exception.mark.snippet}`;
       }
       if (!stamps.length) continue;
       let body = raw.slice(last);
-      let words3 = null;
+      let words4 = null;
       const wRe = /<(\d+):(\d{1,2})(?:[.:](\d{1,3}))?>([^<]*)/g;
       if (/<\d+:\d{1,2}/.test(body)) {
-        words3 = [];
+        words4 = [];
         let wm;
         while (wm = wRe.exec(body)) {
           const frac = wm[3] ? parseInt(wm[3].padEnd(3, "0"), 10) / 1e3 : 0;
           const t = parseInt(wm[1], 10) * 60 + parseInt(wm[2], 10) + frac;
-          if (wm[4] !== "") words3.push({ t, text: wm[4] });
+          if (wm[4] !== "") words4.push({ t, text: wm[4] });
         }
-        const ws = words3.map((w) => ({ t: w.t, end: null, text: w.text }));
+        const ws = words4.map((w) => ({ t: w.t, end: null, text: w.text }));
         bgWords(ws);
-        words3 = ws.map((w) => ({ t: w.t, ...w.end != null ? { end: w.end } : {}, text: w.text }));
-        body = words3.map((w) => w.text).join("");
-        if (!words3.length) words3 = null;
+        words4 = ws.map((w) => ({ t: w.t, ...w.end != null ? { end: w.end } : {}, text: w.text }));
+        body = words4.map((w) => w.text).join("");
+        if (!words4.length) words4 = null;
       } else body = bgMarks(body);
-      for (const t of stamps) out.push({ t: t - offset, text: cleanText(body), words: stamps.length === 1 ? words3 : null });
+      for (const t of stamps) out.push({ t: t - offset, text: cleanText(body), words: stamps.length === 1 ? words4 : null });
     }
     out.sort((a, b) => a.t - b.t);
     return out;
@@ -3101,7 +3789,7 @@ ${exception.mark.snippet}`;
       if (!isObj(ln) || typeof ln.start_ms !== "number") continue;
       const t = ln.start_ms / 1e3 - offset;
       const end = typeof ln.end_ms === "number" ? ln.end_ms / 1e3 - offset : null;
-      let words3 = null;
+      let words4 = null;
       const lw = Array.isArray(ln.words) ? ln.words.filter((w) => isObj(w) && w.text != null) : [];
       const timed2 = lw.filter((w) => typeof w.start_ms === "number").length;
       if (lw.length && timed2 >= Math.ceil(lw.length / 2)) {
@@ -3121,14 +3809,14 @@ ${exception.mark.snippet}`;
           for (let k = i; k < j; k++) ws[k].t = a + (b - a) * (k - i + 1) / (j - i + 1);
           i = j - 1;
         }
-        words3 = ws;
+        words4 = ws;
       }
-      const text = words3 ? cleanText(words3.map((w) => w.text).join("")) : cleanText(bgMarks(String(ln.text ?? "")));
-      out.push({ t, end, text, words: words3, ...typeof ln.agent === "string" && /^v\d{1,4}$/.test(ln.agent) ? { agent: ln.agent } : {} });
+      const text = words4 ? cleanText(words4.map((w) => w.text).join("")) : cleanText(bgMarks(String(ln.text ?? "")));
+      out.push({ t, end, text, words: words4, ...typeof ln.agent === "string" && /^v\d{1,4}$/.test(ln.agent) ? { agent: ln.agent } : {} });
     }
     out.sort((a, b) => a.t - b.t);
-    const plain2 = typeof doc.plain === "string" ? doc.plain : null;
-    return { lines: out, plain: plain2 };
+    const plain3 = typeof doc.plain === "string" ? doc.plain : null;
+    return { lines: out, plain: plain3 };
   }
   var PAIR_PAREN = /^\((.+)\)\s*[\/|]\s*\((.+)\)$/;
   var PAIR_PLAIN = /^(.+?)\s+[\/|]\s+(.+)$/;
@@ -3164,239 +3852,6 @@ ${exception.mark.snippet}`;
     if (!r || !r.trs || lines.some((l) => l.tr)) return lines;
     const trs = r.trs;
     return lines.map((l) => l.text && trs[norm(l.text)] ? { ...l, tr: trs[norm(l.text)] } : l);
-  }
-
-  // src/estimate.ts
-  function syllables(w, lang = "") {
-    const s = w.toLowerCase();
-    const cjk = s.match(/[぀-ヿ㐀-鿿가-힯]/g);
-    if (cjk) return cjk.length;
-    if (lang === "en") return sylEn(s);
-    if (lang === "fr") return sylFr(s);
-    if (lang === "sc") return sylSlavic(s);
-    const v = s.match(/[aeiouyàáâãäåæăèéêëěìíîïòóôõöøœùúûüůýÿąęıőűаеёиоуыэюяіїєαεηιουωάέήίόύώϊϋΐΰ]+/g);
-    if (v) return v.length;
-    const letters = (s.match(new RegExp("\\p{L}", "gu")) || []).length;
-    return Math.max(1, Math.round(letters / 2.5));
-  }
-  function sylEn(s) {
-    let w = s.replace(/[^a-z]/g, "");
-    if (w.length <= 3) return 1;
-    w = w.replace(/(?:[^laeiouy]es|[^laeiouy]ed|[^laeiouy]e)$/, "").replace(/^y/, "");
-    return Math.max(1, (w.match(/[aeiouy]{1,2}/g) || []).length);
-  }
-  function sylFr(s) {
-    const w = s.replace(/[^a-zàâäæçéèêëîïôœùûüÿ]/g, "");
-    if (!w) return 1;
-    const w2 = w.length > 3 ? w.replace(/(?<=[^aeiouyàâäéèêëîïôœùûü])(es|e|ent)$/, "") : w;
-    return Math.max(1, (w2.match(/[aeiouyàâäæéèêëîïôœùûüÿ]+/g) || []).length);
-  }
-  function sylSlavic(s) {
-    const w = s.replace(/[^a-zčćžšđа-яёђјљњћџіїєґ]/g, "");
-    if (!w) return 1;
-    let n = (w.match(/[aeiouаеёиоуыэюяіїє]/g) || []).length;
-    n += (w.match(/(?:(?<=[^aeiouаеёиоуыэюяіїє])|^)[rр](?=[^aeiouаеёиоуыэюяіїєrр])/g) || []).length;
-    return Math.max(1, n);
-  }
-  var LANG_WORDS = {
-    en: "the and you i me my your it to a in of is that i'm don't we all be on this what so can just know oh baby when now like never no with for are it's can't got get go want love yeah up down let's gonna wanna",
-    de: "ich und die der das du nicht ist ein eine mich mir dich dir wir es zu auf mit sich auch wie was so noch nur bin hab kein keine wenn aber sie er im den dem von für alles immer nie mein dein",
-    fr: "je tu il elle le la les et un une des de du que qui pas ne mon ma mes ton ta tes est c'est moi toi nous vous dans pour sur avec plus comme mais j'ai oui suis",
-    es: "el la los las y que de en un una mi tu te me no es por con para lo se yo como más pero quiero si ya muy todo eres estoy del al",
-    nl: "ik je jij de het een en niet is dat van op mijn zijn we wij maar met voor ook als nog wat er dan mij me naar",
-    sc: "je i da ne se mi ti sam si sa na u za od to me te ja moj moja tvoj tvoja sve kad kao ali što šta nije bez samo mene tebe još ovo sad ni bi će"
-  };
-  var LANG_SETS = Object.fromEntries(Object.entries(LANG_WORDS).map(([k, v]) => [k, new Set(v.split(" "))]));
-  var LANG_MARKS = { sc: /[čćžšđ]|[а-яёђјљњћџ]/g, de: /[äöüß]/g, fr: /[éèêàçùûœ]/g, es: /[ñ¿¡áíóú]/g, nl: /\bij|ij\b/g };
-  function lyricsLang(lines) {
-    const text = lines.map((l) => l.text || "").join(" ").toLowerCase().replace(/[’`]/g, "'");
-    const words3 = text.match(/[\p{L}\p{N}_']+/gu) || [];
-    if (!words3.length) return "";
-    const score2 = {};
-    for (const [k, set] of Object.entries(LANG_SETS)) {
-      let n = 0;
-      for (const x of words3) if (set.has(x)) n++;
-      score2[k] = n;
-    }
-    for (const [k, rx] of Object.entries(LANG_MARKS)) score2[k] += 3 * (text.match(rx) || []).length;
-    const best = Object.keys(score2).reduce((a, b) => score2[b] > score2[a] ? b : a);
-    return score2[best] >= Math.max(3, 0.08 * words3.length) ? best : "";
-  }
-  var PAUSE_AFTER = /[,;:…!?.–—]["'’”)\]]*\s*$/;
-  var EST = {
-    base: 0.25,
-    basePause: 0.1,
-    lastSpan: 0,
-    pauseMin: 0.35,
-    pauseFrac: 1,
-    pauseMax: 0.8,
-    holdLastFrac: 0.45,
-    holdLastMax: 0.7,
-    holdCommaFrac: 0.3,
-    holdCommaMax: 0.25,
-    dense: 3,
-    rateQ: 0.25,
-    rateMul: 0.98,
-    stretch: 0,
-    alpha: 1,
-    fFirst: 0.85,
-    fLast: 1,
-    fShort: 0.8,
-    fLastRoomy: 1.15,
-    pauseTotal: 1.6,
-    fElong: 1.6,
-    fInterj: 1.6,
-    fElongMax: 4,
-    pauseRel: 0.35,
-    gapRatio: 2.5,
-    pauseRelGap: 0.15,
-    localW: 3,
-    localQ: 0.5,
-    localMax: 3,
-    localMin: 1.8
-  };
-  function backgroundFlags(parts) {
-    let depth = 0;
-    const lead = leadingParens(parts);
-    return parts.map((p, i) => {
-      const w = p.trim();
-      if (w.startsWith("(")) depth++;
-      const inBg = depth > 0 && i >= lead;
-      if (/\)[,.!?;:…"'’]*$/.test(w)) depth = Math.max(0, depth - 1);
-      return inBg;
-    });
-  }
-  function leadingParens(parts) {
-    if (!parts.length || !parts[0].trim().startsWith("(")) return 0;
-    let depth = 0;
-    for (let i = 0; i < parts.length; i++) {
-      const w = parts[i].trim();
-      if (w.startsWith("(")) depth++;
-      if (/\)[,.!?;:…"'’]*$/.test(w)) depth = Math.max(0, depth - 1);
-      if (depth === 0) return i + 1;
-    }
-    return parts.length;
-  }
-  function mostlyMain(bg) {
-    const n = bg.filter(Boolean).length;
-    return n > 0 && n < bg.length / 2;
-  }
-  function estimateWords(text, t, end, rate = 0.26, lang = "") {
-    const parts = text.match(/\S+\s*/g);
-    if (!parts || !parts.length) return null;
-    const bg = backgroundFlags(parts);
-    if (!mostlyMain(bg)) return estimateSung(parts, t, end, rate, lang);
-    const main = estimateSung(parts.filter((_, i) => !bg[i]), t, end, rate, lang);
-    if (!main) return null;
-    const mainEnd = main[main.length - 1].end, span = Math.max(0.3, mainEnd - t);
-    const out = [];
-    let k = 0;
-    for (let i = 0; i < parts.length; ) {
-      if (!bg[i]) {
-        out.push(main[k++]);
-        i++;
-        continue;
-      }
-      let j = i;
-      while (j < parts.length && bg[j]) j++;
-      const seg = parts.slice(i, j), syl = seg.map((p) => Math.max(0.5, syllables(p, lang)));
-      const prev = k > 0 ? main[k - 1] : null, last = j >= parts.length;
-      let a, b;
-      if (!prev) {
-        a = t;
-        b = t + Math.min(span, Math.max(0.6, syl.reduce((x, y) => x + y, 0) * rate));
-      } else if (last) {
-        a = Math.min(t + span * 0.5, mainEnd - 0.4);
-        b = mainEnd;
-      } else {
-        a = prev.end;
-        b = Math.min(mainEnd, a + Math.max(0.5, syl.reduce((x, y) => x + y, 0) * rate));
-      }
-      if (b - a < 0.3) b = a + 0.3;
-      const tot = syl.reduce((x, y) => x + y, 0);
-      let at = a;
-      seg.forEach((p, q4) => {
-        const d = (b - a) * syl[q4] / tot;
-        out.push({ t: at, end: at + d, text: p, bg: true });
-        at += d;
-      });
-      i = j;
-    }
-    const over = Math.max(...out.map((w) => w.end));
-    if (over > end && end > t) {
-      const f = (end - t) / (over - t);
-      for (const w of out) {
-        w.t = t + (w.t - t) * f;
-        w.end = t + (w.end - t) * f;
-      }
-    }
-    return out;
-  }
-  var INTERJ = /^\W*(o+h+|o{2,}|a+h+|ye+a+h*|whoa|woah|e+h|ay+|ai+|m{2,}|hm+)\W*$/i;
-  function drawnOut(p) {
-    let f = INTERJ.test(p) ? EST.fInterj : 1;
-    for (const m of p.toLowerCase().matchAll(new RegExp("(\\p{L})\\1{2,}", "gu"))) f *= 1 + EST.fElong * (m[0].length - 2);
-    return Math.min(EST.fElongMax, f);
-  }
-  function estimateSung(parts, t, end, rate, lang) {
-    const breaks = parts.map((p, i) => i < parts.length - 1 && PAUSE_AFTER.test(p));
-    const nb = breaks.filter(Boolean).length;
-    const raw0 = parts.map((p) => syllables(p, lang));
-    const raw = raw0.map((n, i) => n * drawnOut(parts[i]));
-    const rawTotal = raw.reduce((a, b) => a + b, 0);
-    const avail = end - t - 0.15;
-    const dense = rawTotal / Math.max(0.5, avail) >= EST.dense;
-    const roomy = avail > rawTotal * rate + EST.base + 0.6;
-    const wt = raw.map((n, i) => {
-      let x = Math.max(0.5, n) ** EST.alpha;
-      if (raw0[i] === 1 && parts[i].replace(/[^\p{L}\p{N}_]/gu, "").length <= 3 && !INTERJ.test(parts[i])) x *= EST.fShort;
-      if (i === 0) x *= EST.fFirst;
-      if (i === parts.length - 1) x *= EST.fLast * (roomy ? EST.fLastRoomy : 1);
-      else if (breaks[i] && !dense) x *= EST.fLast;
-      return x;
-    });
-    const total = wt.reduce((a, b) => a + b, 0);
-    const speech = Math.max(0.6, rawTotal * rate + EST.base + EST.lastSpan * rate);
-    const need = rawTotal * rate;
-    const spare = Math.min(avail - Math.max(0.6, need + EST.basePause), (avail > EST.gapRatio * need ? EST.pauseRelGap : EST.pauseRel) * need);
-    const pause = nb && !dense && spare > EST.pauseMin ? Math.min(EST.pauseMax, spare * EST.pauseFrac / nb, EST.pauseTotal / nb) : 0;
-    const room = avail - pause * nb;
-    const sing = Math.max(0.3, Math.min(room, speech + EST.stretch * Math.max(0, room - speech)));
-    const left = Math.max(0, room - sing);
-    const holdLast = dense ? 0 : Math.min(EST.holdLastMax, left * EST.holdLastFrac);
-    const leftComma = avail > EST.gapRatio * need ? Math.min(left - holdLast, EST.pauseRelGap * need) : left - holdLast;
-    const holdComma = dense || !nb ? 0 : Math.min(EST.holdCommaMax, leftComma * EST.holdCommaFrac / nb);
-    let at = t;
-    const out = parts.map((p, i) => {
-      let d = sing * wt[i] / total;
-      if (i === parts.length - 1) d += holdLast;
-      else if (breaks[i]) d += holdComma;
-      const w = { t: at, end: at + d, text: p };
-      at += d + (breaks[i] ? pause : 0);
-      return w;
-    });
-    const last = out[out.length - 1].end;
-    if (last > end && end > t) {
-      const f = (end - t) / (last - t);
-      for (const w of out) {
-        w.t = t + (w.t - t) * f;
-        w.end = t + (w.end - t) * f;
-      }
-    }
-    return out;
-  }
-  function songRate(lines, lang = lyricsLang(lines)) {
-    const r = [];
-    for (let i = 0; i + 1 < lines.length; i++) {
-      const l = lines[i], n = lines[i + 1];
-      if (!l.text || !n.text) continue;
-      const syl = (l.text.match(/\S+/g) || []).reduce((a, w) => a + syllables(w, lang), 0);
-      const dt = n.t - l.t;
-      if (syl >= 4 && dt > 0.4 && dt < 12) r.push(dt / syl);
-    }
-    if (r.length < 6) return 0.26;
-    r.sort((a, b) => a - b);
-    return Math.min(0.45, Math.max(0.13, r[Math.floor(r.length * EST.rateQ)] * EST.rateMul));
   }
 
   // src/timing.ts
@@ -3522,15 +3977,15 @@ ${exception.mark.snippet}`;
   }
   function isWordSplit(x) {
     if (!manyShortLines(x)) return false;
-    const L = timedLines(x);
-    const gaps = L.slice(1).map((l, i) => l.t - L[i].t).filter((g) => g > 0).sort((a, b) => a - b);
+    const L2 = timedLines(x);
+    const gaps = L2.slice(1).map((l, i) => l.t - L2[i].t).filter((g) => g > 0).sort((a, b) => a - b);
     return gaps.length > 0 && gaps[gaps.length >> 1] <= 1.2;
   }
   function manyShortLines(x) {
-    const L = timedLines(x);
-    if (L.length < 30) return false;
-    const n = L.map((l) => l.text.split(/\s+/).filter(Boolean).length);
-    return n.filter((k) => k === 1).length >= Math.max(15, L.length * 0.3) && n.reduce((a, b) => a + b, 0) / L.length <= 3.5;
+    const L2 = timedLines(x);
+    if (L2.length < 30) return false;
+    const n = L2.map((l) => l.text.split(/\s+/).filter(Boolean).length);
+    return n.filter((k) => k === 1).length >= Math.max(15, L2.length * 0.3) && n.reduce((a, b) => a + b, 0) / L2.length <= 3.5;
   }
   var wordKey = (w) => norm(w).replace(/ /g, "");
   function borrowWordTimes(r, fine, asIs = true) {
@@ -3587,25 +4042,25 @@ ${exception.mark.snippet}`;
       const bg = backgroundFlags(all), mixed = mostlyMain(bg);
       const mi = all.map((_, wi) => wi).filter((wi) => !mixed || !bg[wi]);
       const parts = mi.map((wi) => all[wi]);
-      const T = mi.map((wi) => A.has(wi) ? A.get(wi) : null);
-      const t0 = T[0] != null && Math.abs(T[0] - l.t) <= 1 ? T[0] : l.t;
-      T[0] = t0;
+      const T2 = mi.map((wi) => A.has(wi) ? A.get(wi) : null);
+      const t0 = T2[0] != null && Math.abs(T2[0] - l.t) <= 1 ? T2[0] : l.t;
+      T2[0] = t0;
       const syl = parts.map((p) => syllables(p, lang));
-      for (let a = 0; a < T.length; ) {
+      for (let a = 0; a < T2.length; ) {
         let b = a + 1;
-        while (b < T.length && T[b] == null) b++;
-        const ta = T[a];
-        const tb = b < T.length ? T[b] : Math.min(next ? next.t - 0.1 : Infinity, ta + syl.slice(a, b).reduce((x, y) => x + y, 0) * rate + 0.3);
+        while (b < T2.length && T2[b] == null) b++;
+        const ta = T2[a];
+        const tb = b < T2.length ? T2[b] : Math.min(next ? next.t - 0.1 : Infinity, ta + syl.slice(a, b).reduce((x, y) => x + y, 0) * rate + 0.3);
         const total = syl.slice(a, b).reduce((x, y) => x + y, 0) || 1;
         const step = tb - ta > total * rate * 1.6 + 0.3 ? rate : (tb - ta) / total;
         let at = ta;
         for (let j = a; j < b; j++) {
-          T[j] = at;
+          T2[j] = at;
           at += step * syl[j];
         }
         a = b;
       }
-      const TT = T;
+      const TT = T2;
       for (let j = 1; j < TT.length; j++) if (!(TT[j] > TT[j - 1])) TT[j] = TT[j - 1] + 0.05;
       if (!mixed) return { ...l, t: t0, borrowed: parts.map((p, j) => ({ t: TT[j], text: p })) };
       const main = mi.map((wi, j) => ({ t: TT[j], text: all[wi] }));
@@ -3657,16 +4112,16 @@ ${exception.mark.snippet}`;
     };
   }
   function fillTimes(n, known) {
-    const T = new Array(n).fill(0);
-    for (const [i, t] of known) T[i] = t;
+    const T2 = new Array(n).fill(0);
+    for (const [i, t] of known) T2[i] = t;
     const idx = known.map(([i]) => i);
-    for (let i = idx[0] - 1; i >= 0; i--) T[i] = T[i + 1] - FIT_LINE;
-    for (let i = idx[idx.length - 1] + 1; i < n; i++) T[i] = T[i - 1] + FIT_LINE;
+    for (let i = idx[0] - 1; i >= 0; i--) T2[i] = T2[i + 1] - FIT_LINE;
+    for (let i = idx[idx.length - 1] + 1; i < n; i++) T2[i] = T2[i - 1] + FIT_LINE;
     for (let q4 = 0; q4 + 1 < idx.length; q4++) {
       const a = idx[q4], b = idx[q4 + 1];
-      for (let i = a + 1; i < b; i++) T[i] = T[a] + (T[b] - T[a]) * (i - a) / (b - a);
+      for (let i = a + 1; i < b; i++) T2[i] = T2[a] + (T2[b] - T2[a]) * (i - a) / (b - a);
     }
-    return T;
+    return T2;
   }
   function fitOtherVersion(textRec, pool, D) {
     const texts = String(textRec.plainLyrics || "").split(/\r?\n/).map(cleanText).filter((x) => x && !SECTION.test(x));
@@ -3679,7 +4134,7 @@ ${exception.mark.snippet}`;
       const pairs2 = pairLines(P, O2);
       if (pairs2.length < texts.length * 0.6) continue;
       if (best && pairs2.length < best.pairs.length) continue;
-      const T2 = lineTimes(other2), votes = pool.filter((x) => x !== other2 && copyOf(T2, lineTimes(x))).length;
+      const T3 = lineTimes(other2), votes = pool.filter((x) => x !== other2 && copyOf(T3, lineTimes(x))).length;
       if (best && pairs2.length === best.pairs.length && votes <= best.votes) continue;
       best = { other: other2, O: O2, pairs: pairs2, votes };
     }
@@ -3687,8 +4142,8 @@ ${exception.mark.snippet}`;
     const { other, O, pairs } = best;
     const base = fillTimes(texts.length, pairs.map(([i, k2]) => [i, O[k2].t]));
     const first = base[0], last = base[base.length - 1], tEnd = O[O.length - 1].t;
-    const T = lineTimes(other);
-    const lens = pool.filter((x) => (x.duration || 0) > tEnd + 1 && (x === other || timingsAgree(T, lineTimes(x)))).map((x) => x.duration).sort((a, b) => a - b);
+    const T2 = lineTimes(other);
+    const lens = pool.filter((x) => (x.duration || 0) > tEnd + 1 && (x === other || timingsAgree(T2, lineTimes(x)))).map((x) => x.duration).sort((a, b) => a - b);
     const Do = lens.length ? lens[lens.length >> 1] : tEnd + 6;
     const cands = [];
     const add = (a, b) => {
@@ -3737,7 +4192,7 @@ ${exception.mark.snippet}`;
     const off = (i) => agreed[i] != null && (Math.abs(P[i].t - agreed[i]) >= 3 || Math.abs(P[i].t - agreed[i]) >= 1.2 && spread[i] <= 0.6);
     const fine = (i) => i < 0 || i >= P.length || agreed[i] != null && Math.abs(P[i].t - agreed[i]) < 1;
     const moves = [];
-    const T = P.map((l) => l.t);
+    const T2 = P.map((l) => l.t);
     for (let i = 0; i < P.length; i++) {
       if (!off(i)) continue;
       let j = i;
@@ -3745,9 +4200,9 @@ ${exception.mark.snippet}`;
       if (j - i < 2 && fine(i - 1) && fine(j + 1)) {
         for (let k = i; k <= j; k++) {
           const at = agreed[k];
-          if (at < 0 || k > 0 && at <= T[k - 1] + 0.3 || k + 1 < T.length && at >= T[k + 1] - 0.3) continue;
+          if (at < 0 || k > 0 && at <= T2[k - 1] + 0.3 || k + 1 < T2.length && at >= T2[k + 1] - 0.3) continue;
           moves.push([P[k].t, Math.round(at * 100) / 100]);
-          T[k] = at;
+          T2[k] = at;
         }
       }
       i = j;
@@ -3756,8 +4211,8 @@ ${exception.mark.snippet}`;
     return { ...r, moves };
   }
   function timingEnd(r) {
-    const T = lineTimes(r);
-    return T.length ? T[T.length - 1] + (r.shift || 0) : 0;
+    const T2 = lineTimes(r);
+    return T2.length ? T2[T2.length - 1] + (r.shift || 0) : 0;
   }
   function overruns(r, dur) {
     const d = dur > 0 ? dur : r && r.duration || 0;
@@ -3986,8 +4441,8 @@ ${exception.mark.snippet}`;
         } else if (line) {
           const text = cleanText(line.pieces.map((p) => p.text).join(""));
           const timed2 = line.pieces.filter((p) => p.t != null);
-          const words3 = !lineOnly && timed2.length && !(line.pieces.length === 1 && /\s/.test(line.pieces[0].text.trim())) ? line.pieces.map((p) => ({ t: p.t, end: p.end, text: p.text })) : null;
-          if (text) out.push({ t: line.t, end: line.end, text, words: words3, ...line.agent ? { agent: line.agent } : {}, ...line.key ? { key: line.key } : {} });
+          const words4 = !lineOnly && timed2.length && !(line.pieces.length === 1 && /\s/.test(line.pieces[0].text.trim())) ? line.pieces.map((p) => ({ t: p.t, end: p.end, text: p.text })) : null;
+          if (text) out.push({ t: line.t, end: line.end, text, words: words4, ...line.agent ? { agent: line.agent } : {}, ...line.key ? { key: line.key } : {} });
           line = null;
         }
         continue;
@@ -4042,6 +4497,43 @@ ${exception.mark.snippet}`;
     }
     return Object.keys(all).length ? all : null;
   }
+  function readingsInTTML(src, lines) {
+    if (!lines.some((l) => isEastern(l.text))) return null;
+    const at = Math.max(0, src.search(/<body[\s>]/i)), head = src.slice(0, at);
+    const out = {};
+    const size = (s) => s.replace(/\s+/g, "").length;
+    const plain3 = (s) => cleanText(decode(s.replace(/<[^>]*>/g, "")));
+    const keep = (text, sent) => {
+      const all = sent.map(([, latin]) => latin).join(""), k = readingKey(text);
+      if (k && !out[k] && isEastern(text) && new RegExp("\\p{Script=Latin}", "u").test(all) && !isEastern(all)) out[k] = sent;
+    };
+    const byKey = new Map(lines.filter((l) => l.key).map((l) => [l.key, l]));
+    for (const [, tag, inner] of head.matchAll(/<transliteration(\s[^>]*)?>([\s\S]*?)<\/transliteration>/gi)) {
+      if (!/-Latn/i.test(attr(tag || "", "xml:lang") || "-Latn")) continue;
+      for (const [, key, text] of inner.matchAll(/<text\s[^>]*?for=["']([^"']+)["'][^>]*>([\s\S]*?)<\/text>/gi)) {
+        const line = byKey.get(key);
+        if (!line) continue;
+        const timed2 = [...text.matchAll(/<span\s[^>]*?begin=[^>]*>([^<]*)<\/span>(\s*)/gi)].map((m) => decode(m[1] + (m[2] ? " " : "")).replace(/\s+/g, " "));
+        const words4 = line.words || [];
+        if (timed2.length > 1 && timed2.length === words4.length) {
+          let to = 0;
+          keep(line.text, timed2.map((latin, i) => [to += size(words4[i].text), latin]));
+        } else keep(line.text, [[size(line.text), plain3(text.replace(/<\/span>\s+/gi, "</span> "))]]);
+      }
+    }
+    for (const [p] of src.slice(at).matchAll(/<p[\s>][\s\S]*?<\/p>/gi)) {
+      const said = [...p.matchAll(/<span\s[^>]*?ttm:role=["']x-(roman|bg)["'][^>]*>/gi)];
+      if (!said.some((m) => m[1].toLowerCase() === "roman")) continue;
+      const line = parseTTML("<body>" + p + "</body>")[0];
+      if (!line) continue;
+      const bg = said.find((m) => m[1].toLowerCase() === "bg")?.index ?? Infinity, main = [], back = [];
+      for (const m of said) if (m[1].toLowerCase() === "roman") (m.index > bg && /<span\b/i.test(p.slice(bg + 1, m.index)) && depthAt(p, bg, m.index) > 0 ? back : main).push(plain3(p.slice(m.index).match(/^<span[^>]*>([\s\S]*?)<\/span>/i)?.[1] || ""));
+      const latin = [main[0], back[0] && "(" + back[0].replace(/^\(|\)$/g, "") + ")"].filter(Boolean).join(" ");
+      if (main[0] || bg === Infinity) keep(line.text, [[size(line.text), latin]]);
+    }
+    return Object.keys(out).length ? out : null;
+  }
+  var depthAt = (s, from, to) => (s.slice(from, to).match(/<span\b[^>]*[^/]>/gi) || []).length - (s.slice(from, to).match(/<\/span>/gi) || []).length;
   var ms = (s) => s == null ? void 0 : Math.round(s * 1e3);
   function toLyricsfile(lines) {
     return JSON.stringify({
@@ -4093,7 +4585,8 @@ ${exception.mark.snippet}`;
     credit.timing = timingOf(lines);
     const singers = new Set(lines.map((l) => l.agent).filter((a) => a && Number(a.slice(1)) < 1e3));
     credit.detailed = credit.timing === "syllable" || singers.size > 1 || /ttm:role=["']x-bg/.test(d.lyrics);
-    return { ...base, lyricsfile: toLyricsfile(lines), hasWordSync: credit.timing !== "line" };
+    const sentReads = d.format === "ttml" ? readingsInTTML(d.lyrics, lines) : null;
+    return { ...base, lyricsfile: toLyricsfile(lines), hasWordSync: credit.timing !== "line", ...sentReads ? { sentReads } : {} };
   }
   var uni = (r) => !!r.unison && !r.unison.api;
   var api = (r) => !!r.unison && !!r.unison.api && !r.unison.lrcred && r.unison.amll == null;
@@ -4132,7 +4625,7 @@ ${exception.mark.snippet}`;
     return r && r.unison && extraGuest(m.title, m.artist, r.trackName, r.artistName) ? { ...r, unison: { ...r.unison, guest: true } } : r;
   }
   function sameText(a, b) {
-    const words3 = (r) => {
+    const words4 = (r) => {
       let text = String(r.syncedLyrics || r.plainLyrics || "").replace(/\[[^\]]*\]/g, " ");
       if (!text && r.lyricsfile) try {
         text = (parseLyricsfile(r.lyricsfile)?.lines || []).map((l) => l.text).join(" ");
@@ -4140,7 +4633,7 @@ ${exception.mark.snippet}`;
       }
       return new Set(norm(text).split(" ").filter(Boolean));
     };
-    const A = words3(a), B = words3(b);
+    const A = words4(a), B = words4(b);
     let n = 0;
     for (const w of A) if (B.has(w)) n++;
     return n > 0 && n / (A.size + B.size - n) >= 0.75;
@@ -4264,7 +4757,7 @@ ${exception.mark.snippet}`;
   function apiRecordOf(ttml, media) {
     const lines = parseTTML(ttml);
     if (!lines.some((l) => l.text)) return null;
-    const timing = timingOf(lines), sentTrs = translationsInTTML(ttml, lines);
+    const timing = timingOf(lines), sentTrs = translationsInTTML(ttml, lines), sentReads = readingsInTTML(ttml, lines);
     const credit = { id: 0, video: "", name: "", key: "", confidence: "high", timing, api: true };
     return {
       id: "betterlyrics:" + (media.videoId || norm(media.artist) + "|" + norm(media.title)),
@@ -4278,7 +4771,8 @@ ${exception.mark.snippet}`;
       lyricsfile: toLyricsfile(lines),
       hasWordSync: timing !== "line",
       unison: credit,
-      ...sentTrs ? { sentTrs } : {}
+      ...sentTrs ? { sentTrs } : {},
+      ...sentReads ? { sentReads } : {}
     };
   }
   var LOOK_VERSION = 3;
@@ -4339,10 +4833,26 @@ ${exception.mark.snippet}`;
     savedTranslations(media) {
       return this.store.get(this.keyOf(media))?.r?.sentTrs || null;
     }
+    /** The readings in Latin letters sent with this song's lyrics. For Chinese, Japanese and Korean lyrics saved before
+     *  those were read it's asked once more, and only the readings are taken, as with the translations. */
+    async readings(media, signal) {
+      const m = { ...media }, key = this.keyOf(m), saved = this.store.get(key);
+      if (!saved || !saved.r) return null;
+      if (saved.rd || saved.r.sentReads || !isEastern(saved.r.lyricsfile)) return saved.r.sentReads || null;
+      try {
+        const r = await this.answer(m, media, signal);
+        if (r === void 0 || signal.aborted) return null;
+        const sentReads = r && r.sentReads || void 0, now = this.store.get(key) || saved;
+        this.store.set(key, { ...now, r: { ...saved.r, ...now.r, ...sentReads ? { sentReads } : {} }, rd: true });
+        return sentReads || null;
+      } catch {
+        return null;
+      }
+    }
     async look(m, live2, key, signal, saved) {
       const r = await this.answer(m, live2, signal);
       if (r === void 0) return saved ? saved.r : null;
-      this.store.set(key, { at: this.now(), r, v: LOOK_VERSION, tr: true });
+      this.store.set(key, { at: this.now(), r, v: LOOK_VERSION, tr: true, rd: true });
       return r;
     }
     // (undefined: it couldn't be asked now.)
@@ -4410,7 +4920,7 @@ ${exception.mark.snippet}`;
   function lrcRedRecordOf(ttml, hit) {
     const lines = parseTTML(ttml);
     if (!lines.some((l) => l.text)) return null;
-    const timing = timingOf(lines), sentTrs = translationsInTTML(ttml, lines);
+    const timing = timingOf(lines), sentTrs = translationsInTTML(ttml, lines), sentReads = readingsInTTML(ttml, lines);
     const credit = { id: 0, video: "", name: "", key: "", confidence: "high", timing, api: true, lrcred: hit.isrc };
     const len = Number(hit.duration);
     return {
@@ -4425,7 +4935,8 @@ ${exception.mark.snippet}`;
       lyricsfile: toLyricsfile(lines),
       hasWordSync: timing !== "line",
       unison: credit,
-      ...sentTrs ? { sentTrs } : {}
+      ...sentTrs ? { sentTrs } : {},
+      ...sentReads ? { sentReads } : {}
     };
   }
   var LOOK_VERSION2 = 1;
@@ -4478,7 +4989,7 @@ ${exception.mark.snippet}`;
           r = typeof ttml === "string" ? lrcRedRecordOf(ttml, hit) : null;
         }
         if (signal.aborted) return saved ? saved.r : null;
-        this.store.set(key, { at: this.now(), r, v: LOOK_VERSION2, tr: true });
+        this.store.set(key, { at: this.now(), r, v: LOOK_VERSION2, tr: true, rd: true });
         return r;
       } catch {
         return saved ? saved.r : null;
@@ -4501,7 +5012,24 @@ ${exception.mark.snippet}`;
         return null;
       }
     }
-    /** The same, as far as they're saved. */
+    /** The readings in Latin letters sent with this song's lyrics. For Chinese, Japanese and Korean lyrics saved before
+     *  those were read it's asked once more, and only the readings are taken, as with the translations. */
+    async readings(media, signal) {
+      const key = this.keyOf(media), saved = this.store.get(key), isrc = saved?.r?.unison?.lrcred;
+      if (!saved || !saved.r) return null;
+      if (saved.rd || saved.r.sentReads || !isIsrc(isrc) || !isEastern(saved.r.lyricsfile)) return saved.r.sentReads || null;
+      if (this.now() < this.pauseUntil) return null;
+      try {
+        const ttml = await this.ask(`/s/${isrc}.ttml`, signal, "text");
+        if (signal.aborted) return null;
+        const sentReads = typeof ttml === "string" && lrcRedRecordOf(ttml, { isrc })?.sentReads || void 0, now = this.store.get(key) || saved;
+        this.store.set(key, { ...now, r: { ...saved.r, ...now.r, ...sentReads ? { sentReads } : {} }, rd: true });
+        return sentReads || null;
+      } catch {
+        return null;
+      }
+    }
+    /** The translations again, as far as they're saved. */
     savedTranslations(media) {
       return this.store.get(this.keyOf(media))?.r?.sentTrs || null;
     }
@@ -4602,7 +5130,7 @@ ${exception.mark.snippet}`;
   function amllRecordOf(ttml, song, file) {
     const lines = parseTTML(ttml);
     if (!lines.some((l) => l.text)) return null;
-    const timing = timingOf(lines);
+    const timing = timingOf(lines), sentReads = readingsInTTML(ttml, lines);
     const credit = { id: 0, video: "", name: "", key: "", confidence: "high", timing, api: true, amll: song.by };
     return {
       id: "amll:" + file,
@@ -4613,7 +5141,8 @@ ${exception.mark.snippet}`;
       plainLyrics: null,
       lyricsfile: toLyricsfile(lines),
       hasWordSync: timing !== "line",
-      unison: credit
+      unison: credit,
+      ...sentReads ? { sentReads } : {}
     };
   }
   function fitsLength(ttml, duration) {
@@ -4719,10 +5248,27 @@ ${exception.mark.snippet}`;
           if (r) break;
         }
         if (signal.aborted) return saved ? saved.r : null;
-        this.store.set(key, { at: this.now(), r });
+        this.store.set(key, { at: this.now(), r, rd: true });
         return r;
       } catch {
         return signal.aborted ? saved ? saved.r : null : notYet("again");
+      }
+    }
+    /** The readings in Latin letters sent with this song's lyrics. For Chinese, Japanese and Korean lyrics saved before
+     *  those were read it's asked once more, and only the readings are taken, as with the translations. */
+    async readings(media, signal) {
+      const key = this.keyOf(media), saved = this.store.get(key), r = saved?.r;
+      if (!saved || !r) return null;
+      if (saved.rd || r.sentReads || !isEastern(r.lyricsfile)) return r.sentReads || null;
+      if (this.now() < this.pauseUntil) return null;
+      try {
+        const ttml = await this.get(String(r.id).replace(/^amll:/, ""), signal, FILE_TIMEOUT_MS);
+        if (signal.aborted) return null;
+        const sentReads = ttml && readingsInTTML(ttml, parseTTML(ttml)) || void 0;
+        this.store.set(key, { ...saved, r: { ...r, ...sentReads ? { sentReads } : {} }, rd: true });
+        return sentReads || null;
+      } catch {
+        return null;
       }
     }
     // The file's text, or null when there's no such file. Throws when it couldn't be read.
@@ -4827,22 +5373,22 @@ ${exception.mark.snippet}`;
         lines.push(null);
         continue;
       }
-      let words3;
+      let words4;
       if (old) {
         const [a, b] = m[2].split("|");
         const starts = a.trim().split(/\s+/).map(num);
         const end = b != null && b.trim() ? num(b.trim()) : null;
         if (end != null && !Number.isFinite(end)) return null;
-        words3 = starts.map((t, j) => ({ t, end: j + 1 < starts.length ? starts[j + 1] : end }));
+        words4 = starts.map((t, j) => ({ t, end: j + 1 < starts.length ? starts[j + 1] : end }));
       } else {
-        words3 = m[2].split(/\s+/).map((p) => {
+        words4 = m[2].split(/\s+/).map((p) => {
           if (p === "~") return { t: null, end: null };
           const [a, b] = p.split("-");
           return { t: num(a), end: b != null ? num(b) : null };
         });
       }
-      if (!words3.length || words3.some((w) => w.t != null && !Number.isFinite(w.t) || w.end != null && !(Number.isFinite(w.end) && w.t != null && w.end > w.t))) return null;
-      lines.push(words3);
+      if (!words4.length || words4.some((w) => w.t != null && !Number.isFinite(w.t) || w.end != null && !(Number.isFinite(w.end) && w.t != null && w.end > w.t))) return null;
+      lines.push(words4);
     }
     for (const [i, row] of syls) for (const part of row.split(/\s+/)) {
       const m = part.match(/^(\d+):((?:\d+=\d+(?:\.\d+)?)(?:,\d+=\d+(?:\.\d+)?)*)$/), w = m ? lines[i]?.[Number(m[1]) - 1] : null;
@@ -4931,9 +5477,9 @@ ${exception.mark.snippet}`;
         return;
       }
       anyWords = true;
-      const words3 = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w, ...sameText2 && lt[j].syl ? { syl: lt[j].syl } : {} }));
-      words3[words3.length - 1].text = words3[words3.length - 1].text.trimEnd();
-      out.push({ t: words3[0].t, end: words3[words3.length - 1].end, text: l, words: words3 });
+      const words4 = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w, ...sameText2 && lt[j].syl ? { syl: lt[j].syl } : {} }));
+      words4[words4.length - 1].text = words4[words4.length - 1].text.trimEnd();
+      out.push({ t: words4[0].t, end: words4[words4.length - 1].end, text: l, words: words4 });
     });
     if (!anyWords) return null;
     out.sort((a, b) => a.t - b.t);
@@ -4998,14 +5544,14 @@ ${exception.mark.snippet}`;
       if (signal) signal.removeEventListener("abort", stop);
     }
   }
-  var plain = (s) => norm(s).replace(/đ|dj/g, "d");
-  var artistsOf = (s) => s.split(/\s*(?:,|;|&|\/|•|\s+x\s+|\bfeat\.?|\bft\.?|\bfeaturing\b|\band\b)\s*/i).map((a) => plain(a.replace(/\s*-\s*topic$/i, ""))).filter(Boolean);
+  var plain2 = (s) => norm(s).replace(/đ|dj/g, "d");
+  var artistsOf = (s) => s.split(/\s*(?:,|;|&|\/|•|\s+x\s+|\bfeat\.?|\bft\.?|\bfeaturing\b|\band\b)\s*/i).map((a) => plain2(a.replace(/\s*-\s*topic$/i, ""))).filter(Boolean);
   var OTHER_VERSION = /\b(remix|live|acoustic|instrumental|karaoke|cover|sped|slowed|nightcore|extended)\b/g;
   var versionOf = (s) => [...new Set(norm(s).match(OTHER_VERSION) || [])].sort().join(" ");
   function sameSong(title, artist, title2, artist2) {
     if (versionOf(title) !== versionOf(title2)) return false;
     const mine = candidates(title, artist), theirs = candidates(title2, artist2);
-    const names = (list) => new Set(list.map((c) => plain(c.t)).filter(Boolean));
+    const names = (list) => new Set(list.map((c) => plain2(c.t)).filter(Boolean));
     const people = (list) => new Set(list.flatMap((c) => artistsOf(c.a)));
     const a = names(mine), b = names(theirs), p = people(mine), q4 = people(theirs);
     return [...a].some((x) => b.has(x)) && [...p].some((x) => q4.has(x));
@@ -5150,19 +5696,19 @@ ${exception.mark.snippet}`;
   var SAME_START_S = 0.021;
   var VOWEL = /[aeiouyàáâãäåæăèéêëěìíîïòóôõöőøœùúûüůűýÿąęįıūēāīō]/;
   var VOWEL_SC = /[aeiouáéíóúàèìòùâêîôûȁȅȉȍȕāēīōū]/;
-  var LETTER = new RegExp("\\p{L}", "u");
-  var HANGUL = /[가-힣]/;
+  var LETTER2 = new RegExp("\\p{L}", "u");
+  var HANGUL2 = /[가-힣]/;
   var PAIR = /^(?:[bcdfgkptvgh][lr]|[cspt]h|wh|qu|tw)$/;
   var PAIR_SC = /^(?:[bcčćdđfghkpstvzžš][lrvj]|[sšzž][bcčdgkmnpt]|lj|nj|dž|mn)$/;
   var SILENT_INSIDE = /e(?=(?:things?|times?|one|body|where|how|ly|ness|ment|less|ful)$)/;
   function syllableStarts(w, lang = "") {
     const s = w.toLowerCase(), n = s.length;
     if (n !== w.length) return [];
-    if (HANGUL.test(s)) return [...s].flatMap((c, i) => i > 0 && HANGUL.test(c) && LETTER.test(s.slice(0, i)) ? [i] : []);
+    if (HANGUL2.test(s)) return [...s].flatMap((c, i) => i > 0 && HANGUL2.test(c) && LETTER2.test(s.slice(0, i)) ? [i] : []);
     const slavic = lang === "sc", vowel = slavic ? VOWEL_SC : VOWEL;
-    const isV = (i) => vowel.test(s[i]) && !(s[i] === "y" && LETTER.test(s[i + 1] || "") && VOWEL.test(s[i + 1])) && !(s[i] === "u" && s[i - 1] === "q");
+    const isV = (i) => vowel.test(s[i]) && !(s[i] === "y" && LETTER2.test(s[i + 1] || "") && VOWEL.test(s[i + 1])) && !(s[i] === "u" && s[i - 1] === "q");
     let last = n;
-    while (last > 0 && !LETTER.test(s[last - 1])) last--;
+    while (last > 0 && !LETTER2.test(s[last - 1])) last--;
     const core2 = s.slice(0, last), silent = /* @__PURE__ */ new Set();
     if (lang === "en") {
       const m = core2.match(/[^aeiouyl](?:e|es|ed)$/);
@@ -5181,12 +5727,12 @@ ${exception.mark.snippet}`;
         const p = hearts[hearts.length - 1];
         if (!slavic && p && p.to === i - 1) p.to = i;
         else hearts.push({ from: i, to: i });
-      } else if (slavic && s[i] === "r" && LETTER.test(s[i + 1] || "") && !isV(i + 1) && s[i + 1] !== "j" && (i === 0 || LETTER.test(s[i - 1]) && !isV(i - 1))) hearts.push({ from: i, to: i });
+      } else if (slavic && s[i] === "r" && LETTER2.test(s[i + 1] || "") && !isV(i + 1) && s[i + 1] !== "j" && (i === 0 || LETTER2.test(s[i - 1]) && !isV(i - 1))) hearts.push({ from: i, to: i });
     }
     const pair = slavic ? PAIR_SC : PAIR, out = [];
     for (let k = 1; k < hearts.length; k++) {
       const a = hearts[k - 1].to + 1, b = hearts[k].from;
-      for (let i = a; i < b; i++) if (!LETTER.test(s[i]) && !/['’]/.test(s[i])) return [];
+      for (let i = a; i < b; i++) if (!LETTER2.test(s[i]) && !/['’]/.test(s[i])) return [];
       let cut = b > a ? b - 1 : b;
       if (cut - 1 >= a && pair.test(s.slice(cut - 1, cut + 1))) cut--;
       if (slavic && cut - 1 >= a && /^[sšzž][ptk][rlvj]$/.test(s.slice(cut - 1, cut + 2))) cut--;
@@ -6186,9 +6732,9 @@ ${JSON.stringify(lines)}` }] }],
         return scoreResult(xs, c, ref) >= 60 && variantOf(xs.trackName) === variantOf(r.trackName);
       });
       const all = [r, ...same];
-      const words3 = all.map((x) => new Set(norm(String(x.syncedLyrics || x.plainLyrics || "").replace(/\[[^\]]*\]/g, " ")).split(" ").filter(Boolean)));
+      const words4 = all.map((x) => new Set(norm(String(x.syncedLyrics || x.plainLyrics || "").replace(/\[[^\]]*\]/g, " ")).split(" ").filter(Boolean)));
       const agree = (i, j) => {
-        const A = words3[i], B = words3[j];
+        const A = words4[i], B = words4[j];
         if (!A.size || !B.size) return false;
         let n = 0;
         for (const w of A) if (B.has(w)) n++;
@@ -6212,9 +6758,9 @@ ${JSON.stringify(lines)}` }] }],
         const xs = songPart(x);
         if (scoreResult(xs, c, ref) < 60) continue;
         if (variantOf(xs.trackName) !== variantOf(r.trackName) || variantOf(xs.trackName) !== variantOf(media.title || r.trackName)) continue;
-        const T = lineTimes(x);
-        if (T.length < 4) continue;
-        const alike = (A) => copyOf(A, T);
+        const T2 = lineTimes(x);
+        if (T2.length < 4) continue;
+        const alike = (A) => copyOf(A, T2);
         if (alike(pT)) {
           own++;
           continue;
@@ -6223,13 +6769,13 @@ ${JSON.stringify(lines)}` }] }],
         if (fam) {
           fam.n++;
           if (close(x) < close(fam.x) - 0.5) fam.x = x;
-        } else fams.push({ x, T, n: 1 });
+        } else fams.push({ x, T: T2, n: 1 });
       }
       if (ref) {
         const far = res.filter((x) => hasSynced(x) && x.duration && Math.abs(x.duration - ref) > 10 && variantOf(x.trackName) === variantOf(r.trackName)).map(lineTimes);
-        const bulk = (T) => {
+        const bulk = (T2) => {
           let n = 0;
-          for (const F of far) if (copyOf(T, F) && ++n >= 2) return true;
+          for (const F of far) if (copyOf(T2, F) && ++n >= 2) return true;
           return false;
         };
         for (const g of fams) if (bulk(g.T)) {
@@ -6373,10 +6919,10 @@ ${JSON.stringify(lines)}` }] }],
           const bgLines = timedLines(primary).some((l) => /\S\s*\(/.test(l.text));
           for (const f of res) {
             if (!hasSynced(f) || f.id === primary.id || !near(f) || fine.includes(f)) continue;
-            const T = lineTimes(f);
-            if (T.length < pn + (bgLines ? 1 : 3) && T.length < pn * 1.1) continue;
-            if (seenT.some((S) => S.length === T.length && copyOf(T, S))) continue;
-            seenT.push(T);
+            const T2 = lineTimes(f);
+            if (T2.length < pn + (bgLines ? 1 : 3) && T2.length < pn * 1.1) continue;
+            if (seenT.some((S) => S.length === T2.length && copyOf(T2, S))) continue;
+            seenT.push(T2);
             for (const [li, wi, t] of borrowWordTimes(primary, f, false) || []) {
               const key = li + ":" + wi;
               if (!got.has(key)) got.set(key, []);
@@ -6400,21 +6946,21 @@ ${JSON.stringify(lines)}` }] }],
     const pool = list.filter((x) => hasSynced(x) && !x.instrumental && (x.duration || 0) > 0 && scoreResult(x, c, 0) >= 60 && variantOf(x.trackName) === variantOf(c.t) && !isWordSplit(x));
     let best = null, bv = -1;
     for (const x of pool) {
-      const T2 = lineTimes(x), v = pool.filter((y) => y !== x && copyOf(T2, lineTimes(y))).length;
-      if (T2.length >= 4 && v > bv) {
+      const T3 = lineTimes(x), v = pool.filter((y) => y !== x && copyOf(T3, lineTimes(y))).length;
+      if (T3.length >= 4 && v > bv) {
         bv = v;
         best = x;
       }
     }
     if (!best || timingEnd(best) <= D - 1) return best;
     const bestR = best;
-    const L = timedLines(bestR), T = L.map((l) => l.t), tEnd = T[T.length - 1];
-    const lens = pool.filter((x) => x.duration > tEnd + 1 && (x === bestR || timingsAgree(T, lineTimes(x)))).map((x) => x.duration).sort((a, b2) => a - b2);
+    const L2 = timedLines(bestR), T2 = L2.map((l) => l.t), tEnd = T2[T2.length - 1];
+    const lens = pool.filter((x) => x.duration > tEnd + 1 && (x === bestR || timingsAgree(T2, lineTimes(x)))).map((x) => x.duration).sort((a, b2) => a - b2);
     if (!lens.length) return bestR;
     const Do = lens[lens.length >> 1], k = D / Do, b = D - Do;
-    if (Math.abs(b) <= 25 && T[0] + b >= -0.5 && tEnd + b <= D - 1) return { ...bestR, duration: Do, shift: Math.round(b * 10) / 10 };
+    if (Math.abs(b) <= 25 && T2[0] + b >= -0.5 && tEnd + b <= D - 1) return { ...bestR, duration: Do, shift: Math.round(b * 10) / 10 };
     if (k < 0.6 || k > 1.6 || tEnd * k > D - 1) return bestR;
-    return fitRecord(bestR, bestR, L.map((l) => l.text), T, k, 0, [[+k.toFixed(4), 0]], D);
+    return fitRecord(bestR, bestR, L2.map((l) => l.text), T2, k, 0, [[+k.toFixed(4), 0]], D);
   }
 
   // src/join.ts
@@ -6432,7 +6978,7 @@ ${JSON.stringify(lines)}` }] }],
     const held = sh >= 0 ? lines : lines.map((l) => l.t >= -sh || l.t + sh < -EDGE_S ? l : { ...l, t: -sh, ...l.words ? { words: l.words.map((w) => ({ ...w, t: edge(w.t), ...w.end != null ? { end: edge(w.end) } : {} })) } : {} });
     return shiftLines(held, sh);
   }
-  var words = (l) => norm(l.text).split(" ").filter(Boolean);
+  var words2 = (l) => norm(l.text).split(" ").filter(Boolean);
   var middle = (xs) => {
     const s = [...xs].sort((a, b) => a - b);
     return s[s.length >> 1];
@@ -6473,7 +7019,7 @@ ${JSON.stringify(lines)}` }] }],
       return near.even ? near.m : null;
     }
     wordsFound() {
-      const list = (ls) => ls.flatMap((l, line) => words(l).map((w, i, all) => ({ w, line, t: l.t, first: !i, last: i === all.length - 1 })));
+      const list = (ls) => ls.flatMap((l, line) => words2(l).map((w, i, all) => ({ w, line, t: l.t, first: !i, last: i === all.length - 1 })));
       const P = list(this.A), O = list(this.B), n = P.length, m = O.length, out = this.A.map(() => []);
       if (!n || !m || n * m > 4e6) return out;
       const off = this.even ?? (this.pairs.length ? middle(this.pairs.map((x) => x.d)) : 0);
@@ -6496,7 +7042,7 @@ ${JSON.stringify(lines)}` }] }],
     }
     // Where a line's words are in the second source: before its line k, from there on, or not there (null).
     sideOf(i, k) {
-      const hits = this.found[i], n = words(this.A[i]).length;
+      const hits = this.found[i], n = words2(this.A[i]).length;
       if (!hits.length || hits.length < n * OWN_SHARE) return null;
       const early = hits.filter((x) => x.k < k), late = hits.filter((x) => x.k >= k), before = early.length, after = late.length;
       const across = !!before && !!after && (Math.min(before, after) > hits.length * STRAY || (before < after ? early[0].from && early[before - 1].ends : late[0].starts && late[after - 1].to));
@@ -6643,6 +7189,7 @@ ${JSON.stringify(lines)}` }] }],
       lyricsfile: toLyricsfile(lines),
       hasWordSync: lines.some((l) => l.words && l.words.length),
       ...Object.keys(sentTrs).length ? { sentTrs } : {},
+      ...a.r.sentReads || b.r.sentReads ? { sentReads: { ...b.r.sentReads, ...a.r.sentReads } } : {},
       joined: { at: Math.round(j.at * 100) / 100, cut: j.cut, a: a.key, b: b.key, parts: [partOf(a, j.a, j.shiftA), partOf(b, j.b, j.shiftB)], more }
     };
   }
@@ -6669,18 +7216,18 @@ ${JSON.stringify(lines)}` }] }],
         out.push(l);
         continue;
       }
-      let words3 = l.words;
-      if (words3 && words3.length > 1) {
-        words3 = words3.slice();
-        const last = words3[words3.length - 1];
-        if (REPEAT_MARK.test(last.text.trim()) && words3.slice(0, -1).some((w) => new RegExp("\\p{L}", "u").test(w.text))) {
-          words3.pop();
-          const prev = words3[words3.length - 1], to = last.end ?? null;
-          if (to != null && to > prev.t) words3[words3.length - 1] = { ...prev, end: Math.max(prev.end ?? 0, to) };
+      let words4 = l.words;
+      if (words4 && words4.length > 1) {
+        words4 = words4.slice();
+        const last = words4[words4.length - 1];
+        if (REPEAT_MARK.test(last.text.trim()) && words4.slice(0, -1).some((w) => new RegExp("\\p{L}", "u").test(w.text))) {
+          words4.pop();
+          const prev = words4[words4.length - 1], to = last.end ?? null;
+          if (to != null && to > prev.t) words4[words4.length - 1] = { ...prev, end: Math.max(prev.end ?? 0, to) };
         }
-        if (words3.length > 1 && LEAD_LABEL.test(words3[0].text.trim())) words3.shift();
+        if (words4.length > 1 && LEAD_LABEL.test(words4[0].text.trim())) words4.shift();
       }
-      out.push({ ...l, text, words: words3 });
+      out.push({ ...l, text, words: words4 });
     }
     return out;
   }
@@ -6764,10 +7311,10 @@ ${JSON.stringify(lines)}` }] }],
       const m = txt.match(/^([^:]{2,40}):\s+(.+)$/);
       if (m && isLabel(m[1])) {
         const k = m[1].trim().split(/\s+/).length;
-        const words3 = l.words && l.words.length > k ? l.words.slice(k) : null;
+        const words4 = l.words && l.words.length > k ? l.words.slice(k) : null;
         sc = colourOf(m[1]);
         speaker = one(m[1]);
-        out.push({ ...l, t: words3 ? words3[0].t : l.t, text: cleanText(m[2]), words: words3, who: m[1].trim(), sc, speaker });
+        out.push({ ...l, t: words4 ? words4[0].t : l.t, text: cleanText(m[2]), words: words4, who: m[1].trim(), sc, speaker });
         who = "";
         continue;
       }
@@ -6860,31 +7407,31 @@ ${JSON.stringify(lines)}` }] }],
       const ownEnd = Math.max(l.end ?? 0, ...(l.words || []).map((w) => w.end ?? 0));
       const until = next && next.text !== "" && ownEnd - nextT >= HOLD_MIN ? Math.min(ownEnd, nextT + HOLD_MAX) : void 0;
       const sungTo = until ?? end;
-      let words3 = null;
+      let words4 = null;
       if (l.words && l.words.length) {
         const lw = l.words;
-        words3 = lw.map((w, j) => {
+        words4 = lw.map((w, j) => {
           const nw = lw[j + 1];
           let we = w.end != null && w.end > w.t ? w.end : nw ? nw.t : sungTo;
           if (!nw && we - w.t > 2.5) we = w.t + Math.min(2.5, Math.max(0.4, sungTo - w.t));
           return { t: w.t, end: Math.max(we, w.t + 0.05), text: w.text, ...w.syl ? { syl: w.syl } : {} };
         });
-        const ws2 = words3;
+        const ws2 = words4;
         backgroundFlags(ws2.map((w) => w.text)).forEach((b, j) => {
           if (b) ws2[j].bgTimed = true;
         });
       }
       const span = l.end == null ? repeatSpan(l) : Infinity;
-      const est = words3 || l.fill ? null : l.borrowed && l.borrowed.length === (l.text.match(/\S+\s*/g) || []).length ? l.borrowed.map((w, j, a) => {
+      const est = words4 || l.fill ? null : l.borrowed && l.borrowed.length === (l.text.match(/\S+\s*/g) || []).length ? l.borrowed.map((w, j, a) => {
         if (w.bg) return { t: w.t, end: Math.max(w.t + 0.1, Math.min(sungTo, w.end)), text: w.text, bg: true };
         const nx = a.slice(j + 1).find((x) => !x.bg);
         return { t: w.t, end: nx ? nx.t : Math.min(sungTo, w.t + Math.max(0.4, syllables(w.text, lang) * rate + 0.3)), text: w.text };
       }) : estimateWords(l.text, l.t, span < end - l.t - 0.3 ? l.t + span : sungTo, lineRate.get(l) || rate, lang);
-      const ws = words3 || est, lp = ws ? leadingParens(ws.map((w) => w.text)) : 0;
+      const ws = words4 || est, lp = ws ? leadingParens(ws.map((w) => w.text)) : 0;
       if (ws && lp && lp < ws.length) {
         for (let j = 0; j < lp; j++) if (!ws[j].bg) ws[j].bgTimed = true;
       }
-      items.push({ t: l.t, end, until, side: sideOf(l), speaker: l.speaker || "", text: l.text, tr: l.tr || "", who: l.who || "", sc: l.sc ?? null, fill: !!l.fill, words: words3, est });
+      items.push({ t: l.t, end, until, side: sideOf(l), speaker: l.speaker || "", text: l.text, tr: l.tr || "", who: l.who || "", sc: l.sc ?? null, fill: !!l.fill, words: words4, est });
       let gapped = false;
       if (l.end != null && next && next.t - l.end >= GAP_MIN && next.text !== "") {
         items.push({ t: l.end, end: next.t, gap: true });
@@ -6898,7 +7445,7 @@ ${JSON.stringify(lines)}` }] }],
         if (isLast ? music[MUSIC_END] : music[mKey.get(l)]) {
           const nt = isLast ? null : src.slice(i + 1).find((x) => x.text);
           const to = isLast ? duration : nt ? nt.t : 0;
-          const from = words3 && words3.length ? Math.max(...words3.map((w) => w.end)) : l.end != null ? l.end : est && est.length ? Math.max(...est.map((w) => w.end)) : l.t + Math.max(2.5, sylCount(l.text, lang) * rate * 1.5 + 0.8);
+          const from = words4 && words4.length ? Math.max(...words4.map((w) => w.end)) : l.end != null ? l.end : est && est.length ? Math.max(...est.map((w) => w.end)) : l.t + Math.max(2.5, sylCount(l.text, lang) * rate * 1.5 + 0.8);
           const nextGap = src[i + 1] && src[i + 1].text === "" && nextT - src[i + 1].t >= GAP_MIN - 1;
           if (!nextGap && to - from >= (isLast ? MUSIC_END_MIN : MUSIC_AFTER_MIN) && from > l.t) {
             const it = items[items.length - 1];
@@ -7081,9 +7628,9 @@ ${JSON.stringify(lines)}` }] }],
         return lyr;
       }
     }
-    const plain2 = r.plainLyrics || lfPlain;
-    if (plain2) {
-      lyr.plain = splitTranslations(String(plain2).split(/\r?\n/).flatMap((t) => {
+    const plain3 = r.plainLyrics || lfPlain;
+    if (plain3) {
+      lyr.plain = splitTranslations(String(plain3).split(/\r?\n/).flatMap((t) => {
         const s = sungPart(cleanText(t));
         return s == null ? [] : [{ text: s }];
       }), false);
@@ -7133,8 +7680,8 @@ ${JSON.stringify(lines)}` }] }],
     target(now) {
       if (!this.has) return 0;
       const el3 = this.elapsed(this.refT, now);
-      const L = this.L + el3 * (1 - DRIFT), U = this.U + el3 * (1 + DRIFT);
-      return Math.max(0, L + Math.min(MAX_LEAD, Math.max(0, (U - L) / 2)));
+      const L2 = this.L + el3 * (1 - DRIFT), U = this.U + el3 * (1 + DRIFT);
+      return Math.max(0, L2 + Math.min(MAX_LEAD, Math.max(0, (U - L2) / 2)));
     }
     /** A new song: start from its beginning (or the given position). */
     reset(position = 0, now) {
@@ -7214,8 +7761,8 @@ ${JSON.stringify(lines)}` }] }],
   // src/picker.ts
   var WINDOW = 50;
   function refit(r, a2, b2) {
-    const f = r.fit, L = parseLRC(r.syncedLyrics || "").filter((l) => l.text);
-    return { ...r, alts: void 0, picked: void 0, syncedLyrics: lrcOf(L.map((l) => l.text), L.map((l) => (l.t - f.b) / f.a * a2 + b2)), fit: { ...f, a: a2, b: b2 } };
+    const f = r.fit, L2 = parseLRC(r.syncedLyrics || "").filter((l) => l.text);
+    return { ...r, alts: void 0, picked: void 0, syncedLyrics: lrcOf(L2.map((l) => l.text), L2.map((l) => (l.t - f.b) / f.a * a2 + b2)), fit: { ...f, a: a2, b: b2 } };
   }
   function score(times, ts, os, pre) {
     const n = ts.length, T0 = ts[0] + 1.5, T1 = ts[n - 1] - 1;
@@ -7291,8 +7838,8 @@ ${JSON.stringify(lines)}` }] }],
       }
       const k = D > 0 && dur > 0 ? D / Math.max(dur, timingEnd(r) + 3) : 1;
       if (!r.fit && !r.shift && Math.abs(diff) > 25 && k >= 0.7 && k <= 1.4 && !this.d.store.get("nofit:" + key)) {
-        const L = timedLines(r), v = { ...fitRecord(r, r, L.map((l) => l.text), L.map((l) => l.t), k, 0, null, D), votes: r.votes };
-        if (L.length && L[L.length - 1].t * k <= D - 1) list.push({ r: v, times: lineTimes(v) });
+        const L2 = timedLines(r), v = { ...fitRecord(r, r, L2.map((l) => l.text), L2.map((l) => l.t), k, 0, null, D), votes: r.votes };
+        if (L2.length && L2[L2.length - 1].t * k <= D - 1) list.push({ r: v, times: lineTimes(v) });
       }
       if (r.fit && r.fit.cands) {
         for (const [a, b] of r.fit.cands) {
@@ -7397,20 +7944,20 @@ ${JSON.stringify(lines)}` }] }],
   // src/engine.ts
   var FIXES = ["early", "late", "long", "fast", "again"];
   var letterKey = (w) => w.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  function wordNamed(words3, word, pos) {
+  function wordNamed(words4, word, pos) {
     const k = typeof word === "string" ? letterKey(word) : "";
-    if (!words3 || !k) return -1;
+    if (!words4 || !k) return -1;
     const p = Math.round(Number(pos)) - 1;
-    if (p >= 0 && p < words3.length && letterKey(words3[p].text) === k) return p;
-    return words3.findIndex((w) => letterKey(w.text) === k);
+    if (p >= 0 && p < words4.length && letterKey(words4[p].text) === k) return p;
+    return words4.findIndex((w) => letterKey(w.text) === k);
   }
-  function sameWordIn(shown, at, words3) {
+  function sameWordIn(shown, at, words4) {
     const key = (w) => letterKey(toLatin(w));
     const k = key(shown[at] || "");
     if (!k) return -1;
     let n = 0;
     for (let j = 0; j < at; j++) if (key(shown[j]) === k) n++;
-    for (let j = 0; j < words3.length; j++) if (key(words3[j]) === k && n-- === 0) return j;
+    for (let j = 0; j < words4.length; j++) if (key(words4[j]) === k && n-- === 0) return j;
     return -1;
   }
   var LINE_LEAD = 0.15;
@@ -7442,11 +7989,11 @@ ${JSON.stringify(lines)}` }] }],
     const c = Math.max(0, Math.round(t * 100));
     return `[${String(Math.floor(c / 6e3)).padStart(2, "0")}:${String(Math.floor(c / 100) % 60).padStart(2, "0")}.${String(c % 100).padStart(2, "0")}]`;
   };
-  function repeatsOf(words3) {
-    if (words3.length < 2) return 1;
-    const m = /^\(?\s*[x×]\s*(\d+)\s*\)?$/i.exec(words3[words3.length - 1].trim());
+  function repeatsOf(words4) {
+    if (words4.length < 2) return 1;
+    const m = /^\(?\s*[x×]\s*(\d+)\s*\)?$/i.exec(words4[words4.length - 1].trim());
     const n = m ? Number(m[1]) : 1;
-    return n >= 2 && n <= 8 && words3.slice(0, -1).some((w) => new RegExp("\\p{L}", "u").test(w)) ? n : 1;
+    return n >= 2 && n <= 8 && words4.slice(0, -1).some((w) => new RegExp("\\p{L}", "u").test(w)) ? n : 1;
   }
   var wordEnds = (e, n) => Array.isArray(e) ? Array.from({ length: n }, (_, j) => typeof e[j] === "number" && Number.isFinite(e[j]) ? e[j] : null) : Array.from({ length: n }, (_, j) => j === n - 1 && typeof e === "number" && Number.isFinite(e) ? e : null);
   var withEnds = (st, en) => st.map((t, j) => {
@@ -7464,12 +8011,12 @@ ${JSON.stringify(lines)}` }] }],
     const ow = olds.map((i) => wordsIn2(oldLines, i)), nw = news.map((i) => wordsIn2(newLines, i));
     const out = newLines.map(() => ({ timed: null, from: -1, to: -1 }));
     const common = (n, o) => {
-      const L = Array.from({ length: n.length + 1 }, () => new Array(o.length + 1).fill(0)), pairs = [];
+      const L2 = Array.from({ length: n.length + 1 }, () => new Array(o.length + 1).fill(0)), pairs = [];
       for (let a = n.length - 1; a >= 0; a--) for (let b = o.length - 1; b >= 0; b--)
-        L[a][b] = n[a].key === o[b].key ? L[a + 1][b + 1] + 1 : Math.max(L[a + 1][b], L[a][b + 1]);
+        L2[a][b] = n[a].key === o[b].key ? L2[a + 1][b + 1] + 1 : Math.max(L2[a + 1][b], L2[a][b + 1]);
       for (let a = 0, b = 0; a < n.length && b < o.length; ) {
         if (n[a].key === o[b].key) pairs.push([n[a++], o[b++]]);
-        else if (L[a + 1][b] >= L[a][b + 1]) a++;
+        else if (L2[a + 1][b] >= L2[a][b + 1]) a++;
         else b++;
       }
       return pairs;
@@ -7536,9 +8083,9 @@ ${JSON.stringify(lines)}` }] }],
     return { t, end, ...o && o.syl && o.t === t && o.end === end ? { syl: o.syl } : {} };
   }) : null);
   var PICK_BEFORE_S = 0.5;
-  function bracketVoice(words3) {
+  function bracketVoice(words4) {
     let depth = 0;
-    const f = words3.map((p) => {
+    const f = words4.map((p) => {
       const w = p.trim();
       if (w.startsWith("(")) depth++;
       const inside = depth > 0;
@@ -7569,11 +8116,11 @@ ${JSON.stringify(lines)}` }] }],
       return !o || Math.abs(o[1] - t) >= 0.1;
     }));
   }
-  function withSyllables(ws, words3, heard, next, lang) {
+  function withSyllables(ws, words4, heard, next, lang) {
     if (!heard) return ws;
     return ws.map((w, j) => {
       if (w.t == null) return w;
-      const syl = syllablesHeard(words3[j], w.t, w.end ?? ws.slice(j + 1).find((x) => x.t != null)?.t ?? next, heard[j], lang);
+      const syl = syllablesHeard(words4[j], w.t, w.end ?? ws.slice(j + 1).find((x) => x.t != null)?.t ?? next, heard[j], lang);
       return syl ? { ...w, syl } : w;
     });
   }
@@ -7581,10 +8128,10 @@ ${JSON.stringify(lines)}` }] }],
     const lang = lyricsLang(lines.map((text) => ({ text })));
     const onlyMarked = marked.size > 0 && !!old;
     const fresh = (i) => {
-      const st = starts[i], words3 = wordsOf(lines[i]), n = words3.length;
+      const st = starts[i], words4 = wordsOf(lines[i]), n = words4.length;
       if (!st || st.length !== n || !st.some((t) => t != null)) return null;
       const next = starts.slice(i + 1).map((l) => (l || []).find((t) => t != null)).find((t) => t != null) ?? null;
-      const ws = withParts(withSyllables(withEnds(st, wordEnds(ends ? ends[i] : null, n)), words3, letters?.[i], next, lang), parts?.[i], next);
+      const ws = withParts(withSyllables(withEnds(st, wordEnds(ends ? ends[i] : null, n)), words4, letters?.[i], next, lang), parts?.[i], next);
       return ws.map((w, j) => {
         const o = old?.[i]?.length === n ? old[i][j] : null;
         return !w.syl && o && o.syl && o.t === w.t && o.end === w.end ? { ...w, syl: o.syl } : w;
@@ -7646,10 +8193,10 @@ ${JSON.stringify(lines)}` }] }],
   var UNISON_GRACE_MS = 1200;
   function otherSongsWords(r, others) {
     if (!r || r.unison || r.mine || r.yourWords || r.aiWritten) return false;
-    const words3 = (x) => new Set(textLines(x).join(" ").toLowerCase().normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").match(/[\p{L}\p{N}']+/gu) || []);
-    const mine = words3(r);
+    const words4 = (x) => new Set(textLines(x).join(" ").toLowerCase().normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").match(/[\p{L}\p{N}']+/gu) || []);
+    const mine = words4(r);
     if (mine.size < 8) return false;
-    const known = others.filter((o) => !!o && o !== r).map(words3).filter((w) => w.size >= 8);
+    const known = others.filter((o) => !!o && o !== r).map(words4).filter((w) => w.size >= 8);
     if (!known.length) return false;
     const share = (o) => {
       let n = 0;
@@ -7691,7 +8238,7 @@ ${JSON.stringify(lines)}` }] }],
     model = emptyModel2(null);
     showing = null;
     // the record behind the model
-    options = { translateTo: "English", showTranslations: true, offsetMs: 0, latinLetters: false, lineByLine: false, syllables: true, speakerColours: true, letterEffect: "off" };
+    options = { translateTo: "English", showTranslations: true, offsetMs: 0, latinLetters: false, latinLook: "auto", latinOff: [], lineByLine: false, syllables: true, speakerColours: true, letterEffect: "off" };
     tr = { key: "", on: null };
     asking = /* @__PURE__ */ new Set();
     // songs whose translation the person is waiting for
@@ -7907,6 +8454,8 @@ ${JSON.stringify(lines)}` }] }],
       if (typeof o.showTranslations === "boolean") this.options.showTranslations = o.showTranslations;
       if (typeof o.offsetMs === "number" && Number.isFinite(o.offsetMs)) this.options.offsetMs = o.offsetMs;
       if (typeof o.latinLetters === "boolean") this.options.latinLetters = o.latinLetters;
+      if (o.latinLook === "auto" || o.latinLook === "only" || o.latinLook === "under" || o.latinLook === "above") this.options.latinLook = o.latinLook;
+      if (Array.isArray(o.latinOff)) this.options.latinOff = o.latinOff.filter((l) => typeof l === "string");
       if (typeof o.lineByLine === "boolean") this.options.lineByLine = o.lineByLine;
       if (typeof o.syllables === "boolean") this.options.syllables = o.syllables;
       if (typeof o.speakerColours === "boolean") this.options.speakerColours = o.speakerColours;
@@ -7914,13 +8463,79 @@ ${JSON.stringify(lines)}` }] }],
       if (this.options.translateTo !== lang) this.newLanguage();
       this.onChange("translation");
     }
-    /** Text as it's shown: in Latin letters when that's turned on. Only ever for showing, never for looking up lyrics. */
+    /** Text as it's shown: Cyrillic and Greek in Latin letters when that's turned on. Only ever for showing, never
+     *  for looking up lyrics. (Chinese, Japanese and Korean are read a whole line at a time: latinLine, shownName.) */
     shown(text) {
-      return this.options.latinLetters ? toLatin(text) : String(text || "");
+      return this.options.latinLetters ? lettersIn(String(text || ""), this.wantsLatin) : String(text || "");
+    }
+    /** A song's, artist's or album's name as it's shown: there the Latin letters always take the original's place. */
+    shownName(text) {
+      const s = String(text || "");
+      if (!this.options.latinLetters || !isEastern(s)) return this.shown(s);
+      const pieces = this.namePieces(s);
+      return this.shown(pieces ? asName(latinOf(pieces)) : s);
+    }
+    /** What can read Chinese characters (see readings.ts). */
+    readers = {};
+    useReaders(r) {
+      this.readers = { ...this.readers, ...r };
+      this.readKept.clear();
+      this.onChange("translation");
+    }
+    wantsLatin = (l) => !this.options.latinOff.includes(l);
+    // Readings made by people that came with this song's lyrics, whichever source had them.
+    sentReads = { key: "", by: {} };
+    readKept = /* @__PURE__ */ new Map();
+    readKeptFor = "";
+    hanKept = null;
+    // Which language this song's Chinese characters are in.
+    hanLang() {
+      if (this.hanKept?.model !== this.model) this.hanKept = { model: this.model, lang: hanLanguage(this.textItems().map((it) => it.text)) };
+      return this.hanKept.lang || (hanLanguage([this.media.title, this.media.artist]) === "ja" ? "ja" : "");
+    }
+    gotReads(key, by) {
+      if (!by || this.key !== key) return;
+      this.sentReads = { key, by: this.sentReads.key === key ? { ...by, ...this.sentReads.by } : by };
+      this.readKept.clear();
+      if (this.options.latinLetters) this.onChange("translation");
+      else this.onChange("track");
+    }
+    /** The pieces of a line's reading in Latin letters, or null when it has none. line: its whole text, when `text`
+     *  is that text as its timed words have it. */
+    linePieces(text, line = text) {
+      if (!isEastern(text)) return null;
+      const han = this.hanLang(), about = [this.key, han, this.options.latinOff.join()].join("|");
+      if (this.readKeptFor !== about) {
+        this.readKeptFor = about;
+        this.readKept.clear();
+      }
+      const k = text + "\n" + line;
+      let p = this.readKept.get(k);
+      if (p === void 0) {
+        const rk = readingKey(line), sent = this.showing?.sentReads?.[rk] || (this.sentReads.key === this.key ? this.sentReads.by[rk] : void 0);
+        const lang = /[가-힣]/.test(text) ? "ko" : /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) ? "ja" : han || "zh";
+        p = (sent && this.wantsLatin(lang) ? sentPieces(text, sent) : null) || readLine(text, han, this.wantsLatin, this.readers);
+        this.readKept.set(k, p);
+      }
+      return p;
+    }
+    // (A name of another song, in the queue, says nothing of its language when it's in Chinese characters alone.)
+    namePieces(name) {
+      const m = this.media, own = [m.title, m.artist, m.album].some((x) => x && (x.includes(name) || name.includes(x)));
+      return own ? this.linePieces(name) : readLine(name, "", this.wantsLatin, this.readers);
+    }
+    /** How a line looks with the Latin letters on, or null when they change nothing in it. pieces: for Chinese,
+     *  Japanese and Korean, which part is for which characters (see latinWords). */
+    latinLine(text, line = text) {
+      if (!this.options.latinLetters || !text) return null;
+      const pieces = this.linePieces(text, line || text), look = this.options.latinLook;
+      if (!pieces && !lettersChange(text, this.wantsLatin)) return null;
+      return { latin: pieces ? this.shown(latinOf(pieces)) : this.shown(text), pieces, look: look === "auto" ? pieces ? "under" : "only" : look };
     }
     /** Would the Latin letters button change anything for this song? */
     canLatinize() {
-      return hasOtherLetters(this.media.title) || hasOtherLetters(this.media.artist) || this.textItems().some((it) => hasOtherLetters(it.text) || hasOtherLetters(it.tr) || hasOtherLetters(it.aiTr));
+      const other = (s) => lettersChange(s, this.wantsLatin);
+      return [this.media.title, this.media.artist].some((s) => other(s) || isEastern(s) && !!this.namePieces(s)) || this.textItems().some((it) => other(it.text) || other(it.tr) || other(it.aiTr) || !!it.text && !!this.linePieces(it.text));
     }
     toggleLatin() {
       this.options.latinLetters = !this.options.latinLetters;
@@ -8100,15 +8715,15 @@ ${JSON.stringify(lines)}` }] }],
       const y = this.yoursToTime();
       const base = y ? this.yourRecord(y.text) : this.timingBase();
       if (!this.key || !base) return false;
-      const lines = textLines(base), words3 = lines.map(wordsOf);
+      const lines = textLines(base), words4 = lines.map(wordsOf);
       if (!lines.length) return false;
-      const starts = words3.map((w) => w.map(() => null)), ends = words3.map((w) => w.map(() => null));
+      const starts = words4.map((w) => w.map(() => null)), ends = words4.map((w) => w.map(() => null));
       const e = y ? null : this.store.get(this.timingKey(this.key));
       const f = e ? parseTiming(e.file) : null;
       let from = null, handBefore = [];
-      const was = words3.map(() => null);
+      const was = words4.map(() => null);
       const fill = (ls) => ls.forEach((l, i) => {
-        if (l && l.length === words3[i].length) {
+        if (l && l.length === words4[i].length) {
           was[i] = l;
           l.forEach((w, j) => {
             starts[i][j] = w.t;
@@ -8128,7 +8743,7 @@ ${JSON.stringify(lines)}` }] }],
         fill(f.lines);
       }
       this.picker.stop();
-      this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words: words3, starts, ends, marked: words3.map((w) => w.map(() => false)), was, from, ...y ? { yours: true } : {}, handBefore, touched: words3.map(() => false), line: -1, word: -1, changed: false };
+      this.timing = { key: this.key, base, lines, lineTimes: textLineTimes(base), words: words4, starts, ends, marked: words4.map((w) => w.map(() => false)), was, from, ...y ? { yours: true } : {}, handBefore, touched: words4.map(() => false), line: -1, word: -1, changed: false };
       this.onChange("timing");
       return true;
     }
@@ -8461,7 +9076,7 @@ ${JSON.stringify(lines)}` }] }],
       const key = this.key, { title, artist, duration } = this.media;
       let base = this.timingBase();
       if (!key || this.timing || this.ownTimingMade(key) === "hand" || !base && !byName) return "none";
-      const made = this.ownTimingMade(key), picked = this.store.get(this.pickKey(key)), words3 = () => this.store.get(this.yourKey(key))?.at, given = words3();
+      const made = this.ownTimingMade(key), picked = this.store.get(this.pickKey(key)), words4 = () => this.store.get(this.yourKey(key))?.at, given = words4();
       let got = base ? await sharedTiming(this.siteFetch, base) : "none";
       if (byName && (got === "none" || got === "mismatch") && this.key === key) {
         const id = await sharedUpload(this.siteFetch, title, artist);
@@ -8478,7 +9093,7 @@ ${JSON.stringify(lines)}` }] }],
       }
       if (typeof got === "string" || !base) return typeof got === "string" ? got : "none";
       if (this.key !== key || this.timing) return "failed";
-      if (this.ownTimingMade(key) !== made || !picked && this.store.get(this.pickKey(key)) || words3() !== given || quietly && (this.checkedSource(key) || this.showing?.aiWritten)) return "none";
+      if (this.ownTimingMade(key) !== made || !picked && this.store.get(this.pickKey(key)) || words4() !== given || quietly && (this.checkedSource(key) || this.showing?.aiWritten)) return "none";
       const r = applyTiming(base, got.f);
       if (!r) return "mismatch";
       this.store.set(this.timingKey(key), { at: this.now(), file: formatTiming(got.f), r, checked: true });
@@ -8627,13 +9242,13 @@ ${JSON.stringify(lines)}` }] }],
       this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
       const out = lines.map((l, i) => {
         if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: [] };
-        let words3 = wordsOf(l).map((w) => UNSUNG.test(w.trim()) ? "" : toLatin(w.trim()));
+        let words4 = wordsOf(l).map((w) => UNSUNG.test(w.trim()) ? "" : toLatin(w.trim()));
         if (reps[i] > 1) {
-          const sung = words3.slice(0, -1);
-          words3 = Array.from({ length: reps[i] }, () => sung).flat();
+          const sung = words4.slice(0, -1);
+          words4 = Array.from({ length: reps[i] }, () => sung).flat();
         }
         const stop = stopOf(i);
-        return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: words3, ...stop != null ? { stop } : {} };
+        return { t: times[i] != null ? Math.round((times[i] + sh) * 100) / 100 : null, words: words4, ...stop != null ? { stop } : {} };
       });
       const units = out.map((l) => {
         const u = l.words.map((w) => this.aiUnits(w));
@@ -8684,21 +9299,21 @@ ${JSON.stringify(lines)}` }] }],
           const w = it.words[f.word], end = w.end ?? it.words[f.word + 1]?.t ?? it.end;
           p.words.push({ at, fix: new Set(fix), was: Math.round(w.t * 100) / 100, ...end != null && Number.isFinite(end) ? { end: Math.round(end * 100) / 100 } : {}, ...f.start != null ? { start: f.start } : {} });
         }
-        for (const [q4, { it, line, words: words3, start }] of per) {
+        for (const [q4, { it, line, words: words4, start }] of per) {
           const old = it.words && it.words.length ? it.words.map((w) => w.t) : [it.t];
           const lineWas = Math.round((it.words && it.words.length ? it.words[0].t : it.t) * 100) / 100;
-          const marked = { words: words3.map(({ at, was, end }) => ({ at, was, ...end != null ? { end } : {} })), line: line.size > 0 };
-          if (!words3.length) out[q4] = { ...out[q4], fix: [...line], was: lineWas, ...start != null ? { start } : {} };
-          else if (words3.length === 1 && !line.size) out[q4] = { ...out[q4], fix: [...words3[0].fix], was: words3[0].was, ...words3[0].end != null ? { wasEnd: words3[0].end } : {}, word: words3[0].at, ...words3[0].start != null ? { start: words3[0].start } : {} };
+          const marked = { words: words4.map(({ at, was, end }) => ({ at, was, ...end != null ? { end } : {} })), line: line.size > 0 };
+          if (!words4.length) out[q4] = { ...out[q4], fix: [...line], was: lineWas, ...start != null ? { start } : {} };
+          else if (words4.length === 1 && !line.size) out[q4] = { ...out[q4], fix: [...words4[0].fix], was: words4[0].was, ...words4[0].end != null ? { wasEnd: words4[0].end } : {}, word: words4[0].at, ...words4[0].start != null ? { start: words4[0].start } : {} };
           else {
-            const all = /* @__PURE__ */ new Set([...line, ...words3.flatMap((w) => [...w.fix])]);
+            const all = /* @__PURE__ */ new Set([...line, ...words4.flatMap((w) => [...w.fix])]);
             out[q4] = {
               ...out[q4],
               fix: [...all],
               was: lineWas,
               lineFix: [...line],
               ...start != null ? { start } : {},
-              wordFixes: words3.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was, ...w.end != null ? { wasEnd: w.end } : {}, ...w.start != null ? { start: w.start } : {} }))
+              wordFixes: words4.sort((a, b) => a.at - b.at).map((w) => ({ word: w.at, fix: [...w.fix], was: w.was, ...w.end != null ? { wasEnd: w.end } : {}, ...w.start != null ? { start: w.start } : {} }))
             };
           }
           if (line.size && it.words && it.words.length) {
@@ -8714,8 +9329,8 @@ ${JSON.stringify(lines)}` }] }],
             if (s.some((x) => x != null)) out[q4] = { ...out[q4], shown: s, shownEnd: e };
           }
           const bv = bracketVoice(out[q4].words);
-          const bracketsOnly = words3.length > 0 && !line.size && words3.every((w) => bv[w.at]) && bv.some((b, j) => !b && !!out[q4].words[j]);
-          marks.set(q4, { old, ...words3.length ? marked : {}, ...bracketsOnly ? { brackets: bv } : {}, ...units[q4] ? { parts: partsKey(it.words) } : {} });
+          const bracketsOnly = words4.length > 0 && !line.size && words4.every((w) => bv[w.at]) && bv.some((b, j) => !b && !!out[q4].words[j]);
+          marks.set(q4, { old, ...words4.length ? marked : {}, ...bracketsOnly ? { brackets: bv } : {}, ...units[q4] ? { parts: partsKey(it.words) } : {} });
         }
       }
       if (units.some(Boolean)) {
@@ -8764,14 +9379,14 @@ ${JSON.stringify(lines)}` }] }],
           st[i] = null;
           return;
         }
-        const words3 = [], wordEnd = [], own = [], syls = [];
+        const words4 = [], wordEnd = [], own = [], syls = [];
         let p = 0;
         for (const ats of u) {
           const t = s.slice(p, p + ats.length), first = t.findIndex((x) => x != null);
           let last = t.length - 1;
           while (last >= 0 && t[last] == null) last--;
           const t0 = first < 0 ? null : t[first];
-          words3.push(t0);
+          words4.push(t0);
           wordEnd.push(last >= 0 && Array.isArray(e) ? e[p + last] ?? null : null);
           own.push(ats.length === 1 && letters?.[i] ? letters[i][p] ?? null : null);
           const syl = [];
@@ -8785,7 +9400,7 @@ ${JSON.stringify(lines)}` }] }],
           syls.push(t0 != null && syl.length ? { t: t0, syl } : null);
           p += ats.length;
         }
-        st[i] = words3;
+        st[i] = words4;
         if (en) en[i] = wordEnd;
         if (le) le[i] = own;
         parts[i] = syls;
@@ -8920,12 +9535,12 @@ ${JSON.stringify(lines)}` }] }],
       if (!marks) return;
       this.aiMarks.delete(key);
       let changed = 0;
-      for (const [q4, { old, words: words3, line, parts: was }] of marks) {
+      for (const [q4, { old, words: words4, line, parts: was }] of marks) {
         const now = starts[q4];
         const lineMoved = !!now && (now.some((t, i) => t != null && (old[i] == null || Math.abs(t - old[i]) >= 0.1)) || was != null && partsMoved(was, parts?.[q4]));
-        if (words3 && words3.length) {
+        if (words4 && words4.length) {
           const e = ends ? ends[q4] : null;
-          const moved2 = words3.some((word) => {
+          const moved2 = words4.some((word) => {
             const t = now ? now[word.at] : null;
             const end = Array.isArray(e) ? e[word.at] ?? (now ? now[word.at + 1] : null) : now && word.at === now.length - 1 ? e : now ? now[word.at + 1] : null;
             return t != null && Math.abs(t - word.was) >= 0.1 || end != null && word.end != null && Math.abs(end - word.end) >= 0.1;
@@ -9030,9 +9645,9 @@ ${JSON.stringify(lines)}` }] }],
           const syls = withSyllables(timed2, ws, l.letters, next, lang);
           if (filled) {
             anyWords = true;
-            const words3 = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w, ...syls[j].syl ? { syl: syls[j].syl } : {} }));
-            words3[words3.length - 1].text = words3[words3.length - 1].text.trimEnd();
-            out.push({ t: words3[0].t, end: words3[words3.length - 1].end, text, words: words3 });
+            const words4 = ws.map((w, j) => ({ t: filled[j].t, end: filled[j].end, text: w, ...syls[j].syl ? { syl: syls[j].syl } : {} }));
+            words4[words4.length - 1].text = words4[words4.length - 1].text.trimEnd();
+            out.push({ t: words4[0].t, end: words4[words4.length - 1].end, text, words: words4 });
             return;
           }
         }
@@ -9891,9 +10506,9 @@ ${JSON.stringify(lines)}` }] }],
     lineTiming(item) {
       const src = this.adjustSource(), q4 = src ? this.aiLinesOfItems()[item] : null;
       if (!src || q4 == null) return null;
-      const l = src.lines[q4], words3 = wordsOf(textLines(src.base)[q4] || "");
-      if (!l || l.length !== words3.length || !l.some((w) => w.t != null)) return null;
-      return { words: words3, t: l.map((w) => w.t), end: l.map((w) => w.end) };
+      const l = src.lines[q4], words4 = wordsOf(textLines(src.base)[q4] || "");
+      if (!l || l.length !== words4.length || !l.some((w) => w.t != null)) return null;
+      return { words: words4, t: l.map((w) => w.t), end: l.map((w) => w.end) };
     }
     /** Keeps new times for a line's words (as lineTiming gives them: starts in order, each end after its
      *  start) and shows them. The timing stays the AI's, if it was: timing again with AI redoes the line. */
@@ -10125,10 +10740,10 @@ ${JSON.stringify(lines)}` }] }],
     unsync() {
       const m = this.model;
       if (m.kind !== "synced") return;
-      const plain2 = m.items.filter((it) => !it.gap && it.text).map((it) => ({ text: it.text, tr: it.tr, aiTr: it.aiTr, aiOver: it.aiOver }));
-      if (!plain2.length) return;
+      const plain3 = m.items.filter((it) => !it.gap && it.text).map((it) => ({ text: it.text, tr: it.tr, aiTr: it.aiTr, aiOver: it.aiOver }));
+      if (!plain3.length) return;
       this.picker.stop();
-      this.model = { ...emptyModel2("plain"), plain: plain2, source: m.source, trackId: m.trackId, matchDuration: m.matchDuration };
+      this.model = { ...emptyModel2("plain"), plain: plain3, source: m.source, trackId: m.trackId, matchDuration: m.matchDuration };
       const lender = this.lentFrom.get(m);
       if (lender) this.lentFrom.set(this.model, lender);
       this.onChange("lyrics");
@@ -10269,6 +10884,13 @@ ${JSON.stringify(lines)}` }] }],
           sent("lrc.red", fromRed, this.lrcRed)
         ]);
         this.lent = lent;
+        const reads = (answer, from) => void answer.then(async (r) => {
+          if (r && !signal.aborted) this.gotReads(key, r.sentReads || await from.readings(this.media, signal));
+        }).catch(() => null);
+        reads(fromApi, this.betterApi);
+        reads(fromRed, this.lrcRed);
+        reads(fromAmll, this.amll);
+        void fromUnison.then((r) => this.gotReads(key, r?.sentReads)).catch(() => null);
       }
       const dur = () => this.media.duration;
       const curated = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur());
@@ -10913,7 +11535,7 @@ ${JSON.stringify(lines)}` }] }],
     if (last && last.end != null) out.push(stamp(last.end));
     return out.join("\n");
   }
-  function lyricsfileOf(m, lines, plain2) {
+  function lyricsfileOf(m, lines, plain3) {
     const out = ['version: "1.0"', "metadata:", "  title: " + q(m.title), "  artist: " + q(m.artist)];
     if (m.album) out.push("  album: " + q(m.album));
     if (m.duration > 0) out.push("  duration_ms: " + ms2(m.duration));
@@ -10930,7 +11552,7 @@ ${JSON.stringify(lines)}` }] }],
       out.push("    start_ms: " + ms2(l.t));
       if (l.end != null) out.push("    end_ms: " + ms2(l.end));
     }
-    out.push("plain: " + q(plain2));
+    out.push("plain: " + q(plain3));
     return out.join("\n") + "\n";
   }
   function uploadBody(d, names, timed2 = true) {
@@ -11584,7 +12206,7 @@ ${JSON.stringify(lines)}` }] }],
       this.root.classList.toggle("idle", !has);
       const showLyrics = m.kind === "synced" || m.kind === "plain";
       this.root.classList.toggle("has-lyrics", showLyrics);
-      const title = e.shown(e.media.title), artist = e.shown(e.media.artist);
+      const title = e.shownName(e.media.title), artist = e.shownName(e.media.artist);
       if (this.npTitle.textContent !== title) this.npTitle.textContent = title;
       if (this.npArtist.textContent !== artist) this.npArtist.textContent = artist;
       const st = has ? e.statusText() : "Nothing playing";
@@ -11627,7 +12249,9 @@ ${JSON.stringify(lines)}` }] }],
       const trOn = e.trShown();
       if (m.kind === "plain") {
         for (const it of m.plain) {
-          const n = el2("div", "line plain-line", e.shown(it.text) || " ");
+          const lat = e.latinLine(it.text);
+          const n = el2("div", "line plain-line", (lat ? lat.look === "above" ? it.text : lat.latin : e.shown(it.text)) || " ");
+          if (lat && lat.look !== "only") n.appendChild(el2("span", "latline", lat.look === "above" ? lat.latin : it.text));
           const trText = trOn ? e.trOf(it) : "";
           if (trText && it.text) n.appendChild(el2("span", "tr", e.shown(trText)));
           this.track.appendChild(n);
@@ -11641,6 +12265,14 @@ ${JSON.stringify(lines)}` }] }],
       for (const it of m.items) {
         ix++;
         it.show = it.gap ? null : it.words ? inSyllables(it.words, !e.options.syllables) : it.est && !e.options.lineByLine ? it.est : null;
+        const lat = it.gap ? null : e.latinLine(it.show ? it.show.map((w) => w.text).join("") : it.text, it.text);
+        const asIs = lat?.look === "above", say = (s) => asIs ? s : e.shown(s);
+        it.latin = null;
+        if (lat && it.show) {
+          const said = lat.pieces ? latinWords(it.show, lat.pieces) : asIs ? it.show.map((w) => ({ ...w, text: e.shown(w.text) })) : it.show;
+          if (asIs) it.latin = said;
+          else it.show = said;
+        }
         const n = el2("div");
         if (it.gap) {
           n.className = "line gap";
@@ -11659,7 +12291,7 @@ ${JSON.stringify(lines)}` }] }],
             w.under = !!under && inBr(w);
             const host = w.under ? under : n;
             if (whole && whole.parentNode !== host) whole = null;
-            const mm = e.shown(w.text).match(/^(\s*)(.*?)(\s*)$/s);
+            const mm = say(w.text).match(/^(\s*)(.*?)(\s*)$/s);
             if (mm[1]) {
               host.appendChild(document.createTextNode(" "));
               whole = null;
@@ -11672,10 +12304,10 @@ ${JSON.stringify(lines)}` }] }],
               host.appendChild(whole);
             }
             if (mm[2]) {
-              const plain2 = w.bg && !w.under;
-              const s = el2("span", plain2 ? "bgv" : w.bg || w.bgTimed ? "w bgs" : "w", mm[2]);
+              const plain3 = w.bg && !w.under;
+              const s = el2("span", plain3 ? "bgv" : w.bg || w.bgTimed ? "w bgs" : "w", mm[2]);
               (whole || host).appendChild(s);
-              if (!plain2) w.el = s;
+              if (!plain3) w.el = s;
               shownText[j] = mm[2];
               groups[j] = whole;
             }
@@ -11707,7 +12339,7 @@ ${JSON.stringify(lines)}` }] }],
           }
         } else {
           n.className = "line";
-          n.textContent = e.shown(it.text);
+          n.textContent = lat && !asIs ? lat.latin : say(it.text || "");
         }
         if (it.fill) n.classList.add("fill");
         if (it.side) n.classList.add("side-" + it.side);
@@ -11720,9 +12352,10 @@ ${JSON.stringify(lines)}` }] }],
           const who = n.insertBefore(el2("span", "who", e.shown(it.who)), n.firstChild);
           if (it.who === "Not timed on LRCLIB") who.dataset.tr = "";
         }
+        if (lat && lat.look !== "only") n.appendChild(this.latinRow(asIs ? it.latin || lat.latin : it.text || ""));
         const trText = trOn ? e.trOf(it) : "";
         if (trText && !it.gap) n.appendChild(el2("span", "tr", e.shown(trText)));
-        if (!it.gap && e.shown(it.text).length > 46) n.classList.add("long");
+        if (!it.gap && (lat && !asIs ? lat.latin : say(it.text || "")).length > 46) n.classList.add("long");
         if (!it.gap) {
           n.classList.add("seekable");
           n.addEventListener("click", () => {
@@ -11734,6 +12367,31 @@ ${JSON.stringify(lines)}` }] }],
         this.nodes.push(n);
       }
       this.markLonger();
+    }
+    // The small line under a line: the original's letters, or the Latin ones, word by word when they're timed.
+    latinRow(what) {
+      const row = el2("span", "latline", typeof what === "string" ? what : "");
+      row.setAttribute("data-notr", "");
+      if (typeof what === "string") return row;
+      let whole = null;
+      what.forEach((w, i) => {
+        const [, a, word, b] = w.text.match(/^(\s*)(.*?)(\s*)$/s), next = what[i + 1];
+        w.letters = void 0;
+        w.held = void 0;
+        w.el = void 0;
+        w.under = true;
+        if (a) {
+          row.append(" ");
+          whole = null;
+        }
+        if (!whole && !b && next && !/^\s/.test(next.text)) row.append(whole = el2("span", "wg"));
+        if (word) (whole || row).append(w.el = el2("span", "w", word));
+        if (b) {
+          row.append(" ");
+          whole = null;
+        } else if (whole && /[-‐‑–]$/.test(word)) whole = null;
+      });
+      return row;
     }
     // Can this word (its timed pieces) be taken apart into letters?
     lettersApart(pieces) {
@@ -12904,7 +13562,7 @@ ${JSON.stringify(lines)}` }] }],
           row.addEventListener("click", () => this.pickedLine(i));
           const t = s.lineTimes[i];
           row.appendChild(el2("span", "tl-time", t != null ? clockText(t, false) : ""));
-          const words3 = el2("span", "tl-words");
+          const words4 = el2("span", "tl-words");
           this.timingWords.push(s.words[i].map((w, j) => {
             const b = el2("button", "tw", this.engine.shown(w).trim());
             b.type = "button";
@@ -12912,10 +13570,10 @@ ${JSON.stringify(lines)}` }] }],
               ev.stopPropagation();
               this.pickedWord(i, j);
             });
-            words3.appendChild(b);
+            words4.appendChild(b);
             return b;
           }));
-          row.appendChild(words3);
+          row.appendChild(words4);
           this.timingRows.push(row);
           return row;
         }));
@@ -13410,14 +14068,14 @@ ${JSON.stringify(lines)}` }] }],
       if (!ok) return null;
       const fs = parseFloat(getComputedStyle(ws[0].el).fontSize) || 40, h = 0.4 * fs;
       const at = /* @__PURE__ */ new Map();
-      let L = 0;
+      let L2 = 0;
       ws.forEach((w, i) => {
         const pad2 = parseFloat(getComputedStyle(w.el).paddingLeft) || 0;
         const W = Math.max(1, w.el.offsetWidth), tw = Math.max(1, W - 2 * pad2);
         const before = i > 0 && w.t - ws[i - 1].end <= 0.06, after = i < ws.length - 1 && ws[i + 1].t - w.end <= 0.06;
-        at.set(w, { L, W, a: L - (before ? 0 : h), b: L + tw + (after ? 0 : h), pad: pad2 });
+        at.set(w, { L: L2, W, a: L2 - (before ? 0 : h), b: L2 + tw + (after ? 0 : h), pad: pad2 });
         w.el.style.setProperty("--h", (100 * h / W).toFixed(1) + "%");
-        L += tw + (after ? 0 : 2 * h);
+        L2 += tw + (after ? 0 : 2 * h);
       });
       geo.edge = (t) => {
         let j = -1;
@@ -13598,7 +14256,7 @@ ${JSON.stringify(lines)}` }] }],
     }
     fillWords(item, t) {
       const geo = this.fillGeo(item), over = item.until ?? item.end;
-      for (const w of item.show) {
+      for (const w of item.latin ? [...item.show, ...item.latin] : item.show) {
         const s = w.el;
         if (!s) continue;
         const p = Math.min(1, Math.max(0, (t - w.t) / (w.end - w.t)));
@@ -13804,16 +14462,16 @@ metadata:
 lines:
 `;
     lines.forEach(([t, text], i) => {
-      const words3 = text.split(" ");
+      const words4 = text.split(" ");
       const end = lines[i + 1] ? Math.min(lines[i + 1][0] - 0.2, t + 3.4) : t + 3.4;
-      const per = (end - t - 0.2) / words3.length;
+      const per = (end - t - 0.2) / words4.length;
       y += `  - text: ${q2(text)}
     start_ms: ${Math.round(t * 1e3)}
     end_ms: ${Math.round(end * 1e3)}
     words:
 `;
-      words3.forEach((w, j) => {
-        y += `      - text: ${q2(w + (j < words3.length - 1 ? " " : ""))}
+      words4.forEach((w, j) => {
+        y += `      - text: ${q2(w + (j < words4.length - 1 ? " " : ""))}
         start_ms: ${Math.round((t + j * per) * 1e3)}
         end_ms: ${Math.round((t + (j + 1) * per) * 1e3)}
 `;
@@ -13882,6 +14540,17 @@ lines:
     [20.5, ""],
     [28, "Then the singing comes back home"],
     [31.5, "And the night is short and low"]
+  ];
+  var PAPER_LAMP = [
+    [2, "작은 종이 등을 만들어"],
+    [5.6, "같이 강가에 놓는 밤 (yeah)"],
+    [9.2, "독립한 바람이 좋아"],
+    [12.8, "Paper lamp, 멀리 가"]
+  ];
+  var PAPER_BOAT = [
+    [2, "ちいさなふねをつくって"],
+    [5.6, "みずのうえにそっとおく"],
+    [9.2, "きっとどこかへとどくよ、Paper boat"]
   ];
   var DEMO_SONGS = [
     {
@@ -14009,6 +14678,43 @@ lines:
       }]
     },
     {
+      id: "lamp",
+      title: "종이 등",
+      artist: "데모 밴드",
+      album: "",
+      duration: 18,
+      note: "Korean, by word: the Latin letters button.",
+      records: [{
+        id: 801,
+        trackName: "종이 등",
+        artistName: "데모 밴드",
+        duration: 18,
+        instrumental: false,
+        hasWordSync: true,
+        plainLyrics: toPlain(PAPER_LAMP),
+        syncedLyrics: toLRC(PAPER_LAMP),
+        lyricsfile: toLyricsfile2(PAPER_LAMP, "종이 등", "데모 밴드")
+      }]
+    },
+    {
+      id: "boat",
+      title: "かみのふね",
+      artist: "デモバンド",
+      album: "",
+      duration: 15,
+      note: "Japanese kana, by line: the Latin letters button.",
+      records: [{
+        id: 811,
+        trackName: "かみのふね",
+        artistName: "デモバンド",
+        duration: 15,
+        instrumental: false,
+        plainLyrics: toPlain(PAPER_BOAT),
+        syncedLyrics: toLRC(PAPER_BOAT),
+        lyricsfile: null
+      }]
+    },
+    {
       id: "missing",
       title: "A Song Nobody Uploaded",
       artist: "Nobody Yet",
@@ -14030,7 +14736,7 @@ lines:
       text: async () => typeof r.body === "string" ? r.body : JSON.stringify(r.body ?? null)
     };
   }
-  var words2 = (s) => norm(s).split(" ").filter(Boolean);
+  var words3 = (s) => norm(s).split(" ").filter(Boolean);
   function answerLrclib(records2, url) {
     const u = new URL(url);
     const p = u.searchParams;
@@ -14045,15 +14751,15 @@ lines:
       const qq = p.get("q");
       let list;
       if (qq) {
-        const want = words2(qq);
+        const want = words3(qq);
         list = records2.filter((r) => {
-          const have = new Set(words2([r.trackName, r.artistName, r.albumName].filter(Boolean).join(" ")));
+          const have = new Set(words3([r.trackName, r.artistName, r.albumName].filter(Boolean).join(" ")));
           return want.every((w) => have.has(w));
         });
       } else {
-        const want = words2(searchTitle(p.get("track_name") || ""));
+        const want = words3(searchTitle(p.get("track_name") || ""));
         list = records2.filter((r) => {
-          const have = new Set(words2(r.trackName));
+          const have = new Set(words3(r.trackName));
           return want.every((w) => have.has(w)) && artistOk(r, p.get("artist_name"));
         });
       }
