@@ -124,6 +124,23 @@ test('Settings says how many there are', () => {
   assert.match(h.els.goneStatus.textContent, /^2 songs /);
 });
 
+test('without YouTube Music\'s Home the covers it would fill are worked out anew too', () => {
+  const h = home(), before = h.shelves(); // (crate.js, recommended: kept for as long as this is the same list)
+  h.R.remove(item('a', 'Hello', 'Adele'));
+  assert.notEqual(h.shelves(), before);
+  assert.equal(h.c.homeYt.listen, null);
+});
+test('a song of the stats keeps its artist, also one with a number in the name and no links', () => {
+  const entryOf = vm.runInNewContext(`${line('isSpotifyId')}\n${cut(APP, 'function songEntry(x)', '// Whatever YouTube put on Home')}; songEntry`, { ArtistNames: { once: (s) => s } });
+  const x = { ...song('yt9', 'All the Small Things', 'blink-182'), artists: [] }, h = home();
+  let given;
+  const sqCard = vm.runInNewContext(`${line('browseIdOf')}\n${cut(APP, 'function sqCard(', '// The arrows show only')}; sqCard`, { make: () => ({ append() {}, setAttribute() {}, addEventListener() {} }), svgIcon() {}, card: (i, o) => { given = o.end[0]; }, HomeRemoved: { entry: (y) => y } });
+  sqCard(entryOf(x), true);
+  h.R.remove(given);
+  assert.equal(h.R.list[0].artist, 'blink-182');
+  assert.equal(h.R.has(song(sp('All the Small Things'), 'All the Small Things', 'blink-182')), true);
+});
+
 // ---------- where it's offered ----------
 test('every row of songs on Home offers it, and Search, which shows the same cards, doesn\'t', () => {
   const rows = APP.split('\n').filter((l) => /\bhomeRow\(/.test(l) && !/^function /.test(l));

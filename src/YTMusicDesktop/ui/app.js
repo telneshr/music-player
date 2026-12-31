@@ -3306,7 +3306,7 @@ function hideFromHome(key, message) {
 // A song was taken off Home, or brought back: Home at once as it is now, from the songs it has already. Nothing is asked
 // for again, and each row stays where it was scrolled to.
 function homeRemovedChanged() {
-  if (homeAll.length) sortHome();
+  sortHome(); // (also without any rows of YouTube Music: the covers are worked out anew when `homeShelves` is another list)
   redrawLazyRows();
   if (typeof Crate !== 'undefined') Crate.render(true);
   renderHomeRows(true);
@@ -3459,7 +3459,7 @@ function songEntry(x) {
   // (`song`, not `item`: its id means nothing to YouTube Music.)
   if (isSpotifyId(x.id)) return { key: 's:' + x.id, sp: true, song: x, title: x.title, sub: ArtistNames.once(x.artist), cover: (img, size) => setCover(img, x.art, size), open: () => playSpotifyId(x), play: () => playSpotifyId(x) };
   const item = { id: x.id, title: x.title, subtitle: x.artist, art: x.art, artists: x.artists || [], album: null, endpoint: { watchEndpoint: { videoId: x.id } } };
-  return { key: 's:' + x.id, item, title: x.title, cover: (img, size) => setCover(img, x.art, size, x.id), open: () => playItem(item), play: () => playItem(item) };
+  return { key: 's:' + x.id, item, record: x, title: x.title, cover: (img, size) => setCover(img, x.art, size, x.id), open: () => playItem(item), play: () => playItem(item) };
 }
 // Whatever YouTube put on Home or in a playlist: a list opens, a song plays.
 function entryOfItem(item) {
@@ -3476,7 +3476,8 @@ const rowWatch = new ResizeObserver((list) => list.forEach((x) => x.target.syncA
 function sqCard(e, home) {
   const wrap = make('div', 'sq');
   let main;
-  if (e.item && !e.mix) main = card(e.item, home && e.item.id && !browseIdOf(e.item) ? { end: [HomeRemoved.entry(e.item)] } : undefined);
+  // (`record`: the song as the stats have it, which says who sings it even without links to the artists.)
+  if (e.item && !e.mix) main = card(e.item, home && e.item.id && !browseIdOf(e.item) ? { end: [HomeRemoved.entry(e.record || e.item)] } : undefined);
   else {
     // (A mixed playlist, or a song or playlist from Spotify, or an artist: no YouTube menu, which would send them the wrong ids.)
     main = make('button', 'card');
