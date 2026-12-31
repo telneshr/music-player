@@ -294,17 +294,46 @@
     'Words the singer draws out light up syllable by syllable. For songs the AI times from now on; time a song again to add it.':
       'Riječi koje pjevač otegne osvjetljavaju se slog po slog. Za pjesme koje AI uskladi od sada; ponovno uskladi pjesmu da ih dobije.',
     'API key': 'API ključ',
-    "Optional. Translates lyrics when you press Translate, and sends messy song titles to Google when LRCLIB can't find a match.":
-      'Neobavezno. Prevodi tekstove kad pritisneš Prevedi i šalje neuredne nazive pjesama Googleu kad LRCLIB ne nađe podudaranje.',
+    'What an AI key sends':
+      'Što AI ključ šalje',
+    'What your AI key sends':
+      'Što tvoj AI ključ šalje',
+    'Got it':
+      'U redu',
+    'Open AI settings':
+      'Otvori AI postavke',
+    'With a key saved, telnes sends these to that key’s company: Google (Gemini), Mistral or DeepSeek.':
+      'Kad je ključ spremljen, telnes tvrtki tog ključa, Googleu (Gemini), Mistralu ili DeepSeeku, šalje ovo.',
+    'Translating, explaining a line and reading Japanese: the lyrics, with the song’s title and artist. Once Translate or Latin letters is on, the next songs follow by themselves.':
+      'Prevođenje, objašnjavanje retka i čitanje japanskog: tekst pjesme, uz njezin naslov i izvođača. Dok je uključen Prevedi ili Latinica, za sljedeće pjesme to ide samo.',
+    'Your notes on the AI’s word timing: the notes, and the lyrics with their times.':
+      'Tvoje bilješke o AI usklađivanju riječi: bilješke i tekst s vremenima.',
+    'A song whose lyrics are hard to find: its title, artist and album. This happens by itself.':
+      'Pjesma čiji je tekst teško naći: njezin naslov, izvođač i album. To se događa samo.',
+    'The company may use this to train its AI, depending on its terms and your plan. Using a key is your own choice and your own responsibility. telnes works without one, and the offline dictionary can read Japanese instead.':
+      'Tvrtka to može koristiti za treniranje svog AI-ja, ovisno o njezinim uvjetima i tvom planu. Ključ koristiš po vlastitom izboru i na vlastitu odgovornost. telnes radi i bez njega, a japanski može čitati i izvanmrežni rječnik.',
+    'The AI that times the words runs on this PC. The sound of your music is never sent.':
+      'AI koji usklađuje riječi radi na ovom računalu. Zvuk tvoje glazbe nikad se ne šalje.',
+    'You can read this again in Settings, under AI, and remove your key there.':
+      'Ovo možeš ponovno pročitati u Postavkama, pod AI, i ondje ukloniti ključ.',
+    'Google’s terms':
+      'Googleovi uvjeti',
+    'What Mistral says about training':
+      'Što Mistral kaže o treniranju',
+    'DeepSeek’s privacy policy':
+      'DeepSeekova pravila privatnosti',
+    'Optional. Translates and explains lyrics, reads Japanese and your timing notes, and works out messy titles. With a free key, Google may use what is sent to improve its products, and people may read it. Its terms say it isn’t used that way with a paid key, or in the EEA, Switzerland and the UK.':
+      'Neobavezno. Prevodi i objašnjava tekstove, čita japanski i tvoje bilješke o usklađivanju te razrješava neuredne naslove. Uz besplatni ključ Google poslano može koristiti za poboljšanje svojih proizvoda, a mogu ga čitati i ljudi. Prema njegovim uvjetima tako se ne koristi uz plaćeni ključ ni u EGP-u, Švicarskoj i Ujedinjenom Kraljevstvu.',
+    'Optional. Does the same as Gemini’s. With more than one key, each is a backup for the others. Free-plan Mistral keys stop working for this on 1 January 2027. Mistral may train its AI on what is sent, unless you turn that off in its Admin panel, under Privacy.':
+      'Neobavezno. Radi isto što i Geminijev. Uz više ključeva svaki je rezerva ostalima. Besplatni Mistral ključevi za ovo prestaju raditi 1. siječnja 2027. Mistral svoj AI može trenirati na onome što se pošalje, osim ako to isključiš u njegovu Admin panelu, pod Privacy.',
+    'Optional. Does the same as Gemini’s, using your DeepSeek credit. DeepSeek may train its AI on what is sent, and stores it in China. Its privacy policy says you can opt out.':
+      'Neobavezno. Radi isto što i Geminijev, uz potrošnju tvog DeepSeek kredita. DeepSeek svoj AI može trenirati na onome što se pošalje i to pohranjuje u Kini. Prema njegovim pravilima privatnosti to možeš odbiti.',
     'Paste your key': 'Zalijepi svoj ključ',
     'Paste your Gemini API key': 'Zalijepi svoj Gemini API ključ',
     'Paste your Mistral API key': 'Zalijepi svoj Mistral API ključ',
     'Paste your DeepSeek API key': 'Zalijepi svoj DeepSeek API ključ',
-    "Optional. Does the same as Mistral's, using your DeepSeek credit.": 'Neobavezno. Radi isto što i Mistralov, uz potrošnju tvog DeepSeek kredita.',
     'Save': 'Spremi',
     'Remove': 'Ukloni',
-    "Optional. Translates, explains lines, reads your timing notes and works out messy titles. With more than one key, each is a backup for the others. Free-plan Mistral keys stop working for this on 1 January 2027.":
-      'Neobavezno. Prevodi, objašnjava retke, čita tvoje bilješke o usklađivanju i razrješava neuredne naslove. Uz više ključeva svaki je rezerva ostalima. Besplatni Mistral ključevi za ovo prestaju raditi 1. siječnja 2027.',
     'Ask first': 'Koga pitati prvog',
     'Who translates and explains. The others answer only when this one is busy or unavailable. In a test on six songs, Gemini translated best and fastest, then DeepSeek, then Mistral.':
       'Tko prevodi i objašnjava. Ostali odgovaraju samo kad je ovaj zauzet ili nedostupan. U testu na šest pjesama najbolje i najbrže je prevodio Gemini, zatim DeepSeek, pa Mistral.',
@@ -666,7 +695,7 @@
     [/^Hide (.+) from this library$/, (m, n) => 'Sakrij ' + n + ' iz ove biblioteke'],
     [/^See all: (.+)$/, 'Prikaži sve: $1'],
     [/^Downloading… (\d+) %$/, 'Preuzimanje… $1 %'],
-    [/^Optional\. Reads kanji in Latin letters without internet or an AI key\. With a key, the AI goes first: it knows the songs\. A download of (\d+) MB\.$/, 'Nije obavezno. Čita kanji latinicom bez interneta i bez AI ključa. S ključem prvo čita AI, jer poznaje pjesme. Preuzimanje od $1 MB.'],
+    [/^Optional\. Reads kanji in Latin letters without internet or an AI key\. With a key, the AI goes first: it knows the songs, but gets sent the lyrics \(see AI\)\. A download of (\d+) MB\.$/, 'Nije obavezno. Čita kanji latinicom bez interneta i bez AI ključa. S ključem prvo čita AI: poznaje pjesme, ali mu se šalje tekst (vidi AI). Preuzimanje od $1 MB.'],
     [/^Play: (.+)$/, (m, n) => 'Pusti: ' + n],
     [/^Similar to (.+)$/, 'Slično kao: $1'],
     [/^Not played for (\d+) weeks$/, (m, n) => 'Nije svirano ' + n + ' ' + hrPlural(n, 'tjedan', 'tjedna', 'tjedana')],

@@ -669,6 +669,15 @@ public partial class MainWindow : Window
                 Process.Start(new ProcessStartInfo(id == "yt" ? "https://www.tunemymusic.com/transfer/spotify-to-youtube-music"
                     : "https://www.tunemymusic.com/transfer/youtube-music-to-spotify") { UseShellExecute = true });
                 return;
+            case "openAiTerms": // what each AI company says about using what it's sent
+                if (id switch
+                {
+                    "gemini" => "https://ai.google.dev/gemini-api/terms",
+                    "mistral" => "https://help.mistral.ai/en/articles/347617-do-you-use-my-user-data-to-train-your-artificial-intelligence-models",
+                    "deepseek" => "https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html",
+                    _ => null,
+                } is { } terms) OpenInBrowser(new Uri(terms));
+                return;
             case "openDiscordPortal":
                 Process.Start(new ProcessStartInfo("https://discord.com/developers/applications") { UseShellExecute = true });
                 return;

@@ -376,8 +376,7 @@ function setUpLyricsView() {
   lyricsTrack = null;
   const api = lyricsApi();
   if (api) {
-    api.setGeminiKey(geminiKey);
-    giveChatKeys(api);
+    giveKeys(api);
     applyLyricsOptions();
     api.view.onSeek = (seconds) => {
       state.pos = seconds; state.at = performance.now();
@@ -481,7 +480,7 @@ function showJaDict() {
   const { state: now, part, size, why } = jaDict;
   $('jaDictDesc').textContent = now === 'getting' ? `Downloading… ${part} %`
     : JA_DICT_SAYS[why] || (now === 'have' ? 'Downloaded. Kanji are read in Latin letters without internet too.'
-      : `Optional. Reads kanji in Latin letters without internet or an AI key. With a key, the AI goes first: it knows the songs. A download of ${Math.round(size / 1e6)} MB.`);
+      : `Optional. Reads kanji in Latin letters without internet or an AI key. With a key, the AI goes first: it knows the songs, but gets sent the lyrics (see AI). A download of ${Math.round(size / 1e6)} MB.`);
   $('jaDictBtn').textContent = now === 'getting' ? 'Cancel' : now === 'have' ? 'Remove' : 'Download';
   $('jaDictBtn').disabled = false;
 }
@@ -4202,9 +4201,32 @@ $('keyRemove').addEventListener('click', () => send('setKey', 0, ''));
 const CHAT_AIS = { mistral: ['Mistral', 'setMistralKey'], deepseek: ['DeepSeek', 'setDeepseekKey'] };
 function giveChatKeys(api) {
   if (!api || !api.setAiFirst) return;
-  for (const [id, [, set]] of Object.entries(CHAT_AIS)) api[set](chatKeys[id]);
+  for (const [id, [, set]] of Object.entries(CHAT_AIS)) api[set](aiNoteSeen ? chatKeys[id] : '');
   api.setAiFirst(settings.aiFirst);
 }
+// What a key sends, and that the company may train on it, is said once to everyone who has a key, also one saved
+// before this was said. Until it's been read no key is used; after that it's in Settings, under AI.
+let aiNoteSeen = !!stored('aiNoteSeen', false), aiNoteWaits = 0;
+function giveKeys(api) {
+  if (!api) return;
+  api.setGeminiKey(aiNoteSeen ? geminiKey : '');
+  giveChatKeys(api);
+}
+function tellAiNote() {
+  clearTimeout(aiNoteWaits);
+  if (aiNoteSeen || $('aiNote').open || !(geminiKey || Object.values(chatKeys).some(Boolean))) return;
+  // (Not over another dialog or the setup, and not to nobody.)
+  if (document.hidden || document.querySelector('dialog[open]') || Welcome.isOpen) { aiNoteWaits = setTimeout(tellAiNote, 1500); return; }
+  $('aiNote').showModal();
+}
+$('aiNote').addEventListener('close', () => { // (Esc too)
+  aiNoteSeen = true;
+  store('aiNoteSeen', true);
+  giveKeys(lyricsApi());
+});
+$('aiNoteOk').addEventListener('click', () => $('aiNote').close());
+$('aiNoteSettings').addEventListener('click', () => { $('aiNote').close(); showView('settings'); setGo.find((b) => b.dataset.setGo === 'set-ai').click(); });
+all('[data-terms]').forEach((b) => b.addEventListener('click', () => send('openAiTerms', 0, b.dataset.terms)));
 function showAiFirst() {
   const has = [['gemini', 'Gemini', geminiKey], ...Object.entries(CHAT_AIS).map(([id, [name]]) => [id, name, chatKeys[id]])].filter((x) => x[2]);
   $('aiFirstPanel').hidden = has.length < 2;
@@ -4938,14 +4960,15 @@ window.chrome.webview.addEventListener('message', (e) => {
   else if (m.type === 'mistralKey' || m.type === 'deepseekKey') {
     const id = m.type.slice(0, -3);
     chatKeys[id] = m.key || '';
-    giveChatKeys(lyricsApi());
+    giveKeys(lyricsApi());
     showChatStatus(id);
+    tellAiNote();
   }
   else if (m.type === 'geminiKey') {
     geminiKey = m.key || '';
-    const api = lyricsApi();
-    if (api) api.setGeminiKey(geminiKey);
+    giveKeys(lyricsApi());
     showKeyStatus();
+    tellAiNote();
   }
   else if (m.type === 'betterLyricsResult' || m.type === 'lrcRedResult') {
     const done = pendingBetter.get(m.reqId);

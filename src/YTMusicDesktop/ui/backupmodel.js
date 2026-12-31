@@ -59,6 +59,7 @@ const BackupModel = (() => {
     ytTwins: { out: 'found again by itself' }, songRadios: { out: 'found again by itself' }, newSongsFound: { out: 'found again every day' },
     homeSpotify: { out: 'read again from Spotify' }, homeSpotifyRows: { out: 'read again from Spotify' }, spotifySaveLists: { out: 'read again from Spotify' },
     homeRecent: { out: 'fills by itself' }, openedLately: { out: 'fills by itself' }, recentSearches: { out: 'fills by itself' }, lastSong: { out: 'about this moment' }, heardBefore: { out: 'about this moment' }, pinsEarly: { out: 'about this moment' },
+    aiNoteSeen: { out: 'said once on each PC' },
     telnesDeFillDone: { out: 'a job done once' }, telnesDeFillTried: { out: 'a job done once' },
   };
   // ---------- 2. the lyrics store ----------
