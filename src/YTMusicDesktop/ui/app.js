@@ -715,7 +715,7 @@ function latinName(text) {
   const api = lyricsApi();
   return api ? api.engine.shown(text) : String(text || '');
 }
-const artistName = (text) => latinName(ArtistNames.once(text)); // (each artist named once: names.js)
+const artistName = (text) => latinName(ArtistNames.line(ArtistNames.once(text))); // (each artist named once: names.js)
 const songName = (title, artist) => latinName(ArtistNames.song(title, artist)); // (without "feat." for someone in the line of artists)
 const latinLinks = (links) => ({
   artists: (links.artists || []).map((a) => ({ ...a, name: latinName(a.name) })),
@@ -1114,10 +1114,12 @@ function currentItem() {
 // takes the click for itself; the row's menu reaches the same pages from the keyboard.
 function fillLinked(el, text, item) {
   // YouTube joins its parts with "•"; telnes uses one quieter mark everywhere.
-  text = (text || '').replace(/\s*•\s*/g, ' · ');
+  const whole = (text || '').replace(/\s*•\s*/g, ' · ');
+  // (An album named after its artist is left out of the line: names.js. Its link too, or it would land on the artist's name.)
+  text = ArtistNames.line(whole);
   const links = [
     ...((item && item.artists) || []).map((a) => ({ name: a.name, open: () => openArtist(linkItem(a)) })),
-    ...(item && item.album ? [{ name: item.album.name, open: () => openDetail(linkItem(item.album, 'Album')) }] : []),
+    ...(item && item.album && text === whole ? [{ name: item.album.name, open: () => openDetail(linkItem(item.album, 'Album')) }] : []),
   ];
   const parts = [];
   let rest = text;
