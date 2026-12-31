@@ -18,6 +18,7 @@ function telnes({ twin = { endpoint: { watchEndpoint: { videoId: 'v1' } } } } = 
     $: () => ({ checked: true }), toast: (t) => c.toasts.push(t), coreTitle: (t) => String(t).toLowerCase(), twinSearchFailed: false,
     MainList: { onSend: () => {}, takesSpotify: () => false }, Mixes: { onPlayAsked: () => {} }, SongRadio: { ask: (hit) => JSON.stringify(hit), wanted: () => false },
     find: null, youTubeTwin: (s) => new Promise((r) => { c.find = () => r(s.source === 'spotify' && s.id && s.title && s.artist ? twin : null); }), resuming: false, spotifyHolds: () => false, lastSong: null, resumeStarted: false, resumeTo: null, Downloads: {},
+    SpotifyRest: vm.runInNewContext(read('ui/spotifyrest.js') + ';SpotifyRest', { performance: { now: () => c.clock } }), clock: 1000,
     stored: () => true, artistOfItem: () => 'Adele', lengthIn: () => 200, secondNames: () => [],
   };
   const code = [cut(app, 'const send = (cmd', '\n};') + '\n};', cut(app, "// Spotify's page got stuck", '// The twin of the Spotify song playing, once'),
@@ -51,6 +52,45 @@ test('no answer from Spotify at all: the same, after its time', async () => {
   assert.ok(wait);
   wait.f(); t.c.find(); await settle();
   assert.deepEqual(t.cmds(), ['spotifyPlay', 'play']);
+});
+test('when nothing sounded, the next song picked plays from YouTube Music at once, for a few minutes', async () => {
+  const t = telnes();
+  t.playSpotifyId(SONG);
+  t.played({ ok: false, why: 'notStarted' });
+  t.c.find(); await settle();
+  t.playSpotifyId(SONG);
+  t.c.find(); await settle();
+  assert.deepEqual(t.cmds(), ['spotifyPlay', 'play', 'play']);
+  assert.match(t.c.toasts.at(-1), /^Spotify isn't starting songs right now, so/);
+  assert.equal(t.first({ title: 'Skyfall', time: '4:46' }, { watchEndpoint: { videoId: 'v2' } }), false);
+  t.c.clock += 4 * 60000;
+  t.playSpotifyId(SONG);
+  assert.deepEqual(t.cmds().slice(3), ['spotifyPlay']);
+});
+test('a song only Spotify has is asked for there all the same', async () => {
+  const t = telnes({ twin: null });
+  t.playSpotifyId(SONG);
+  t.played({ ok: false, why: 'notStarted' });
+  t.c.find(); await settle();
+  t.playSpotifyId(SONG);
+  t.c.find(); await settle();
+  assert.deepEqual(t.cmds(), ['spotifyPlay', 'spotifyPlay']);
+});
+test('a song Spotify can\'t play says nothing about the next one', async () => {
+  const t = telnes();
+  t.playSpotifyId(SONG);
+  t.played({ ok: false, why: 'unavailable' });
+  t.c.find(); await settle();
+  t.playSpotifyId(SONG);
+  assert.deepEqual(t.cmds(), ['spotifyPlay', 'play', 'spotifyPlay']);
+});
+test('Spotify heard playing ends its rest, a song stuck at the start doesn\'t', () => {
+  const { SpotifyRest: rest } = telnes().c, s = { source: 'spotify', playing: true, pos: 0 };
+  rest.failed('tooSlow');
+  rest.onState(s); rest.onState({ ...s, source: 'youtube', pos: 50 }); rest.onState({ ...s, playing: false, pos: 50 });
+  assert.equal(rest.on, true);
+  rest.onState({ ...s, pos: 5 });
+  assert.equal(rest.on, false);
 });
 test('one that plays after all is not started a second time', async () => {
   const t = telnes();

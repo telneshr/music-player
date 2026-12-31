@@ -411,7 +411,8 @@ const BackupModel = (() => {
   }
   function maxDay(a, b) {
     const out = { ...a };
-    for (const [id, x] of Object.entries(b)) if (!UNSAFE.has(id)) out[id] = out[id] ? [Math.max(out[id][0], x[0]), Math.max(out[id][1], x[1])] : x;
+    // (The third, when it was last played that day, is only there when it's known: the later one stands.)
+    for (const [id, x] of Object.entries(b)) if (!UNSAFE.has(id)) out[id] = out[id] ? [0, 1, 2].filter((i) => i < 2 || i in out[id] || i in x).map((i) => Math.max(out[id][i] ?? 0, x[i] ?? 0)) : x;
     return out;
   }
   function sums(days) {

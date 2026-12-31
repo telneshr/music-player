@@ -134,11 +134,13 @@ async function page({ choice = { key: 'yt:PLmain', name: 'Main' }, saved = {}, l
     PlLink: { homeSongs: async (id) => { asked.push('sp:' + id); return { ok: false }; } },
     SpPageModel: require(path.join(ui, 'sppage.js')),
     spotifyHomeLists: () => (spotifyOn ? [{ id: DJ, name: 'DJ' }, { id: LIST, name: 'Road trip' }] : []), isSpotifyDj: (id) => id.startsWith('37i9dQZF1EYkqdzj'),
+    SpotifyRest: vm.runInNewContext(read('spotifyrest.js') + ';SpotifyRest', { performance: { now: () => context.clock } }), clock: 1000,
     noteSpotifyCounts() {}, keptTwin: () => null, dropSpotifyAsk() { sent.push(['drop']); }, spotifyAsk: null,
     current: screen, offline: false, state: {}, lastStateSeen: { signedIn: true }, toast: (t) => toasts.push(t),
   });
   context.window = context;
-  context.send = (cmd, value, id) => { context.MainList.onSend(cmd); sent.push([cmd, JSON.parse(id || 'null')]); };
+  const notes = [];
+  context.send = (cmd, value, id) => { if (cmd === 'uiProblem') { notes.push(id); return; } context.MainList.onSend(cmd); sent.push([cmd, JSON.parse(id || 'null')]); };
   context.$('spotifyOn').checked = spotifyOn;
   vm.runInContext(`${HELPERS}; var Stats = { nameOf, sameSong };\n${code}`, context);
   const L = context.MainList;
@@ -146,7 +148,7 @@ async function page({ choice = { key: 'yt:PLmain', name: 'Main' }, saved = {}, l
   await new Promise((r) => setImmediate(r));
   const before = (item) => () => sent.push(['before', item.id || item.title]);
   return {
-    L, context, sent, tick: () => context.tick(), toasts, timers, asked, data,
+    L, context, sent, notes, tick: () => context.tick(), toasts, timers, asked, data,
     click: (item) => L.takesItem(item, before(item)),
     clickSp: (x) => L.takesSpotify(x, before(x)),
     plays: () => JSON.parse(JSON.stringify(sent.filter(([c]) => c !== 'drop'))),
@@ -262,11 +264,25 @@ test('when Spotify can\'t start it there, or doesn\'t answer, the song plays as 
   p.click(believer);
   p.timers.filter((t) => t.fn && t.ms === 25000).forEach((t) => t.fn());
   assert.deepEqual(p.plays().slice(3), [['before', 'b']]);
+  assert.match(p.toasts.at(-1), /^Spotify isn't starting songs right now/);
+  assert.deepEqual(p.notes, ['spotify did not start a song from its playlist: elsewhere', 'spotify did not start a song from its playlist: noAnswer']);
+  // (Left alone for a few minutes then: the next click plays at once, without a try there.)
+  assert.equal(p.click(believer), false);
+  assert.equal(p.clickSp({ id: 'Y'.repeat(22), title: 'Yellow', artist: 'Coldplay', list: LIST, listName: 'Road trip', at: 4 }), false);
+  p.context.clock += 4 * 60000;
   // (It plays already, only the answer was late.)
   p.click(believer);
   p.context.state = { source: 'spotify', playing: true, title: 'Believer' };
   p.timers.filter((t) => t.fn && t.ms === 25000).forEach((t) => t.fn());
   assert.equal(p.plays().length, 5);
+});
+
+test('while Spotify doesn\'t start songs, a main playlist on YouTube Music still plays', async () => {
+  const p = await page({ lists: NUMB, songs: ROAD });
+  p.context.SpotifyRest.failed('notStarted');
+  assert.equal(p.click(loose('n', 'Numb', 'Linkin Park')), true);
+  assert.equal(p.plays()[0][1].watchEndpoint.playlistId, 'PLmain');
+  assert.equal(p.click(loose('b', 'Believer', 'Imagine Dragons')), false); // (only in the one on Spotify)
 });
 
 test('something else played meanwhile: the first one isn\'t started after all', async () => {

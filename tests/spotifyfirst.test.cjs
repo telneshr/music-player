@@ -11,7 +11,7 @@ const cut = (src, from, to) => { const a = src.indexOf(from), b = src.indexOf(to
 const notes = [];
 function fallBack(state, hit) {
   const sent = [];
-  const context = { state, sent, clearTimeout, performance, send: (type, n, text) => (type === 'uiProblem' ? notes.push(text) : sent.push(type)), coreTitle: (t) => t.replace(/\s*\(.*$/, '').toLowerCase() };
+  const context = { SpotifyRest: { on: false, failed() {} }, state, sent, clearTimeout, performance, send: (type, n, text) => (type === 'uiProblem' ? notes.push(text) : sent.push(type)), coreTitle: (t) => t.replace(/\s*\(.*$/, '').toLowerCase() };
   vm.runInNewContext(`let spotifyAsk = ${JSON.stringify({ id: 'sf1', e: {}, hit, since: 0, tries: 1 })};\n${cut(app, 'function spotifyFallBack', '// The same song on Spotify')}\nspotifyFallBack('sf1');`, context);
   return sent;
 }

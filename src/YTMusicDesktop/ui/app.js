@@ -853,20 +853,22 @@ function onSpotifyStuck(m) {
   if (spotifyDirect) dropSpotifyDirect();
   return playTwinInstead(m);
 }
-// `off`: Spotify is switched off in telnes, or not signed in: it wasn't asked at all.
-async function playTwinInstead(m, off = false) {
+// `off`: Spotify is switched off in telnes, or not signed in: it wasn't asked at all. `none`: it rests (spotifyrest.js), so
+// it wasn't asked either; what to do when YouTube Music doesn't have the song.
+async function playTwinInstead(m, off = false, none = null) {
   const turn = ++twinTurn;
-  toast(off ? 'Spotify isn\'t on. Looking for this song on YouTube Music…' : 'Spotify couldn\'t start this song. Looking for it on YouTube Music…', true);
+  toast(off ? 'Spotify isn\'t on. Looking for this song on YouTube Music…' : none ? 'Spotify isn\'t starting songs right now. Looking for this one on YouTube Music…' : 'Spotify couldn\'t start this song. Looking for it on YouTube Music…', true);
   const twin = await youTubeTwin({ ...m, source: 'spotify', id: m.id || 'stuck:' + m.title });
   if (turn !== twinTurn) return; // (something else was picked meanwhile)
   if (off && twin && twin.endpoint && twin.endpoint.watchEndpoint) { toast('Spotify isn\'t on, so this song plays from YouTube Music.'); send('play', 0, JSON.stringify({ watchEndpoint: { ...twin.endpoint.watchEndpoint, ...(m.from ? { startTimeSeconds: m.from } : {}) } })); return; }
   if (off) { toast(twinSearchFailed ? 'Spotify isn\'t on, and YouTube Music didn\'t answer the search. Try playing it again.' : 'Spotify isn\'t on, and this song wasn\'t found on YouTube Music.'); return; }
+  if (none && !(twin && twin.endpoint && twin.endpoint.watchEndpoint)) { none(); return; }
   if (!twin || !twin.endpoint || !twin.endpoint.watchEndpoint) {
     toast(twinSearchFailed ? 'Spotify couldn\'t start this song, and YouTube Music didn\'t answer the search. Try playing it again.'
       : 'Spotify couldn\'t start this song, and it wasn\'t found on YouTube Music. Try playing it again.');
     return;
   }
-  toast('Spotify couldn\'t start this song, so it plays from YouTube Music.');
+  toast(none ? SpotifyRest.SAYS : 'Spotify couldn\'t start this song, so it plays from YouTube Music.');
   send('play', 0, JSON.stringify({ watchEndpoint: twin.endpoint.watchEndpoint }));
 }
 // (Without internet "Spotify isn't on" sent people to a setting that was on.)
@@ -878,6 +880,8 @@ let spotifyDirect = null, askingSpotify = false, twinTurn = 0;
 function startOnSpotify(ask, song) {
   dropSpotifyAsk();
   dropSpotifyDirect();
+  // (Only Spotify has it: then it's asked all the same.)
+  if (SpotifyRest.on) { playTwinInstead(song, false, () => { SpotifyRest.end(); startOnSpotify(ask, song); }); return; }
   // (As long as Spotify's page takes at most, with the song's radio and without: onSpotifyFound.)
   spotifyDirect = { song, timer: setTimeout(() => spotifyDirectFailed('noAnswer'), /"radio":true/.test(ask) ? 50000 : 25000) };
   askSpotify('spotifyPlay', ask);
@@ -893,6 +897,7 @@ function spotifyDirectFailed(why) {
   const heard = state.source === 'spotify' && state.playing && coreTitle(state.title || '') === coreTitle(song.title);
   send('uiProblem', 0, `spotify did not start a song picked by itself: ${why} playsAfterAll=${heard}`);
   if (heard) return;
+  SpotifyRest.failed(why);
   playTwinInstead(song, why === 'off');
 }
 // A Spotify song on Home or in the stats while Spotify is switched off: the same song plays from YouTube Music. (Before, the
@@ -1283,7 +1288,7 @@ function applyState(s) {
 
   if (!homeLocalReady) { homeLocalReady = true; if (typeof Mixes !== 'undefined') Mixes.onChange(renderHomeLocal); renderHomeLocal(); }
   loadOnceSignedIn(s);
-  if (real) { Stats.note(s); Playlists.onState(s); }
+  if (real) { Stats.note(s); Playlists.onState(s); SpotifyRest.onState(s); }
   updateControls(s, dj);
   if (typeof PlayingScreen !== 'undefined') PlayingScreen.onState(s, dj);
   if (typeof SpotifyDj !== 'undefined') SpotifyDj.onState(s, dj);
@@ -1828,10 +1833,6 @@ function applyData(m) {
   }
   req.options.editable = !!m.editable;
   if (m.header && !req.options.art) req.options.art = m.header.art;
-  if (req.options.limit) {
-    const items = m.shelves.flatMap((s) => s.items).slice(0, req.options.limit);
-    m.shelves = items.length ? [{ title: '', items, more: '' }] : [];
-  }
   if (!m.shelves.length && !req.options.home) req.target.replaceChildren(req.options.empty ? emptyState(...req.options.empty) : emptyState('Nothing here yet'));
   else if (req.options.home) renderHome(m.shelves, req);
   else req.target.replaceChildren(...m.shelves.map((s) => renderShelf(s, req.options, req.path)));
@@ -1910,7 +1911,7 @@ const KINDS = /^(song|single|video|ep|album|playlist|episode)$/i;
 const artistOfItem = (item) => ((item.artists || []).length ? item.artists.map((a) => a.name).join(', ')
   : String(item.subtitle || '').split(/\s*[•·]\s*/).find((p) => p && !KINDS.test(p) && !/\d/.test(p)) || '');
 function spotifyFirst(item, e, always = false) {
-  if (!(always || stored('spotifyFirst', false)) || !$('spotifyOn').checked || offline) return false;
+  if (!(always || (stored('spotifyFirst', false) && !SpotifyRest.on)) || !$('spotifyOn').checked || offline) return false;
   const video = e.watchEndpoint && e.watchEndpoint.videoId;
   const artist = artistOfItem(item);
   if (!video || !item.title || item.isVideo || !artist) return false;
@@ -1947,7 +1948,9 @@ function spotifyFallBack(id, why = 'tooSlow') {
   const heard = !!hit && state.source === 'spotify' && state.playing, same = heard && coreTitle(state.title || '') === coreTitle(hit.title);
   send('uiProblem', 0, `spotify gave up: ${why} step=${hit ? 'play' : 'find'} after=${Math.round((performance.now() - since) / 100) / 10}s clicks=${tries} spotifyPlaying=${heard} sameSong=${same}`);
   if (same) return;
+  if (hit) SpotifyRest.failed(why);
   send('play', 0, JSON.stringify(e));
+  if (hit && SpotifyRest.on) toast(SpotifyRest.SAYS);
 }
 // The same song on Spotify: name, an artist in common, length within 3 s. Spotify often lists a reissue
 // or a collection first ("Beat It" from "Thriller 25 Super Deluxe Edition" before "Thriller", 2026-12-04),
@@ -3776,7 +3779,7 @@ function homeKeys(choice) {
 // ("Listen again" is one of them while telnes picks the covers: crate.js. No songs: it's YouTube Music's row.)
 function statsRow(key, all) {
   if (key === 'listenAgain') return { title: 'Listen again', songs: typeof Crate !== 'undefined' ? Crate.listenAgain() : [] };
-  if (key === 'recent') return { title: 'Recently played', songs: Stats.recent(HOME_ROW_ITEMS) };
+  if (key === 'recent') return { title: 'Recently played', songs: Stats.recent(HOME_ROW_ITEMS, 90) }; // (as the Recently played tab: only songs that counted as played)
   if (key === 'topSongs') return { title: all ? 'Your top songs of all time' : 'Your top songs this month', songs: Stats.top(all ? 0 : 30, HOME_ROW_ITEMS).songs };
   const songs = Stats.forgotten(HOME_ROW_ITEMS);
   return { title: 'Not played lately', songs: songs.length < 4 ? [] : songs };
@@ -3897,7 +3900,7 @@ function renderShelf(shelf, options, path) {
     addItems = (items) => list.append(...items.filter((i) => i.id || browseIdOf(i)).map((i) => trackRow(i, ++number, options.art, options)));
   } else {
     list = make('div', 'rows');
-    addItems = (items) => list.append(...songsFirst(items).map((i) => (options.history && i.historyToken ? historyRow(i) : songRow(i, () => openItem(i)))));
+    addItems = (items) => list.append(...(options.history ? items : songsFirst(items)).map((i) => (options.history && i.historyToken ? historyRow(i) : songRow(i, () => openItem(i)))));
   }
   if (options.tracks) addInSteps(list, shelf.items, addItems, options.scrollTo || 0);
   else addItems(shelf.items);
@@ -4092,11 +4095,7 @@ function loadAlbums() {
   load({ kind: 'albums' }, $('libAlbums'), null, { library: true, cards: true, empty: Welcome.missing() ? ['No albums yet', 'Sign in to YouTube Music and the albums you saved show up here.', { label: 'Sign in', run: () => Welcome.signIn('youtube') }] : ['No albums yet', 'Albums you save on YouTube Music show up here.', { label: 'Search for music', run: () => Search.focus() }] });
 }
 
-function loadHistory() {
-  load({ kind: 'history' }, $('libHistory'), null, { limit: 60, history: true, empty: Welcome.missing()
-    ? ['Nothing played yet', 'Sign in to YouTube Music and what you played there shows up here.', { label: 'Sign in', run: () => Welcome.signIn('youtube') }]
-    : ['Nothing played yet', 'Songs you play on YouTube Music show up here.', { label: 'Find a song', run: () => Search.focus() }] });
-}
+const loadHistory = () => RecentSongs.show(); // (its tab, when that's open: recentsongs.js)
 
 // ---------- taking a song off your YouTube history: only from its button or menu, after you confirm ----------
 function askRemoveFromHistory(item) {

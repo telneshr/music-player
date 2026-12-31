@@ -108,6 +108,7 @@ else window.MainList = (() => {
   let choice = stored('mainList', null);
   if (!choice || typeof choice.key !== 'string') choice = null;
   const spOn = () => $('spotifyOn').checked;
+  const spReady = () => spOn() && !SpotifyRest.on; // (not while it doesn't start songs: spotifyrest.js)
 
   // ---------- Spotify's playlists, kept ----------
   // Only what's needed to find a song and start it: ids, names and lengths, by playlist.
@@ -184,12 +185,12 @@ else window.MainList = (() => {
     return m ? mixList(m) : null;
   }
   function groups() {
-    const but = (l) => l && l.key !== choice.key, main = mainList();
+    const but = (l) => l && l.key !== choice.key, main = choice.key.startsWith('sp:') && !spReady() ? null : mainList();
     return M.order({
       main, partner: partnerOf(main),
       yt: ytOthers().map((p) => ytList(p.id, p.name)).filter(but),
       mix: Mixes.list().map(mixList).filter(but),
-      sp: spOn() ? spOthers().map((p) => spList(p.id, p.name)).filter(but) : [],
+      sp: spReady() ? spOthers().map((p) => spList(p.id, p.name)).filter(but) : [],
     }, spotifyFirstOn());
   }
   // The same playlist on Spotify, for one on YouTube Music while songs play from Spotify first: the one it's linked with,
@@ -218,7 +219,7 @@ else window.MainList = (() => {
     const link = linkOf(id), named = !link && spOthers().find((p) => sameName(p.name, choice.name));
     return link ? link.sp.id : named ? named.id : '';
   }
-  const spotifyFirstOn = () => spOn() && !!stored('spotifyFirst', false);
+  const spotifyFirstOn = () => spReady() && !!stored('spotifyFirst', false);
 
   // ---------- a song clicked ----------
   // A song in a playlist, an album or an artist's page has its own list already: only these screens count, and the
@@ -259,7 +260,7 @@ else window.MainList = (() => {
   }
   /** A song of Spotify's: { id, albumId, title, artist, list, at } (`list`: the playlist whose row on Home it's in). */
   function takesSpotify(x, again) {
-    if (!counts() || !spOn()) return false;
+    if (!counts() || !spReady()) return false;
     if (x.list) { playSpotify(x.list, x.id, x.at || 0, x.listName || '', x.title, again); return true; }
     if (!x.title) return false;
     const twin = x.albumId ? keptTwin(`sp:${x.albumId}:${x.title}`) : null;
@@ -298,24 +299,27 @@ else window.MainList = (() => {
     dropSpotifyAsk();
     Mixes.onPlayAsked();
     drop();
-    waiting = { playlist, name, title, again, timer: setTimeout(fallBack, ANSWER_MS) };
+    waiting = { playlist, name, title, again, timer: setTimeout(() => fallBack('noAnswer'), ANSWER_MS) };
     sending = true;
     try { send('spotifyPlayList', 0, JSON.stringify({ playlist, track, at })); } finally { sending = false; }
   }
   function drop() { if (waiting) clearTimeout(waiting.timer); waiting = null; }
-  function fallBack() {
+  // (Not tried there a second time when nothing sounded, only slower: it plays from YouTube Music.)
+  function fallBack(why) {
     const w = waiting;
     drop();
     if (!w) return;
     // (It plays after all, only the answer was late: not a second time on top of it.)
     if (state.source === 'spotify' && state.playing && coreTitle(state.title || '') === coreTitle(w.title)) return;
+    SpotifyRest.failed(why);
+    send('uiProblem', 0, `spotify did not start a song from its playlist: ${why || 'no'}`);
     asIs(w.again);
-    toast(w.name ? `Couldn't start it from ${w.name}` : 'Couldn\'t start it from its playlist');
+    if (SpotifyRest.on) toast(SpotifyRest.SAYS); else toast(w.name ? `Couldn't start it from ${w.name}` : 'Couldn\'t start it from its playlist');
   }
   /** Spotify's answer: true when it was about a song started here. */
   function onPlayed(m) {
     if (!waiting || !m.list || m.list !== waiting.playlist) return false;
-    if (!m.ok) { fallBack(); return true; }
+    if (!m.ok) { fallBack(m.why); return true; }
     const { name, title } = waiting;
     drop();
     if (m.why === 'otherList') toast(SpPageModel.says(m, title)); else says(name);

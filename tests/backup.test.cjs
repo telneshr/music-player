@@ -85,6 +85,14 @@ test('covers of Spotify playlists come back too, and one made here since stays',
 test('restoring what is here already changes nothing, both ways of restoring', async () => {
   for (const how of ['add', 'back']) assert.equal((await restore(full(), full(), how)).p.changes, 0, how);
 });
+test('when a song was last played on a day comes back with it, also over plays that don\'t know it', async () => {
+  const stats = (v1) => ({ stats: { songs: { v1: song('One', 130, 4) }, days: { [day(1)]: { v1 } } } }), at = async (from, to, how) => (await restore(here({ things: stats(from) }), here({ things: to ? stats(to) : {} }), how)).thing('stats').days[day(1)].v1;
+  assert.deepEqual(await at([30, 1, 4000], null, 'back'), [30, 1, 4000]);
+  assert.deepEqual(await at([30, 1, 4000], [50, 1], 'add'), [50, 1, 4000]);
+  assert.deepEqual(await at([30, 1], [20, 1, 7000], 'add'), [30, 1, 7000]);
+  assert.deepEqual(await at([30, 1, 4000], [20, 1, 7000], 'add'), [30, 1, 7000]);
+  assert.deepEqual(await at([30, 1], [50, 2], 'add'), [50, 2]);
+});
 test('restoring twice is the same as once', async () => {
   const to = here({ lyrics: { ['mytiming:' + S]: timing(5, { ai: true }) }, things: { mixes: [mix('m1', 'v9')], stats: { songs: { v1: song('One', 500, 9), v7: song('Seven', 10, 0) }, days: { [day(1)]: { v1: [20, 1] } } } } });
   const once = await restore(full(), to), twice = await restore(full(), once.after);

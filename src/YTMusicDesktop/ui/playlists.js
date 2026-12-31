@@ -628,6 +628,7 @@ else window.Playlists = (() => {
     if (!back) was = [];
     back = false;
     render();
+    if (tab === 'history') loadHistory();
   }
   // Asked by the page's own request for YouTube Music's playlists (loadLibrary).
   function took(m) {

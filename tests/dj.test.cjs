@@ -118,7 +118,7 @@ test('a song picked while the DJ is starting is left alone, however it’s start
   for (const pick of ['startOnSpotify("{}", { title: "x" })', 'send("play")', 'send("spotifyPlayList")', 'dropStarting()']) {
     const b = button();
     // (app.js's own way of starting songs, not a copy of it.)
-    vm.runInContext(`var SpotifyDj = window.SpotifyDj, dropSpotifyAsk = () => {};
+    vm.runInContext(`var SpotifyDj = window.SpotifyDj, dropSpotifyAsk = () => {}, SpotifyRest = { on: false };
       ${between(app, 'let spotifyDirect = null', 'function spotifyDirectFailed')}${between(app, 'const NEW_CHOICE', '// The twin of the Spotify song playing')}; newer = onNewerChoice; spotifyDirectFailed = () => {};`.replace('newer =', 'var spotifyDirectFailed; newer ='), b.c);
     b.tick(); b.click();
     assert.equal(b.words.textContent, 'Starting the DJ…');
