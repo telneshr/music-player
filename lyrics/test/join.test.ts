@@ -151,6 +151,18 @@ test('a translation stays under its line, also when only one source has any', ()
   assert.deepEqual(r.joined!.parts.map((p) => !!p.tr), [true, false]);
 });
 
+test('empty lines (instrumental breaks) don\'t move what belongs to the lines after them', () => {
+  const rows3 = (name: string, from: number): Row[] => [[at[from], T[from], { tr: name + from, who: name + from }], [at[from] + 3, ''], [at[from + 1], T[from + 1], { tr: name + (from + 1), who: name + (from + 1) }],
+    [at[from + 1] + 3, ''], [at[from + 2], T[from + 2], { tr: name + (from + 2), who: name + (from + 2) }]];
+  // Singers' names stand in the lyrics as they're read; here they come with the lines, as a source shows them.
+  const a = side('A', [[1, ''], ...rows3('a', 0)]), b = side('B', [[at[2] + 3, ''], ...rows3('b', 3), [at[5] + 4, ''], [at[8], T[8], { tr: 'b8', who: 'b8', speaker: 'Ana', sc: 0 }]]);
+  const j = new Joint(a, b).at(1), r = joinedRecord(a, b, j, SONG)!;
+  assert.ok([...j.a, ...j.b].some((l) => !l.text));
+  const shown = buildLyrics(r, { ...SONG, album: '' }).items.filter((i) => !i.gap);
+  assert.deepEqual(shown.map((i) => [i.text, i.tr, i.who]), ['a0', 'a1', 'a2', 'b3', 'b4', 'b5', 'b8'].map((x) => [T[+x.slice(1)], x, x]));
+  assert.equal(shown[6].speaker, 'Ana');
+});
+
 test('nothing is made when one of the two has no line in it', () => {
   const a = side('A', rows()), b = side('B', rows()), j = new Joint(a, b);
   assert.equal(joinedRecord(a, b, j.at(0), SONG), null);
@@ -282,6 +294,17 @@ test('a source moved by hand is joined as moved, and its own move stays', async 
   const ts = e.model.items.filter((i) => !i.gap).map((i) => +i.t.toFixed(2));
   assert.deepEqual(ts, at.map((t) => +(t - 0.5).toFixed(2)));
   assert.equal(e.handShift().ms, 0, 'the combined lyrics themselves aren\'t moved');
+  // Moved as a whole, and changed after that: the source's own move is left alone.
+  const parts = JSON.stringify(e.joinSides().map((s) => s.lines));
+  e.setHandShift(200);
+  assert.equal(e.handShift().ms, 200);
+  assert.deepEqual(e.model.items.filter((i) => !i.gap).map((i) => +i.t.toFixed(2)), at.map((t) => +(t - 0.3).toFixed(2)));
+  assert.equal(JSON.stringify(e.joinSides().map((s) => s.lines)), parts);
+  combine(e);
+  assert.equal(e.handShift().ms, 200);
+  e.setHandShift(null);
+  assert.equal(e.handShift().ms, 0);
+  e.setHandShift(200);
   e.deleteJoined();
   assert.equal(e.handShift().ms, -500);
 });

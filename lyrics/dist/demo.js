@@ -9693,6 +9693,10 @@ ${JSON.stringify(lines)}` }] }],
     }
     handShiftMs(r) {
       if (!_LyricsEngine.shiftable(r) || !this.key) return { ms: 0, site: false };
+      if (r.joined) {
+        const j = this.joinedFor(this.key);
+        return { ms: j && j.r.id === r.id && j.shift || 0, site: false };
+      }
       const entry = String(r.id);
       const own = this.store.get(this.handShiftKey(this.key));
       if (own && own.entry === entry && Number.isFinite(own.ms)) return { ms: own.ms, site: false };
@@ -9714,9 +9718,13 @@ ${JSON.stringify(lines)}` }] }],
     setHandShift(ms3) {
       const r = this.showing, key = this.key;
       if (!key || !this.canShift() || !r) return;
-      if (ms3 == null) this.store.remove(this.handShiftKey(key));
+      const v = Math.max(-SHIFT_MAX_MS, Math.min(SHIFT_MAX_MS, Math.round((ms3 || 0) / 10) * 10));
+      if (r.joined) {
+        const j = this.joinedFor(key);
+        if (!j) return;
+        this.store.set(this.joinedKey(key), { ...j, shift: v });
+      } else if (ms3 == null) this.store.remove(this.handShiftKey(key));
       else {
-        const v = Math.max(-SHIFT_MAX_MS, Math.min(SHIFT_MAX_MS, Math.round(ms3 / 10) * 10));
         this.store.set(this.handShiftKey(key), { at: this.now(), entry: String(r.id), ms: v });
       }
       this.rebuildShown();
@@ -9994,7 +10002,8 @@ ${JSON.stringify(lines)}` }] }],
       const key = this.key, o = this.lastOffer;
       if (!key || !r.joined || !o || o.key !== key) return false;
       const pick4 = this.ownPickFor(key), before = pick4 ? pick4.r.joined ? this.joinedFor(key)?.before : pick4.k : void 0;
-      this.store.set(this.joinedKey(key), { at: this.now(), r, ...before ? { before } : {} });
+      const had = this.joinedFor(key), shift = had && had.r.id === r.id && had.shift || 0;
+      this.store.set(this.joinedKey(key), { at: this.now(), r, ...before ? { before } : {}, ...shift ? { shift } : {} });
       this.offerChoices(o.best, o.answers);
       this.choose(choiceKeyOf(r));
       return true;

@@ -122,7 +122,8 @@ export interface LyricsChoice {
 // unplayed: the store keeps the songs played most recently).
 interface OwnPick { at: number; r: LrcRecord; k: string }
 // Two sources' lyrics combined by the person (see join.ts), kept for good. before: what they had picked until then.
-interface JoinedEntry { at: number; r: LrcRecord; before?: string }
+// shift: how far they were moved by hand as a whole (ms); not in "hshift:…", which keeps one source's own move.
+interface JoinedEntry { at: number; r: LrcRecord; before?: string; shift?: number }
 // Word timing tapped here, kept for good: the store never drops keys like "mytiming:…" (see Store.prune).
 interface OwnTimingEntry { at: number; file: string; r: LrcRecord; checked?: boolean }
 /** Words the AI wrote down for a song with no lyrics: the lyrics made of them, and the hint it was given. */
@@ -2308,6 +2309,7 @@ export class LyricsEngine implements LyricsHost {
   }
   private handShiftMs(r: LrcRecord | null): { ms: number; site: boolean } {
     if (!LyricsEngine.shiftable(r) || !this.key) return { ms: 0, site: false };
+    if (r.joined) { const j = this.joinedFor(this.key); return { ms: (j && j.r.id === r.id && j.shift) || 0, site: false }; }
     const entry = String(r.id);
     const own = this.store.get<{ at: number; entry: string; ms: number }>(this.handShiftKey(this.key));
     if (own && own.entry === entry && Number.isFinite(own.ms)) return { ms: own.ms, site: false };
@@ -2323,9 +2325,13 @@ export class LyricsEngine implements LyricsHost {
   setHandShift(ms: number | null): void {
     const r = this.showing, key = this.key;
     if (!key || !this.canShift() || !r) return;
-    if (ms == null) this.store.remove(this.handShiftKey(key));
+    const v = Math.max(-SHIFT_MAX_MS, Math.min(SHIFT_MAX_MS, Math.round((ms || 0) / 10) * 10));
+    if (r.joined) {
+      const j = this.joinedFor(key);
+      if (!j) return;
+      this.store.set(this.joinedKey(key), { ...j, shift: v } satisfies JoinedEntry);
+    } else if (ms == null) this.store.remove(this.handShiftKey(key));
     else {
-      const v = Math.max(-SHIFT_MAX_MS, Math.min(SHIFT_MAX_MS, Math.round(ms / 10) * 10));
       this.store.set(this.handShiftKey(key), { at: this.now(), entry: String(r.id), ms: v });
     }
     this.rebuildShown();
@@ -2583,7 +2589,8 @@ export class LyricsEngine implements LyricsHost {
     const key = this.key, o = this.lastOffer;
     if (!key || !r.joined || !o || o.key !== key) return false;
     const pick = this.ownPickFor(key), before = pick ? (pick.r.joined ? this.joinedFor(key)?.before : pick.k) : undefined;
-    this.store.set(this.joinedKey(key), { at: this.now(), r, ...(before ? { before } : {}) } satisfies JoinedEntry);
+    const had = this.joinedFor(key), shift = (had && had.r.id === r.id && had.shift) || 0; // (the same two, joined elsewhere: still moved)
+    this.store.set(this.joinedKey(key), { at: this.now(), r, ...(before ? { before } : {}), ...(shift ? { shift } : {}) } satisfies JoinedEntry);
     this.offerChoices(o.best, o.answers);
     this.choose(choiceKeyOf(r));
     return true;
