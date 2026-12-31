@@ -58,14 +58,35 @@ export function readKanaWord(word: string, first = false): { text: string; latin
 }
 
 let words: Intl.Segmenter | null | undefined;
+const HAN = /[\p{Script=Han}々]$/u;
+const LITTLE = /^(?:[がをにはへともでのやかなだねよ]|から|まで|より|だけ|だった|だろう?|なら|なんて|って|ほど|しか|さえ|では|には|とは|にも|でも|とも|への|での|など|です|でし.*|じゃ.*|する|しな.*|すれ.*|でき.*|こそ|たち|ごと|まま|ばかり|みたい|いる|いた|いて|ある|あっ.*|ない|なる|なっ.*)$/;
+const VERB = /(?:ない|なく|なかった|なきゃ|なくて|ます|ました|ません|ず|た|て|る|う|ば|たい|ちゃう|よう|たら|って|いで|れ)$/;
+const HELPS = /^([っんい]?[てで])((?:くれ|くだ|いる|いた|いて|いく|いっ|いな|しま|きた|きて|ほし|ゆく|おい|おく|みる|みた|みて|もら|あげ).*)$/;
+/** The words of a stretch of kanji and kana: the ends of a verb go with its kanji (戻|らない), what helps it stands
+ *  alone (教えて くれた). */
+export function japaneseWords(run: string): string[] {
+  const out: string[] = [];
+  for (const w of kanaWords(run)) {
+    const i = out.length - 1, last = out[i] || '', help = HELPS.exec(w);
+    const stem = HAN.test(last), begun = !stem && /\p{Script=Han}/u.test(last) && !LITTLE.test(w);
+    if (help && (stem || begun)) { out[i] += help[1]; out.push(help[2]); }
+    else if ((stem && /^[ぁ-ゖ]/.test(w) && !LITTLE.test(w) && (w.length <= 2 || VERB.test(w))) || (begun && /^(?:ず|ぬ|え|け|せ|て|で|ば|ます|ました|ません|なかった|ない|なく|たい)$/.test(w)) || (last === 'だ' && w === 'ろう')) out[i] += w;
+    else out.push(w);
+  }
+  return out;
+}
+
 /** Kana in words (the browser knows them), for the spaces Japanese is written without. */
 export function kanaWords(run: string): string[] {
   if (words === undefined) { try { words = new Intl.Segmenter('ja', { granularity: 'word' }); } catch { words = null; } }
   if (!words) return [run];
   const out: string[] = [];
-  for (const { segment } of words.segment(run)) {
+  const all = [...words.segment(run)].map((s) => s.segment);
+  for (const [i, segment] of all.entries()) {
     const last = out[out.length - 1];
-    if (last && (/[っッ]$/.test(last) || (segment === 'で' && /ない$/.test(last)) || ENDINGS.test(segment) || /^[ーっッぁぃぅぇぉゃゅょァィゥェォャュョ]/.test(segment))) out[out.length - 1] += segment;
+    // (をした, がない, はない: a word of its own after a particle. ように, ような: too.)
+    if ((segment.length > 1 && /^[をがはもとへ]$/.test(last || '')) || (segment === 'よう' && /^(?:に|な|だ|で|の)/.test(all[i + 1] || ''))) out.push(segment);
+    else if (last && (/[っッ]$/.test(last) || (segment === 'で' && /ない$/.test(last)) || ENDINGS.test(segment) || /^[ーっッぁぃぅぇぉゃゅょァィゥェォャュョ]/.test(segment))) out[out.length - 1] += segment;
     else out.push(segment);
   }
   return out;

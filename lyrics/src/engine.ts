@@ -22,7 +22,9 @@ import { PlaybackClock } from './clock.ts';
 import { VersionPicker } from './picker.ts';
 import { hasAny, hasSynced, hasWordTiming } from './record.ts';
 import { toLatin } from './latin.ts';
-import { asName, hanLanguage, isEastern, latinOf, lettersChange, lettersIn, readingKey, readLine, sentPieces, type LatinLang, type Piece, type Readers } from './readings.ts';
+import { readPinyin, setSimplified } from './pinyin.ts';
+import { joinTokens, kanjiIn, placeSent, placeWords, wordsWithin, type JaToken, type JaWord } from './japanese.ts';
+import { asName, hanLanguage, isEastern, latinOf, lettersChange, lettersIn, readingKey, readLine, sentPieces, withTones, type LatinLang, type Piece, type PlacedWord, type Readers } from './readings.ts';
 import { HEARABLE, unitsOf, unitStarts, unspaced } from './units.ts';
 import { HEADING, UNSUNG } from './text.ts';
 import { cleanText, lineLike, norm, plainlyNotIn, sameLine, sungPart, translatedToEnglish } from './text.ts';
@@ -517,7 +519,8 @@ export class LyricsEngine implements LyricsHost {
     this.fetchFn = o.fetch || ((url, init) => globalThis.fetch(url, init as RequestInit) as any);
     this.now = o.now || (() => Date.now());
     this.perfNow = o.perfNow || (() => performance.now());
-    this.onChange = o.onChange || (() => {});
+    const tell = o.onChange || (() => {});
+    this.onChange = (what) => { tell(what); if (what === 'lyrics' || what === 'translation') this.followJapanese(); };
     this.onNotice = o.onNotice || (() => {});
     this.debounceMs = o.debounceMs ?? 150;
     this.store = new Store(o.storage);
@@ -712,8 +715,14 @@ export class LyricsEngine implements LyricsHost {
   }
 
   /** What can read Chinese characters (see readings.ts). */
-  private readers: Readers = {};
-  useReaders(r: Readers): void { this.readers = { ...this.readers, ...r }; this.readKept.clear(); this.onChange('translation'); }
+  private readonly readers: Readers = { zh: readPinyin, ja: (line) => this.jaWords(line) };
+  /** Traditional characters and their simplified ones, from Windows (see pinyin.ts). */
+  setSimplified(pairs: string): void { setSimplified(pairs); this.newReadings(); }
+  // Something can be read now that couldn't be: what's on screen is drawn again if it shows.
+  private newReadings() {
+    this.readKept.clear();
+    this.onChange(this.options.latinLetters ? 'translation' : 'track');
+  }
   private readonly wantsLatin = (l: LatinLang): boolean => !this.options.latinOff.includes(l);
   // Readings made by people that came with this song's lyrics, whichever source had them.
   private sentReads: { key: string; by: NonNullable<LrcRecord['sentReads']> } = { key: '', by: {} };
@@ -728,8 +737,87 @@ export class LyricsEngine implements LyricsHost {
   private gotReads(key: string, by: LrcRecord['sentReads'] | null | undefined) {
     if (!by || this.key !== key) return;
     this.sentReads = { key, by: this.sentReads.key === key ? { ...by, ...this.sentReads.by } : by };
-    this.readKept.clear();
-    if (this.options.latinLetters) this.onChange('translation'); else this.onChange('track');
+    this.newReadings();
+  }
+  private readsHeard: { key: string; done: Promise<unknown> } = { key: '', done: Promise.resolve() };
+
+  /* Japanese: how its kanji are said is asked of the AI once per song and kept ("reads:…", never in the lyrics
+     themselves), or of the offline dictionary when that was downloaded, which also answers without internet. The
+     AI knows the song, so its answer counts first. A reading people sent with the lyrics beats both. */
+  private ja: { key: string; ai: Record<string, JaWord[]>; dict: Record<string, JaWord[]>; tried: Set<string>; asking: boolean } = { key: '', ai: {}, dict: {}, tried: new Set(), asking: false };
+  private jaDictionary: ((lines: string[]) => Promise<(JaToken[] | null)[] | null>) | null = null;
+  private jaTold = false;
+  /** The offline dictionary, or null when it isn't there. */
+  useJapaneseDictionary(read: ((lines: string[]) => Promise<(JaToken[] | null)[] | null>) | null): void {
+    this.jaDictionary = read;
+    this.ja.dict = {};
+    for (const t of [...this.ja.tried]) if (t.startsWith('dict ')) this.ja.tried.delete(t);
+    this.newReadings();
+  }
+  private jaNow() {
+    if (this.ja.key !== this.key) this.ja = { key: this.key, ai: this.store.get<{ r: Record<string, JaWord[]> }>('reads:' + this.key)?.r || {}, dict: {}, tried: new Set(), asking: false };
+    return this.ja;
+  }
+  // (A line and its timed words can have their spaces in other places.)
+  private readonly jaKey = (line: string) => line.replace(/\s+/g, '');
+  private jaKnown(line: string): PlacedWord[] | null {
+    const { ai, dict } = this.jaNow(), k = this.jaKey(line);
+    return (ai[k] && placeWords(line, ai[k])) || (dict[k] && placeWords(line, dict[k])) || null;
+  }
+  private jaWords(line: string): PlacedWord[] | null {
+    return this.jaKnown(line) || wordsWithin(line, this.jaNames().map((n) => [n, this.jaKnown(n)]));
+  }
+  private jaNames(): string[] { return [this.media.title, this.media.artist, this.media.album].filter(kanjiIn); }
+  // The lines (and the song's names) in Japanese with kanji that nobody sent a reading for.
+  private jaLines(): string[] {
+    if (!this.key || !this.wantsLatin('ja') || this.hanLang() !== 'ja') return [];
+    const sent = this.sentReads.key === this.key ? this.sentReads.by : {}, own = this.showing?.sentReads || {};
+    const lines = this.textItems().map((it) => it.text || '').filter((t) => kanjiIn(t) && !own[readingKey(t)] && !sent[readingKey(t)]);
+    return [...new Set([...lines, ...this.jaNames()])];
+  }
+  private followJapanese() {
+    if (!this.options.latinLetters) return;
+    const lines = this.jaLines(), ja = this.jaNow(), song = this.key;
+    if (!lines.length) return;
+    const untried = (who: string) => lines.filter((l) => !ja.ai[this.jaKey(l)] && !ja.tried.has(who + ' ' + l));
+    // (Not the artist: the dictionary gets most names wrong, 米津玄師 as "Yonetsu Genshi", and the original is better.)
+    const read = this.jaDictionary, forDict = read ? untried('dict').filter((l) => l !== this.media.artist) : [];
+    if (read && forDict.length) {
+      forDict.forEach((l) => ja.tried.add('dict ' + l));
+      void read(forDict).then((all) => {
+        if (this.ja !== ja || this.jaDictionary !== read || !all) return;
+        let got = 0;
+        all.forEach((tokens, i) => {
+          const l = forDict[i], words = l && tokens ? joinTokens(tokens) : null;
+          if (words && placeWords(l, words)) { ja.dict[this.jaKey(l)] = words; got++; }
+        });
+        if (got) this.newReadings();
+      }, () => {});
+    }
+    if (!ja.asking && untried('ai').length) void this.askJapanese(song, ja);
+  }
+  private async askJapanese(song: string, ja: typeof this.ja) {
+    ja.asking = true;
+    try {
+      // (A reading sent with the lyrics may still be on its way.)
+      if (this.readsHeard.key === song) await Promise.race([this.readsHeard.done, new Promise((r) => setTimeout(r, 6000))]);
+      if (this.ja !== ja || this.key !== song || !this.options.latinLetters) return;
+      const lines = this.jaLines().filter((l) => !ja.ai[this.jaKey(l)] && !ja.tried.has('ai ' + l));
+      if (!lines.length) return;
+      if (!this.gemini.enabled) {
+        if (!this.jaDictionary && !this.jaTold) { this.jaTold = true; this.onNotice('Reading Japanese kanji needs an AI key or the offline dictionary. Both are in Settings.'); }
+        return;
+      }
+      lines.forEach((l) => ja.tried.add('ai ' + l));
+      const out = await this.gemini.readJapanese(lines, this.songNames());
+      if ('problem' in out) { if (this.key === song && this.options.latinLetters && !this.jaDictionary) this.onNotice('The Japanese couldn’t be read: ' + out.problem); return; }
+      const r = Object.fromEntries(Object.entries(out.r).map(([l, w]) => [this.jaKey(l), w]));
+      if (!Object.keys(r).length) return;
+      const before = this.store.get<{ r: Record<string, JaWord[]> }>('reads:' + song)?.r;
+      this.store.set('reads:' + song, { at: this.now(), by: out.by, r: { ...before, ...r } });
+      Object.assign(ja.ai, r);
+      if (this.ja === ja && this.key === song) this.newReadings();
+    } catch (e) { console.warn('Japanese readings failed', e); } finally { ja.asking = false; }
   }
   /** The pieces of a line's reading in Latin letters, or null when it has none. line: its whole text, when `text`
    *  is that text as its timed words have it. */
@@ -742,7 +830,10 @@ export class LyricsEngine implements LyricsHost {
     if (p === undefined) {
       const rk = readingKey(line), sent = this.showing?.sentReads?.[rk] || (this.sentReads.key === this.key ? this.sentReads.by[rk] : undefined);
       const lang: LatinLang = /[가-힣]/.test(text) ? 'ko' : /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) ? 'ja' : han || 'zh';
-      p = (sent && this.wantsLatin(lang) ? sentPieces(text, sent) : null) || readLine(text, han, this.wantsLatin, this.readers);
+      const placed = sent && lang === 'ja' ? placeSent(text, sent.map((x) => x[1]).join(' ')) : null;
+      const given = !sent || !this.wantsLatin(lang) ? null : (placed && readLine(text, 'ja', this.wantsLatin, { ja: () => placed })) || sentPieces(text, sent);
+      p = given && lang !== 'zh' ? given : readLine(text, han, this.wantsLatin, this.readers);
+      if (given && lang === 'zh') p = p ? withTones(given, p) : given;
       this.readKept.set(k, p);
     }
     return p;
@@ -758,18 +849,20 @@ export class LyricsEngine implements LyricsHost {
     if (!this.options.latinLetters || !text) return null;
     const pieces = this.linePieces(text, line || text), look = this.options.latinLook;
     if (!pieces && !lettersChange(text, this.wantsLatin)) return null;
-    return { latin: pieces ? this.shown(latinOf(pieces)) : this.shown(text), pieces, look: look === 'auto' ? (pieces ? 'under' : 'only') : look };
+    return { latin: pieces ? this.shown(latinOf(pieces)) : this.shown(text), pieces, look: look === 'auto' ? (pieces ? 'above' : 'only') : look };
   }
 
   /** Would the Latin letters button change anything for this song? */
   canLatinize(): boolean {
     const other = (s: string | null | undefined) => lettersChange(s, this.wantsLatin);
     return [this.media.title, this.media.artist].some((s) => other(s) || (isEastern(s) && !!this.namePieces(s)))
-      || this.textItems().some((it) => other(it.text) || other(it.tr) || other(it.aiTr) || (!!it.text && !!this.linePieces(it.text)));
+      || this.textItems().some((it) => other(it.text) || other(it.tr) || other(it.aiTr) || (!!it.text && !!this.linePieces(it.text)))
+      || this.jaLines().length > 0; // (they can be asked for)
   }
 
   toggleLatin(): void {
     this.options.latinLetters = !this.options.latinLetters;
+    if (this.options.latinLetters && this.gemini.enabled && !this.jaDictionary && this.jaLines().some((l) => !this.jaKnown(l))) this.onNotice('Asking the AI how the Japanese is read…');
     this.onChange('translation');
   }
 
@@ -2919,10 +3012,10 @@ export class LyricsEngine implements LyricsHost {
         sent('Better Lyrics', fromApi, this.betterApi), sent('lrc.red', fromRed, this.lrcRed),
       ]);
       this.lent = lent;
-      const reads = (answer: Promise<LrcRecord | null>, from: BetterLyricsApi | LrcRed | Amll) => void answer
+      const reads = (answer: Promise<LrcRecord | null>, from: BetterLyricsApi | LrcRed | Amll) => answer
         .then(async (r) => { if (r && !signal.aborted) this.gotReads(key, r.sentReads || await from.readings(this.media, signal)); }).catch(() => null);
-      reads(fromApi, this.betterApi); reads(fromRed, this.lrcRed); reads(fromAmll, this.amll);
-      void fromUnison.then((r) => this.gotReads(key, r?.sentReads)).catch(() => null);
+      this.readsHeard = { key, done: Promise.allSettled([reads(fromApi, this.betterApi), reads(fromRed, this.lrcRed), reads(fromAmll, this.amll),
+        fromUnison.then((r) => this.gotReads(key, r?.sentReads))]) };
     }
     const dur = () => this.media.duration;
     const curated = () => chooseLyrics(chooseLyrics(chooseLyrics(u, a, dur()), d, dur()), h, dur());

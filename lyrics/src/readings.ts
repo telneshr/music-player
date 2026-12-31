@@ -22,12 +22,14 @@ export interface Piece { from: number; to: number; latin: string; same?: boolean
 export interface Readers {
   /** Chinese: one reading per character, or null. */
   zh?: (run: string) => string[] | null;
-  /** Japanese with kanji: its words, each as written and as said; put together they're the text again. Or null. */
-  ja?: (text: string) => { text: string; latin: string }[] | null;
+  /** Japanese with kanji: a line's words at their places, all of its Japanese covered (see japanese.ts). Or null. */
+  ja?: (line: string) => PlacedWord[] | null;
 }
+/** A word read out: where it is in the line, and its pieces, together the word again. */
+export interface PlacedWord { from: number; to: number; pieces: { text: string; latin: string }[] }
 
 const HAN = /[\p{Script=Han}々〆]/u;
-const JAPANESE = /[\p{Script=Han}々〆\p{Script=Hiragana}\p{Script=Katakana}ー]/u;
+export const JAPANESE = /[\p{Script=Han}々〆\p{Script=Hiragana}\p{Script=Katakana}ー]/u;
 const SIGNS: Record<string, string> = {
   '、': ',', '，': ',', '。': '.', '．': '.', '！': '!', '？': '?', '：': ':', '；': ';', '（': '(', '）': ')', '「': '“', '」': '”', '『': '“', '』': '”',
   '《': '“', '》': '”', '〈': '“', '〉': '”', '【': '[', '】': ']', '［': '[', '］': ']', '・': ' ', '～': '~', '〜': '~', '…': '…', '\u3000': ' ',
@@ -53,10 +55,17 @@ export function readLine(text: string, han: 'zh' | 'ja' | '', wants: (l: LatinLa
   const out: Piece[] = [];
   let changed = false;
   const add = (from: number, to: number, latin: string, same = false) => { out.push({ from, to, latin, ...(same ? { same } : {}) }); if (!same) changed = true; };
+  const words = new Map((han === 'ja' && wants('ja') && JAPANESE.test(text) && readers.ja?.(text) || []).map((w) => [w.from, w]));
   const spaced = (at: number) => at > 0 && !/\s/.test(text[at - 1]);
   for (let i = 0; i < text.length;) {
     let j = i + 1;
     const c = text[i];
+    const word = words.get(i);
+    if (word) {
+      let at = i;
+      word.pieces.forEach((p, k) => { add(at, at + p.text.length, (!k && spaced(i) ? ' ' : '') + p.latin); at += p.text.length; });
+      i = word.to; continue;
+    }
     if (HANGUL.test(c)) {
       while (j < text.length && HANGUL.test(text[j])) j++;
       if (!wants('ko')) { add(i, j, text.slice(i, j), true); i = j; continue; }
@@ -73,11 +82,10 @@ export function readLine(text: string, han: 'zh' | 'ja' | '', wants: (l: LatinLa
         let at = i;
         [...run].forEach((ch, k) => { add(at, at + ch.length, (k || spaced(i) ? ' ' : '') + r[k]); at += ch.length; });
       } else {
-        const read = readers.ja ? readers.ja(run) : null;
-        if (read && read.map((w) => w.text).join('') !== run) return null;
-        if (!read && HAN.test(run)) return null;
+        // (Kana alone needs nobody: only its spaces are a guess.)
+        if (HAN.test(run)) return null;
         let at = i;
-        (read ? read.map((w) => [w]) : kanaWords(run).map((w, k) => readKanaWord(w, i === 0 && k === 0))).forEach((word, k) => word.forEach((p, q) => {
+        kanaWords(run).map((w, k) => readKanaWord(w, i === 0 && k === 0)).forEach((word, k) => word.forEach((p, q) => {
           add(at, at + p.text.length, (!q && (k || spaced(i)) ? ' ' : '') + p.latin);
           at += p.text.length;
         }));
@@ -126,6 +134,23 @@ export function sentPieces(text: string, sent: SentReading): Piece[] | null {
   const fit = [words, units].find((u) => u.length === parts.length);
   if (!fit) return [{ from: 0, to: text.length, latin }];
   return fit.map(([from], k) => ({ from: k ? from : 0, to: fit[k + 1] ? fit[k + 1][0] : text.length, latin: parts[k] }));
+}
+
+const bare = (latin: string) => latin.normalize('NFD').replace(/\P{L}/gu, '').toLowerCase().replace(/v/g, 'u');
+/** A sent reading of a Chinese line, with the tones most are sent without: a character both read the same way gets
+ *  them from ours, the others stay as sent. A reading in another Chinese language (Cantonese) stays whole. */
+export function withTones(sent: Piece[], ours: Piece[]): Piece[] {
+  const by = new Map(sent.map((p) => [p.from, p])); // (each of its pieces runs to the next: signs are in it)
+  if (bare(latinOf(sent)) === bare(latinOf(ours))) return ours;
+  let same = 0, all = 0;
+  const out = ours.map((p) => {
+    const s = by.get(p.from);
+    if (p.same || !s) return p;
+    all++;
+    if (bare(s.latin) === bare(p.latin)) { same++; return p; }
+    return { ...p, latin: p.latin.replace(/\S+/, () => s.latin.trim().replace(/[,.!?:;]+$/, '')) };
+  });
+  return all === ours.filter((p) => !p.same).length && same >= all * 0.6 ? out : sent;
 }
 
 /* ---------- lighting up ---------- */

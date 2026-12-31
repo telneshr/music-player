@@ -33,7 +33,7 @@ export interface LyricsOptions {
   /** Show lyrics and titles in Chinese, Japanese, Korean, Cyrillic and Greek in Latin letters (default false). */
   latinLetters?: boolean;
   /** What a line then shows: 'only' the Latin letters, with the original small 'under' them, or the original with
-      the Latin letters small under it ('above'). 'auto' (default): 'under' for Chinese, Japanese and Korean,
+      the Latin letters small under it ('above'). 'auto' (default): 'above' for Chinese, Japanese and Korean,
       'only' for Cyrillic and Greek. */
   latinLook?: LatinLook;
   /** Languages that stay in their own letters (see LATIN_LANGS), for someone who can read them (default none). */

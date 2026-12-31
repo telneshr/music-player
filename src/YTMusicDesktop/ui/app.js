@@ -396,6 +396,7 @@ function setUpLyricsView() {
       store('latinLetters', on);
       applyQueue(queueNow);
     };
+    api.view.onLatinNames = () => { if (settings.latinLetters) applyQueue(queueNow); };
     // Only the song's name goes to Genius, and only when the button is pressed.
     api.view.onGenius = (title, artist) => send('openGenius', 0, [artist, title].filter(Boolean).join(' '));
     // Unison's own pages, and only when one of its links is pressed.
@@ -408,6 +409,7 @@ function setUpLyricsView() {
     LyricsFollow.setUp(doc, api);
     wireDev(api);
     wireAi(api);
+    wireLatin(api);
     // Timing words by hand plays a few seconds at a time, and pauses to step through them. The player only
     // toggles, and says what it's doing a moment later: what was asked last counts until then.
     let askedPlaying = false, askedAt = -Infinity;
@@ -450,6 +452,40 @@ function wireDev(api) {
 // (aiHears: the characters Omnilingual hears beside Latin letters, as the app says. MMS hears none.)
 let aiHears = '';
 function wireAiHears(api) { if (api && api.engine.setAiHears) api.engine.setAiHears(settings.aiModel === 'omni' ? aiHears : ''); }
+// What the Latin letters need from the app: simplified forms of Chinese characters, and the offline dictionary for
+// Japanese, once it's downloaded in Settings. (Its answers come back by number.)
+let latinPairs = '', jaDict = { state: 'none', part: 0, size: 0, why: null }, jaAsked = 0, jaWired = null, jaWiredTo = null;
+const jaWaiting = new Map();
+const readJapanese = (lines) => new Promise((done) => {
+  const ask = ++jaAsked;
+  jaWaiting.set(ask, done);
+  setTimeout(() => { if (jaWaiting.delete(ask)) done(null); }, 20000);
+  send('jaRead', 0, JSON.stringify({ ask, lines }));
+});
+function wireLatin(api) {
+  if (!api || !api.engine.useJapaneseDictionary) return;
+  if (latinPairs) api.engine.setSimplified(latinPairs);
+  const have = jaDict.state === 'have';
+  if (have === jaWired && api === jaWiredTo) return;
+  jaWired = have; jaWiredTo = api;
+  api.engine.useJapaneseDictionary(have ? readJapanese : null);
+}
+const JA_DICT_SAYS = {
+  net: 'The download didn’t finish. Check your internet connection, then try again.',
+  odd: 'The file wasn’t the one telnes expects, so it was deleted and nothing was installed. Try again later.',
+  disk: 'It couldn’t be saved. Check that this PC has room for it, then try again.',
+  damaged: 'The dictionary’s files were damaged, so it was removed. Download it again.',
+  kept: 'Windows wouldn’t let telnes delete it. Try again in a moment.',
+};
+function showJaDict() {
+  const { state: now, part, size, why } = jaDict;
+  $('jaDictDesc').textContent = now === 'getting' ? `Downloading… ${part} %`
+    : JA_DICT_SAYS[why] || (now === 'have' ? 'Downloaded. Kanji are read in Latin letters without internet too.'
+      : `Optional. Reads kanji in Latin letters without internet or an AI key. With a key, the AI goes first: it knows the songs. A download of ${Math.round(size / 1e6)} MB.`);
+  $('jaDictBtn').textContent = now === 'getting' ? 'Cancel' : now === 'have' ? 'Remove' : 'Download';
+  $('jaDictBtn').disabled = false;
+}
+$('jaDictBtn').addEventListener('click', () => send(jaDict.state === 'none' ? 'jaDictGet' : 'jaDictRemove'));
 function wireAi(api) {
   const on = settings.aiDev;
   wireAiHears(api);
@@ -4831,6 +4867,9 @@ window.chrome.webview.addEventListener('message', (e) => {
     if (api) wireAi(api);
     if (settings.aiDev) aiAutoCheck();
   }
+  else if (m.type === 'latinPairs') { latinPairs = String(m.pairs || ''); wireLatin(lyricsApi()); }
+  else if (m.type === 'jaDict') { jaDict = m; showJaDict(); wireLatin(lyricsApi()); }
+  else if (m.type === 'jaWords') { const done = jaWaiting.get(m.ask); if (jaWaiting.delete(m.ask)) done(m.words); }
   else if (m.type === 'aiHears') { aiHears = String(m.omni || ''); wireAiHears(lyricsApi()); }
   else if (m.type === 'drawMode') {
     $('drawMode').value = m.mode;

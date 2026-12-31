@@ -3,6 +3,7 @@
    storage, never logged. */
 import type { FetchLike } from './lrclib.ts';
 import type { Store } from './cache.ts';
+import { placeWords, type JaWord } from './japanese.ts';
 import { cleanText, norm, plainlyNotIn, sameLine } from './text.ts';
 
 export const AI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
@@ -374,6 +375,42 @@ export class Gemini {
       if (w.length && !foreign(l) && w.filter((x) => known.has(x)).length >= w.length * 0.8) delete map.t[l];
     }
     return { t: map.t, language: map.language, by };
+  }
+
+  /** How the lines of a Japanese song are sung, word by word in kana. Only answers whose words are exactly the
+   *  line's are given back; lines left over are asked for once more. */
+  async readJapanese(lines: string[], song: { title: string; artist: string }): Promise<{ r: Record<string, JaWord[]>; by: string } | { problem: string }> {
+    const ask = (list: string[], models: string[]) => this.call({
+      contents: [{ role: 'user', parts: [{ text:
+        `Write how each of these lines is read out loud, in kana, for someone singing along who can't read Japanese. ` +
+        `They are from the song "${song.title}" by ${song.artist || 'unknown artist'}, in the order they are sung, and can include its title and ` +
+        `its artist's name.\n` +
+        `Use what you know about this song. Where a word is sung differently from how it is usually read (運命 sung as さだめ), ` +
+        `give what is sung. Read a name the way that person says it.\n` +
+        `For every number n give "words": the whole line cut into words, in order, each with\n` +
+        `"w": the word exactly as the line has it, character by character. Its endings belong to it (食べました is one word), a particle ` +
+        `is a word of its own, and a number goes with its counter (3人).\n` +
+        `"k": how it is said, in hiragana, with particles as they are pronounced (は as わ, へ as え). No kanji, digits or Latin letters.\n` +
+        `Leave out punctuation and words in Latin letters. Don't skip, change, merge or translate anything else.\n\nThe lines:\n` +
+        JSON.stringify(list.map((text, i) => ({ n: i + 1, text }))) }] }],
+      generationConfig: { temperature: 0.1, maxOutputTokens: 32768, responseMimeType: 'application/json',
+        responseSchema: { type: 'OBJECT', properties: { lines: { type: 'ARRAY', items: { type: 'OBJECT', properties: { n: { type: 'INTEGER' }, words: { type: 'ARRAY', items: { type: 'OBJECT', properties: { w: { type: 'STRING' }, k: { type: 'STRING' } }, required: ['w', 'k'], propertyOrdering: ['w', 'k'] } } }, required: ['n', 'words'], propertyOrdering: ['n', 'words'] } } }, required: ['lines'] } },
+    }, models, TRANSLATE_LIMIT_MS, undefined, true);
+    const r: Record<string, JaWord[]> = {};
+    const take = (list: string[], data: any) => {
+      for (const e of data && Array.isArray(data.lines) ? data.lines : []) {
+        const l = e && list[Number(e.n) - 1];
+        if (!l || r[l] || !Array.isArray(e.words)) continue;
+        const words = e.words.map((w: any): JaWord => [String((w && w.w) || ''), String((w && w.k) || '')]);
+        if (placeWords(l, words)) r[l] = words;
+      }
+    };
+    const out = await ask(lines, TR_MODELS);
+    if (!out.data) return { problem: out.problem || 'No answer' };
+    take(lines, out.data);
+    const left = lines.filter((l) => !r[l]);
+    if (left.length) { const out2 = await ask(left, TR_AGAIN_MODELS); if (out2.data) take(left, out2.data); }
+    return { r, by: aiTitle(out.model) };
   }
 
   /** Reads notes on an AI's word timing: lines to time again and what's wrong with each, who sings

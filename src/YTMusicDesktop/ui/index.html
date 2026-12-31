@@ -572,8 +572,8 @@
                 <select id="letterEffect" class="text"><option value="off">Off</option><option value="pop">Pop in</option><option value="trail">Glowing trail</option></select>
               </div>
               <div class="setrow">
-                <label class="settext" for="latinLook"><span class="setname">Latin letters (abc)</span><span class="setdesc">What a line shows once the Latin letters button is on. Automatic: Chinese, Japanese and Korean keep the original in small under it, Cyrillic and Greek are replaced.</span></label>
-                <select id="latinLook" class="text"><option value="auto">Automatic</option><option value="under">Original in small under it</option><option value="above">Original on top, Latin in small</option><option value="only">Only Latin letters</option></select>
+                <label class="settext" for="latinLook"><span class="setname">Latin letters (abc)</span><span class="setdesc">What a line shows once the Latin letters button is on. Automatic: Chinese, Japanese and Korean stay on top with the Latin letters in small under them, Cyrillic and Greek are replaced.</span></label>
+                <select id="latinLook" class="text"><option value="auto">Automatic</option><option value="above">Original on top, Latin in small</option><option value="under">Latin on top, original in small</option><option value="only">Only Latin letters</option></select>
               </div>
               <div class="setrow block">
                 <span class="settext"><span class="setname" id="latinLangsName">Use Latin letters for</span><span class="setdesc">Turn off the ones you can read. They then stay as they are.</span></span>
@@ -584,6 +584,10 @@
                   <button class="chip" type="button" data-latin="cyrillic">Cyrillic</button>
                   <button class="chip" type="button" data-latin="greek">Greek</button>
                 </div>
+              </div>
+              <div class="setrow">
+                <span class="settext"><span class="setname">Offline dictionary for Japanese</span><span class="setdesc" id="jaDictDesc" aria-live="polite"></span></span>
+                <button class="btn" id="jaDictBtn" type="button" disabled>Download</button>
               </div>
               <div class="setrow">
                 <label class="settext" for="trLang"><span class="setname">Translate lyrics into</span><span class="setdesc">Needs an API key, under AI below.</span></label>

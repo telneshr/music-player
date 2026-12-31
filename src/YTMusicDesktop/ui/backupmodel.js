@@ -26,7 +26,7 @@
 //    - size.txt          the size telnes is drawn at, known before the page is ("uiSize" above says the same)
 //    - window.json, mini.json, volume.txt, dev-mode, ai-dev.txt, *-off files, discord-worked.txt,
 //      ui-data-moved.txt, continue.json   about this PC, or about this very moment
-//    - ai, extensions, updates, motion-covers.json   downloaded again
+//    - ai, extensions, updates, ja-dictionary, motion-covers.json   downloaded again
 //    - test-log.txt, ui-problems.txt, shots   notes for finding faults
 //    - backups           the copies telnes makes itself (Backup.cs)
 //
@@ -68,7 +68,7 @@ const BackupModel = (() => {
     'mytiming:': 'group', 'yourwords:': 'group', 'aiwords:': 'group', 'pick|': 'group', 'aioff:': 'group',
     'review:': 'note', 'speakers:': 'note', 'music:': 'note', 'brackets:': 'note', 'hshift:': 'note', 'joined:': 'note',
     'tr:': 'more', 'ex:': 'more',
-    'ai:': { out: 'a name tidied by the AI, asked again' }, 'nofit:': { out: 'from an older telnes, only read' },
+    'ai:': { out: 'a name tidied by the AI, asked again' }, 'reads:': { out: 'how Japanese is read, asked again' }, 'nofit:': { out: 'from an older telnes, only read' },
     'amll|': { out: 'looked up again' }, 'betterapi|': { out: 'looked up again' }, 'lrcred|': { out: 'looked up again' }, 'unison3|': { out: 'looked up again' },
     // (and "<artist>|<title>": the lyrics found for a song, looked up again)
   };

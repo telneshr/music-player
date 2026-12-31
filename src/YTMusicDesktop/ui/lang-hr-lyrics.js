@@ -97,6 +97,8 @@
     'Translate with AI instead': 'Radije prevedi s AI-jem',
     'Translated again': 'Prevedeno ponovno',
     'Add an AI key in Settings to translate lyrics.': 'Dodaj AI ključ u Postavkama za prevođenje tekstova.',
+    'Asking the AI how the Japanese is read…': 'Pitam AI kako se čita japanski…',
+    'Reading Japanese kanji needs an AI key or the offline dictionary. Both are in Settings.': 'Za čitanje japanskih kanjija treba AI ključ ili izvanmrežni rječnik. Oboje je u Postavkama.',
     'Original': 'Original',
     'Latin letters': 'Latinica',
     'Report wrong lyrics': 'Prijavi pogrešan tekst',
@@ -476,6 +478,7 @@
 
     // ---- translation notices
     [/^Already in (.+)$/, 'Već je na jeziku: $1'],
+    [/^The Japanese couldn’t be read: (.+)$/, 'Japanski se nije mogao pročitati: $1'],
     [/^Gemini couldn’t translate this (?:(.+) )?song$/, (m, lang) => 'Gemini nije uspio prevesti ovu pjesmu' + (lang ? ' (' + lang + ')' : '')],
 
     // ---- combining two sources' lyrics

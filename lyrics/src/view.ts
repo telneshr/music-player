@@ -253,6 +253,9 @@ export class LyricsView {
   onSeek: ((seconds: number) => void) | null = null;
   /** Set by the host: called when the Latin letters button is pressed, so the choice can be remembered. */
   onLatinChange: ((on: boolean) => void) | null = null;
+  /** With the Latin letters on, the song's names read differently now: its language was found, or a reading came. */
+  onLatinNames: (() => void) | null = null;
+  private latinNames = '';
   /** Set by the host when it can open a Genius search in the browser (song title and artist, cleaned up). */
   onGenius: ((title: string, artist: string) => void) | null = null;
   /** Set by the host: opens this page of Unison's (a path such as "song/<video>") in the browser. */
@@ -564,6 +567,10 @@ export class LyricsView {
       if (choicesOpen) this.openChoices();
       else this.reopenWhenDone();
       if (this.adjusting) this.drawAdjust();
+    }
+    if (this.onLatinNames && this.engine.options.latinLetters) {
+      const e = this.engine, names = [e.key, e.shownName(e.media.title), e.shownName(e.media.artist)].join('\n');
+      if (names !== this.latinNames) { this.latinNames = names; this.onLatinNames(); }
     }
     if (what === 'track') { this.markLonger(); if (this.nodes.length && !this.jumping) this.layoutTo(this.idx); }
     if (what === 'timing') this.showTiming();
