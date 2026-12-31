@@ -405,6 +405,7 @@ function setUpLyricsView() {
     api.view.onLrcRed = (isrc) => send('openLrcRed', 0, String(isrc));
     api.view.onAmll = (login) => send('openAmll', 0, String(login || ''));
     api.view.onSaveTiming = (name, text) => send('saveTiming', 0, JSON.stringify({ name, text }));
+    LyricsFollow.setUp(doc, api);
     wireDev(api);
     wireAi(api);
     // Timing words by hand plays a few seconds at a time, and pauses to step through them. The player only

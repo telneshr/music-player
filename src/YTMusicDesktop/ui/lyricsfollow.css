@@ -1,0 +1,33 @@
+/* "Back to current line" over the lyrics (lyricsfollow.js). A part of the lyrics view's page, not of this one. */
+.lfollow {
+  /* In a narrow panel: above the row with the lyrics' source, where the lines have nearly faded out. */
+  position: absolute; left: 50%; bottom: 52px; z-index: 3; transform: translate(-50%, 8px);
+  display: flex; align-items: center; gap: 8px; min-height: 40px; max-width: calc(100% - 32px); padding: 0 18px 0 14px;
+  border: 0; border-radius: 999px; background: var(--raise, #222226); color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07), 0 10px 34px rgba(0, 0, 0, .5);
+  font: 600 14px var(--font); white-space: nowrap; cursor: pointer;
+  /* (Going, it can be clicked until it's gone: a click a moment too late would move the song to the line under it.) */
+  visibility: hidden; opacity: 0;
+  transition: opacity .16s ease, transform .16s cubic-bezier(.22, .8, .24, 1), visibility .16s;
+}
+.lfollow svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lfollow span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lfollow:hover { background: linear-gradient(rgba(255, 255, 255, .07), rgba(255, 255, 255, .07)) var(--raise, #222226); }
+.lfollow:active { background: linear-gradient(rgba(255, 255, 255, .11), rgba(255, 255, 255, .11)) var(--raise, #222226); }
+.lfollow:focus-visible { outline: 2px solid var(--accent, #ffd23f); outline-offset: 2px; }
+/* Full screen: clear of the bar along the bottom, and of the source and the icons above it. */
+html.big .lfollow { bottom: 156px; }
+/* (Full screen has a bar of two rows up to 1180 px: styles.css.) With room for it between them, in one row with the status message and the source, under the lines. */
+@media (min-width: 920px) {
+  html:not(.big) .lfollow { bottom: 6px; }
+  html:not(.big) .lyrics-root.has-lyrics.browsing .np-status { max-width: calc(50vw - 130px); }
+}
+@media (min-width: 1181px) { html.big .lfollow { bottom: 108px; } }
+
+/* Shown while the lyrics wait after a scroll: only ones that follow the song, and not while lines are chosen, marked
+   or timed, nor under an open menu or explanation. */
+.lyrics-root.has-lyrics.browsing:not(.choosing, .marking, .adjusting, .timing):not(:has(> .stage > .track.plain, > .lmenu:not([hidden]), > .expl:not([hidden]))) > .lfollow {
+  visibility: visible; opacity: 1; transform: translate(-50%, 0);
+}
+
+@media (prefers-reduced-motion: reduce) { .lfollow { transform: translate(-50%, 0); transition: opacity .16s ease, visibility .16s; } }
