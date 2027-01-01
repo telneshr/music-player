@@ -307,6 +307,21 @@ public static class AiTiming
         }
     }
 
+    // Which blocks of a sound have any sound in them: when a line or two are timed again only those are heard, and the
+    // rest of the song is plain silence (one line of Kaja took as long as the whole song, 2027-01-01).
+    const int Block = 1024;
+    static bool[] Sounds(float[] x)
+    {
+        var s = new bool[x.Length / Block + 1];
+        for (int i = 0; i < x.Length; i++) if (x[i] != 0) { s[i / Block] = true; i = (i / Block + 1) * Block - 1; }
+        return s;
+    }
+    static bool AnySound(bool[] s, int from, int to) // (to: not included)
+    {
+        for (int b = Math.Max(0, from) / Block; b < s.Length && b * Block < to; b++) if (s[b]) return true;
+        return false;
+    }
+
     static float[] SeparateVocals(float[] left, float[] right, ref string device, CancellationToken ct)
     {
         int n = left.Length;
@@ -320,6 +335,7 @@ public static class AiTiming
         int step = Piece / 2, fade = Piece / 10, border = Piece - step;
         bool padded = n > 2 * border;
         if (padded) { l = ReflectPad(l, border); r = ReflectPad(r, border); }
+        bool[] inL = Sounds(padded ? ReflectPad(left, border) : left), inR = Sounds(padded ? ReflectPad(right, border) : right);
         int len = l.Length;
         var accL = new float[len]; var accR = new float[len]; var count = new float[len];
         using var session = Open(SeparatorFile, ref device);
@@ -329,8 +345,9 @@ public static class AiTiming
         {
             ct.ThrowIfCancellationRequested();
             int have = Math.Min(Piece, len - start);
+            bool silent = !AnySound(inL, start, start + have) && !AnySound(inR, start, start + have); // (no voice in it)
             Array.Copy(l, start, pl, 0, have); Array.Copy(r, start, pr, 0, have);
-            if (have < Piece)
+            if (have < Piece && !silent)
             {
                 bool reflect = have > Piece / 2 + 1;
                 for (int i = have; i < Piece; i++)
@@ -339,17 +356,22 @@ public static class AiTiming
                     pl[i] = m >= 0 ? pl[m] : 0; pr[i] = m >= 0 ? pr[m] : 0;
                 }
             }
-            Stft(pl, spec, 0); Stft(pr, spec, 2);
-            var input = new DenseTensor<float>(spec, new[] { 1, 4, Bins, Frames });
-            using var outputs = session.Run(new[] { NamedOnnxValue.CreateFromTensor("mix_spec", input) });
-            var stems = outputs.First().AsEnumerable<float>().ToArray();
-            var yl = Istft(stems, 0); var yr = Istft(stems, 2);
+            float[]? yl = null, yr = null;
+            if (!silent)
+            {
+                Stft(pl, spec, 0); Stft(pr, spec, 2);
+                var input = new DenseTensor<float>(spec, new[] { 1, 4, Bins, Frames });
+                using var outputs = session.Run(new[] { NamedOnnxValue.CreateFromTensor("mix_spec", input) });
+                var stems = outputs.First().AsEnumerable<float>().ToArray();
+                yl = Istft(stems, 0); yr = Istft(stems, 2);
+            }
             for (int i = 0; i < have; i++)
             {
                 float w = 1;
                 if (start > 0 && i < fade) w = i / (float)(fade - 1);
                 if (start + step < len && i >= Piece - fade) w = (Piece - 1 - i) / (float)(fade - 1);
-                accL[start + i] += yl[i] * w; accR[start + i] += yr[i] * w; count[start + i] += w;
+                if (yl != null) { accL[start + i] += yl[i] * w; accR[start + i] += yr![i] * w; }
+                count[start + i] += w;
             }
         }
         var voice = new float[n];
@@ -469,6 +491,7 @@ public static class AiTiming
         catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or UnauthorizedAccessException) { return []; }
     }
 
+    const float SilentLetter = -12; // how likely (log) each letter is where there's no sound at all; "no letter" is certain
     static float[,] Emissions(float[] x, string model, string extra, ref string device, CancellationToken ct)
     {
         int win = 30 * AlignRate, hop = 25 * AlignRate, n = x.Length;
@@ -484,12 +507,19 @@ public static class AiTiming
             named = columns.SelectMany(c => c).ToHashSet();
         }
         using var session = Open(Files(model).onnx, ref device);
-        var parts = new List<(int s0, float[,] lg)>();
+        var parts = new List<(int s0, float[,]? lg)>(); // (null: silence, nothing sung in it)
+        var sounds = Sounds(x);
         for (int s0 = 0; s0 < n; s0 += hop)
         {
             ct.ThrowIfCancellationRequested();
             int len = Math.Min(win, n - s0);
             if (len < 1600) break;
+            if (!AnySound(sounds, s0, s0 + len))
+            {
+                parts.Add((s0, null));
+                if (s0 + win >= n) break;
+                continue;
+            }
             double mean = 0, sq = 0;
             for (int i = 0; i < len; i++) mean += x[s0 + i];
             mean /= len;
@@ -532,17 +562,17 @@ public static class AiTiming
             parts.Add((s0, lg));
             if (s0 + win >= n) break;
         }
-        int vocabSize = parts.Count > 0 ? parts[0].lg.GetLength(1) : columns?.Length ?? 31;
+        int vocabSize = parts.Select(p => p.lg).FirstOrDefault(g => g != null)?.GetLength(1) ?? columns?.Length ?? 31;
         em = new float[total, vocabSize];
         for (int f = 0; f < total; f++) for (int v = 0; v < vocabSize; v++) em[f, v] = -1e4f;
         // Pieces overlap by 5 s: each keeps its middle, the first its start and the last its end.
         for (int k = 0; k < parts.Count; k++)
         {
             var (s0, lg) = parts[k];
-            int f0 = (int)Math.Round(s0 / (double)AlignRate * Fps), T = lg.GetLength(0);
+            int f0 = (int)Math.Round(s0 / (double)AlignRate * Fps), T = lg?.GetLength(0) ?? Math.Min(win, n - s0) / (AlignRate / Fps);
             int lo = k == 0 ? 0 : (int)(2.5 * Fps), hi = k == parts.Count - 1 ? T : T - (int)(2.5 * Fps);
             for (int f = lo; f < hi && f0 + f < total; f++)
-                for (int v = 0; v < vocabSize; v++) em[f0 + f, v] = lg[f, v];
+                for (int v = 0; v < vocabSize; v++) em[f0 + f, v] = lg != null ? lg[f, v] : v == 0 ? 0 : SilentLetter;
         }
         return em;
     }
@@ -1830,10 +1860,12 @@ public static class AiTiming
         double ratio = (double)from / to, cut = Math.Min(1.0, (double)to / from);
         const int Zeros = 16; // zero crossings each side
         double halfW = Zeros / cut;
+        var sounds = Sounds(x);
         Parallel.For(0, (int)n, i =>
         {
             double c = i * ratio, sum = 0, wsum = 0;
             int j0 = (int)Math.Ceiling(c - halfW), j1 = (int)Math.Floor(c + halfW);
+            if (!AnySound(sounds, j0, j1 + 1)) return; // (silence stays silence)
             for (int j = j0; j <= j1; j++)
             {
                 if (j < 0 || j >= x.Length) continue;
