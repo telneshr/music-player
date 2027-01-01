@@ -27,7 +27,7 @@ import { joinTokens, kanjiIn, placeSent, placeWords, wordsWithin, type JaToken, 
 import { asName, hanLanguage, isEastern, latinOf, lettersChange, lettersIn, readingKey, readLine, sentPieces, withTones, type LatinLang, type Piece, type PlacedWord, type Readers } from './readings.ts';
 import { HEARABLE, unitsOf, unitStarts, unspaced } from './units.ts';
 import { HEADING, UNSUNG } from './text.ts';
-import { cleanText, lineLike, norm, plainlyNotIn, sameLine, sungPart, translatedToEnglish } from './text.ts';
+import { cleanText, lineLike, norm, plainlyNotIn, respelled, sameLine, sungPart, translatedToEnglish } from './text.ts';
 import type { LyricsHost, LyricsOptions, PlaybackInfo, TrackInfo } from './host.ts';
 import type { Item, Line, LrcRecord, LyricsModel, Media, Word } from './types.ts';
 
@@ -171,14 +171,23 @@ const withEnds = (st: (number | null)[], en: (number | null)[]): { t: number | n
   });
 // A word as compared when lyrics are put right: letters and digits only, small.
 const wordKey = (w: string) => w.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-// A word's timing for the word it's put on: its syllables only when it's written just the same (they start at letters of it).
-const timeFor = (w: WordTime, was: string, now: string): WordTime => (w.syl && was.trim() !== now.trim() ? { t: w.t, end: w.end } : { ...w });
+// A word's timing for the word it's put on. Its syllables start at letters of it: each stays where the letters before
+// it, or from it on, are written the same; where one of them has no such place, the word is whole.
+const timeFor = (w: WordTime, was: string, now: string): WordTime => {
+  const a = was.trim(), b = now.trim();
+  if (!w.syl || a === b) return { ...w };
+  const syl = w.syl.map(([at, t]): SyllableStart => {
+    const back = b.length - (a.length - at);
+    return [back > 0 && a.slice(at) === b.slice(back) ? back : at < b.length && a.slice(0, at) === b.slice(0, at) ? at : 0, t];
+  });
+  return syl.every(([at], k) => at > (k ? syl[k - 1][0] : 0)) ? { ...w, syl } : { t: w.t, end: w.end };
+};
 const SUNG_PER_LETTER = 0.12; // seconds, about: where the second half of a line cut in two starts, when no word is timed
 const REBROKEN_MAX = 4; // lines looked at together, where a line was cut in two (or more) or lines were joined
 const REBROKEN_LIKE = 0.7; // and how many of their words must be the same, when some were changed as well
 /** Word timing kept through a change of the lyrics: each new line takes the timing of the old line it
- *  is (the same line, or a like one, in order), word for word where the words are the same; words
- *  added get none, and a line with no word kept gets none (the AI can time those). A line cut in two, or
+ *  is (the same line, or a like one, in order), word for word where the words are the same, or only
+ *  spelled differently (a word Notepad had "corrected", put back: each lost its time, 2027-01-01); words added get none, and a line with no word kept gets none (the AI can time those). A line cut in two, or
  *  lines joined, keep every word's time too (Enter pressed in a line too long: 2026-12-30, its second half
  *  lost its times). */
 export function carryTiming(oldLines: string[], oldTimed: (WordTime[] | null)[], newLines: string[]): (WordTime[] | null)[] {
@@ -191,13 +200,14 @@ function carryLines(oldLines: string[], oldTimed: (WordTime[] | null)[], newLine
   const olds = oldLines.map((_, i) => i).filter((i) => !HEADING.test(oldLines[i])), news = newLines.map((_, i) => i).filter((i) => !HEADING.test(newLines[i]));
   const ow = olds.map((i) => wordsIn(oldLines, i)), nw = news.map((i) => wordsIn(newLines, i));
   const out: { timed: WordTime[] | null; from: number; to: number }[] = newLines.map(() => ({ timed: null, from: -1, to: -1 }));
-  // The words both have, in order (longest common run of words).
+  // The words both have, in order (longest common run of words; one spelled differently counts for less).
   const common = (n: W[], o: W[]): [W, W][] => {
+    const like = n.map((x) => o.map((y) => (x.key === y.key ? 10 : respelled(x.key, y.key) ? 6 : 0)));
     const L = Array.from({ length: n.length + 1 }, () => new Array<number>(o.length + 1).fill(0)), pairs: [W, W][] = [];
     for (let a = n.length - 1; a >= 0; a--) for (let b = o.length - 1; b >= 0; b--)
-      L[a][b] = n[a].key === o[b].key ? L[a + 1][b + 1] + 1 : Math.max(L[a + 1][b], L[a][b + 1]);
+      L[a][b] = Math.max(L[a + 1][b], L[a][b + 1], like[a][b] ? L[a + 1][b + 1] + like[a][b] : 0);
     for (let a = 0, b = 0; a < n.length && b < o.length;) {
-      if (n[a].key === o[b].key) pairs.push([n[a++], o[b++]]); else if (L[a + 1][b] >= L[a][b + 1]) a++; else b++;
+      if (like[a][b] && L[a][b] === L[a + 1][b + 1] + like[a][b]) pairs.push([n[a++], o[b++]]); else if (L[a + 1][b] >= L[a][b + 1]) a++; else b++;
     }
     return pairs;
   };

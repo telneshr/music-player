@@ -147,9 +147,25 @@ test('what goes to telnes.de has no syllables in it', async () => {
   assert.match(sent, /\nL1 2\.00 /);
 });
 
-test('lyrics put right: a word written differently is whole again, one left alone keeps its syllables', () => {
-  const old = [[w(2), w(3, 4, [[2, 3.5]]), w(4, 5, [[1, 4.5]])]];
-  assert.deepEqual(carryTiming(['the river away'], old, ['the (river away']), [[w(2), w(3, 4), w(4, 5, [[1, 4.5]])]]);
+test('lyrics put right: a word written differently keeps its syllables where they start at the same letters, and is whole otherwise', () => {
+  const old = [[w(2), w(3, 4, [[2, 3.5]]), w(4, 5, [[1, 4.5]])]], to = (now: string) => carryTiming(['the river away'], old, [now])[0]![1];
+  assert.deepEqual(carryTiming(['the river away'], old, ['the (river away']), [[w(2), w(3, 4, [[3, 3.5]]), w(4, 5, [[1, 4.5]])]]);
+  assert.deepEqual(to('the rivver away'), w(3, 4, [[3, 3.5]])); // (from there on the same: ri-ver, riv-ver)
+  assert.deepEqual(to('the rivers away'), w(3, 4, [[2, 3.5]])); // (up to there the same)
+  assert.deepEqual(to('the (rivers away'), w(3, 4)); // (neither)
+});
+
+test('a word spelled differently keeps its time, in every line it comes in, and a line of nothing else too', () => {
+  const ls = ['Paper illegal, boats illegal', 'Illegal', 'illegal paper illegal', 'boats and paper'];
+  const ts = ls.map((l, i) => l.split(' ').map((_, j) => w(10 * i + j, 10 * i + j + 0.9, /illegal/i.test(l.split(' ')[j]) ? [[2, 10 * i + j + 0.3], [4, 10 * i + j + 0.6]] : undefined)));
+  const none = { t: null, end: null };
+  const want = ts.map((l) => l.map((x) => (x.syl ? { ...x, syl: [[1, x.syl[0][1]], [3, x.syl[1][1]]] } : x)));
+  assert.deepEqual(carryTiming(ls, ts, ls.map((l) => l.replace(/ll/g, 'l'))), want);
+  assert.deepEqual(carryTiming(ls, ts, [ls[0].replace(/ll/g, 'l'), ...ls.slice(1)]), [want[0], ...ts.slice(1)]);
+  // Another word, a short one, or another number isn't the same one spelled differently.
+  assert.deepEqual(carryTiming(['the paper boats 1990'], [[w(1), w(2), w(3), w(4)]], ['she paper ships 1991']), [[none, w(2), none, none]]);
+  // The same word further on comes before one only like it.
+  assert.deepEqual(carryTiming(['paper papers boats'], [[w(1), w(2), w(3)]], ['papers boats']), [[w(2), w(3)]]);
 });
 
 test('the person\'s own words tied to an upload: the same', async () => {
@@ -160,6 +176,6 @@ test('the person\'s own words tied to an upload: the same', async () => {
   assert.deepEqual(line(e, 'Paper boats on the (river').words![4].syl, [[3, 4.2]]);
   assert.equal((await e.checkLrclibLink(123456)).ok, true);
   assert.equal(e.linkLrclib(), true);
-  assert.deepEqual(line(e, 'Paper boats on the river').words!.map((x) => x.syl), [[[2, 2.4]], undefined, undefined, undefined, undefined]);
+  assert.deepEqual(line(e, 'Paper boats on the river').words!.map((x) => x.syl), [[[2, 2.4]], undefined, undefined, undefined, [[2, 4.2]]]);
   assert.deepEqual(line(e, 'drift away').words![1].syl, [[1, 6.9]]);
 });

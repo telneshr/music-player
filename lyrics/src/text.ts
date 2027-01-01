@@ -166,6 +166,13 @@ function spelledLike(x: string, y: string): boolean {
   return editDistance(x, y) <= (n >= 5 ? 2 : 1);
 }
 
+/** The same word with its spelling put right (one letter, or two of a long word, added, left out or changed).
+ *  Small letters and digits only; a number is never another number. */
+export function respelled(x: string, y: string): boolean {
+  const long = Math.max(x.length, y.length), most = long >= 8 ? 2 : long >= 4 ? 1 : 0;
+  return most > 0 && Math.abs(x.length - y.length) <= most && !/\d/.test(x + y) && editDistance(x, y) <= most;
+}
+
 function editDistance(x: string, y: string): number {
   let prev = Array.from({ length: y.length + 1 }, (_, j) => j);
   for (let i = 1; i <= x.length; i++) {

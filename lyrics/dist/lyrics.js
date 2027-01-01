@@ -449,6 +449,10 @@
     if (n < 3 || x[0] !== y[0] || Math.abs(x.length - y.length) > 2) return false;
     return editDistance(x, y) <= (n >= 5 ? 2 : 1);
   }
+  function respelled(x, y) {
+    const long = Math.max(x.length, y.length), most = long >= 8 ? 2 : long >= 4 ? 1 : 0;
+    return most > 0 && Math.abs(x.length - y.length) <= most && !/\d/.test(x + y) && editDistance(x, y) <= most;
+  }
   function editDistance(x, y) {
     let prev = Array.from({ length: y.length + 1 }, (_, j) => j);
     for (let i = 1; i <= x.length; i++) {
@@ -32746,7 +32750,15 @@ ${JSON.stringify(lines)}` }] }],
     return { t, end: t != null && e != null && e > t && (next == null || e <= next) ? e : null };
   });
   var wordKey2 = (w) => w.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  var timeFor = (w, was, now) => w.syl && was.trim() !== now.trim() ? { t: w.t, end: w.end } : { ...w };
+  var timeFor = (w, was, now) => {
+    const a = was.trim(), b = now.trim();
+    if (!w.syl || a === b) return { ...w };
+    const syl = w.syl.map(([at, t]) => {
+      const back = b.length - (a.length - at);
+      return [back > 0 && a.slice(at) === b.slice(back) ? back : at < b.length && a.slice(0, at) === b.slice(0, at) ? at : 0, t];
+    });
+    return syl.every(([at], k) => at > (k ? syl[k - 1][0] : 0)) ? { ...w, syl } : { t: w.t, end: w.end };
+  };
   var SUNG_PER_LETTER = 0.12;
   var REBROKEN_MAX = 4;
   var REBROKEN_LIKE = 0.7;
@@ -32756,11 +32768,12 @@ ${JSON.stringify(lines)}` }] }],
     const ow = olds.map((i) => wordsIn2(oldLines, i)), nw = news.map((i) => wordsIn2(newLines, i));
     const out = newLines.map(() => ({ timed: null, from: -1, to: -1 }));
     const common = (n, o) => {
+      const like = n.map((x) => o.map((y) => x.key === y.key ? 10 : respelled(x.key, y.key) ? 6 : 0));
       const L2 = Array.from({ length: n.length + 1 }, () => new Array(o.length + 1).fill(0)), pairs = [];
       for (let a = n.length - 1; a >= 0; a--) for (let b = o.length - 1; b >= 0; b--)
-        L2[a][b] = n[a].key === o[b].key ? L2[a + 1][b + 1] + 1 : Math.max(L2[a + 1][b], L2[a][b + 1]);
+        L2[a][b] = Math.max(L2[a + 1][b], L2[a][b + 1], like[a][b] ? L2[a + 1][b + 1] + like[a][b] : 0);
       for (let a = 0, b = 0; a < n.length && b < o.length; ) {
-        if (n[a].key === o[b].key) pairs.push([n[a++], o[b++]]);
+        if (like[a][b] && L2[a][b] === L2[a + 1][b + 1] + like[a][b]) pairs.push([n[a++], o[b++]]);
         else if (L2[a + 1][b] >= L2[a][b + 1]) a++;
         else b++;
       }
