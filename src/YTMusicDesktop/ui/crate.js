@@ -1021,7 +1021,7 @@ const Crate = typeof document === 'undefined' ? null : (() => {
     // The front sleeve's menu, when it's a pick: false when it's the song playing.
     frontMenu(x, y) {
       if (shown.mode !== 'pick') return false;
-      SongMenu.open(x, y, menuOf(shown.front));
+      SongMenu.open(x, y, withPlay(menuOf(shown.front), () => click(shown.front)));
       return true;
     },
     // The front sleeve pressed: true when it was a pick (nothing was playing), so there's no screen to open.

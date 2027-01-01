@@ -1962,6 +1962,9 @@ export class LyricsView {
   }
 
   private layoutTo(idx: number, staggered = false) {
+    // (Lyrics without times have no line being sung: they scroll by themselves, see tick. Laid out around a line, all but
+    // the first few were hidden for good, as soon as the song's length came after them, 2027-01-01.)
+    if (this.engine.model.kind !== 'synced') return;
     this.idx = idx;
     const focus = Math.max(0, idx), light = document.documentElement.classList.contains('light');
     this.nodes.forEach((n, i) => {

@@ -225,23 +225,31 @@ const entriesFor = (item, options) => {
   return own.length && less.length ? [...own, '-', ...less] : [...own, ...less];
 };
 
-// `entries`: makes the menu's entries when it's opened.
-function attachEntries(el, entries) {
+// A song's menu starts with Play, which does what a click on the song does (so a song in a list goes on with the list).
+// Only where there's something to play: the song playing has none, nor has an artist.
+const withPlay = (entries, play) => (entries.some((e) => e.label === 'Play next') && !entries.some((e) => /^Play( from here)?$/.test(e.label))
+  ? [{ label: 'Play', run: play }, ...entries] : entries);
+
+// `entries`: makes the menu's entries when it's opened. `play`: what Play does, if not the same as a click on `el`.
+function attachEntries(el, entries, play = () => el.click()) {
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    SongMenu.open(e.clientX, e.clientY, entries());
+    SongMenu.open(e.clientX, e.clientY, withPlay(entries(), play));
   });
 }
-function entriesButton(entries) {
+function entriesButton(entries, play) {
   const b = rowAction('More', MORE_ICON, () => {
     const r = b.getBoundingClientRect();
-    SongMenu.open(r.left, r.bottom + 4, entries());
+    SongMenu.open(r.left, r.bottom + 4, play ? withPlay(entries(), play) : entries());
   });
   return b;
 }
-const attachMenu = (el, item, options) => attachEntries(el, () => entriesFor(item, typeof options === 'function' ? options() : options));
-const menuButton = (item, options) => entriesButton(() => entriesFor(item, options));
+// (A song whose click opens its album is played by itself. `options.play`: where a click does something else again.)
+const playOf = (item, options, click) => (options && options.play) || (item.id && browseIdOf(item) ? () => playItem(item) : click);
+const attachMenu = (el, item, options) => attachEntries(el, () => entriesFor(item, typeof options === 'function' ? options() : options),
+  () => playOf(item, typeof options === 'function' ? options() : options, () => el.click())());
+const menuButton = (item, options, click) => entriesButton(() => entriesFor(item, options), playOf(item, options, click || (() => openItem(item))));
 
 // The song on screen, wherever it's shown.
 ['barNow', 'heroOpen'].forEach((id) => {

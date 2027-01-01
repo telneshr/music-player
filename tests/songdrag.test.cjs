@@ -182,6 +182,25 @@ test('a Spotify song\'s menu has what a YouTube Music song\'s has, and opening i
   same(p.entries({ ...SONG, id: TRACK }, [{ label: 'Remove' }]).map((e) => e.label || e), ['Play next', 'Add to queue', 'Add to playlist', '-', 'Go to artist', 'Go to album', '-', 'Remove']);
   assert.equal(p.looked, 0);
 });
+test('a song\'s menu starts with Play, which does what a click on it does; the song playing and albums are left as they are', () => {
+  const opened = [], played = [], p = { SongMenu: { open: (x, y, list) => opened.push(list) }, rowAction: (a, b, run) => ({ run, getBoundingClientRect: () => ({}) }), MORE_ICON: '',
+    browseIdOf: (i) => i.album || '', playItem: (i) => played.push('alone ' + i.id), openItem: (i) => played.push('opened ' + i.id),
+    entriesFor: (i, o) => (o && o.current ? [{ label: 'Start radio' }] : i.id ? [{ label: 'Play next' }, '-'] : [{ label: 'Open' }, { label: 'Play' }, { label: 'Play next' }]) };
+  vm.createContext(p);
+  vm.runInContext(cut(read('ui/songmenu.js'), '// A song\'s menu starts with Play', '// The song on screen, wherever') + '\n; this.attach = attachMenu; this.more = menuButton; this.withPlay = withPlay;', p);
+  const menu = (item, options) => { const el = { addEventListener: (_, f) => { el.f = f; }, click: () => played.push('clicked ' + item.id) }; p.attach(el, item, options); el.f({ preventDefault() {}, stopPropagation() {} }); return opened.pop(); };
+  const labels = (list) => list.map((e) => e.label || e);
+  same(labels(menu({ id: 'a' })), ['Play', 'Play next', '-']);
+  same(labels(menu({ id: 'a' }, { current: true })), ['Start radio']);
+  same(labels(menu({})), ['Open', 'Play', 'Play next']);
+  same(labels(p.withPlay([{ label: 'Play from here' }, { label: 'Play next' }], null)), ['Play from here', 'Play next']);
+  menu({ id: 'a' })[0].run();
+  menu({ id: 'b', album: 'MPRE1' })[0].run(); // (a click opens its album)
+  menu({ id: 'c' }, () => ({ play: () => played.push('own') }))[0].run();
+  p.more({ id: 'd' }, {}, () => played.push('row')).run();
+  opened.pop()[0].run();
+  same(played, ['clicked a', 'alone b', 'own', 'row']);
+});
 test('it goes in Spotify\'s queue by its own place there', async () => {
   const p = spotifyMenu();
   await p.pick({ ...SONG, track: TRACK }, 'Play next');

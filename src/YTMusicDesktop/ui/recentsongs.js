@@ -65,7 +65,7 @@ else window.RecentSongs = (() => {
     const entries = () => spotifySongEntries(x, [offEntry(x)]);
     attachEntries(b, entries);
     const actions = make('div', 'rowacts');
-    actions.append(rowAction('Add to playlist', ADD_ICON, () => addSpotifySongToPlaylist(x)), entriesButton(entries));
+    actions.append(rowAction('Add to playlist', ADD_ICON, () => addSpotifySongToPlaylist(x)), entriesButton(entries, () => b.click()));
     wrap.append(b, actions);
     return wrap;
   }

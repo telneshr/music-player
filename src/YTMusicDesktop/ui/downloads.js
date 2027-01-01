@@ -135,7 +135,7 @@ const Downloads = (() => {
     const time = s.ms ? fmt(s.ms / 1000) : '';
     const item = { id: s.id, title: s.title, subtitle: stateText(s) || s.artist, art: s.art, time, endpoint: { watchEndpoint: { videoId: s.id, playlistId: DOWNLOADED_SONGS } } };
     const wrap = make('div', 'queuerow');
-    wrap.append(songRow(item, () => { if (s.state === 'done') send('play', 0, JSON.stringify(item.endpoint)); else pressSong(item); }));
+    wrap.append(songRow(item, () => { if (s.state === 'done') send('play', 0, JSON.stringify(item.endpoint)); else pressSong(item); }, s.state === 'done' ? {} : { play: () => playItem(item) }));
     wrap.append(rowAction('Remove download', CLOSE_ICON, () => askRemoveSong(item)));
     return wrap;
   }

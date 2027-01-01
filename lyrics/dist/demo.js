@@ -38538,6 +38538,7 @@ ${JSON.stringify(lines)}` }] }],
       });
     }
     layoutTo(idx, staggered = false) {
+      if (this.engine.model.kind !== "synced") return;
       this.idx = idx;
       const focus = Math.max(0, idx), light = document.documentElement.classList.contains("light");
       this.nodes.forEach((n2, i) => {

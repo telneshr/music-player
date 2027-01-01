@@ -72,7 +72,8 @@ function load(data, { db = database(), testCopy = false, quota = Infinity, homeC
     window: { addEventListener() {} },
     make: element,
     emptyState: element,
-    songRow: (item, onClick) => { rows.push({ item, onClick }); return element(); },
+    songRow: (item, onClick) => { const row = element(); rows.push({ item, onClick, row }); return row; },
+    attachEntries: (row, entries) => { rows.find((r) => r.row === row).menu = entries; }, spotifySongEntries: (x) => x,
     setCover() {}, fetchArtistPics() {}, I18N: { lang: 'en' },
     playItem: (item) => played.push(['yt', item.id]),
     playSpotifyId: (x) => played.push(['sp', x.id]),
@@ -222,6 +223,8 @@ test('a Spotify row on the Stats page plays through Spotify and has no YouTube i
   const [spotify, youtube] = app.rows.filter((r) => r.item.title.startsWith('Only'));
   assert.equal(spotify.item.id, undefined);
   assert.equal(spotify.item.endpoint, undefined);
+  // (A Spotify song's menu is its own: made from its row's item, it could only go to the artist.)
+  assert.ok(spotify.menu().id.startsWith('sp:') && spotify.menu().title && !youtube.menu);
   spotify.onClick();
   youtube.onClick();
   assert.deepEqual(app.played, [['sp', SP(1, 'Only There')], ['yt', 'yt1']]);

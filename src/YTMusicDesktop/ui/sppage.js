@@ -197,7 +197,7 @@ else window.SpPage = (() => {
     const actions = make('div', 'rowacts');
     actions.append(rowAction('Add to playlist', ADD_ICON, () => addSpotifySongToPlaylist(song)));
     if (canRemove()) actions.append(rowAction('Remove from this playlist', REMOVE_ICON, remove));
-    actions.append(entriesButton(entries));
+    actions.append(entriesButton(entries, () => b.click()));
     wrap.append(b, actions);
     return wrap;
   }

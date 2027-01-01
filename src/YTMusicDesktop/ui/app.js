@@ -2303,7 +2303,7 @@ function trackRow(item, number, fallbackArt, options) {
     openAddDialog(item.id, item.title, by, Mixes.entryOfVideo(item.id, item.title, by, item));
   }));
   if (removable) actions.append(rowAction('Remove from this playlist', REMOVE_ICON, askRemove));
-  actions.append(menuButton(item, menuOptions));
+  actions.append(menuButton(item, menuOptions, () => row.click()));
   wrap.append(row, actions);
   return wrap;
 }

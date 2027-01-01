@@ -197,7 +197,7 @@ const Search = (() => {
       e.preventDefault();
       e.stopPropagation();
       setActive(rows.indexOf(o));
-      SongMenu.open(e.clientX, e.clientY, o.menu().map(leaving), () => { if (!pressing && document.activeElement !== box) closeDrop(); });
+      SongMenu.open(e.clientX, e.clientY, withPlay(o.menu(), o.run).map(leaving), () => { if (!pressing && document.activeElement !== box) closeDrop(); });
     });
     if (o.song) SongDrag.from(b, o.song, () => { pressing = false; doneWithBox(); });
     o.el = b;
@@ -417,7 +417,7 @@ const Search = (() => {
     const b = make('button', 'row');
     b.type = 'button';
     b.addEventListener('click', o.run);
-    if (o.menu) b.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); SongMenu.open(ev.clientX, ev.clientY, o.menu()); });
+    if (o.menu) b.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); SongMenu.open(ev.clientX, ev.clientY, withPlay(o.menu(), o.run)); });
     const pic = coverBox({ cover: o.cover, icon: o.icon }, 'thumb' + (o.round ? ' round' : ''), 140);
     const txt = make('span', 'txt'), sub = make('span', 't2');
     if (e.by) sub.append(e.by + ' · ');
@@ -520,7 +520,7 @@ const Search = (() => {
   function topCard(r, isArtist) {
     const top = r.top, isSong = !!top.id, el = make('section', 'topresult');
     el.setAttribute('aria-label', 'Top result');
-    attachMenu(el, top);
+    attachMenu(el, top, { play: () => playItem(top) });
     const img = make('img', 'topart' + (isArtist ? ' round' : ''));
     img.alt = '';
     setItemCover(img, top, 680);
