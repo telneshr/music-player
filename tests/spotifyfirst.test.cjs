@@ -52,3 +52,22 @@ test('one that never starts still goes to YouTube Music', async () => {
   const r = await play({ label: 'Play Sledeca' });
   assert.deepEqual([r.ok, r.why], [false, 'notStarted']);
 });
+
+// What a click asks Spotify for: [asked, sent].
+function clicked(item, { current = 'library', page = '' } = {}) {
+  const sent = [], context = {
+    sent, performance, current, detailItem: page ? { id: page, title: 'The album' } : null, browseIdOf: (x) => x.id, offline: false, MainList: { there: null }, SpotifyRest: { on: false }, SongRadio: { wanted: () => false },
+    stored: () => true, $: () => ({ checked: true }), dropStarting() {}, setTimeout: () => 0, lengthIn: () => 200, send: (type, n, text) => sent.push([type, JSON.parse(text).q]),
+  };
+  const asked = vm.runInNewContext(`let spotifyAsk = null, spotifyAskTurn = 0; const KINDS = /x^/, artistOfItem = (i) => i.subtitle, spotifyWords = (t, a) => [t + ' ' + a];
+    ${cut(app, 'const songOfAlbum =', 'const coreTitleWords')}\nspotifyFirst(item, { watchEndpoint: { videoId: 'v' } });`, Object.assign(context, { item: { title: 'Paper Boats', subtitle: 'Demo Band', ...item } }));
+  return [asked, sent];
+}
+test('a song of an album is asked for on Spotify, also when YouTube Music plays its video; a video anywhere else is not', () => {
+  const yes = [true, [['spotifyFind', 'Paper Boats Demo Band']]], no = [false, []], eq = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));
+  eq(clicked({}), yes);
+  eq(clicked({ isVideo: true }, { current: 'detail', page: 'MPREb_x' }), yes);
+  eq(clicked({ isVideo: true }, { current: 'detail', page: 'VLPLx' }), no);
+  eq(clicked({ isVideo: true }, { current: 'search', page: 'MPREb_x' }), no);
+  eq(clicked({ isVideo: true }), no);
+});

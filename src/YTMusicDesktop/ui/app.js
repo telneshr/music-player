@@ -1954,11 +1954,14 @@ let spotifyAsk = null, spotifyAskTurn = 0;
 const KINDS = /^(song|single|video|ep|album|playlist|episode)$/i;
 const artistOfItem = (item) => ((item.artists || []).length ? item.artists.map((a) => a.name).join(', ')
   : String(item.subtitle || '').split(/\s*[•·]\s*/).find((p) => p && !KINDS.test(p) && !/\d/.test(p)) || '');
+// An album's song that YouTube Music plays as its video (Svedok Saradnik on Diskretni heroji, 2027-01-02): the song is
+// meant, not the video, so Spotify is asked for it like for the album's others.
+const songOfAlbum = (item) => !!item.isVideo && current === 'detail' && !!detailItem && /^MPRE/.test(browseIdOf(detailItem));
 function spotifyFirst(item, e, always = false) {
   if (!(always || (stored('spotifyFirst', false) && !SpotifyRest.on)) || !$('spotifyOn').checked || offline) return false;
   const video = e.watchEndpoint && e.watchEndpoint.videoId;
   const artist = artistOfItem(item);
-  if (!video || !item.title || item.isVideo || !artist) return false;
+  if (!video || !item.title || (item.isVideo && !songOfAlbum(item)) || !artist) return false;
   // (The same song clicked again before the answer to the first click.)
   const tries = spotifyAsk && spotifyAsk.item.title === item.title ? spotifyAsk.tries + 1 : 1;
   dropStarting();
