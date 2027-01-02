@@ -1288,7 +1288,9 @@ function applyState(s) {
 
   const isVideo = !!s.art && s.source !== 'spotify' && !!safeArt(s.art) && isVideoStill(safeArt(s.art));
   const art = safeArt((isVideo && albumCoverOfVideo.get(s.id)) || s.art);
-  all('[data-songsfor]').forEach((b) => { b.hidden = !isVideo || !s.title; });
+  // (Not on a song of an album seen here, where YouTube Music plays its video: it's the song asked for, and looks like one.
+  // Svedok Saradnik, 2027-01-02.)
+  all('[data-songsfor]').forEach((b) => { b.hidden = !isVideo || !s.title || albumCoverOfVideo.has(s.id); });
   // Spotify's DJ (s.dj: 1 playing, 2 talking).
   const dj = s.source === 'spotify' && s.title ? Number(s.dj) || 0 : 0;
   document.body.classList.toggle('djon', !!dj);
