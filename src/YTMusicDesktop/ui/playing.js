@@ -85,7 +85,7 @@ const PlayingScreen = (() => {
   const fromSpotify = (t) => t.src === 'sp' || !!t.spotify; // (a mixed playlist's song, or one of Spotify's queue)
   function cover(img, art) {
     img.removeAttribute('src');
-    if (safeArt(art)) setCover(img, art, 544);
+    if (safeArt(art)) setCover(img, art, 544, videoOfStill(safeArt(art)));
     img.classList.toggle('noart', !safeArt(art));
   }
 

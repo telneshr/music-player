@@ -59,13 +59,17 @@ const nowCovers = new Map();
 let nowCoverTurn = 0, coverMoved = '', nowMotionKey = '';
 
 const isVideoStill = (url) => /(^|\.)ytimg\.com$/.test(new URL(url).hostname);
+// A video's still as Home shows it (setCover, above): the whole height with a strip over and under it. The one that comes
+// with the song playing is cut to the picture itself, so its cover zoomed in on a click (Jurim, 2027-01-02).
+const videoOfStill = (url) => (isVideoStill(url) && (new URL(url).pathname.match(/^\/vi(?:_webp)?\/([\w-]{11})\//) || [])[1]) || '';
+const wholeStill = (url) => { const id = videoOfStill(url); return id ? `https://i.ytimg.com/vi/${id}/sddefault.jpg` : url; };
 // (The Playing screen draws it at a little over half the window's height: 544 px do up to about 1200 px of window, and a
 // taller one gets a larger picture. In steps, so a window pulled larger doesn't fetch one each time.)
 const nowCoverSize = () => {
   const drawn = .58 * (globalThis.innerHeight || 0) * (globalThis.devicePixelRatio || 1);
   return drawn > 700 ? Math.min(1400, Math.ceil(drawn / 200) * 200) : NOW_COVER_SIZE;
 };
-const nowCoverUrl = (url, size = nowCoverSize()) => (isVideoStill(url) ? url : (size > NOW_COVER_SIZE ? largestOfSpotify(url) : url).replace(/=w\d+-h\d+/, `=w${size}-h${size}`).replace(/=s\d+/, `=s${size}`));
+const nowCoverUrl = (url, size = nowCoverSize()) => (isVideoStill(url) ? wholeStill(url) : (size > NOW_COVER_SIZE ? largestOfSpotify(url) : url).replace(/=w\d+-h\d+/, `=w${size}-h${size}`).replace(/=s\d+/, `=s${size}`));
 
 function fetchNowCover(url) {
   const known = nowCovers.get(url);
@@ -103,6 +107,12 @@ async function showNowCover(art, from) {
       // If the big one can't be had, what's showing stays.
       if (!await cover.loaded || turn !== nowCoverTurn) return;
     }
+  }
+  // (A few old videos have no such still: YouTube answers with a small gray one, 120 px wide. Theirs is the one that came.)
+  if (big !== art && isVideoStill(art)) {
+    const there = await cover.loaded && cover.img.naturalWidth > 120;
+    if (turn !== nowCoverTurn) return;
+    if (!there) { paint(art); return; }
   }
   paint(big);
 }

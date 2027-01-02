@@ -69,6 +69,25 @@ test('drawn larger, larger ones, to a limit', () => {
   assert.equal(c.nowCoverUrl(SP('1e02')), SP('b273'));
 });
 
+test('a video\'s picture is the same one on Home and while it plays, and the one that came where there is none', async () => {
+  const c = covers({ devicePixelRatio: 1, innerHeight: 1032 }), img = {};
+  const cut = 'https://i.ytimg.com/vi/AbCdEfGhIj0/hq720.jpg?sqp=-oay&rs=AMz', whole = 'https://i.ytimg.com/vi/AbCdEfGhIj0/sddefault.jpg';
+  c.setCover(img, cut, 480, 'AbCdEfGhIj0');
+  assert.equal(img.src, whole);
+  assert.equal(c.nowCoverUrl(cut), whole);
+  assert.equal(c.nowCoverUrl('https://i.ytimg.com/an/other.jpg'), 'https://i.ytimg.com/an/other.jpg');
+  const shown = async (loaded, naturalWidth) => {
+    const painted = [];
+    await require('node:vm').runInNewContext(from('const NOW_COVER_SIZE', 'const nowCovers') + from('const isVideoStill', 'function fetchNowCover') + from('async function showNowCover', '// (The window became much larger')
+      + '; showNowCover(art)', { URL, art: cut, innerHeight: 1032, nowCoverTurn: 0, coverMoved: '', all: () => [{ set src(x) { painted.push(x); } }], safeArt: (x) => x, queueNow: [], largestOfSpotify: (x) => x,
+      prepareNextCover() {}, CrateModel: { spotifyArt: () => false }, Motion: { cover: (imgs, set) => set() }, SavedCovers: { find: async () => '', sameCover: () => false }, fetchNowCover: () => ({ ready: false, img: { naturalWidth }, loaded: Promise.resolve(loaded) }) });
+    return painted;
+  };
+  assert.deepEqual(await shown(true, 640), [whole]);
+  assert.deepEqual(await shown(true, 120), [cut]); // (YouTube's small gray one)
+  assert.deepEqual(await shown(false, 0), [cut]);
+});
+
 test('the rules for large windows are only for those, and movement still comes last', () => {
   const css = read(path.join(ui, 'big.css')).replace(/\/\*[\s\S]*?\*\//g, ''), page = read(path.join(ui, 'index.html'));
   const outside = css.replace(/@media \(min-width: 2000px\)[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, '').trim();
