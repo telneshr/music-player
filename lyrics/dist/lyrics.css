@@ -354,6 +354,12 @@ html.big.hidecursor .credit { bottom: 18px; } /* the bar has gone: down into its
 .lmenu-danger { color: #ff9a9a; }
 .lmenu-danger:hover, .lmenu-danger:focus-visible { background: rgba(255, 92, 92, .12); }
 .lmenu-danger .lmenu-ic { opacity: 1; }
+/* A right-click's menu: entries that open a page end in a chevron; on a page, its name on top goes back. */
+.lmenu.lmenu-pages { max-width: min(340px, calc(100vw - 16px)); }
+.lmenu-chev { opacity: .5; }
+.lmenu-item > .lmenu-chev:last-child { margin-right: -4px; }
+.lmenu-back { color: rgba(255, 255, 255, .78); }
+.lmenu-back:hover, .lmenu-back:focus-visible { color: #fff; }
 .lmenu-sep { height: 1px; margin: 6px 10px; background: rgba(255, 255, 255, .08); }
 
 /* "Choose lyrics": a panel in one place (the lower right), its title on top, the list scrolling under it. */

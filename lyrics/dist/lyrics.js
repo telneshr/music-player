@@ -36496,16 +36496,21 @@ ${JSON.stringify(lines)}` }] }],
     [/^Show translation|^Use the translation/, '<path d="M3 6h10M8 4v2M11 6c-1 4-4 7-7.5 8M5.5 9c1.2 2.5 3 4 5.5 5M12.5 20l4-9 4 9M14 17h5"/>'],
     [/^Show the original/, '<path d="M4 6h16M4 12h16M4 18h10"/>'],
     [/^Translate again/, '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>'],
+    // (A right-click's two pages about the whole song, as the lyrics menu's two icons.)
+    [/^Song lyrics/, '<path d="M4 6h10M4 10h10M4 14h6"/><path d="M18 5v10.5"/><circle cx="16" cy="16" r="2.5"/>'],
+    [/^Song timing/, '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>'],
+    [/^Speaker/, '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0115 0"/>'],
+    [/^Adjust the timing/, '<path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="3"/><circle cx="8" cy="16" r="3"/>'],
     [/^Combine two|^Change the combined/, JOINED_ICON],
     [/^Shift the whole/, '<path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/>'],
     [/^Delete\b/, '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'],
-    [/music part/, '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'],
     [/^Explain/, '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'],
     [/^Choose more/, '<path d="M4 7l2 2 3-3M4 15l2 2 3-3M13 8h7M13 16h7"/>'],
     [/with AI|^Write the words/, '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 15.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>'],
     [/timed wrong/, '<circle cx="12" cy="13" r="8"/><path d="M12 9.5v4M12 16.5h.01M9 2h6"/>'],
     [/yourself/, '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>'],
     [/^Save/, '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'],
+    [/^Send to/, '<path d="M21 3.5L3 10.5l7.5 3L13.5 21z"/><path d="M21 3.5l-10.5 10"/>'],
     [/^Upload/, '<path d="M12 16V5M7 10l5-5 5 5M5 20h14"/>'],
     [/timing is right|^Done/, '<path d="M5 12.5l4.5 4.5L19 7.5"/>'],
     [/not checked/, '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>'],
@@ -36518,6 +36523,7 @@ ${JSON.stringify(lines)}` }] }],
     [/without timing/, '<path d="M4 6h16M4 12h16M4 18h10"/>'],
     [/^Cancel/, '<path d="M6 6l12 12M18 6L6 18"/>']
   ];
+  var groupsOf = (...groups) => groups.map((g) => g.filter((b) => !!b)).filter((g) => g.length);
   var tr = (s) => {
     try {
       const i = window.parent.I18N;
@@ -36531,6 +36537,11 @@ ${JSON.stringify(lines)}` }] }],
     if (cls) e.className = cls;
     if (text != null) e.textContent = text;
     return e;
+  };
+  var chevron = (path) => {
+    const s = el2("span", "lmenu-ic lmenu-chev");
+    s.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+    return s;
   };
   var LyricsView = class {
     root;
@@ -36584,6 +36595,10 @@ ${JSON.stringify(lines)}` }] }],
     menuLine = -1;
     menuBack = null;
     // gives the focus back to the button that opened it
+    // A right-click's menu (openPages): where it was clicked, the way back from one of its pages, and when it last turned to one.
+    menuAt = null;
+    menuUp = null;
+    menuTurned = -Infinity;
     picker;
     pickerCount;
     pickerGo;
@@ -36753,6 +36768,12 @@ ${JSON.stringify(lines)}` }] }],
       this.toastEl = el2("div", "toast");
       this.menu = el2("div", "lmenu");
       this.menu.addEventListener("keydown", (ev) => ev.stopPropagation());
+      this.menu.addEventListener("click", (ev) => {
+        if (ev.detail > 1 && performance.now() - this.menuTurned < 500) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+      }, true);
       this.menu.setAttribute("role", "menu");
       this.menu.hidden = true;
       this.picker = el2("div", "lpicker");
@@ -36959,6 +36980,7 @@ ${JSON.stringify(lines)}` }] }],
         if (engine.model.kind === "synced") this.layoutTo(this.idx);
         if (engine.timing) this.placeTimingPop();
         if (this.menu.classList.contains("srcmenu") || this.menu.classList.contains("joinmenu")) this.placeSourceMenu();
+        this.placePages();
       });
       if (document.fonts && document.fonts.ready) void document.fonts.ready.then(() => {
         this.geoKey++;
@@ -37557,11 +37579,11 @@ ${JSON.stringify(lines)}` }] }],
         b.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" aria-hidden="true">' + svg + "</svg>");
         return b;
       };
-      if (this.lyricsEntries(new DOMRect()).length) row.append(icon(
+      if (this.lyricsEntries(() => new DOMRect()).length) row.append(icon(
         "Lyrics",
         e.gathering ? "Lyrics (asking every source…)" : "Lyrics: add your own, have the AI write them, or search again",
         '<path d="M4 6h10M4 10h10M4 14h6"/><path d="M18 5v10.5"/><circle cx="16" cy="16" r="2.5"/>',
-        (near) => this.openSmallMenu(this.lyricsEntries(near), near)
+        (near) => this.openSmallMenu(this.lyricsEntries(() => near), near)
       ));
       if (this.timingEntries(() => new DOMRect()).length) row.append(icon(
         "Word timing",
@@ -37648,7 +37670,7 @@ ${JSON.stringify(lines)}` }] }],
             this.toast("Those lyrics couldn’t be kept: no lines in them.", 4e3);
             return;
           }
-          this.toast(this.onAiTime && e.aiCanTime() ? "Lyrics saved on this PC. Right-click a line to time the words with AI." : "Lyrics saved on this PC.", 5e3);
+          this.toast(this.onAiTime && e.aiCanTime() ? "Lyrics saved on this PC. To time the words with AI, right-click a line and choose “Song timing”." : "Lyrics saved on this PC.", 5e3);
         }
       });
     }
@@ -37837,30 +37859,33 @@ ${JSON.stringify(lines)}` }] }],
       box.focus({ preventScroll: true });
     }
     // What can be done with the timing of the lyrics shown (near: where a window that asks first opens).
-    // (item: the line right-clicked, where timing by hand starts.)
+    // In groups: the timing itself, keeping or sharing it, and deleting it. (item: the line right-clicked,
+    // where timing by hand starts.)
     timingEntries(near, item) {
       const e = this.engine, mine = !!e.model.mine, yours = e.yourWordsShown(), byAi = mine && e.ownTimingMade(e.key) === "ai";
       const again = mine || !!(yours && yours.timed), local = e.localSync();
-      return [
+      return groupsOf([
         local && !local.checked ? this.menuEntry("The timing is right", () => {
           e.checkLocalSync(true);
           this.toast("Timing checked: telnes-sync", 2500);
         }) : null,
+        local && local.checked ? this.menuEntry("Mark the timing as not checked", () => e.checkLocalSync(false)) : null,
         this.onAiTime && e.aiCanTime() ? this.menuEntry(again ? "Time the words with AI again" : "Time the words with AI", () => this.aiTime()) : null,
         e.canTimeWords() ? this.menuEntry(mine ? "Time the words again yourself" : "Time the words yourself", () => this.startTiming(item)) : null,
-        mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
         e.canShift() ? this.menuEntry("Shift the whole timing…", () => this.openShift(near())) : null,
+        this.onReview && e.shownSource() ? this.menuEntry(e.review() ? "Your check…" : "Check these lyrics…", () => this.onReview()) : null
+      ], [
+        mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
         this.onUpload && e.uploadDraft() ? this.menuEntry("Upload to LRCLIB…", () => this.openUpload(near())) : null,
         this.onTelnesDe && e.telnesDeDraft() ? this.menuEntry("Send to telnes.de", () => {
           const d = e.telnesDeDraft();
           if (d && this.onTelnesDe) this.onTelnesDe(d);
         }) : null,
+        this.onLinkLrclib && e.canLinkLrclib() ? this.menuEntry("Link to an LRCLIB entry…", () => this.onLinkLrclib()) : null
+      ], [
         mine ? this.menuEntry(byAi ? "Delete the AI’s timing" : "Delete your timing", () => this.deleteTiming(byAi, () => e.deleteOwnTiming())) : null,
-        this.onLinkLrclib && e.canLinkLrclib() ? this.menuEntry("Link to an LRCLIB entry…", () => this.onLinkLrclib()) : null,
-        yours && yours.timed ? this.menuEntry("Delete the AI’s timing", () => this.deleteTiming(true, () => e.deleteYourTiming())) : null,
-        local && local.checked ? this.menuEntry("Mark the timing as not checked", () => e.checkLocalSync(false)) : null,
-        this.onReview && e.shownSource() ? this.menuEntry(e.review() ? "Your check…" : "Check these lyrics…", () => this.onReview()) : null
-      ].filter((b) => !!b);
+        yours && yours.timed ? this.menuEntry("Delete the AI’s timing", () => this.deleteTiming(true, () => e.deleteYourTiming())) : null
+      ]);
     }
     // Who sings these lines: a speaker the lyrics name (or set before), someone else, no one in particular
     // (the middle), or as the lyrics say. Kept for this song; the first speaker goes on the left, the others
@@ -37915,7 +37940,11 @@ ${JSON.stringify(lines)}` }] }],
           const on = e.musicPartSet(musicAt);
           const b = this.button("lmenu-item lmenu-choice", "", () => {
             this.closeMenu();
-            if (e.setMusicPart(musicAt, !on)) this.toast(on ? "The music part is gone." : "A music part is added.", 2500);
+            const gaps = () => e.model.items.filter((it) => it.gap).length, before = gaps();
+            if (!e.setMusicPart(musicAt, !on)) return;
+            if (on) this.toast("The music part is gone.", 2500);
+            else if (gaps() > before) this.toast("A music part is added.", 2500);
+            else this.toast("Kept for this song, but there isn’t room for a music part there (or one is already shown).", 4e3);
           });
           b.setAttribute("role", "menuitemcheckbox");
           b.setAttribute("aria-checked", String(on));
@@ -37945,26 +37974,27 @@ ${JSON.stringify(lines)}` }] }],
       const focus = this.menu.querySelector('[aria-checked="true"]') || this.menu.querySelector("button");
       focus.focus({ preventScroll: true });
     }
-    /** The word timing menu, by a place on the page (also opened from the t-sync label by the cover). */
-    // What a song with no lyrics offers, for the lyrics shown: the person's own, the AI writing them, and
-    // asking every source again (forgetting what was saved: for lyrics added or fixed since).
+    // What can be done with the song's lyrics: the person's own, two sources together, the AI writing them, and
+    // asking every source again (forgetting what was saved: for lyrics added or fixed since). Deleting comes last.
     lyricsEntries(near) {
-      const e = this.engine, yours = e.yourWordsText();
-      const written = !!(e.model.kind !== "none" && e.aiWriteRequest() && !e.showsSourceLyrics());
-      return [
-        e.canGiveWords() ? this.menuEntry(yours ? "Change your lyrics…" : e.showsSourceLyrics() ? "Add the lyrics yourself…" : "Correct the lyrics…", () => this.openYourWords(near)) : null,
-        e.canGiveWords() && yours ? this.menuEntry("Delete your lyrics", () => e.deleteYourWords()) : null,
+      const e = this.engine, yours = e.yourWordsText(), source = e.showsSourceLyrics();
+      const written = !!(e.model.kind !== "none" && e.aiWriteRequest() && !source);
+      return groupsOf([
+        e.canGiveWords() ? this.menuEntry(yours ? "Change your lyrics…" : source ? "Correct the lyrics…" : written ? "Use your own lyrics instead…" : "Add the lyrics yourself…", () => this.openYourWords(near())) : null,
         e.canJoin() ? this.menuEntry(e.joinedKept() ? "Change the combined lyrics…" : "Combine two sources…", () => this.openJoin()) : null,
-        e.joinedKept() ? this.menuEntry("Delete the combined lyrics", () => {
-          e.deleteJoined();
-          this.toast("The combined lyrics are deleted.", 2500);
-        }) : null,
-        this.onAiWrite && e.aiWriteRequest(true) ? this.menuEntry(written ? "Write the words again with AI…" : "Write the words with AI…", () => written ? this.openAiHint(near) : this.openAiWrite(near)) : null,
+        this.onAiWrite && e.aiWriteRequest(true) ? this.menuEntry(written ? "Write the words again with AI…" : "Write the words with AI…", () => written ? this.openAiHint(near()) : this.openAiWrite(near())) : null,
         e.canSearchAgain() ? this.menuEntry("Search again on every source", () => {
           e.searchAgain();
           this.reopenFor = e.key;
         }) : null
-      ].filter((b) => !!b);
+      ], [
+        e.canGiveWords() && yours ? this.menuEntry("Delete your lyrics", () => e.deleteYourWords()) : null,
+        e.joinedKept() ? this.menuEntry("Delete the combined lyrics", () => {
+          e.deleteJoined();
+          this.toast("The combined lyrics are deleted.", 2500);
+        }) : null,
+        this.onAiWrite && written ? this.menuEntry("Delete the AI’s words", () => e.deleteAiWritten()) : null
+      ]);
     }
     // Combining two sources' lyrics (see joinmenu.ts), in the lyrics menu's place.
     openJoin() {
@@ -37976,15 +38006,16 @@ ${JSON.stringify(lines)}` }] }],
       }
       this.placeSourceMenu();
     }
+    /** The word timing menu, by a place on the page. */
     openTimingMenu(near) {
       this.openSmallMenu(this.timingEntries(() => near), near);
     }
     // A short menu just above a button (by its right edge), with Cancel.
-    openSmallMenu(entries, near) {
-      if (!entries.length) return;
+    openSmallMenu(groups, near) {
+      if (!groups.length) return;
       this.closeMenu();
-      this.menu.replaceChildren(...entries, this.sep(), this.menuEntry("Cancel", () => {
-      }));
+      this.menu.replaceChildren(...this.apart([...groups, [this.menuEntry("Cancel", () => {
+      })]]));
       this.menu.hidden = false;
       const r = this.menu.getBoundingClientRect();
       this.menu.style.left = Math.max(8, Math.min(near.right - r.width, innerWidth - r.width - 8)) + "px";
@@ -38672,52 +38703,75 @@ ${JSON.stringify(lines)}` }] }],
       this.startFree(false);
       this.nodes[i].classList.add("picked");
       const e = this.engine;
-      const groups = [
-        [
-          this.menuEntry("Explain line", () => this.explainLines([i])),
-          this.menuEntry("Choose more lines", () => this.startChoosing(i)),
-          e.model.kind === "synced" ? this.menuEntry("Speaker…", () => this.openSpeakerMenu([i], this.nodes[i].getBoundingClientRect())) : null,
-          this.musicEntry(i)
-        ],
-        [
-          this.onAiTime && e.canMarkWrong() ? this.menuEntry("Mark as timed wrong…", () => this.startMarking([i])) : null,
-          e.lineTiming(i) ? this.menuEntry("Adjust the timing…", () => this.startAdjust(i)) : null,
-          ...this.timingEntries(() => this.nodes[i].getBoundingClientRect(), i)
-        ],
-        [
-          this.onAiWrite && e.aiWriteRequest() ? this.menuEntry("Write the words again with AI…", () => this.openAiHint(this.nodes[i].getBoundingClientRect())) : null,
-          this.onAiWrite && e.aiWriteRequest() ? this.menuEntry("Delete the AI’s words", () => e.deleteAiWritten()) : null,
-          e.canGiveWords() ? this.menuEntry(e.yourWordsText() ? "Change your lyrics…" : e.showsSourceLyrics() ? "Correct the lyrics…" : "Use your own lyrics instead…", () => this.openYourWords(this.nodes[i].getBoundingClientRect())) : null,
-          e.canGiveWords() && e.yourWordsText() ? this.menuEntry("Delete your lyrics", () => e.deleteYourWords()) : null
-        ],
-        [this.menuEntry("Cancel", () => {
-        })]
-      ];
-      const kept = groups.map((g) => g.filter((b) => !!b)).filter((g) => g.length);
-      this.menu.replaceChildren(...kept.flatMap((g, n) => n ? [this.sep(), ...g] : g));
-      this.menu.hidden = false;
-      const r = this.menu.getBoundingClientRect();
-      this.menu.style.left = Math.max(8, Math.min(ev.clientX, innerWidth - r.width - 8)) + "px";
-      this.menu.style.top = Math.max(8, Math.min(ev.clientY, innerHeight - r.height - 8)) + "px";
-      this.menu.firstElementChild.focus({ preventScroll: true });
+      const near = () => this.nodes[i].getBoundingClientRect();
+      this.openPages(groupsOf([
+        this.menuEntry("Explain line", () => this.explainLines([i])),
+        this.menuEntry("Choose more lines", () => this.startChoosing(i)),
+        e.model.kind === "synced" ? this.menuEntry("Speaker or music part…", () => this.openSpeakerMenu([i], near())) : null,
+        e.lineTiming(i) ? this.menuEntry("Adjust the timing…", () => this.startAdjust(i)) : null,
+        this.onAiTime && e.canMarkWrong() ? this.menuEntry("Mark as timed wrong…", () => this.startMarking([i])) : null
+      ]), this.songPages(near, i), { x: ev.clientX, y: ev.clientY });
     }
-    // Right-click where there's no line: what the song itself offers (its lyrics and its timing, such as
-    // sending it to telnes.de), none of the entries that need a line.
+    // Right-click where there's no line: what the song itself offers, on the same two pages as a line's menu
+    // (with only one of them, as on a song with no lyrics, its entries at once).
     onSongMenu(ev) {
       ev.preventDefault();
       if (this.choosing || !this.engine.key) return;
-      const near = new DOMRect(ev.clientX, ev.clientY, 0, 0);
-      const lyrics = this.lyricsEntries(near), timing = this.timingEntries(() => near);
-      if (!lyrics.length && !timing.length) return;
+      const near = new DOMRect(ev.clientX, ev.clientY, 0, 0), pages = this.songPages(() => near), at = { x: ev.clientX, y: ev.clientY };
+      if (!pages.length) return;
       this.closeMenu();
-      const groups = [lyrics, timing].filter((g) => g.length);
-      this.menu.replaceChildren(...groups.flatMap((g, n) => n ? [this.sep(), ...g] : g), this.sep(), this.menuEntry("Cancel", () => {
-      }));
+      if (pages.length === 1) this.openPages(pages[0].groups, [], at);
+      else this.openPages([], pages, at);
+    }
+    songPages(near, item) {
+      return [{ label: "Song lyrics", groups: this.lyricsEntries(near) }, { label: "Song timing", groups: this.timingEntries(near, item) }].filter((p) => p.groups.length);
+    }
+    // A right-click's menu: its own entries, then the pages, each opening in the menu's place with the way back on
+    // top. (Not beside it: the lyrics are often a narrow panel, with no room there.)
+    openPages(own, pages, at) {
+      const turn = (rows, up, focus) => {
+        this.menuUp = up;
+        this.menu.replaceChildren(...rows);
+        this.menu.scrollTop = 0;
+        this.placePages();
+        focus.focus();
+      };
+      const doors = pages.map((p) => {
+        const door = this.entry(p.label, () => {
+          this.menuTurned = performance.now();
+          this.menu.style.minWidth = this.menu.offsetWidth + "px";
+          const back = this.entry(p.label, home);
+          back.classList.add("lmenu-back");
+          back.title = "Back";
+          back.replaceChildren(chevron("M14.5 6l-6 6 6 6"), el2("span", "lmenu-text", p.label));
+          turn([back, this.sep(), ...this.apart(p.groups)], home, p.groups[0][0]);
+        });
+        const home = () => {
+          this.menuTurned = performance.now();
+          turn(first, null, door);
+        };
+        door.setAttribute("aria-haspopup", "menu");
+        door.append(chevron("M9.5 6l6 6-6 6"));
+        return door;
+      });
+      const first = this.apart(groupsOf(...own, doors));
+      this.menu.classList.add("lmenu-pages");
+      this.menuAt = at;
       this.menu.hidden = false;
-      const r = this.menu.getBoundingClientRect();
-      this.menu.style.left = Math.max(8, Math.min(ev.clientX, innerWidth - r.width - 8)) + "px";
-      this.menu.style.top = Math.max(8, Math.min(ev.clientY, innerHeight - r.height - 8)) + "px";
-      this.menu.firstElementChild.focus({ preventScroll: true });
+      turn(first, null, first[0]);
+    }
+    // By where it was clicked, all of it inside the window; once more when its words are in the app's language
+    // (i18n.js changes them right after they're put in, before anything is drawn).
+    placePages() {
+      const put = () => {
+        if (!this.menuAt || this.menu.hidden) return;
+        this.menu.style.left = "8px";
+        const { offsetWidth: w, offsetHeight: h } = this.menu;
+        this.menu.style.left = Math.max(8, Math.min(this.menuAt.x, innerWidth - w - 8)) + "px";
+        this.menu.style.top = Math.max(8, Math.min(this.menuAt.y, innerHeight - h - 8)) + "px";
+      };
+      put();
+      queueMicrotask(put);
     }
     // Asks first, in the same small menu, above the flag. A timing fitted here from another version
     // isn't LRCLIB's mistake, so that's offered without its timing instead of reported.
@@ -38744,27 +38798,15 @@ ${JSON.stringify(lines)}` }] }],
       const above = b.top - r.height - 8;
       this.menu.style.top = (above >= 8 ? above : Math.max(8, Math.min(b.bottom + 8, innerHeight - r.height - 8))) + "px";
     }
-    /** "Add a music part after this line" (or, on the last line, at the end of the song), or "Remove" it. */
-    musicEntry(i) {
-      const e = this.engine, items = e.model.items;
-      if (e.model.kind !== "synced" || !items[i] || items[i].gap) return null;
-      const last = items.reduce((a, it, k) => !it.gap && it.text ? k : a, -1);
-      const at = i === last ? "end" : i;
-      const on = e.musicPartSet(at), where = at === "end" ? "at the end of the song" : "after this line";
-      const gaps = () => e.model.items.filter((it) => it.gap).length;
-      return this.menuEntry((on ? "Remove the music part " : "Add a music part ") + where, () => {
-        const before = gaps();
-        if (!e.setMusicPart(at, !on)) return;
-        if (on) this.toast("The music part is gone.", 2500);
-        else if (gaps() > before) this.toast("A music part is added.", 2500);
-        else this.toast("Kept for this song, but there isn’t room for a music part there (or one is already shown).", 4e3);
-      });
-    }
+    // An entry that closes the menu and does something.
     menuEntry(label, run) {
-      const b = this.button("lmenu-item", "", () => {
+      return this.entry(label, () => {
         this.closeMenu();
         run();
       });
+    }
+    entry(label, run) {
+      const b = this.button("lmenu-item", "", run);
       b.setAttribute("role", "menuitem");
       const icon = MENU_ICONS.find(([re]) => re.test(label));
       if (icon) {
@@ -38781,14 +38823,19 @@ ${JSON.stringify(lines)}` }] }],
       s.setAttribute("role", "separator");
       return s;
     }
+    // The groups of a menu, a line between.
+    apart(groups) {
+      return groups.flatMap((g, n) => n ? [this.sep(), ...g] : g);
+    }
     closeMenu() {
-      this.menu.classList.remove("lmenu-panel", "again", "srcmenu", "trmenu", "joinmenu");
-      this.menuBack = null;
+      this.menu.classList.remove("lmenu-panel", "again", "srcmenu", "trmenu", "joinmenu", "lmenu-pages");
+      this.menuBack = this.menuUp = this.menuAt = null;
+      this.menuTurned = -Infinity;
       if (this.shifting) {
         this.shifting.stop();
         this.shifting = null;
       }
-      this.menu.style.right = this.menu.style.bottom = this.menu.style.maxHeight = "";
+      this.menu.style.right = this.menu.style.bottom = this.menu.style.maxHeight = this.menu.style.minWidth = "";
       const logo = this.credit.querySelector(".srclogo");
       if (logo) {
         logo.classList.remove("open");
@@ -38904,6 +38951,17 @@ ${JSON.stringify(lines)}` }] }],
       }
       if (!this.menu.hidden) {
         if (!(ev.target instanceof Node && this.menu.contains(ev.target))) ev.stopImmediatePropagation();
+        if (this.menuUp && (ev.key === "Escape" || ev.key === "ArrowLeft")) {
+          stop();
+          this.menuUp();
+          return;
+        }
+        if (ev.key === "ArrowRight" && this.menu.classList.contains("lmenu-pages")) {
+          stop();
+          const at = document.activeElement;
+          if (at && this.menu.contains(at) && at.getAttribute("aria-haspopup")) at.click();
+          return;
+        }
         if (ev.key === "Escape") {
           stop();
           const back = this.menuBack;

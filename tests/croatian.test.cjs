@@ -81,3 +81,14 @@ test('combining two sources\' lyrics has its Croatian, in the panel, the menus a
   assert.equal(tr('Lyrics from AMLL TTML DB up to 0:34 · timed by lyric-maker · then from Unison · submitted by Ana · your pick (other lyrics, search again)'),
     'Tekst iz AMLL TTML DB do 0:34 · sinkronizirao korisnik lyric-maker · zatim iz Unison · dodao korisnik Ana · tvoj odabir (drugi tekstovi, ponovno traženje)');
 });
+test('every entry of the menus on the lyrics has its Croatian, and messages name them as the menus do', () => {
+  const view = fs.readFileSync(path.join(__dirname, '../lyrics/src/view.ts'), 'utf8');
+  const said = new Set([...view.matchAll(/(?:menuEntry\(|\{ label: )([^\n]*?), (?:\(\) =>|groups:)/g)].flatMap((m) => [...m[1].matchAll(/'([A-Z][^']+)'/g)].map((x) => x[1])));
+  for (const s of ['Explain line', 'Song lyrics', 'Song timing', 'Speaker or music part…', 'Use your own lyrics instead…', 'Delete the AI’s timing']) assert.ok(said.has(s), s);
+  assert.ok(said.size >= 30, String(said.size));
+  for (const s of [...said, 'Back']) assert.notEqual(tr(s), s, s);
+  const names = (s, ...entries) => { assert.ok((read('app.js') + view).includes(s.slice(-40)), s); assert.notEqual(tr(s), s, s); for (const x of entries) assert.ok(tr(s).includes(tr(x)), tr(s)); };
+  names('Lyrics saved on this PC. To time the words with AI, right-click a line and choose “Song timing”.', 'Song timing');
+  names('The AI wrote down the words of Road. They show now. They may be wrong: to write them again with a hint, right-click a line and choose “Song lyrics”.', 'Song lyrics');
+  names('Words timed by AI for Road. They show now. The line you marked stayed: the AI heard it where it was. To move words yourself, right-click a line and choose “Adjust the timing…”.', 'Adjust the timing…');
+});

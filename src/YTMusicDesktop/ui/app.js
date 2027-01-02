@@ -659,7 +659,7 @@ function onAiMessage(m) {
   if (m.type === 'aiWritten') {
     const kept = api && Array.isArray(m.lines) && api.engine.saveAiWritten(m.key, m.lines, m.hint || '', m.language || '');
     if (kept) api.view.toast('The AI wrote down the words of ' + aiSong(m.key) + '. ' + (now ? 'They show now. ' : 'They show the next time it plays. ')
-      + 'They may be wrong: right-click a line to write them again with a hint.', 7000);
+      + 'They may be wrong: to write them again with a hint, right-click a line and choose “Song lyrics”.', 7000);
     return;
   }
   // (The automatic timing works quietly, but says when it can't work at all.)
