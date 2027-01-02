@@ -37869,11 +37869,12 @@ ${JSON.stringify(lines)}` }] }],
           e.checkLocalSync(true);
           this.toast("Timing checked: telnes-sync", 2500);
         }) : null,
-        local && local.checked ? this.menuEntry("Mark the timing as not checked", () => e.checkLocalSync(false)) : null,
         this.onAiTime && e.aiCanTime() ? this.menuEntry(again ? "Time the words with AI again" : "Time the words with AI", () => this.aiTime()) : null,
         e.canTimeWords() ? this.menuEntry(mine ? "Time the words again yourself" : "Time the words yourself", () => this.startTiming(item)) : null,
         e.canShift() ? this.menuEntry("Shift the whole timing…", () => this.openShift(near())) : null,
-        this.onReview && e.shownSource() ? this.menuEntry(e.review() ? "Your check…" : "Check these lyrics…", () => this.onReview()) : null
+        this.onReview && e.shownSource() ? this.menuEntry(e.review() ? "Your check…" : "Check these lyrics…", () => this.onReview()) : null,
+        // (Last, never where the keyboard starts: it takes back what the person said.)
+        local && local.checked ? this.menuEntry("Mark the timing as not checked", () => e.checkLocalSync(false)) : null
       ], [
         mine && this.onSaveTiming ? this.menuEntry("Save timing file…", () => this.exportTiming()) : null,
         this.onUpload && e.uploadDraft() ? this.menuEntry("Upload to LRCLIB…", () => this.openUpload(near())) : null,
@@ -38951,6 +38952,10 @@ ${JSON.stringify(lines)}` }] }],
       }
       if (!this.menu.hidden) {
         if (!(ev.target instanceof Node && this.menu.contains(ev.target))) ev.stopImmediatePropagation();
+        if (ev.key === "Enter" && ev.repeat && this.menu.classList.contains("lmenu-pages")) {
+          stop();
+          return;
+        }
         if (this.menuUp && (ev.key === "Escape" || ev.key === "ArrowLeft")) {
           stop();
           this.menuUp();

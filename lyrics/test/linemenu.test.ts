@@ -105,7 +105,8 @@ function viewOf(e: LyricsEngine, host = HOST) {
     v, called, rows, press,
     line: (x = 100, y = 100) => v.onLineMenu(ev(x, y)),
     song: (x = 100, y = 100) => v.onSongMenu(ev(x, y)),
-    key: (key: string) => v.onKey({ key, target: focused, preventDefault() {}, stopImmediatePropagation() {} }),
+    // (Says whether the key was kept from doing what a button does with it.)
+    key: (key: string, repeat = false) => { let kept = false; v.onKey({ key, repeat, target: focused, preventDefault() { kept = true; }, stopImmediatePropagation() {} }); return kept; },
     // Every page: the first, and each one opened from it.
     pages: () => {
       const out: Record<string, string[]> = { first: rows() };
@@ -178,6 +179,14 @@ test('an entry on a page closes the menu and does its work', async () => {
   assert.deepEqual(e.localSync(), { checked: true });
   m.line(); m.press('Song timing'); m.press('Time the words with AI again');
   assert.deepEqual(m.called, ['onAiTime']);
+});
+test('a timing said to be right isn\'t taken back by a key too many', async () => {
+  const m = viewOf(await CASES['LRCLIB, timed by the AI and checked']());
+  m.line(); m.key('ArrowUp'); m.key('ArrowRight');
+  assert.equal(focused!.textContent, 'Time the words with AI again');
+  assert.equal(m.rows().indexOf('Mark the timing as not checked'), m.rows().indexOf('Check these lyrics…') + 1); // (the last of its group)
+  assert.equal(m.key('Enter', true), true); // (held down since the first page)
+  assert.equal(m.key('Enter'), false);
 });
 test('the line stays marked while a page is open, and no longer once the menu is closed', async () => {
   const m = viewOf(await CASES.LRCLIB()), marked = () => m.v.nodes.filter((n: Fake) => n.classList.contains('picked')).length;

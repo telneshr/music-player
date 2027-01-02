@@ -1332,11 +1332,12 @@ export class LyricsView {
     const again = mine || !!(yours && yours.timed), local = e.localSync();
     return groupsOf([
       local && !local.checked ? this.menuEntry('The timing is right', () => { e.checkLocalSync(true); this.toast('Timing checked: telnes-sync', 2500); }) : null,
-      local && local.checked ? this.menuEntry('Mark the timing as not checked', () => e.checkLocalSync(false)) : null,
       this.onAiTime && e.aiCanTime() ? this.menuEntry(again ? 'Time the words with AI again' : 'Time the words with AI', () => this.aiTime()) : null,
       e.canTimeWords() ? this.menuEntry(mine ? 'Time the words again yourself' : 'Time the words yourself', () => this.startTiming(item)) : null,
       e.canShift() ? this.menuEntry('Shift the whole timing…', () => this.openShift(near())) : null,
       this.onReview && e.shownSource() ? this.menuEntry(e.review() ? 'Your check…' : 'Check these lyrics…', () => this.onReview!()) : null,
+      // (Last, never where the keyboard starts: it takes back what the person said.)
+      local && local.checked ? this.menuEntry('Mark the timing as not checked', () => e.checkLocalSync(false)) : null,
     ], [
       mine && this.onSaveTiming ? this.menuEntry('Save timing file…', () => this.exportTiming()) : null,
       this.onUpload && e.uploadDraft() ? this.menuEntry('Upload to LRCLIB…', () => this.openUpload(near())) : null,
@@ -2348,6 +2349,8 @@ export class LyricsView {
     if (!this.menu.hidden) {
       // (Keys for the menu's own boxes reach them; it keeps them to itself.)
       if (!(ev.target instanceof Node && this.menu.contains(ev.target))) ev.stopImmediatePropagation();
+      // (Enter held down on a right-click's menu: once, not also what has the keyboard on the page it opened.)
+      if (ev.key === 'Enter' && ev.repeat && this.menu.classList.contains('lmenu-pages')) { stop(); return; }
       // (On a page of a right-click's menu, Esc and Left go back to its first page; Right opens a page.)
       if (this.menuUp && (ev.key === 'Escape' || ev.key === 'ArrowLeft')) { stop(); this.menuUp(); return; }
       if (ev.key === 'ArrowRight' && this.menu.classList.contains('lmenu-pages')) { stop(); const at = document.activeElement as HTMLElement | null; if (at && this.menu.contains(at) && at.getAttribute('aria-haspopup')) at.click(); return; }
