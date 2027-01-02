@@ -514,6 +514,7 @@
     'Listening to the song: play it from start to end, and its words follow once it ends.': 'Slušanje pjesme: odsviraj je od početka do kraja, a riječi slijede kad završi.',
     'Listening again to just the lines you marked: the song moves to them. Their words follow once they’ve played.': 'Ponovno slušanje samo označenih redaka: pjesma se premotava do njih. Njihove riječi slijede kad se odsviraju.',
     'The AI is on it, with what it heard of the song before: its words follow in a moment.': 'AI radi na tome, s onim što je prije čuo iz pjesme: riječi slijede za trenutak.',
+    'Only part of the song was heard, so its lyrics stay as they were. Ask again and let it play from start to end.': 'Čuo se samo dio pjesme, pa njezin tekst ostaje kakav je bio. Zatraži ponovno i pusti je od početka do kraja.',
     'Only part of the song was heard. Its words are timed there, and the rest next time it plays.': 'Čuo se samo dio pjesme. Riječi su usklađene tamo, a ostatak sljedeći put kad pjesma svira.',
     'Not all of the song was heard. Play it from its start to its end, and ask again.': 'Nije se čula cijela pjesma. Odsviraj je od početka do kraja i pitaj ponovno.',
     'The AI heard no words in this song.': 'AI nije čuo riječi u ovoj pjesmi.',
@@ -692,7 +693,8 @@
     .replace(/ The line you marked stayed: the AI heard it where it was\./, ' Označeni redak je ostao: AI ga je čuo gdje je bio.')
     .replace(/ The lines you marked stayed: the AI heard them where they were\./, ' Označeni retci su ostali: AI ih je čuo gdje su bili.')
     .replace(/ To move words yourself, right-click a line and choose “Adjust the timing…”\./, ' Da riječi pomakneš ručno, desnom tipkom klikni redak i odaberi „Prilagodi vrijeme…“.');
-  const WHEN = { 'They show now.': 'Prikazuju se odmah.', 'They show the next time it plays.': 'Prikazat će se sljedeći put kad pjesma svira.' };
+  const WHEN = { 'They show now.': 'Prikazuju se odmah.', 'They show the next time it plays.': 'Prikazat će se sljedeći put kad pjesma svira.',
+    'You picked other lyrics meanwhile, so those stay: yours are among the lyrics to choose from.': 'U međuvremenu je odabran drugi tekst, pa on ostaje: tvoj je među tekstovima za odabir.' };
   const KEY_BASE = { 'telnes-sync': 'telnes-sync', 'telnes-sync test': 'telnes-sync test', 'Checked': 'Provjereno', 'Not checked yet': 'Još nije provjereno' };
   const KEY_TAIL = { '. Open the check': '. Otvori provjeru', '. Open your check': '. Otvori svoju provjeru', '. Check these lyrics': '. Provjeri ove tekstove' };
 
@@ -790,7 +792,7 @@
       'AI je ponovno uskladio ' + song(s, 'pjesmu') + ', ali se usklađivanje nije moglo zadržati: tekst prikazan za nju promijenio se u međuvremenu. Pokušaj ponovno dok pjesma svira.'],
     [/^The AI timed (.+) again and heard it the same way, so nothing changed\. To have lines timed differently, right-click them and choose “Mark as timed wrong…”\.$/, (m, s) =>
       'AI je ponovno uskladio ' + song(s, 'pjesmu') + ' i čuo je jednako, pa se ništa nije promijenilo. Da bi se neki retci uskladili drukčije, desnom tipkom klikni na njih i odaberi „Označi kao krivo sinkronizirano…“.'],
-    [/^(?:Part of (.+?) was heard and timed by AI\.|Words timed by AI for (.+?)\.) (They show now\.|They show the next time it plays\.)( The rest is timed the next time it plays through\.)?( .+)?$/, (m, part, whole, when, rest, marks) =>
+    [/^(?:Part of (.+?) was heard and timed by AI\.|Words timed by AI for (.+?)\.) (They show now\.|They show the next time it plays\.|You picked other lyrics meanwhile, so those stay: yours are among the lyrics to choose from\.)( The rest is timed the next time it plays through\.)?( .+)?$/, (m, part, whole, when, rest, marks) =>
       (part !== undefined ? 'AI je čuo i uskladio dio ' + song(part, 'pjesme') + '.' : 'AI je uskladio riječi za ' + song(whole, 'pjesmu') + '.')
       + ' ' + WHEN[when] + (rest ? ' Ostatak se usklađuje sljedeći put kad se pjesma odsvira do kraja.' : '') + marksHr(marks)],
     [/^The AI wrote down the words of (.+)\. (They show now\.|They show the next time it plays\.) They may be wrong: right-click a line to write them again with a hint\.$/, (m, s, when) =>

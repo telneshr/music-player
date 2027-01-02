@@ -29,7 +29,7 @@ import { HEARABLE, unitsOf, unitStarts, unspaced } from './units.ts';
 import { HEADING, UNSUNG } from './text.ts';
 import { cleanText, lineLike, norm, plainlyNotIn, respelled, sameLine, sungPart, translatedToEnglish } from './text.ts';
 import type { LyricsHost, LyricsOptions, PlaybackInfo, TrackInfo } from './host.ts';
-import type { Item, Line, LrcRecord, LyricsModel, Media, Word } from './types.ts';
+import type { Item, Line, LrcRecord, LyricsModel, Media, UnisonCredit, Word } from './types.ts';
 
 /** What can be wrong with a line the AI timed: it starts too early, too late, a word stays lit too long,
  *  words go too fast. */
@@ -135,7 +135,19 @@ interface AiWrittenEntry { at: number; r: LrcRecord; hint: string; language: str
  *  as a timing file has it), and the lyrics shown. Kept for good, like a timing ("yourwords:…"). */
 // hand: lines of the AI's timing of them fixed by hand since (it leaves them as they are, unless marked).
 // (guess: the rows of the text whose time telnes guessed, see withLineTimes.)
-interface YourWordsEntry { at: number; text: string; timed: OwnTiming['lines'] | null; r: LrcRecord; checked?: boolean; hand?: number[]; guess?: string[] }
+// (from, before: a copy of a source's lyrics, see WordsFrom; before: the person's pick for the song until the copy was made.)
+interface YourWordsEntry { at: number; text: string; timed: OwnTiming['lines'] | null; r: LrcRecord; checked?: boolean; hand?: number[]; guess?: string[]; from?: WordsFrom; before?: OwnPick }
+/** Where the words of the person's own copy of a source's lyrics are from ("Time the words with AI" on lyrics other
+ *  than LRCLIB's): the source's name, and who to credit (two for combined lyrics). changed: the person changed the text since. */
+export interface WordsFrom { name: string; parts: { id?: number | string; credit?: UnisonCredit }[]; changed?: boolean }
+const fromOf = (r: LrcRecord): WordsFrom => ({
+  name: sourceOf(r),
+  parts: (r.joined ? r.joined.parts : [{ id: r.id, credit: r.unison }]).map((p) => ({ ...(p.id != null ? { id: p.id } : {}), ...(p.credit ? { credit: p.credit } : {}) })),
+});
+// What a rewritten entry of the person's lyrics keeps of where they're from.
+const copyOf = (y: YourWordsEntry | null | undefined): Pick<YourWordsEntry, 'from' | 'before'> => ({ ...(y?.from ? { from: y.from } : {}), ...(y?.before ? { before: y.before } : {}) });
+// A copy of a source's lyrics is made only when the AI timed this share of the lines it was asked for, or heard all of them.
+const COPY_TIMED_SHARE = 0.9;
 /** A note on the lyrics, as a bullet point: something good, or a problem. */
 // timing/words: out of 10, 0 = not scored. (Older scores kept two notes, timingNote/wordsNote: read as bullets.)
 // The person's score of a song's lyrics (v 2, 2026-12-08: one score; older ones with a timing and a words score are dropped).
@@ -407,6 +419,9 @@ const SHARED_AGAIN_MS = 5 * 60000;
 const AMLL_AGAIN_MS = 65 * 1000; // (a little after AMLL's list may be read again)
 const SITE_SOURCES = ['LRCLIB', 'Better Lyrics', 'Unison', 'lrc.red', 'AMLL TTML DB'];
 const sourceOf = (r: LrcRecord) => (r.joined ? joinedName(r) : r.yourWords ? 'Your lyrics' : r.aiWritten ? 'The AI’s words' : r.mine ? 'Your timing' : !r.unison ? 'LRCLIB' : r.unison.lrcred ? 'lrc.red' : r.unison.amll != null ? 'AMLL TTML DB' : r.unison.api ? 'Better Lyrics' : 'Unison');
+/** How a copy of a source's lyrics was made, after the source's name: by whom it was changed and timed. */
+export const copyMade = (y: { timed: boolean; from?: WordsFrom; hand?: boolean }): string =>
+  (y.from?.changed ? ', changed by you' : '') + (y.timed ? ', timed by AI' + (y.hand ? ' and you' : '') : '');
 /** How an answer is timed, as telnes.de keeps it (syllable timing counts as word by word). */
 export function timingTypeOf(r: LrcRecord): 'word' | 'line' | 'plain' | 'instrumental' {
   if (r.instrumental && !hasSynced(r) && !r.plainLyrics) return 'instrumental';
@@ -914,9 +929,10 @@ export class LyricsEngine implements LyricsHost {
       case 'none': return this.reportedKey && this.reportedKey === this.key ? 'Lyrics reported · hidden for this play'
         : 'No lyrics on LRCLIB, Unison, Better Lyrics, lrc.red or AMLL' + (this.gemini.problem ? ' · ' + this.gemini.problem : '');
       case 'instrumental': return 'Instrumental';
-      case 'plain': return this.showing && this.showing.yourWords ? 'Your lyrics · not timed yet' : 'Unsynced lyrics';
+      case 'plain': return this.copyText() || (this.showing && this.showing.yourWords ? 'Your lyrics · not timed yet' : 'Unsynced lyrics');
       case 'error': return 'Waiting for LRCLIB…';
       case 'synced': return this.aiWordsShown() ? '' // (the credit says that they are, and may be wrong)
+        : this.copyText() ? this.copyText()
         : this.showing && this.showing.yourWords ? (this.showing.hasWordSync ? 'Your lyrics · words timed by AI' : 'Your lyrics')
         : m.fit ? 'Timing fitted from another version'
         : this.longerVersion() ? 'Lyrics from a longer version'
@@ -1299,7 +1315,7 @@ export class LyricsEngine implements LyricsHost {
     const applied = applyTiming(s.base, f);
     if (!applied) return false;
     const r: LrcRecord = { ...applied, id: 'your-words', mine: undefined, yourWords: true };
-    this.store.set(this.yourKey(s.key), { at: this.now(), text: y.text, timed, r, ...(y.guess ? { guess: y.guess } : {}), ...(hand.length ? { hand } : {}) } satisfies YourWordsEntry);
+    this.store.set(this.yourKey(s.key), { at: this.now(), text: y.text, timed, r, ...(y.guess ? { guess: y.guess } : {}), ...(hand.length ? { hand } : {}), ...copyOf(y) } satisfies YourWordsEntry);
     this.timing = null;
     this.showing = r;
     this.model = this.build(r);
@@ -1417,7 +1433,9 @@ export class LyricsEngine implements LyricsHost {
     return f ? (f.made === 'ai' ? 'ai' : 'hand') : null;
   }
   // What was asked of the AI, by song: the upload whose words it times (the answer can come after the song).
-  private aiAsked = new Map<string, { base: LrcRecord; song: string; artist: string; length: number; reps?: number[]; units?: (number[][] | null)[] }>();
+  private aiAsked = new Map<string, { base: LrcRecord; song: string; artist: string; length: number; reps?: number[]; units?: (number[][] | null)[]; copy?: { text: string; from: WordsFrom; k: string } }>();
+  // Songs whose copy the AI timed while the person picked other lyrics for them: kept, not shown (see aiKeptAside).
+  private aiAside = new Set<string>();
   // Lines marked as timed wrong when the AI was asked again: each one's word times as they were shown
   // (by the AI's line); and, once it answered, how many of them it changed (see markResult).
   // (brackets: only the line's words in brackets were marked, these: the others are kept as they were.)
@@ -1434,6 +1452,19 @@ export class LyricsEngine implements LyricsHost {
     if (made === 'hand') return marking && !!s.mine;
     return s.mine ? made === 'ai' : !s.unison && Number(s.id) > 0;
   }
+  // Shown: another source's lyrics, or combined ones. The AI times a copy of their text, which becomes the person's own
+  // lyrics (see saveAiCopy); only when they ask, so never for the automatic timing (aiWanted). Not where that would take
+  // the place of something of theirs: lyrics they gave, a timing by hand, or one they said is right.
+  private aiMayCopy(key: string): boolean {
+    const s = this.showing, k = this.model.kind;
+    return !!key && !!s && !!(s.unison || s.joined) && !s.yourWords && !s.mine && !s.aiWritten && (k === 'synced' || k === 'plain')
+      && !this.yourWordsFor(key) && !this.timingSettled(key);
+  }
+  private timingSettled(key: string): boolean {
+    return this.ownTimingMade(key) === 'hand' || (this.ownTimingMade(key) === 'ai' && !!this.store.get<OwnTimingEntry>(this.timingKey(key))?.checked);
+  }
+  /** Would timing the words shown by AI make a copy of a source's lyrics (rather than time LRCLIB's or the person's own)? */
+  aiCopies(): boolean { return !!this.key && !this.timing && this.aiMayCopy(this.key); }
   /** Lines of the AI's timing shown that were fixed by hand (0: none, or not the AI's). */
   handFixedLines(): number {
     const e = this.key ? this.store.get<OwnTimingEntry>(this.timingKey(this.key)) : null, f = e ? parseTiming(e.file) : null;
@@ -1476,8 +1507,8 @@ export class LyricsEngine implements LyricsHost {
   aiCanTime(marking = false): boolean { return !!this.aiTimable(marking); }
   private aiTimable(marking: boolean): LrcRecord | null {
     const key = this.key;
-    if (!key || this.timing || !this.aiMayTime(key, marking)) return null;
-    const base = this.aiBase(key);
+    if (!key || this.timing) return null;
+    const base = !marking && this.aiMayCopy(key) ? this.yourRecord(this.copyTextOf(this.showing!)) : this.aiMayTime(key, marking) ? this.aiBase(key) : null;
     if (!base) return null;
     // Lyrics in Cyrillic or Greek go to the AI in Latin letters, the only ones it knows (shown as they are):
     // the Serbian upload of Igraj i pobedi, all Cyrillic, wasn't offered at all (2026-12-03).
@@ -1508,15 +1539,17 @@ export class LyricsEngine implements LyricsHost {
   }
   /** What the AI needs to time this song's words: LRCLIB's lines, each with when it starts (as shown, so
    *  in the song's own time; null for lyrics not timed by line: then the AI finds the lines itself, from
-   *  the whole song), split into words as a timing numbers them. Null when it mustn't: only over
-   *  LRCLIB's lyrics (its word timing is often rough) or a timing the AI made here; never over Unison,
-   *  Better Lyrics, lrc.red or AMLL, nor over words timed by hand; and only for words in Latin letters
+   *  the whole song), split into words as a timing numbers them. Null when it mustn't: over
+   *  LRCLIB's lyrics (its word timing is often rough), a timing the AI made here, or the person's own lyrics;
+   *  for another source's lyrics, a copy of their text is timed (copy), never the source's entry itself (see
+   *  aiMayCopy); never over words timed by hand; and only for words in Latin letters
    *  (the model knows a to z), or in others it hears as they are (see setAiHears; a script written
    *  without spaces goes character by character, see units.ts).
    *  fixes: lines shown (model.items) the person marked as timed wrong, and what's wrong with each
    *  ("early", "late", "long", "fast"): they go with where they start now, to be timed differently.
-   *  marking: asked for lines marked (a timing by hand may be, for those lines only). */
-  aiRequest(fixes?: { item: number; fix: string[]; word?: number; start?: number }[] | null, marking = !!(fixes && fixes.length)): { key: string; lrclib: number; length: number; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[]; shown?: (number | null)[]; shownEnd?: (number | null)[]; guess?: boolean }[] } | null {
+   *  marking: asked for lines marked (a timing by hand may be, for those lines only).
+   *  text: which words these are (a check, not the words); the answer names it, as another text can be asked for meanwhile. */
+  aiRequest(fixes?: { item: number; fix: string[]; word?: number; start?: number }[] | null, marking = !!(fixes && fixes.length)): { key: string; lrclib: number; length: number; text: string; copy?: boolean; lines: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[]; shown?: (number | null)[]; shownEnd?: (number | null)[]; guess?: boolean }[] } | null {
     const key = this.key, base = this.aiTimable(marking);
     if (!key || !base) return null;
     const lines = textLines(base), times = textLineTimes(base), sh = base.shift || 0;
@@ -1531,7 +1564,8 @@ export class LyricsEngine implements LyricsHost {
       const s = empty.find((e) => e > t + 0.5 && e < next);
       return s == null ? undefined : Math.round((s + sh) * 100) / 100;
     };
-    this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps });
+    const s = this.showing, copy = !marking && s && this.aiMayCopy(key) ? { text: this.copyTextOf(s), from: fromOf(s), k: choiceKeyOf(s) } : null;
+    this.aiAsked.set(key, { base, song: this.media.title, artist: this.media.artist, length: this.media.duration || base.duration || 0, reps, ...(copy ? { copy } : {}) });
     const out: { t: number | null; words: string[]; stop?: number; fix?: string[]; was?: number; wasEnd?: number; word?: number; at?: number; start?: number; lineFix?: string[]; wordFixes?: { word: number; fix: string[]; was: number; wasEnd?: number; start?: number }[]; shown?: (number | null)[]; shownEnd?: (number | null)[]; guess?: boolean }[] = lines.map((l, i) => {
       if (HEADING.test(l)) return { t: times[i] != null ? Math.round((times[i]! + sh) * 100) / 100 : null, words: [] };
       let words = wordsOf(l).map((w) => (UNSUNG.test(w.trim()) ? '' : toLatin(w.trim())));
@@ -1633,7 +1667,7 @@ export class LyricsEngine implements LyricsHost {
           ...(l.wordFixes ? { wordFixes: l.wordFixes.map((w) => ({ ...w, word: first[w.word] })) } : {}), ...(shownAs || {}) };
       });
     }
-    return { key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0, lines: out };
+    return { key, lrclib: Number(base.id) || 0, length: this.media.duration || base.duration || 0, text: textCheck(lines), ...(copy ? { copy: true } : {}), lines: out };
   }
   // Where a line's words were shown, for the parts of them the AI is asked for (null where not known).
   private partsShown(shown: (number | null)[], ends: (number | null)[], starts: number[][], it: Item | undefined): { shown: (number | null)[]; shownEnd: (number | null)[] } {
@@ -1729,18 +1763,28 @@ export class LyricsEngine implements LyricsHost {
    *  Keeps what the AI timed: each word's start (null where it couldn't place it; a line null when it
    *  heard too little of it) and, per line, when its last word ends (where the voice stops), with what
    *  it timed before for lines it didn't hear this time. Shows it at once when that song is still on.
-   *  False when nothing was kept. */
-  saveAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null, letters?: (LettersHeard[number] | null)[] | null): boolean {
+   *  False when nothing was kept. of: which words the answer is for (aiRequest's text), and whether only part
+   *  of the song was heard. */
+  saveAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null, letters?: (LettersHeard[number] | null)[] | null, of: { text?: string; partly?: boolean } = {}): boolean {
+    if (this.aiOutdated(key, of.text)) return false;
     // (An answer kept: the person asked for it, so the automatic timing may do the song again.)
-    const kept = this.keepAiTiming(key, starts0, ends0, letters);
+    const kept = this.keepAiTiming(key, starts0, ends0, letters, of.partly);
     if (kept) this.store.remove(this.aiOffKey(key));
     return kept;
   }
-  private keepAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null, letters0?: (LettersHeard[number] | null)[] | null): boolean {
+  /** An answer for other words than the AI was last asked about for this song (asked again meanwhile, for another source's). */
+  aiOutdated(key: string, text: string | undefined): boolean {
+    const asked = this.aiAsked.get(key);
+    return !!text && !!asked && text !== textCheck(textLines(asked.base));
+  }
+  /** Whether the copy the AI just timed for this song waits in "Choose lyrics" (once): other lyrics were picked meanwhile. */
+  aiKeptAside(key: string): boolean { return this.aiAside.delete(key); }
+  private keepAiTiming(key: string, starts0: ((number | null)[] | null)[], ends0?: (number | (number | null)[] | null)[] | null, letters0?: (LettersHeard[number] | null)[] | null, partly = false): boolean {
     const asked = this.aiAsked.get(key);
     const whole = this.foldParts(key, starts0, ends0, letters0), { letters, parts } = whole;
     const { starts, ends } = this.foldRepeats(key, whole.starts, whole.ends);
     const marks = this.aiMarks.get(key), marked = new Set(marks?.keys() ?? []);
+    if (asked && asked.copy) return this.saveAiCopy(key, starts, ends, letters, parts, partly);
     if (asked && asked.base.yourWords) { this.noteMarks(key, starts, ends, parts); return this.saveAiYourWords(key, asked.base, starts, ends, marked, letters, parts); }
     if (!asked || (this.ownTimingMade(key) === 'hand' && !marked.size)) { this.noteMarks(key, starts, ends, parts); return false; }
     const { base } = asked, lines = textLines(base);
@@ -1980,12 +2024,33 @@ export class LyricsEngine implements LyricsHost {
   yourWordsDraft(): string {
     const given = this.yourWordsText(), s = this.showing;
     if (given || !s || s.aiWritten) return given;
+    return this.textWithTimes(s, s.shift || 0, false);
+  }
+  // A source's lyrics as text, each line with its time (moved by sh) when they have them.
+  // (early: lines moved to before the song's start stay, at its start.)
+  private textWithTimes(s: LrcRecord, sh: number, early: boolean): string {
     const f = s.lyricsfile ? parseLyricsfile(s.lyricsfile) : null;
-    const ls = f ? f.lines : s.syncedLyrics ? parseLRC(s.syncedLyrics) : null, sh = s.shift || 0;
+    const ls = f ? f.lines : s.syncedLyrics ? parseLRC(s.syncedLyrics) : null;
     if (ls && ls.length) {
-      return ls.filter((l) => l.t + sh >= 0).map((l) => (lrcTime(l.t + sh) + l.text.replace(/\s+/g, ' ')).trimEnd()).join('\n');
+      return ls.filter((l) => l.t + sh >= 0 || (early && l.text.trim())).map((l) => (lrcTime(l.t + sh) + l.text.replace(/\s+/g, ' ')).trimEnd()).join('\n');
     }
     return textLines(s).join('\n');
+  }
+  // The text of a source's lyrics as the person's own copy has it, its times where they show (moved by hand too).
+  private copyTextOf(s: LrcRecord): string {
+    return this.textWithTimes(s, (s.shift || 0) + this.handShiftOf(s), true).replace(/\n{3,}/g, '\n\n').trim().split('\n').map(joinedRow).join('\n');
+  }
+  // What the status line says of a copy of a source's lyrics ('' when none is shown).
+  private copyText(): string {
+    const y = this.yourWordsShown();
+    return y && y.from ? 'Your lyrics · words from ' + y.from.name + copyMade(y) : '';
+  }
+  // Where the person's lyrics are from, after they changed the text: still the source, as long as a line of its is in them.
+  private copyChanged(key: string, text: string): Pick<YourWordsEntry, 'from' | 'before'> {
+    const y = this.yourWordsFor(key);
+    if (!y || !y.from || y.text === text) return copyOf(y);
+    const had = new Set(textLines(this.yourRecord(y.text)).filter((l) => !HEADING.test(l)).map(norm));
+    return textLines(this.yourRecord(text)).some((l) => norm(l) && had.has(norm(l))) ? { ...copyOf(y), from: { ...y.from, changed: true } } : {};
   }
   // The word timing made here (by the AI or by hand) of the lyrics shown, with their lines: of the person's lyrics, or of LRCLIB's.
   // (hand: its lines fixed by hand. checked: the person said it's right.)
@@ -2031,7 +2096,7 @@ export class LyricsEngine implements LyricsHost {
       }
     }
     const rows = new Set(clean.split('\n')), guessed = guess.filter((x) => rows.has(x)); // (one the person changed is theirs)
-    this.store.set(this.yourKey(key), { at: this.now(), text: clean, timed, r, ...(guessed.length ? { guess: guessed } : {}), ...(hand.length ? { hand } : {}), ...(checked ? { checked } : {}) } satisfies YourWordsEntry);
+    this.store.set(this.yourKey(key), { at: this.now(), text: clean, timed, r, ...(guessed.length ? { guess: guessed } : {}), ...(hand.length ? { hand } : {}), ...(checked ? { checked } : {}), ...this.copyChanged(key, clean) } satisfies YourWordsEntry);
     this.store.remove(this.pickKey(key)); // (a source picked before would hide them)
     this.ownPick = false;
     this.picker.stop();
@@ -2094,7 +2159,10 @@ export class LyricsEngine implements LyricsHost {
   deleteYourWords(): void {
     const asked = this.asked;
     if (!this.key || !asked) return;
+    const y = this.yourWordsFor(this.key), pick = this.ownPickFor(this.key);
     this.store.remove(this.yourKey(this.key));
+    // (A copy of a source's lyrics: back to the source, as it was picked before.)
+    if (y && y.before && (!pick || pick.r.yourWords)) this.store.set(this.pickKey(this.key), { ...y.before, at: this.now() } satisfies OwnPick);
     this.abort();
     this.picker.stop();
     this.dropChoices();
@@ -2348,24 +2416,59 @@ export class LyricsEngine implements LyricsHost {
   }
   /** The words shown were written down by the AI. */
   aiWordsShown(): boolean { return !!this.showing && !!this.showing.aiWritten; }
-  yourWordsShown(): { timed: boolean } | null {
+  /** (from: they're a copy of a source's lyrics. hand: some of the AI's timing of them was fixed by hand.) */
+  yourWordsShown(): { timed: boolean; from?: WordsFrom; hand?: boolean } | null {
     const s = this.showing;
-    return s && s.yourWords ? { timed: !!s.hasWordSync } : null;
+    if (!s || !s.yourWords) return null;
+    const y = this.yourWordsFor(this.key);
+    return { timed: !!s.hasWordSync, ...(y && y.from ? { from: y.from, hand: !!(y.hand && y.hand.length) } : {}) };
   }
-  /** Forgets the AI's timing of the person's lyrics; the lyrics stay, as they gave them. */
+  /** Forgets the AI's timing of the person's lyrics; the lyrics stay, as they gave them. A copy of a source's
+   *  lyrics whose text they never changed goes too: the source's own show again. */
   deleteYourTiming(): void {
     const key = this.key, y = this.yourWordsFor(key);
     if (!y || !y.timed) return;
     this.forgetAiAsk(key);
     this.store.set(this.aiOffKey(key), { at: this.now() });
+    if (y.from && !y.from.changed) { this.deleteYourWords(); return; }
     const r = this.yourRecord(y.text);
-    this.store.set(this.yourKey(key), { at: this.now(), text: y.text, timed: null, r, ...(y.guess ? { guess: y.guess } : {}) } satisfies YourWordsEntry);
+    this.store.set(this.yourKey(key), { at: this.now(), text: y.text, timed: null, r, ...(y.guess ? { guess: y.guess } : {}), ...copyOf(y) } satisfies YourWordsEntry);
     if (!(this.showing && this.showing.yourWords) || this.timing) return;
     this.showing = r;
     this.model = this.build(r);
     this.markCurrent();
     this.applyCachedTr();
     this.onChange('lyrics');
+  }
+  // What the AI timed of a source's lyrics (see aiMayCopy): a copy of their text becomes the person's own lyrics, with this
+  // timing. Nothing is kept before this, so the song stays as it was when the AI is stopped or fails, when only part of
+  // the song was heard, or when the person gave lyrics or settled a timing meanwhile. Other lyrics they picked stay shown.
+  private saveAiCopy(key: string, starts: ((number | null)[] | null)[], ends: (number | (number | null)[] | null)[] | null | undefined, letters: (LettersHeard[number] | null)[] | null | undefined, parts: (PartsHeard | null)[] | null, partly: boolean): boolean {
+    const asked = this.aiAsked.get(key)!, { base } = asked, copy = asked.copy!, lines = textLines(base);
+    if (starts.length !== lines.length || this.yourWordsFor(key) || this.timingSettled(key) || (key === this.key && this.timing)) return false;
+    const sung = lines.flatMap((l, i) => (!HEADING.test(l) && wordsOf(l).some((w) => !UNSUNG.test(w.trim())) ? [i] : []));
+    if (partly && sung.filter((i) => starts[i]?.some((t) => t != null)).length < sung.length * COPY_TIMED_SHARE) return false;
+    const timed = mergeAnswer(lines, starts, ends, null, true, new Set(), () => false, letters, parts);
+    const applied = applyTiming(base, { song: asked.song, artist: asked.artist, length: asked.length, lrclib: 0, check: textCheck(lines), made: 'ai', lines: timed });
+    if (!applied) return false;
+    const r: LrcRecord = { ...applied, id: 'your-words', mine: undefined, yourWords: true };
+    const pick = this.ownPickFor(key), other = !!pick && pick.k !== copy.k;
+    this.store.set(this.yourKey(key), { at: this.now(), text: copy.text, timed, r, from: copy.from, ...(pick && !other ? { before: pick } : {}) } satisfies YourWordsEntry);
+    if (!this.yourWordsFor(key)) return false; // (no room for it)
+    this.aiAsked.set(key, { ...asked, copy: undefined }); // (once: deleted, a second answer doesn't bring it back)
+    this.noteSame(key, false);
+    if (other) { this.aiAside.add(key); if (key === this.key) this.reoffer(); return true; }
+    this.store.remove(this.pickKey(key));
+    if (key !== this.key) return true;
+    this.ownPick = false;
+    this.reoffer();
+    this.picker.stop();
+    this.showing = r;
+    this.model = this.build(r);
+    this.markCurrent();
+    this.applyCachedTr();
+    this.onChange('lyrics');
+    return true;
   }
   // What the AI timed of the person's lyrics: kept with them, and shown when that song is still on.
   private saveAiYourWords(key: string, base: LrcRecord, starts: ((number | null)[] | null)[], ends: (number | (number | null)[] | null)[] | null | undefined, marked: Set<number>, letters?: (LettersHeard[number] | null)[] | null, parts?: (PartsHeard | null)[] | null): boolean {
@@ -2381,7 +2484,7 @@ export class LyricsEngine implements LyricsHost {
     this.noteSame(key, before === JSON.stringify(timed));
     const r: LrcRecord = { ...applied, id: 'your-words', mine: undefined, yourWords: true };
     const stillHand = [...hand].filter(keep);
-    this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed, r, ...(e.guess ? { guess: e.guess } : {}), ...(stillHand.length ? { hand: stillHand } : {}) } satisfies YourWordsEntry);
+    this.store.set(this.yourKey(key), { at: this.now(), text: e.text, timed, r, ...(e.guess ? { guess: e.guess } : {}), ...(stillHand.length ? { hand: stillHand } : {}), ...copyOf(e) } satisfies YourWordsEntry);
     if (key !== this.key) { this.store.remove(this.pickKey(key)); return true; } // (as in keepAiTiming)
     if (this.timing || !(this.showing && this.showing.yourWords)) return true;
     this.showing = r;
@@ -2675,7 +2778,7 @@ export class LyricsEngine implements LyricsHost {
       const f: OwnTiming = { song: this.media.title, artist: this.media.artist, length: src.base.duration || 0, lrclib: 0, check: textCheck(textLines(src.base)), made: 'ai', lines };
       const applied = applyTiming(src.base, f);
       r = applied ? { ...applied, id: 'your-words', mine: undefined, yourWords: true } : null;
-      if (r) this.store.set(this.yourKey(key), { at: this.now(), text: src.y.text, timed: lines, r, ...(src.y.guess ? { guess: src.y.guess } : {}), hand: [...new Set([...(src.y.hand || []), q])] } satisfies YourWordsEntry);
+      if (r) this.store.set(this.yourKey(key), { at: this.now(), text: src.y.text, timed: lines, r, ...(src.y.guess ? { guess: src.y.guess } : {}), hand: [...new Set([...(src.y.hand || []), q])], ...copyOf(src.y) } satisfies YourWordsEntry);
     } else {
       const f: OwnTiming = { ...src.f!, lines, ...(src.f!.made === 'ai' ? { hand: [...(src.f!.hand || []), q] } : {}) };
       r = applyTiming(src.base, f);
@@ -2818,7 +2921,7 @@ export class LyricsEngine implements LyricsHost {
       if (r && hasWordTiming(r) && r.syncedLyrics) add(asLineTimed(r), source, extra || 'same upload');
     };
     for (const [source, r] of answers) {
-      if (source !== 'LRCLIB') { add(r, source); continue; }
+      if (source !== 'LRCLIB') { add(r, source, source === 'Your lyrics' && y && y.from ? 'from ' + y.from.name : ''); continue; }
       withLines(r, source);
       for (const x of (r && r.alts) || []) withLines(x, source, 'another upload');
     }
@@ -2909,7 +3012,7 @@ export class LyricsEngine implements LyricsHost {
   // with the length known, the right upload is usually there.
   private durationKnown() {
     const m = this.model;
-    if (!this.key || !this.asked || m.kind !== 'synced' || this.recheckKey === this.key || this.ownPick || m.mine) return;
+    if (!this.key || !this.asked || m.kind !== 'synced' || this.recheckKey === this.key || this.ownPick || m.mine || this.showing?.yourWords) return;
     if (!(this.media.duration > 0) || (!this.finder.lengthOff(m.matchDuration) && !(m.timingEnd > this.media.duration + 2))) return;
     const c = this.store.get<CacheEntry>(cacheKeyOf(this.asked.artist, this.asked.title));
     if (c && c.durFor && Math.abs(c.durFor - this.media.duration) <= 2) return; // already looked with this length

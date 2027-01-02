@@ -504,6 +504,7 @@ function openUnisonPage(page) { send('openUnison', 0, page); }
 // the setting on, for each song with LRCLIB's lyrics (once per song while the app runs). For a song with
 // no lyrics, the app can write the words down too (a test, only when asked): the hint is the person's.
 const aiAskedFor = new Set();
+const aiCopies = new Set(); // (songs whose lyrics the AI times as the person's own copy: another source's, not LRCLIB's)
 const aiTitles = new Map(); // (the song each answer is for: it may come while the next one plays)
 const aiJobs = new Map(); // song → { kind: 'time' | 'write', state: what the app said it does (null: not yet) }
 function aiJob(key, kind) { aiTitles.set(key, state.title || ''); aiJobs.delete(key); aiJobs.set(key, { kind, state: null }); }
@@ -544,12 +545,15 @@ async function aiOnYouTube(req) {
   // (The lines marked and the note go with it: asked again there, they're marked again. Without them only
   // the whole song was asked for, heard again from the start: 2026-12-04, a word marked held too long.)
   // (Lyrics with no line times: the AI needs the whole song, so it plays from its start.)
-  const whole = !!(req && req.lines && !(req.fixes && req.fixes.length) && req.lines.every((l) => l.t == null));
+  // (A copy of a source's lyrics: all of the song is needed too. What was asked for here goes with it: on YouTube
+  // Music another source's lyrics can show. Its timing is kept for the song as it's called here.)
+  const copy = req && req.copy ? req : null;
+  const whole = !!(req && req.lines && !(req.fixes && req.fixes.length) && (copy || req.lines.every((l) => l.t == null)));
   aiSwitch = { video: twin.id, pos: whole ? 0 : Math.max(0, Number(s.pos) || 0), whole, seeked: false, until: Date.now() + AI_SWITCH_MS,
-    fixes: req && req.fixes && req.fixes.length ? req.fixes : null, note: (req && req.note) || '', from: s.title || '' };
+    fixes: req && req.fixes && req.fixes.length ? req.fixes : null, note: (req && req.note) || '', from: s.title || '', copy };
   // (The person's own lyrics, or a timing made here, stay the song's there: they're what the AI is to time.)
   const api = lyricsApi(), key = api && api.engine.key;
-  if (key && keptHere(key)) aiKeys.set(twin.id, key); else aiKeys.delete(twin.id);
+  if (copy) aiKeys.set(twin.id, copy.key); else if (key && keptHere(key)) aiKeys.set(twin.id, key); else aiKeys.delete(twin.id);
   toast('Playing this from YouTube Music, so the AI can listen to it.');
   send('play', 0, JSON.stringify({ watchEndpoint: twin.endpoint.watchEndpoint }));
 }
@@ -566,7 +570,10 @@ function aiSwitchCheck(s) {
   }
   if (s.source === 'spotify' || s.id !== w.video || !s.playing) return;
   if (!w.seeked) { w.seeked = true; if (w.pos > 3) send('seek', w.pos); else if (w.whole && Number(s.pos) > 1) send('seek', 0); return; }
-  const api = lyricsApi(), made = api && api.engine.aiRequest(w.fixes);
+  const api = lyricsApi();
+  // (Another source's lyrics shown here, when LRCLIB's were asked for: waited for, never copied unasked.)
+  if (!w.copy && api && api.engine.aiCopies && api.engine.aiCopies()) return;
+  const made = w.copy ? { ...w.copy, length: Number(s.dur) || w.copy.length } : api && api.engine.aiRequest(w.fixes);
   if (!made) return;
   const req = { ...made, ...(w.fixes ? { fixes: w.fixes } : {}), ...(w.note ? { note: w.note } : {}) };
   aiSwitch = null;
@@ -604,7 +611,10 @@ function askAi(req, auto) {
   if (!aiHearsIt(!auto)) return;
   aiAskedFor.add(req.key);
   aiJob(req.key, 'time');
-  send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, lines: req.lines, title: state.title || '', ...(req.note ? { note: req.note } : {}), model: settings.aiModel }));
+  if (req.copy) aiCopies.add(req.key); else aiCopies.delete(req.key);
+  send('aiTime', auto ? 1 : 0, JSON.stringify({ video: state.id, key: req.key, length: req.length, text: req.text || '', lines: req.lines, title: state.title || '', ...(req.note ? { note: req.note } : {}), model: settings.aiModel }));
+  // (A copy is made only of the whole song, so it plays from its start. Without line times the app does that.)
+  if (req.copy && req.lines.some((l) => l.t != null) && Number(lastStateSeen && lastStateSeen.pos) > 2) send('seek', 0);
 }
 function aiAutoCheck() {
   const api = lyricsApi();
@@ -626,23 +636,28 @@ const AI_SAYS = {
   failed: 'The words couldn’t be timed this time.',
   stopped: 'Stopped. The AI won’t time this song unless you ask it again.',
 };
+const AI_COPY_PARTLY = 'Only part of the song was heard, so its lyrics stay as they were. Ask again and let it play from start to end.';
 // "“Title”" when the song is known, else "the song".
 function aiSong(key) { const t = aiTitles.get(key); return t ? '“' + t + '”' : 'the song'; }
 function onAiMessage(m) {
   const api = lyricsApi();
   const now = !!api && api.engine.key === m.key;
+  // (Asked again meanwhile for another source's words: this answer is for the ones before, and the new one is on its way.)
+  if (m.type === 'aiTimed' && api && api.engine.aiOutdated && api.engine.aiOutdated(m.key, m.text)) return;
   aiJobState(m.key, m.type === 'aiStatus' ? m.state : 'done');
   aiBackDone(m.key, m.type === 'aiStatus' ? m.state : 'done');
   if (m.type === 'aiTimed') {
-    const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends, m.letters);
+    const kept = api && api.engine.saveAiTiming(m.key, m.starts, m.ends, m.letters, { text: m.text || '', partly: !!m.partly });
     // (A Spotify song may have a twin now, see twinKey: the song on is looked at again at its next report,
     // so it shows the timing the AI just made on its twin. Smack That, 2026-12-11: it kept its own lyrics.)
     if (kept) { twins.clear(); lyricsTrack = null; }
     // (Never nothing at all when asked: an answer that couldn't be kept is said.)
+    if (!kept && !m.auto && api && m.partly && aiCopies.has(m.key)) { api.view.toast(AI_COPY_PARTLY, 7000); return; }
     if (!kept && !m.auto && api) { api.view.toast('The AI timed ' + aiSong(m.key) + ' again, but its timing couldn’t be kept: the lyrics shown for it changed meanwhile. Try again with the song on.', 8000); return; }
     const same = kept && api.engine.aiSameAsBefore ? api.engine.aiSameAsBefore(m.key) : false;
     if (kept && !m.auto) {
-      const song = aiSong(m.key), when = now ? 'They show now.' : 'They show the next time it plays.';
+      const song = aiSong(m.key), aside = !!api.engine.aiKeptAside && api.engine.aiKeptAside(m.key);
+      const when = aside ? 'You picked other lyrics meanwhile, so those stay: yours are among the lyrics to choose from.' : now ? 'They show now.' : 'They show the next time it plays.';
       // (Asked again with lines marked as timed wrong: how many of them changed.)
       const mr = api.engine.markResult ? api.engine.markResult(m.key) : null;
       const marks = !mr ? '' : mr.changed === mr.marked ? (mr.marked === 1 ? ' The line you marked is timed differently.' : ' All ' + mr.marked + ' lines you marked are timed differently.')
@@ -663,7 +678,7 @@ function onAiMessage(m) {
     return;
   }
   // (The automatic timing works quietly, but says when it can't work at all.)
-  if (api && AI_SAYS[m.state] && (!m.auto || m.state === 'missing')) api.view.toast(AI_SAYS[m.state], 4000);
+  if (api && AI_SAYS[m.state] && (!m.auto || m.state === 'missing')) api.view.toast(m.state === 'partly' && aiCopies.has(m.key) ? AI_COPY_PARTLY : AI_SAYS[m.state], 4000);
 }
 
 // The Better Lyrics API answers apps, not this page, so the app asks it and hands back the answer.

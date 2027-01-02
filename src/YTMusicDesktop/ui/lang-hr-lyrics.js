@@ -33,13 +33,15 @@
   // Lyrics combined from two sources are named by both ("AMLL TTML DB + Better Lyrics").
   const part = (p) => {
     if (Object.prototype.hasOwnProperty.call(MAP, p)) return MAP[p];
+    const own = /^from (.+)$/.exec(p);
+    if (own) return 'iz ' + own[1];
     const m = /^(.+?), (.+)$/.exec(p);
     return m && MAP[m[1]] && MAP[m[2]] ? MAP[m[1]] + ', ' + MAP[m[2]] : p;
   };
   const joined = (s) => s.split(' · ').map(part).join(' · ');
   const ONE = '(?:' + Object.keys(SRC).map(esc).join('|') + ')';
   const SRCS = ONE + '(?: \\+ ' + ONE + ')?';
-  const DETS = Object.keys(DET).filter((k) => k !== 'none found').map(esc).join('|');
+  const DETS = Object.keys(DET).filter((k) => k !== 'none found').map(esc).join('|') + '|from ' + SRCS;
   const DETAIL = '(?:(?:' + DETS + ')(?: · (?:' + DETS + '))*|(?:' + SRCS + '), (?:' + DETS + ')|none found)';
 
   // The source credit, as one string (title and aria-label of its button, the menu's heading).
@@ -53,6 +55,9 @@
     .replace(' · words timed by AI', ' · riječi sinkronizirao AI')
     .replace(' · kept on this PC', ' · spremljeno na ovom računalu')
     .replace(' · words from ', ' · riječi s ')
+    .replace(', changed by you', ', s tvojim izmjenama')
+    .replace(', timed by AI and you', ', sinkronizacija: AI i ti')
+    .replace(', timed by AI', ', sinkronizacija: AI')
     .replaceAll(' · submitted by ', ' · dodao korisnik ')
     .replaceAll(' · timed by ', ' · sinkronizirao korisnik ')
     .replace(/ up to (\d+:\d\d)(?= · )/, ' do $1')
@@ -224,6 +229,11 @@
     '· submitted by': '· dodao korisnik',
     '· timed by': '· sinkronizirao korisnik',
     '· words from': '· riječi s',
+    ', timed by AI': ', sinkronizacija: AI',
+    ', timed by AI and you': ', sinkronizacija: AI i ti',
+    ', changed by you': ', s tvojim izmjenama',
+    ', changed by you, timed by AI': ', s tvojim izmjenama, sinkronizacija: AI',
+    ', changed by you, timed by AI and you': ', s tvojim izmjenama, sinkronizacija: AI i ti',
     '· your pick': '· tvoj odabir',
     '· then from': '· zatim iz',
 
