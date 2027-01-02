@@ -1,5 +1,5 @@
 /* The lyrics view: scrolling lines, and the word fill with its soft edge (ported from the wallpaper). */
-import { LINE_LEAD, lengthText, type LyricsEngine } from './engine.ts';
+import { LINE_LEAD, copyMade, lengthText, type LyricsEngine } from './engine.ts';
 import { unisonCurator, unisonNamed, unisonPage } from './unison.ts';
 import type { Item, UnisonCredit, Word } from './types.ts';
 import { drawJoinMenu } from './joinmenu.ts';
@@ -907,7 +907,15 @@ export class LyricsView {
     if (!(m.kind === 'synced' || m.kind === 'plain') || (!c && !(id > 0) && !mine && !yours && !ais)) return null;
     const b = (t: string) => el('b', '', t);
     let out: SourceInfo;
-    if (yours) out = { name: 'Your lyrics', icon: '', text: [b('Your lyrics'), yours.timed ? ' · words timed by AI' : ' · kept on this PC'], page: null };
+    if (yours && yours.from) {
+      // A copy of a source's lyrics: theirs, with where the words are from and who to credit for them, each linked as the
+      // source asks; not as the source's own, as the timing isn't. (Who timed AMLL's isn't named: that timing isn't shown.)
+      const from = yours.from.parts.map((p) => this.creditOf(p.credit, Number(p.id)));
+      out = { name: 'Your lyrics', icon: '', page: from.length === 1 ? from[0].page : null,
+        ...(from.length > 1 ? { pages: from.map((p): [string, string, () => void] => [p.name, ...p.page!]) } : {}),
+        text: [b('Your lyrics'), ' · words from ', ...from.flatMap((p, i) => [...(i ? [' + '] : []), b(p.name)]), copyMade(yours),
+          ...from.flatMap((p) => (p.name === 'Unison' ? p.text.slice(2) : []))].filter(Boolean) };
+    } else if (yours) out = { name: 'Your lyrics', icon: '', text: [b('Your lyrics'), yours.timed ? ' · words timed by AI' : ' · kept on this PC'], page: null };
     else if (ais) out = { name: 'The AI’s words', icon: '', text: [b('Words written by AI'), ' · a test, may be wrong'], page: null };
     else if (mine) out = { name: 'LRCLIB', icon: SOURCE_ICONS.lrclib, page: ['Open on LRCLIB', () => { if (this.onLrclib) this.onLrclib(mine); }],
       text: [e.ownTimingMade(e.key) === 'ai' ? (e.handFixedLines() ? 'Timed by AI and you' : 'Timed by AI') : 'Timed by you', ' · words from ', b('LRCLIB')] };
@@ -918,8 +926,9 @@ export class LyricsView {
   // Unison's credit, under the last line (see unisonNamed). The corner and its menu have it too, for every source.
   private creditUnder() {
     const e = this.engine, m = e.model, both = m.kind === 'synced' ? e.joinedShown() : null;
-    if (!both && (m.mine || e.yourWordsShown() || e.aiWordsShown())) return;
-    const named = unisonNamed(both ? both.joined!.parts.map((p) => p.credit) : [m.credit]);
+    const yours = both ? null : e.yourWordsShown(); // (a copy of its words names it too)
+    if (!both && (m.mine || (yours && !yours.from) || e.aiWordsShown())) return;
+    const named = unisonNamed(both ? both.joined!.parts.map((p) => p.credit) : yours ? yours.from!.parts.map((p) => p.credit) : [m.credit]);
     if (!named.length) return;
     const link = (text: string, title: string, page: string) => {
       const x = this.button('sm-link', text, () => { if (this.onUnison) this.onUnison(page); });

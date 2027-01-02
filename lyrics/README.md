@@ -112,6 +112,10 @@ parts listed below:
 - **Timing by the AI in other scripts** (its Omnilingual model only): Chinese and Japanese light up character
   by character, Thai, Lao, Khmer and Burmese word by word, though nothing gets a space on screen (`src/units.ts`).
   The app says which characters the model hears (`setAiHears`); lyrics in others aren't offered the AI.
+- **Timing another source's lyrics by the AI** (Better Lyrics, lrc.red, AMLL, Unison, or two combined), only when the
+  person asks: once the whole song was heard, a copy of the text becomes their own lyrics (`yourwords:`), with the
+  source named and credited (`from`). The source's own entry stays as it is. Not offered where the person already gave
+  lyrics, timed or fixed the song by hand, or said its timing is right.
 - **Estimated word timing** for line-timed lyrics: syllables counted by language, the song's own
   pace (and slower parts at their own pace), pauses at commas when the line has time to spare
   (never spending an instrumental break there), drawn-out words ("sooo") held longer, background

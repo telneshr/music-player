@@ -43,6 +43,9 @@ sealed class AiListen
         public string? Note;
         /// <summary>The song's title, only for naming its picture (see AiPicture).</summary>
         public string Title = "";
+        /// <summary>Which words its lines are (a check the lyrics page made, not the words): the answer names it,
+        /// as another source's words can be asked for the same song meanwhile.</summary>
+        public string Text = "";
         public required List<(double from, double to)> Needed;
         public double Length;
         /// <summary>Stopped by the person: nothing more is done for it, and its answer is dropped.</summary>
@@ -101,7 +104,10 @@ sealed class AiListen
     static string TitleOf(JsonElement root) =>
         root.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : "";
 
-    /// <summary>The interface asks for a song's words to be timed: {video, key, length, lines:[{t, words}]}.</summary>
+    static string TextOf(JsonElement root) =>
+        root.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : "";
+
+    /// <summary>The interface asks for a song's words to be timed: {video, key, length, text, lines:[{t, words}]}.</summary>
     public void Ask(string json, bool auto)
     {
         using var doc = JsonDocument.Parse(json);
@@ -134,7 +140,7 @@ sealed class AiListen
         }
         // (The song's last seconds may never come: they're needed only as far as they can be heard.)
         needed = needed.Select(w => AiTiming.Hearable(w, length)).ToList();
-        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root), Note = NoteOf(root), Jump = some, Fresh = !auto && !some, Again = again, Model = model, Extra = AiTiming.ExtraFor(model, lines) });
+        Start(new Ask_ { Video = video, Key = key, Auto = auto, Lines = lines, Needed = needed, Length = length, Title = TitleOf(root), Text = TextOf(root), Note = NoteOf(root), Jump = some, Fresh = !auto && !some, Again = again, Model = model, Extra = AiTiming.ExtraFor(model, lines) });
     }
 
     /// <summary>The interface asks for a song's words to be written down (it has no lyrics):
@@ -191,6 +197,8 @@ sealed class AiListen
         if (job != null && job.Want.Video == want.Video && job.Want.Key == want.Key && (job.Want.Lines == null) == (want.Lines == null))
         {
             if (want.Lines == null) { job.Want.Hint = want.Hint; job.Want.Known = want.Known; }
+            // (Other words asked for now: what's heard goes for them.)
+            else if (want.Text != job.Want.Text) { log("ai: other lyrics of the song asked for"); job.Want = want; }
             Say(want.Key, want.Whole ? "listeningWhole" : "listening", want.Auto);
             return;
         }
@@ -445,7 +453,7 @@ sealed class AiListen
             bool partly = want.Needed.Any(w => !Covers(heard, w, want.Jump));
             log($"ai timed by {k.Voice.Model} on {res.Device}, vocals {(res.Separated ? "separated" : "not separated")}, " + string.Join(", ", res.Seconds.Select(kv => $"{kv.Key} {kv.Value:0.0} s")));
             log($"ai: {res.Starts.Count(s => s != null)} of {want.Lines.Count} lines timed, heard in {heard.Count} stretch(es)"); // (counts only)
-            toUi(JsonSerializer.Serialize(new { type = "aiTimed", key = want.Key, auto = want.Auto, partly, starts = res.Starts, ends = res.Ends, letters = res.Letters }));
+            toUi(JsonSerializer.Serialize(new { type = "aiTimed", key = want.Key, auto = want.Auto, text = want.Text, partly, starts = res.Starts, ends = res.Ends, letters = res.Letters }));
         }
         catch (Exception e)
         {

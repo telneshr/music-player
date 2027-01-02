@@ -92,3 +92,12 @@ test('every entry of the menus on the lyrics has its Croatian, and messages name
   names('The AI wrote down the words of Road. They show now. They may be wrong: to write them again with a hint, right-click a line and choose “Song lyrics”.', 'Song lyrics');
   names('Words timed by AI for Road. They show now. The line you marked stayed: the AI heard it where it was. To move words yourself, right-click a line and choose “Adjust the timing…”.', 'Adjust the timing…');
 });
+test('a copy of a source\'s lyrics, timed by the AI, has its Croatian: the credit, whole and in pieces, the list and what is said', () => {
+  assert.equal(tr('Your lyrics · words from Better Lyrics, timed by AI'), 'Tvoj tekst · riječi s Better Lyrics, sinkronizacija: AI');
+  assert.equal(tr('Your lyrics · words from Unison, changed by you, timed by AI and you · submitted by someone'), 'Tvoj tekst · riječi s Unison, s tvojim izmjenama, sinkronizacija: AI i ti · dodao korisnik someone');
+  for (const s of [', timed by AI', ', timed by AI and you', ', changed by you', ', changed by you, timed by AI', ', changed by you, timed by AI and you']) assert.notEqual(tr(s), s, s);
+  assert.equal(tr('timed by word · from AMLL TTML DB + Better Lyrics'), 'sinkronizirano po riječima · iz AMLL TTML DB + Better Lyrics');
+  assert.equal(tr('Your lyrics · timed by word · from lrc.red · 3:20'), 'Tvoj tekst · sinkronizirano po riječima · iz lrc.red · 3:20');
+  for (const s of ['Only part of the song was heard, so its lyrics stay as they were. Ask again and let it play from start to end.',
+    'Words timed by AI for “Song”. You picked other lyrics meanwhile, so those stay: yours are among the lyrics to choose from.']) assert.doesNotMatch(tr(s), /song|lyrics/, s);
+});

@@ -19,6 +19,8 @@ await Task.WhenAll(
     Case("whole song: plays from its start, heard to its end", whole: true, ["working", "silent"], async s => { s.Check(s.SeekTo0, "moved to its start"); s.Sound(0, 60); await Task.Delay(1500); }),
     Case("whole song from 2 s, with a hiccup of a second", whole: true, ["working", "silent"], async s => { s.State(); s.Sound(2, 30); s.Sound(31, 57); await s.Over(5); }),
     Case("whole song from 20 s only: said, not timed", whole: true, ["partlyWhole"], async s => { s.State(); s.Sound(20, 60); await s.Over(5); }),
+    Case("another source's words asked for while it listens: what it heard goes for them", whole: false, ["working", "silent"], async s => { s.Sound(0, 30); s.Ask("other", 2); s.Sound(30, 33); await Task.Delay(1500); }),
+    Case("the same words asked for again while it listens: goes on", whole: false, [], async s => { s.Sound(0, 30); s.Ask("", 5); s.Sound(30, 33); await Task.Delay(1500); }),
     Case("whole song with 5 s missing: said, not timed", whole: true, ["partlyWhole"], async s => { s.State(); s.Sound(0, 30); s.Sound(35, 60); await s.Over(5); }));
 Console.WriteLine(bad == 0 ? "All passed" : bad + " FAILED");
 return bad;
@@ -48,8 +50,15 @@ sealed class Song
             (Action<string>)(j => { using var d = JsonDocument.Parse(j); lock (gate) Said.Add(d.RootElement.TryGetProperty("state", out var st) ? st.GetString()! : "timed"); }),
             (Action<string>)(j => { if (j.Contains("aiListen") && j.Contains(Id)) Listens++; if (j.Contains("\"seek\"") && j.Contains("\"value\":0")) SeekTo0 = true; }),
             (Action<string>)(_ => { }), (Func<bool>)(() => false), (Action<Action>)(a => { lock (gate) a(); }))!;
-        var lines = Enumerable.Range(0, 5).Select(i => new { t = whole ? (double?)null : 5 + i * 10, words = new[] { "la", "la" } });
-        Call("Ask", JsonSerializer.Serialize(new { video = Id, key = "k", length = 60, lines }), false);
+        this.whole = whole;
+        Ask("", 5);
+    }
+    readonly bool whole;
+    // (text: which words the lines are; count: how many, ten seconds apart.)
+    public void Ask(string text, int count)
+    {
+        var lines = Enumerable.Range(0, count).Select(i => new { t = whole ? (double?)null : 5 + i * 10, words = new[] { "la", "la" } });
+        Call("Ask", JsonSerializer.Serialize(new { video = Id, key = "k", length = 60, text, lines }), false);
     }
     void Call(string name, params object[] with) { lock (gate) type.GetMethod(name)!.Invoke(ai, with); }
     public void State(string id = Id, bool playing = true, bool ended = false) => Call("OnSong", id, playing, ended, false);
