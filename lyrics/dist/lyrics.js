@@ -34007,13 +34007,14 @@ ${JSON.stringify(lines)}` }] }],
     }
     // Shown: another source's lyrics, or combined ones. The AI times a copy of their text, which becomes the person's own
     // lyrics (see saveAiCopy); only when they ask, so never for the automatic timing (aiWanted). Not where that would take
-    // the place of something of theirs: lyrics they gave, a timing by hand, or one they said is right.
+    // the place of something of theirs: lyrics they gave, a timing made or fixed by hand, or one they said is right.
     aiMayCopy(key) {
       const s = this.showing, k = this.model.kind;
       return !!key && !!s && !!(s.unison || s.joined) && !s.yourWords && !s.mine && !s.aiWritten && (k === "synced" || k === "plain") && !this.yourWordsFor(key) && !this.timingSettled(key);
     }
     timingSettled(key) {
-      return this.ownTimingMade(key) === "hand" || this.ownTimingMade(key) === "ai" && !!this.store.get(this.timingKey(key))?.checked;
+      const e = this.store.get(this.timingKey(key)), f = e ? parseTiming(e.file) : null;
+      return !!f && (f.made !== "ai" || !!(f.hand && f.hand.length) || !!e.checked);
     }
     /** Would timing the words shown by AI make a copy of a source's lyrics (rather than time LRCLIB's or the person's own)? */
     aiCopies() {
@@ -34326,6 +34327,7 @@ ${JSON.stringify(lines)}` }] }],
     aiWanted() {
       const key = this.key, s = this.showing;
       if (!key || !s || !this.aiMayTime(key) || this.store.get(this.aiOffKey(key))) return false;
+      if (this.localSync()?.checked) return false;
       const base = this.aiBase(key);
       if (!base) return false;
       if (s.yourWords) {

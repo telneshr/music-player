@@ -617,6 +617,7 @@ function askAi(req, auto) {
   if (req.copy && req.lines.some((l) => l.t != null) && Number(lastStateSeen && lastStateSeen.pos) > 2) send('seek', 0);
 }
 function aiAutoCheck() {
+  if (aiSwitch) return; // (a song asked for on Spotify is on its way here: what was asked for it comes first)
   const api = lyricsApi();
   if (!settings.aiDev || !settings.aiAuto || !api || !api.engine.key || aiAskedFor.has(api.engine.key) || !api.engine.aiWanted()) return;
   const req = api.engine.aiRequest();

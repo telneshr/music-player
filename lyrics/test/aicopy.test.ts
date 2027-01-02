@@ -247,11 +247,11 @@ test('lyrics the person gave are never replaced: not offered over another source
 });
 
 test('a timing said to be right, or made by hand, is never put behind a copy', async () => {
-  const timing = (made?: 'ai') => formatTiming({ song: SONG.title, artist: SONG.artist, length: 45, lrclib: 77, check: textCheck(textLines(LRCLIB)), ...(made ? { made } : {}), lines: T.map((x, i) => (x + ' oh').split(' ').map((_, j) => ({ t: AT[i] + j * 0.4, end: null }))) });
-  for (const [made, checked, offered] of [['ai', true, false], [undefined, false, false], ['ai', false, true]] as const) {
+  const timing = (made?: 'ai', hand?: number[]) => formatTiming({ ...(hand ? { hand } : {}), song: SONG.title, artist: SONG.artist, length: 45, lrclib: 77, check: textCheck(textLines(LRCLIB)), ...(made ? { made } : {}), lines: T.map((x, i) => (x + ' oh').split(' ').map((_, j) => ({ t: AT[i] + j * 0.4, end: null }))) });
+  for (const [made, checked, offered, hand] of [['ai', true, false], [undefined, false, false], ['ai', false, false, [2]], ['ai', false, true]] as ['ai' | undefined, boolean, boolean, number[]?][]) {
     const { e } = await ready({ better: ttml('word'), lrclib: LRCLIB });
     const req = e.aiRequest()!;
-    const entry = { at: 1, file: timing(made), r: { ...LRCLIB, mine: 77, id: 'mine:77' }, ...(checked ? { checked } : {}) };
+    const entry = { at: 1, file: timing(made, hand), r: { ...LRCLIB, mine: 77, id: 'mine:77' }, ...(checked ? { checked } : {}) };
     e.store.set('mytiming:' + KEY, entry); // (it came while the AI listened)
     assert.equal(e.aiCanTime(), offered);
     assert.equal(e.saveAiTiming(req.key, heard(req), null, null, { text: req.text }), offered);
@@ -321,6 +321,20 @@ test('to share the timing, the copy is uploaded and linked to its LRCLIB entry f
   assert.equal(e.linkLrclib(), true);
   assert.equal(own(e), null);
   assert.equal(JSON.parse(e.telnesDeDraft()!).lrclib, 88);
+});
+
+test('a timing said to be right is left alone by the automatic timing, also with a line untimed', async () => {
+  for (const has of [{ better: ttml('word') }, { lrclib: LRCLIB }] as Has[]) {
+    const { e, storage } = await ready(has), req = e.aiRequest()!;
+    assert.equal(e.saveAiTiming(req.key, heard(req, 5), null, null, { text: req.text }), true);
+    assert.equal(e.aiWanted(), true); // (a line it can still time)
+    e.checkLocalSync(true);
+    assert.equal(e.aiWanted(), false);
+    const again = await ready(has, storage);
+    assert.deepEqual(again.e.localSync(), { checked: true });
+    assert.equal(again.e.aiWanted(), false);
+    assert.equal(again.e.aiCanTime(), true); // (asked by the person, as before)
+  }
 });
 
 test('lyrics in letters the AI doesn\'t hear aren\'t offered', async () => {
