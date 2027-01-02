@@ -521,7 +521,7 @@
     'Nothing was heard (the sound is off), so the words weren’t timed.': 'Ništa se nije čulo (zvuk je isključen), pa riječi nisu usklađene.',
     'The words couldn’t be timed this time.': 'Riječi ovaj put nije bilo moguće uskladiti.',
     'Stopped. The AI won’t time this song unless you ask it again.': 'Zaustavljeno. AI neće uskladiti ovu pjesmu dok ga ponovno ne zatražiš.',
-    'They may be wrong: right-click a line to write them again with a hint.': 'Moguće je da su pogrešne: desnom tipkom klikni redak da ih ponovno zapišeš uz natuknicu.',
+    'They may be wrong: to write them again with a hint, right-click a line and choose “Song lyrics”.': 'Moguće je da su pogrešne: da ih ponovno zapišeš uz natuknicu, desnom tipkom klikni redak i odaberi „Tekst pjesme“.',
 
     // ---------- Score card ----------
     'Check these lyrics': 'Provjeri ove tekstove',
@@ -691,7 +691,7 @@
     .replace(/ (\d+) of the (\d+) lines you marked are timed differently; the AI heard the rest where they were\./, ' Drukčije je usklađeno $1 od $2 označenih redaka; ostale je AI čuo gdje su bili.')
     .replace(/ The line you marked stayed: the AI heard it where it was\./, ' Označeni redak je ostao: AI ga je čuo gdje je bio.')
     .replace(/ The lines you marked stayed: the AI heard them where they were\./, ' Označeni retci su ostali: AI ih je čuo gdje su bili.')
-    .replace(/ To move words yourself, right-click a line and choose “Adjust the timing…”\./, ' Da riječi pomakneš ručno, desnom tipkom klikni redak i odaberi „Prilagodi vrijeme…“.');
+    .replace(/ To move words yourself, right-click a line and choose “Adjust the timing…”\./, ' Da riječi pomakneš ručno, desnom tipkom klikni redak i odaberi „Prilagodi sinkronizaciju…“.');
   const WHEN = { 'They show now.': 'Prikazuju se odmah.', 'They show the next time it plays.': 'Prikazat će se sljedeći put kad pjesma svira.' };
   const KEY_BASE = { 'telnes-sync': 'telnes-sync', 'telnes-sync test': 'telnes-sync test', 'Checked': 'Provjereno', 'Not checked yet': 'Još nije provjereno' };
   const KEY_TAIL = { '. Open the check': '. Otvori provjeru', '. Open your check': '. Otvori svoju provjeru', '. Check these lyrics': '. Provjeri ove tekstove' };
@@ -793,8 +793,8 @@
     [/^(?:Part of (.+?) was heard and timed by AI\.|Words timed by AI for (.+?)\.) (They show now\.|They show the next time it plays\.)( The rest is timed the next time it plays through\.)?( .+)?$/, (m, part, whole, when, rest, marks) =>
       (part !== undefined ? 'AI je čuo i uskladio dio ' + song(part, 'pjesme') + '.' : 'AI je uskladio riječi za ' + song(whole, 'pjesmu') + '.')
       + ' ' + WHEN[when] + (rest ? ' Ostatak se usklađuje sljedeći put kad se pjesma odsvira do kraja.' : '') + marksHr(marks)],
-    [/^The AI wrote down the words of (.+)\. (They show now\.|They show the next time it plays\.) They may be wrong: right-click a line to write them again with a hint\.$/, (m, s, when) =>
-      'AI je zapisao riječi ' + song(s, 'pjesme') + '. ' + WHEN[when] + ' Moguće je da su pogrešne: desnom tipkom klikni redak da ih ponovno zapišeš uz natuknicu.'],
+    [/^The AI wrote down the words of (.+)\. (They show now\.|They show the next time it plays\.) They may be wrong: to write them again with a hint, right-click a line and choose “Song lyrics”\.$/, (m, s, when) =>
+      'AI je zapisao riječi ' + song(s, 'pjesme') + '. ' + WHEN[when] + ' Moguće je da su pogrešne: da ih ponovno zapišeš uz natuknicu, desnom tipkom klikni redak i odaberi „Tekst pjesme“.'],
     [/^The AI is listening to (.+) to (write down its words|time its words)(\. Play it from its start to its end\.|, just the lines you marked: the song moves to them\.|\. Let it play through\.) Click to stop it\.$/, (m, s, what, how) =>
       'AI sluša ' + song(s, 'pjesmu') + (what === 'time its words' ? ' kako bi uskladio riječi' : ' kako bi zapisao riječi')
       + (how.startsWith('. Play') ? '. Odsviraj je od početka do kraja.' : how.startsWith(',') ? ', samo označene retke: pjesma se premotava do njih.' : '. Pusti da se odsvira do kraja.') + ' Klikni da ga zaustaviš.'],
